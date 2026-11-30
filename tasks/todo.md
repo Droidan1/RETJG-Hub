@@ -1,3 +1,14 @@
+# Slice 2: an approved preview becomes Buffer drafts (2026-11-30) — plan, docs/plans/bargainlane-website.md §7
+
+**Ask:** Brian: "plan slice 2" → decisions: Buffer drafts; bins and retail; remove the mock-only path.
+
+- [ ] Brian: confirm A (keep the guarded path, real Buffer adapter), B (Content Studio note), C (test channel = South
+      Bend Facebook)
+- [ ] migration-095 (`social_drafts.removed_at`, `remote_state`), worker (approve, needs_check lookup, pull delete,
+      switch off/test/on), tests first with a fake Buffer
+- [ ] Hub page: per-channel review lines + Content Studio note; browser checks both themes; cache bump
+- [ ] fresh-eyes review; deploy migration → worker (off) → page; Brian's OK → `test` draft checked + deleted → `on`
+
 # Stores page + "Change" link on the preview site (2026-11-30) — site branch `stores-page`
 
 **Ask:** Brian: "How can I changes stores" → "Yes, build it". The only way was editing the address.
