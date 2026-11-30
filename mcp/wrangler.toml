@@ -18,6 +18,11 @@ compatibility_date = "2026-09-01"
 # when fetch() is restricted to the public internet (SSRF protection).
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = false
+# 🛑 Top-level keys go ABOVE the first [table]: a key below a header belongs to that table. This
+# line sat under [build] from b0de675 to 2026-11-30, so wrangler read it as a build field
+# ("Unexpected fields found in build field") and no deploy set the custom domain; it survived
+# only because wrangler never removes one.
+routes = [{ pattern = "mcp.retjghub.com", custom_domain = true }]
 
 # 🛑 Deploy guard, the same one as the main worker's wrangler.toml: refuses a deploy from a
 # checkout with uncommitted tracked changes, a merge/rebase in progress, or a HEAD that does
@@ -26,8 +31,6 @@ workers_dev = false
 # Emergency override:  ALLOW_STALE_DEPLOY=1 npx wrangler deploy -c mcp/wrangler.toml
 [build]
 command = 'bash "$(git rev-parse --show-toplevel)/scripts/predeploy-check.sh"'
-
-routes = [{ pattern = "mcp.retjghub.com", custom_domain = true }]
 
 # The RETJG HUB user Claude's static key (MCP_KEY) acts for when it writes: Brian.
 # The main worker re-checks on every write that this is an active superuser.

@@ -332,6 +332,15 @@ ok('env.staging.build' in main && buildCommand(main['env.staging.build']) === nu
   'wrangler.toml: staging has its own empty [env.staging.build], so it does not inherit the guard');
 ok(!Object.keys(main).some(k => k.startsWith('env.') && k !== 'env.staging' && !k.startsWith('env.staging.')),
   'wrangler.toml: no other named env that would inherit the guard unnoticed');
+// A key written below a [table] header belongs to that table. mcp/wrangler.toml had its `routes`
+// under [build] from b0de675 to 2026-11-30: wrangler warned "Unexpected fields found in build
+// field" and no deploy set the custom domain. A [build] table holds the guard's command and nothing else.
+const keysOf = (sec) => (sec || []).map(l => l.match(/^\s*([A-Za-z_][\w-]*)\s*=/)?.[1]).filter(Boolean);
+for (const [file, cfg, table] of [['wrangler.toml', main, 'build'], ['wrangler.toml', main, 'env.staging.build'], ['mcp/wrangler.toml', mcp, 'build']]) {
+  const extra = keysOf(cfg[table]).filter(k => k !== 'command');
+  ok(extra.length === 0, `${file}: [${table}] holds only command`, extra.join(', '));
+}
+ok(keysOf(mcp['']).includes('routes'), 'mcp/wrangler.toml: routes is a top-level key, so a deploy sets the custom domain');
 // Wrangler rewrites and deletes its own .wrangler/ cache. A TRACKED file in there turns every
 // checkout dirty after a deploy, so the guard refuses the next one (found 2026-11-19: the
 // account cache was re-added by a "restore 65 files" commit and showed as deleted on Desktop).
