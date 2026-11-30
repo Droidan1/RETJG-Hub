@@ -4,7 +4,9 @@
 
 - [x] site branch `indy-east-page`: `indy-east` → BL16 ("Indianapolis, Indy East"); 5 tests, each failing on main
       (`npm test` 66/0); an Indy East pass in the browser check (264/0)
-- [ ] Brian merges and deploys the site from main
+- [x] site #4 merged (7b5e409, tree = reviewed 8de4af2) and deployed ac6a5280; 3/3: `/stores/indy-east` is the
+      fallback (404, noindex, its own name) while BL16 is not public; Dupont + Coliseum 200. (The first deploy,
+      49aa69f9, pulled before the merge landed and re-shipped the old main.)
 - [ ] Brian fills BL16's Store page settings ("Bargain Lane Indy East", 5-digit ZIP, phone, maps link, own bin prices,
       a retail line that isn't the heading, Christmas + New Year's), then Public on
 - [ ] verify feed + page 3/3, phone width both themes, contrast, Dupont + Coliseum unchanged
