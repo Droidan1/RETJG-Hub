@@ -32,6 +32,11 @@
   (the v329 bump clears it); on a worker rollback only the site's empty-image filter keeps retail off the bin card.
 - Deploy order: migration-094 (staging, prod) → worker (check `PRAGMA table_info(bin_previews)` lists `kind`
   first) → site → merge the page.
+- LIVE 2026-11-30: migration-094 on staging + prod (2026-11-25, checked read-only: `kind` default 'bins', per-kind
+  index, prod's one row bins); worker ae464c87 (1399.28 KiB, from a fresh clone at 56f2264: the scratchpad worktree
+  was wiped by a restart, so the first deploy command died at `cd`), 3/3 at 100%; site #2 merged 0ad2296, deployed
+  4834628f (21.27 KiB), 3/3; #422 merged 7ff1e8f, page live (cache v329).
+- Left: Brian writes Dupont's retail line (Store page settings); the first real retail highlight.
 
 # Bargain Lane website pilot, Phase 2 slice 1: making the Dupont pilot real (2026-11-25) — branch `claude/bin-preview-managers`
 
