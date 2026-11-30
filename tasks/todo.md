@@ -11,7 +11,9 @@ Fresh Finds design review (home, desktop + phone).
       390 + 1440 px, contrast ≥ 5.05:1). Fresh-eyes review: the ladder could show one store's price as everyone's (store
       open with no bins, an unreadable store, a short week): fixed and pinned. Known: after closing, today's tile is
       today's price (the feed holds seven days)
-- [ ] push + site PR; Brian merges + deploys (guarded); verify live
+- [x] site #9 merged (375063d, tree = reviewed dc1615f), deployed b05e7792; live 3/3: the real ladder (Fri $12 / $9 … Wed
+      $0.50) and four store cards; phone light + dark: contrast ≥ 5.05:1, no sideways scroll, no errors
+- [ ] Brian: fix the old bin prices on the current bargainlane.com (WordPress)
 
 # Slice 2: an approved preview becomes Buffer drafts (2026-11-30) — docs/plans/bargainlane-website.md §7
 

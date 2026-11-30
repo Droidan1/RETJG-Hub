@@ -376,7 +376,7 @@ Creek** (South Bend is closing).
   - **C. The test channel is Battle Creek's Facebook** (Brian; South Bend is closing). A draft never posts.
 - **Not in this slice:** Instagram; Google for Battle Creek / Indy East (no Buffer channel, all 8 used); scheduling.
 
-**Phase 2, slice 4a (version 1 built 2026-11-30, not deployed): the home page.** Brian: "what is the plan for a home page?" → "plan it".
+**Phase 2, slice 4a (version 1 LIVE 2026-11-30, site b05e7792): the home page.** Brian: "what is the plan for a home page?" → "plan it".
 Today `/` opens the Stores page, a stopgap.
 
 - **What the home page replaces** (bargainlane.com, read 2026-11-30): nav Weekly Flyer · Bargain Bins · Auction ·
