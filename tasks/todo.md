@@ -5,7 +5,8 @@
 - [x] Brian picks the store: BL1 Coliseum (2026-11-30)
 - [x] site branch `coliseum-page`: store entry + 4 tests (each fails on main; `npm test` 62/0) + a Coliseum
       pass in the browser check (220/0)
-- [ ] Brian merges and deploys the site from main
+- [x] site #3 merged (8aadc49, tree = reviewed c79f429) and deployed f307f072; 3/3: `/stores/coliseum` is the
+      fallback (404, noindex, its own name) while BL1 is not public; Dupont unchanged
 - [ ] Brian fills BL1's Store page settings (own bin prices, holidays, retail line), then Public on
 - [ ] verify feed + page 3/3, phone width both themes, contrast, Dupont unchanged
 - [ ] later, after Dupont's first Fri→Wed cycle: BL1 managers on Bin Preview
