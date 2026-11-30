@@ -6,9 +6,17 @@
       (`npm test` 70/0); a Battle Creek pass in the browser check (308/0)
 - [x] site #5 merged (5451016, tree = reviewed ceced83) and deployed 8587a762; 3/3: `/stores/battle-creek` is the
       fallback (404, noindex, its own name) while BL14 is not public; the other three stores 200
-- [ ] Brian fills BL14's Store page settings ("Bargain Lane Battle Creek", full street + 5-digit ZIP, phone, maps
-      link, own bin prices, a retail line that isn't the heading, Christmas + New Year's), then Public on
-- [ ] verify feed + page 3/3, phone width both themes, contrast, the other three stores unchanged
+- [x] Brian filled BL14's Store page settings and switched Public on (2026-11-30)
+- [x] verified: feed 200; page 3/3 (200, noindex, "Battle Creek, MI", no other store named); 390 px light/dark,
+      text contrast 13.4:1 / 13.7:1, no overflow, no console errors. All four pilot stores are live.
+- [ ] Found: ~2 of 115 page loads (one Coliseum, one Battle Creek at 4.3 s) served the 503 "can't show today's
+      hours" page. The Hub feed itself answered 60/60 in under 1 s. The site gives up after 2.5 s (`TIMEOUT_MS`),
+      logs nothing about why, and keeps no last good feed. Pre-existing; affects every store.
+- [x] fix built (site branch `feed-resilience`): a 6 s wait, one retry of a quick failure, a JSON log line per
+      failure / rescued retry / slow page, Workers Logs on. No backup copy: the Cache API does nothing on
+      `*.workers.dev`, and a cold start has nothing in memory. 15 tests (13 fail on main); 85/0; browser 308/0.
+- [ ] Brian merges + deploys the site; after a day, read `feed_slow` / `feed_error` in Workers Logs to tune the wait
+- [ ] Brian: holiday closures (no store has any); phone numbers; BL16's street + Tue $2
 
 # BL16 Indy East's page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1d
 

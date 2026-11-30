@@ -302,7 +302,7 @@ Indy East's page on the preview site". The same steps as Coliseum (slice 1c): no
 - **Not in this slice:** BL16's one manager on Bin Preview, for the same reason as BL1: after Dupont's first cycle.
 - **Rollback:** BL16's Public off in the Hub.
 
-**Phase 2, slice 1e (planned 2026-11-30): BL14 Battle Creek's page on the preview site.** Brian: "Plan turning on
+**Phase 2, slice 1e (LIVE 2026-11-30, site 8587a762): BL14 Battle Creek's page on the preview site.** Brian: "Plan turning on
 BL14 Battle Creek's page on the preview site". The same steps as Coliseum and Indy East: no Hub code, migration or
 worker deploy. With it, every open store has a page (BL2 South Bend aside).
 
