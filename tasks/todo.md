@@ -7,8 +7,13 @@
       a switched-off store is left off.
 - [x] fresh-eyes review: max-age=NaN on a feed hour like "23", a fast store's feed cached past its life, a negative Age
       stretching a page past 60 s (pre-existing), render-error status: all fixed with tests. `npm test` 97/0, browser 340/0.
-- [ ] push + PR, then Brian merges and deploys (guarded by the reviewed commit)
-- [ ] verify live: `/` → `/stores`, four cards, Change link, both themes
+- [x] site #7 merged (7c81d2a, tree = reviewed 0ee80ed), deployed 27261743 with the guarded command (which correctly
+      stopped once, before the merge)
+- [x] verified live 3/3: `/` → `/stores`, four cards with real data, Change link on store pages, not-found → Stores;
+      phone light/dark: text ≥ 7.37:1, no overflow, no errors; tap a store → its page → Change → back
+- [x] Brian: "Why does each store name different?" → store names only (Dupont, Coliseum, Indy East, Battle Creek), site
+      branch `store-names`; search description now "<brand> in <city>, <state>". 99/0, browser 340/0
+- [ ] push + PR; Brian merges + deploys (guarded); verify live
 
 # BL2 South Bend is not on the site (2026-11-30)
 
