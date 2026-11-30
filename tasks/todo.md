@@ -46,7 +46,13 @@ per store and chain, any range; gross or net basis; total/day/week/month; histog
   keyed-amount tickets show up in `nonItemTickets`, as expected.
 - Found live and fixed (the third commit): BL8 read 31 days covered of 0 open (the nightly banks a closed store's
   empty days), and net flagged no-sales days (Thanksgiving, all of BL8) as missing a discount record. Counts were
-  right; only coverage was wrong. The worker needs redeploying for it.
+  right; only coverage was wrong. PR #424 (5ec03e0, on a new branch: #423 was merged mid-poll).
+- LIVE 2026-11-30: worker 868ca323 (5ec03e0, 1416.58 KiB = dry run), 3/3 at 14:16 UTC (Thanksgiving, net: nothing
+  flagged, BL8 0 days covered); retjg-mcp a5a1c5c8 (main b93ec12, 370.42 KiB = dry run, 1.8.0), 3/3: the static key
+  lists 35 tools incl. get_ticket_sizes; CLI reinstalled from b93ec12.
+- Found: `mcp/wrangler.toml` has `routes` below `[build]` (since the deploy-guard commit b0de675), so wrangler reads
+  it as a build field ("Unexpected fields found in build field: routes", "No targets deployed"). The custom domain
+  survives because wrangler never removes one, but no MCP deploy re-asserts it.
 
 # Bargain Lane website pilot, Phase 2 slice 1b: retail on the store page (2026-11-25) — branch `claude/retail-highlights`
 
