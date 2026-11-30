@@ -92,7 +92,9 @@ per store and chain, any range; gross or net basis; total/day/week/month; histog
   index, prod's one row bins); worker ae464c87 (1399.28 KiB, from a fresh clone at 56f2264: the scratchpad worktree
   was wiped by a restart, so the first deploy command died at `cd`), 3/3 at 100%; site #2 merged 0ad2296, deployed
   4834628f (21.27 KiB), 3/3; #422 merged 7ff1e8f, page live (cache v329).
-- Left: Brian writes Dupont's retail line (Store page settings); the first real retail highlight.
+- 2026-11-30: Dupont's retail line saved; feed + test page checked 3/3 (card under the top cards, above This week;
+  title updated; no overflow at 390 px, text contrast 13.4:1 light / 13.7:1 dark, no console errors).
+- Left: the first real retail highlight (a manager's New preview → Retail, then an admin's approval).
 
 # Bargain Lane website pilot, Phase 2 slice 1: making the Dupont pilot real (2026-11-25) — branch `claude/bin-preview-managers`
 
