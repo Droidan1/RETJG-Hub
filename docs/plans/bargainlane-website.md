@@ -222,7 +222,7 @@ submit; admins review); the site goes to its workers.dev test address with SITE_
 Brian enters Dupont's real details and switches its page on; then one real Fri→Wed cycle. Slices 2–4: social posts,
 Flash Sales, the rest of the site. **Live 2026-11-25:** Dupont's page is on at the test address (Thanksgiving closed).
 
-**Phase 2, slice 1b (built 2026-11-25, not deployed): retail on the store page.** Brian: "make sure retail is also highlighted if
+**Phase 2, slice 1b (LIVE 2026-11-30): retail on the store page.** Brian: "make sure retail is also highlighted if
 that's a store main page". Today the page is all bins. Dupont already uploads retail photos (216 in all, 34 in the last
 30 days, latest Nov 13; 88 bin photos in the same 30 days), so retail goes through the **same review flow** as bins.
 
@@ -253,6 +253,31 @@ that's a store main page". Today the page is all bins. Dupont already uploads re
   walks a retail highlight from submit to the page and back off. Each check fails on main.
 - **Deploy order:** migration (staging, prod) → worker → site → merge the Hub page. The worker needs the column; the
   page needs the worker; the site reads either feed shape.
+
+**Phase 2, slice 1c (planned 2026-11-30): a second store page on the preview site.** Brian: "Plan turning on the
+next store's page on the preview site". Store: **BL1 Coliseum** (Brian, 2026-11-30).
+
+- **Why BL1:** it is in the same city as Dupont, so it tests the multi-store question that matters before launch
+  (a Fort Wayne shopper on the other store's page). It has 3 active managers, steady uploads (39 bin and 25 retail
+  photos in the 30 days to Nov 30) and a Google Business channel already. Alternative: BL16 Indy East uploads the most
+  (105 / 62) but has one manager and is a new city. BL2 has posted no retail photo since Nov 3; BL8 is closed.
+- **No Hub code, migration or worker deploy.** The feed, image route and Store page settings already take any store
+  (`storeOk`); an admin can pick BL1 on Bin Preview today; the feed 404s until the store's `public` is on.
+- **Steps:**
+  1. **Site PR** (me): `coliseum` → BL1 in `src/stores.js` (name, maps query for the fallback page). Tests drive both
+     pages, and `/stores/holland` still 404s. `browser-check.mjs` walks both pages. `/` keeps redirecting to Dupont
+     while the site is a preview: the Stores page is Phase 2 backlog and must exist before launch. Brian deploys the
+     site from main. Until BL1 is public, `/stores/coliseum` shows the fallback page (404, noindex).
+  2. **Brian, in Hub › Bin Preview › Store page settings, store BL1:** display name, address, phone, maps link,
+     hours, **BL1's own** bin prices by day (not Dupont's copied), retail line, holiday closures (Christmas, New
+     Year's Day). Then switch Public on.
+  3. **Verify** (me): feed and page 3/3; phone width in both themes; contrast ≥ 4.5:1; Dupont unchanged.
+- **Not in this slice: BL1 managers on Bin Preview** (`BIN_PREVIEW_PILOT_STORES`). Dupont hasn't run a Fri→Wed cycle
+  yet (prod on Nov 30: one bin draft, never submitted), and a second store would double an untried workflow. Add BL1
+  after Dupont's first cycle: a one-line page change, browser-check section 7, a cache bump.
+- **Rollback:** switch BL1's Public off in the Hub. The page falls back at once; no deploy.
+- **Measured by:** the site test that `/stores/coliseum` reads BL1 fails on main; the BL1 feed is 404 before
+  Public and 200 after; Dupont's existing site tests pass unchanged.
 
 **Phase 3**
 - Inventory the 17 WordPress URLs plus QR destinations, then redirects and the sitemap.

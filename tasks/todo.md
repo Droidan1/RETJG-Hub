@@ -1,3 +1,15 @@
+# Second store page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1c
+
+**Ask:** Brian: "Plan turning on the next store's page on the preview site". Brian picked BL1 Coliseum.
+
+- [x] Brian picks the store: BL1 Coliseum (2026-11-30)
+- [x] site branch `coliseum-page`: store entry + 4 tests (each fails on main; `npm test` 62/0) + a Coliseum
+      pass in the browser check (220/0)
+- [ ] Brian merges and deploys the site from main
+- [ ] Brian fills BL1's Store page settings (own bin prices, holidays, retail line), then Public on
+- [ ] verify feed + page 3/3, phone width both themes, contrast, Dupont unchanged
+- [ ] later, after Dupont's first Fri→Wed cycle: BL1 managers on Bin Preview
+
 # get_ticket_sizes: retail tickets over a dollar threshold (2026-11-30) — branch `claude/ticket-sizes`
 
 **Ask:** Brian: a read-only MCP tool counting tickets whose RETAIL-ONLY total is over a threshold (default $75),
