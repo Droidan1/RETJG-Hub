@@ -52,6 +52,9 @@ const DRAFTS = [
     post_type: 'bin_preview', status: 'draft', origin: 'photos', created_at: NOW, updated_at: NOW },
   { id: 8, store: 'BL2', thumbnail_id: 5, photo_ids: [101, 102], caption: 'Two photos', caption_source: 'manual', topic: null,
     post_type: 'bin_preview', status: 'draft', origin: null, created_at: NOW, updated_at: NOW },
+  // Slice 2: Dupont's weekly bins draft, whose week is also a Buffer draft from Bin Preview (the worker adds buffer_preview).
+  { id: 10, store: 'BL4', thumbnail_id: 5, photo_ids: [101, 102, 103], caption: 'Dupont bins', caption_source: 'ai', topic: "This week's bin photos",
+    post_type: 'bin_preview', status: 'draft', origin: 'photos', auto_week: '2026-11-29', buffer_preview: { id: 40, saleDate: '2026-12-04' }, created_at: NOW, updated_at: NOW },
   // Scheduled before Buffer was switched on, with 11 photos: it would fail at its time.
   { id: 9, store: 'BL2', thumbnail_id: 5, photo_ids: PHOTOS.slice(0, 11).map(p => p.id), caption: 'Queued early', caption_source: 'ai', topic: null,
     post_type: 'bin_preview', status: 'scheduled', scheduled_at: new Date(Date.now() + 864e5).toISOString(), publish_live: 1, origin: null, created_at: NOW, updated_at: NOW },
@@ -141,6 +144,12 @@ for (const dark of [true, false]) {
     await page.evaluate(() => { const d = [...document.querySelectorAll('#ct-drafts div')].find(x => /remove 3 to post/.test(x.textContent) && !x.children.length); d.id = '__warn'; });
     const wr = await page.evaluate(RATIO, '#__warn');
     check(wr >= 4.5, `[${t}] the card warning clears AA (${wr}:1)`);
+
+    // Slice 2 (Brian's B): the week is also in Buffer from Bin Preview, so the card says to post only one.
+    check(/Also in Buffer as a draft from Bin Preview \(Fri, Dec 4\): post only one/.test(lane), `[${t}] the weekly draft says its week is also a Buffer draft`);
+    check(await page.evaluate(() => document.querySelectorAll('#ct-drafts .ct-bp-note').length) === 1, `[${t}]   on that card only`);
+    const nr = await page.evaluate(RATIO, '#ct-drafts .ct-bp-note');
+    check(nr >= 4.5, `[${t}]   and it clears AA (${nr}:1)`);
 
     const sched = await text(page, '#ct-scheduled');
     check(/remove 2 to post/.test(sched), `[${t}] a scheduled post with 11 photos says to remove 2 (${sched.slice(0, 120)})`);

@@ -5110,6 +5110,10 @@
           grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 18px}
         #page-bin-preview .bp-lgr{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:var(--bp-dim);line-height:1.5}
         #page-bin-preview .bp-lgr .bp-chip{flex:none}
+        #page-bin-preview .bp-socs{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+        #page-bin-preview .bp-soc{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+        #page-bin-preview .bp-soc-ch{font-size:12px;font-weight:600;color:var(--bp-ink);min-width:64px}
+        #page-bin-preview .bp-soc-say{flex:1 1 200px;min-width:0}
         #page-bin-preview .bp-empty,#page-bin-preview .bp-err{padding:18px;font-size:13px;color:var(--bp-dim)}
         #page-bin-preview .bp-err{color:var(--bp-bad);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
         #page-bin-preview .bp-skrow{height:42px;margin:8px 18px;border-radius:8px}
@@ -20666,7 +20670,7 @@
   // ── One preview ──
   function bpOpen(id) {
     const p = bpFind(id); if (!p) return;
-    bp.sel = id; bp.msg = null; bp.social = null;
+    bp.sel = id; bp.msg = null; bp.social = Array.isArray(p.socialDrafts) ? p.socialDrafts : null;
     bp.editing = p.status === 'draft' || p.status === 'rejected';
     bp.form = { kind: bpKindOf(p), saleDate: p.saleDate, photoIds: [...p.photoIds], caption: p.caption || '' };
     bpRenderList(); bpRenderDetail();
@@ -20766,15 +20770,47 @@
       + `<button type="button" class="bp-btn bp-btn-bad" data-act="reject">Send back</button>`
       + `<button type="button" class="bp-btn" data-act="edit">Edit</button></div></div>`;
   }
+  // Slice 2: each channel's Buffer draft, what happened to it, and the one button it may need.
+  const BP_SOC_CH = { facebook: 'Facebook', google: 'Google' };
+  function bpSocialRow(d, p) {
+    const ch = BP_SOC_CH[d.channel] || d.channel, s = d.remoteState;
+    // A hand-off with no answer for over 10 minutes is as unknown as a lost one (the worker agrees).
+    const stale = d.status === 'handing' && d.updatedAt && Date.now() - Date.parse(d.updatedAt) >= 10 * 60 * 1000;
+    let chip, cls, say;
+    if (d.status === 'skipped') { chip = 'Not sent'; cls = 'bp-c-ended'; say = d.reason || ''; }
+    else if (s === 'deleted' || s === 'gone') { chip = 'Deleted'; cls = 'bp-c-ended'; say = s === 'gone' ? 'It was already gone from Buffer.' : 'Deleted from Buffer when the preview was pulled.'; }
+    else if (s === 'sent') { chip = 'Already posted'; cls = 'bp-c-back'; say = `Buffer had already posted it, so it is still on ${ch}. Remove it there.`; }
+    else if (s === 'delete_failed') { chip = 'Not deleted'; cls = 'bp-c-back'; say = "Buffer didn't delete it. Delete it in Buffer by hand."; }
+    else if (d.status === 'drafted') { chip = 'Draft in Buffer'; cls = 'bp-c-live'; say = d.testChannel ? "On Battle Creek's Facebook Page, the test channel. Delete it there once checked." : 'Marketing reviews and schedules it in Buffer.'; }
+    else if (d.status === 'handing' && !stale) { chip = 'Sending'; cls = 'bp-c-sched'; say = 'Being sent to Buffer now.'; }
+    else if (s === 'refused') { chip = 'Refused'; cls = 'bp-c-back'; say = d.reason || 'Buffer refused it.'; }
+    else if (s === 'not_found') { chip = 'Not in Buffer'; cls = 'bp-c-wait'; say = 'It never reached Buffer.'; }
+    else { chip = 'Not confirmed'; cls = 'bp-c-wait'; say = "Buffer's answer was lost: it may or may not have this draft."; }
+    // Send again: an approved preview whose draft Buffer refused or never got. Check Buffer: any unknown
+    // one, approved or pulled (a pulled preview's lost draft is found and deleted).
+    const reviewer = bpIsReviewer(), live = p.status === 'approved';
+    const unknown = (d.status === 'needs_check' && s !== 'refused' && !(live && s === 'not_found')) || stale;
+    const b = !reviewer || !(live || p.status === 'pulled') ? ''
+      : live && (s === 'refused' || s === 'not_found') && d.status === 'needs_check' ? `<button type="button" class="bp-btn bp-btn-sm" data-act="soc-resend" data-ch="${bpEsc(d.channel)}">Send again</button>`
+      : unknown ? `<button type="button" class="bp-btn bp-btn-sm" data-act="soc-check" data-ch="${bpEsc(d.channel)}">Check Buffer</button>` : '';
+    return `<li class="bp-soc"><span class="bp-soc-ch">${bpEsc(ch)}</span><span class="bp-chip ${cls}">${bpEsc(chip)}</span>`
+      + `<span class="bp-dim bp-soc-say">${bpEsc(say)}</span>${b}</li>`;
+  }
+  function bpSocialHtml(p) {
+    const list = Array.isArray(bp.social) ? bp.social : [];
+    if (!list.length) return `<p class="bp-dim">Buffer drafts: none for this preview.</p>`;
+    return `<div class="bp-h">Buffer drafts</div><ul class="bp-socs">${list.map(d => bpSocialRow(d, p)).join('')}</ul>`;
+  }
+  async function bpSocial(channel, op) {
+    const p = bpFind(bp.sel); if (!p) return;
+    const ok = await bpWrite('bin-preview-social', { id: p.id, channel, op }, op === 'resend' ? 'Sent to Buffer again.' : 'Checked Buffer.');
+    if (ok) { bpRenderList(); bpRenderDetail(); }
+  }
   function bpApprovedHtml(p) {
     const from = bpEsc(bpWhen(p.startsAt)), until = bpEsc(bpWhen(p.endsAt));
     const when = p.phase === 'live' ? `On the site from ${from} until ${until}.`
       : p.phase === 'scheduled' ? `Shows on the site from ${from} until ${until}.` : `Was on the site from ${from} until ${until}.`;
-    const drafts = Array.isArray(bp.social) && bp.social.length
-      ? 'Social drafts: ' + bp.social.map(d => `${bpEsc(d.channel)} (${bpEsc(d.status)})`).join(', ') + '.'
-      : bpKindOf(p) === 'retail' ? 'Social posts: none. Retail highlights only go on the store page for now.'
-      : "Social posts: none. Buffer isn't connected to Bin Preview yet, so approving posts nothing.";
-    let html = `<div class="bp-review"><p>${when} Times are in ${bpEsc(bpStoreName(p.store))}'s local time.</p><p class="bp-dim">${drafts}</p>`;
+    let html = `<div class="bp-review"><p>${when} Times are in ${bpEsc(bpStoreName(p.store))}'s local time.</p>${bpSocialHtml(p)}`;
     if (bpIsReviewer() && p.phase !== 'expired') {
       html += `<div class="bp-h">Change the window</div><div class="bp-times">`
         + `<label class="bp-field">Starts<input type="datetime-local" id="bp-rs-start" class="bp-in" value="${bpWall(p.startsAt)}"></label>`
@@ -20802,7 +20838,8 @@
       if (p.status === 'approved' && p.reviewedBy) facts.push(`approved by ${bpEsc(p.reviewedBy)}`);
       left += `<p class="bp-facts">${facts.join(' · ')}</p>`;
       if (p.status === 'rejected') left += `<div class="bp-note bp-note-bad">Sent back${p.reviewedBy ? ` by ${bpEsc(p.reviewedBy)}` : ''}: ${bpEsc(p.reviewNote || '')}</div>`;
-      if (p.status === 'pulled') left += `<div class="bp-note bp-note-bad">Pulled${p.pulledBy ? ` by ${bpEsc(p.pulledBy)}` : ''}${p.pulledAt ? ` on ${bpEsc(bpWhen(p.pulledAt))}` : ''}: ${bpEsc(p.pullReason || '')}. Its photos are off the site too.</div>`;
+      if (p.status === 'pulled') left += `<div class="bp-note bp-note-bad">Pulled${p.pulledBy ? ` by ${bpEsc(p.pulledBy)}` : ''}${p.pulledAt ? ` on ${bpEsc(bpWhen(p.pulledAt))}` : ''}: ${bpEsc(p.pullReason || '')}. Its photos are off the site too.</div>`
+        + (Array.isArray(bp.social) && bp.social.length ? `<div class="bp-review">${bpSocialHtml(p)}</div>` : '');
     }
     if (editing) left += bpFormHtml(p);
     else {
@@ -20853,7 +20890,7 @@
       return null;
     }
     bpUpsert(r.j.preview);
-    if (Array.isArray(r.j.socialDrafts)) bp.social = r.j.socialDrafts;
+    if (Array.isArray(r.j.socialDrafts)) { bp.social = r.j.socialDrafts; const q = bpFind(r.j.preview && r.j.preview.id); if (q) q.socialDrafts = r.j.socialDrafts; }
     bp.msg = okText ? [okText, 'good'] : null;
     return r.j.preview;
   }
@@ -20909,7 +20946,7 @@
     const p = bpFind(bp.sel); if (!p) return;
     const reason = el('bp-reason').value.trim();
     if (!reason) return bpSay('Say why it is being pulled. The reason is kept in the log.', 'bad');
-    const ok = await uiConfirm(`Take the ${bpDay(p.saleDate)} preview off ${bpStoreName(p.store)}'s page now? Its photos come down with it. To show it again, start a new preview.`,
+    const ok = await uiConfirm(`Take the ${bpDay(p.saleDate)} preview off ${bpStoreName(p.store)}'s page now? Its photos come down with it, and its Buffer drafts are deleted. To show it again, start a new preview.`,
       { title: 'Pull from the site?', okText: 'Pull from site', danger: true, defaultCancel: true });
     if (!ok) return;
     if (await bpWrite('bin-preview-pull', { id: p.id, reason }, 'Pulled from the site.')) { bpRenderList(); bpRenderDetail(); }
@@ -21195,6 +21232,8 @@
           case 'reject': return bpReview('reject');
           case 'reschedule': return bpReschedule();
           case 'pull': return bpPull();
+          case 'soc-check': return bpSocial(a.dataset.ch, 'check');
+          case 'soc-resend': return bpSocial(a.dataset.ch, 'resend');
           case 'retry-list': return bpReloadList();
           case 'retry-settings': return bpLoad();
           case 'save-settings': return bpSaveSettings();
@@ -22641,6 +22680,11 @@
       meta = escapeHtml(ctStoreLabel(dr.store)) + ' · ' + escapeHtml(what) + (toGoogle ? ' · + Google' : '') + (dr.origin === 'flow' ? ' · from Flow' : dr.origin === 'retail' ? ' · Friday retail' : '')
         + (over > 0 ? ` · remove ${over} to post` : '');
       metaClass = over > 0 ? 'font-semibold text-opl-bad dark:text-[#f87171]' : 'text-opl-inkDim dark:text-op-inkDim';
+      // Slice 2: this week is also a Buffer draft from Bin Preview, so marketing posts one, not both.
+      if (dr.buffer_preview) {
+        const day = new Date(dr.buffer_preview.saleDate + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+        extra = `<div class="ct-bp-note text-[11px] font-semibold text-opl-ink dark:text-op-ink mt-0.5 truncate">Also in Buffer as a draft from Bin Preview (${escapeHtml(day)}): post only one</div>`;
+      }
       actions = `<button onclick="ctPublishDraft(${dr.id})" class="shrink-0 text-[11px] font-semibold text-white bg-accent-blue rounded-md px-2 py-0.5">Publish</button>`
         + `<button onclick="ctEditDraft(${dr.id})" class="shrink-0 text-[11px] font-semibold text-accent-green px-1">Edit</button>`
         + `<button onclick="ctDeleteDraft(${dr.id})" aria-label="Delete draft" class="shrink-0 text-[11px] font-semibold text-opl-bad dark:text-[#f87171] px-1">Delete</button>`;

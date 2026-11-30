@@ -5802,7 +5802,7 @@ const ACTION_BUSINESS = new Map([
   // Bin Preview + store settings for the website pilot (migration-093). Store-scoped and
   // reviewer-gated inside handleSitePilotAction.
   ["bin-preview-save", "bl"], ["bin-preview-submit", "bl"], ["bin-previews", "bl"], ["bin-preview-photos", "bl"],
-  ["bin-preview-review", "bl"], ["bin-preview-pull", "bl"],
+  ["bin-preview-review", "bl"], ["bin-preview-pull", "bl"], ["bin-preview-social", "bl"],
   ["store-settings", "bl"], ["store-settings-save", "bl"], ["store-override-save", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
@@ -9224,9 +9224,11 @@ async function servePublicPhoto(request, env, url) {
 // re-checks the preview on every request, so a pull or an expiry stops the photos as well.
 // The /p/ links stay as they are for Buffer; they are public from upload, not approval.
 //
-// Social drafts go through env.SOCIAL_DRAFT_ADAPTER. Only a test or the local demo can supply
-// one (a Cloudflare binding is never a JS object with a createDraft method), so a deployed
-// worker queues nothing on approval and makes no Buffer call of any kind.
+// Slice 2 (2026-11-30, Brian): an approved preview, bins or retail, becomes one Buffer DRAFT per
+// channel of its store. The Hub never schedules or posts them: marketing does that in Buffer.
+// The switch is SITE_BUFFER_DRAFTS = off (default, unset) | test | on, with BUFFER_API_KEY and
+// migration-095. `test` sends a Facebook draft only, always to Battle Creek's Page (Brian's test
+// channel), whatever the store.
 const SITE_WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const SITE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SITE_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -9239,11 +9241,14 @@ const SITE_IMG_PATH = /^\/public\/v1\/img\/([1-9][0-9]{0,9})\/([1-9][0-9]{0,9})\
 const SITE_MAX_AGE = 60;
 // A hand-off older than this with no answer is treated as unknown: needs_check, never re-sent.
 const SITE_HANDING_STALE_MS = 10 * 60 * 1000;
-// Which social channels an approved preview is drafted to. Dupont shares the Fort Wayne
-// Facebook page with Coliseum (facebook_page_targets, migration-020). Pilot: Dupont only.
-// Phase 2 adds the other stores together with the bins auto-draft skip, so no store ever
-// gets a draft from both paths.
-const BIN_PREVIEW_CHANNELS = { BL4: ["facebook:fortwayne", "google:dupont"] };
+// The two social channels a preview is drafted to: the store's Facebook Page and its Google
+// listing, as connected in Buffer (BUFFER_FACEBOOK_CHANNELS / BUFFER_GOOGLE_CHANNELS, defined with
+// the Content Studio publisher). Coliseum and Dupont share one Facebook Page; only Coliseum and
+// Dupont have a Google listing in Buffer.
+const SITE_SOCIAL_CHANNELS = ["facebook", "google"];
+// Brian (2026-11-30): test on Battle Creek. A function, not a const: the channel map is declared
+// further down this file, and a top-level read here would run before it exists.
+const siteBufferTestChannel = () => BUFFER_FACEBOOK_CHANNELS.BL14;
 
 function siteValidDate(s) {
   if (typeof s !== "string" || !SITE_DATE.test(s)) return false;
@@ -9543,50 +9548,247 @@ function siteAuditStmt(env, entity, entityId, action, user, detail) {
     new Date(Date.now()).toISOString(), detail ? JSON.stringify(detail) : null]);
 }
 
-async function listSocialDrafts(env, previewId) {
-  const { results } = await env.DB.prepare(
-    "SELECT channel_key, status, remote_id, updated_at FROM social_drafts WHERE preview_id = ? ORDER BY channel_key"
-  ).bind(previewId).all();
-  return (results || []).map(r => ({ channel: r.channel_key, status: r.status, remoteId: r.remote_id, updatedAt: r.updated_at }));
+// migration-095 adds where each draft went, what Buffer said, and when a pull removed it. Without
+// it the worker creates no drafts and calls Buffer for nothing, so it can deploy before the migration.
+async function siteHas095(env) {
+  // All four columns, so a migration stopped part-way counts as not run.
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM pragma_table_info('social_drafts') WHERE name IN ('channel_id', 'remote_state', 'removed_at', 'last_error')"
+  ).first().catch(() => null);
+  return !!(r && r.n === 4);
 }
 
-// At most one draft per channel, whatever the retries: the request that inserts the
-// 'handing' row is the only one that calls the adapter. An exception means the draft may
-// exist (a lost response), so it becomes needs_check, and so does a hand-off left 'handing'
-// for 10 minutes by a request that died. Neither is ever sent again automatically.
-async function queueBinPreviewSocialDrafts(env, preview) {
-  const adapter = env.SOCIAL_DRAFT_ADAPTER;
-  if (adapter && typeof adapter.createDraft === "function") {
-    const photoIds = siteIds(preview.photo_ids);
-    const text = preview.caption || `Fresh bins for ${preview.sale_date}`;
-    for (const channel of BIN_PREVIEW_CHANNELS[preview.store] || []) {
-      const nowIso = new Date(Date.now()).toISOString();
-      await env.DB.prepare(
-        "UPDATE social_drafts SET status = 'needs_check', updated_at = ? WHERE preview_id = ? AND channel_key = ? AND status = 'handing' AND updated_at <= ?"
-      ).bind(nowIso, preview.id, channel, new Date(Date.now() - SITE_HANDING_STALE_MS).toISOString()).run();
-      const payload = { previewId: preview.id, store: preview.store, channel, saleDate: preview.sale_date, text, photoIds,
-        idempotencyKey: `bin-preview:${preview.id}:${channel}` };
-      // Inserted only while the preview is still approved, so a pull that lands between two
-      // channels stops the rest.
-      const won = await env.DB.prepare(
-        `INSERT INTO social_drafts (preview_id, channel_key, status, payload_hash, attempts, created_at, updated_at)
-         SELECT ?, ?, 'handing', ?, 1, ?, ? WHERE EXISTS (SELECT 1 FROM bin_previews WHERE id = ? AND status = 'approved')
-         ON CONFLICT (preview_id, channel_key) DO NOTHING`
-      ).bind(preview.id, channel, await sha256Hex(JSON.stringify(payload)), nowIso, nowIso, preview.id).run();
-      if (!won.meta || won.meta.changes !== 1) continue;
-      let remoteId = null;
-      try {
-        const r = await adapter.createDraft(payload);
-        remoteId = r && typeof r.remoteId === "string" && r.remoteId ? r.remoteId.slice(0, 200) : null;
-      } catch (e) {
-        console.log(JSON.stringify({ social_draft_unknown: preview.id, channel, error: String(e && e.message || e).slice(0, 200) }));
+async function listSocialDrafts(env, previewId) {
+  const has = await siteHas095(env);
+  const { results } = await env.DB.prepare(
+    `SELECT channel_key, status, remote_id, updated_at${has ? ", remote_state, removed_at, channel_id, last_error" : ""} FROM social_drafts WHERE preview_id = ? ORDER BY channel_key`
+  ).bind(previewId).all();
+  return (results || []).map(siteSocialView);
+}
+// What the review shows of one draft. Never its payload, never the Buffer key.
+function siteSocialView(r) {
+  const state = r.remote_state || null;
+  return {
+    channel: r.channel_key, status: r.status, remoteId: r.remote_id || null, remoteState: state, removedAt: r.removed_at || null,
+    testChannel: !!(r.channel_id && r.channel_id === siteBufferTestChannel()),
+    canResend: r.status === "needs_check" && (state === "refused" || state === "not_found"), updatedAt: r.updated_at,
+    ...(state === "refused" && r.last_error ? { reason: r.last_error } : {}),
+  };
+}
+
+// The Buffer side of slice 2, or null when Buffer isn't usable here (no key, or no migration-095).
+// `creates` is false with the switch off: then nothing is ever sent, but a pull still deletes
+// drafts that already exist, because pulled content left in Buffer is worse than a call.
+async function siteBuffer(env) {
+  if (!env.BUFFER_API_KEY || !env.DB || !(await siteHas095(env))) return null;
+  const mode = env.SITE_BUFFER_DRAFTS === "on" ? "on" : env.SITE_BUFFER_DRAFTS === "test" ? "test" : "off";
+  const gone = r => !r.ok && r.status === 404;
+  return {
+    mode, creates: mode !== "off",
+    // One draft. Never shareNow, never a time: saveToDraft leaves it for marketing.
+    async create(t) {
+      const r = await bufferGql(env,
+        "mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { __typename ... on PostActionSuccess { post { id status } } ... on MutationError { message } } }",
+        { input: { channelId: t.channelId, text: t.text, schedulingType: "automatic", mode: "addToQueue", saveToDraft: true, metadata: t.metadata, assets: t.assets } });
+      // Unreachable or a 5xx: Buffer may have made it (unknown). Anything else is a definite no.
+      if (!r.ok) return { ok: false, definite: !(r.status >= 500), error: r.error };
+      const cp = r.data.createPost || {};
+      if (cp.__typename !== "PostActionSuccess" || !cp.post || !cp.post.id) return { ok: false, definite: true, error: `Buffer refused it: ${cp.message || cp.__typename || "no answer"}` };
+      return { ok: true, id: String(cp.post.id) };
+    },
+    // A draft this hand-off may already have made: same channel, same text, same photos (Facebook keeps
+    // our links); Google re-hosts its one image, so there the text and a single image are the match.
+    // Only posts made inside the hand-off's own window (from a minute before it to the stale limit after),
+    // never one another row already claims (two previews can share a caption), and never a guess between
+    // two. No status filter: the query shape is the proven one (syncBufferPosts), sorted oldest first,
+    // and a full page that does not reach past the window can't rule anything out.
+    async find(t, sinceIso, claimed) {
+      const start = Date.parse(sinceIso) - 60 * 1000, end = Date.parse(sinceIso) + SITE_HANDING_STALE_MS;
+      const r = await bufferGql(env,
+        "query Recent($org: OrganizationId!, $ch: [ChannelId!], $since: DateTime!) { posts(first: 100, input: { organizationId: $org, filter: { channelIds: $ch, createdAt: { start: $since } } }, sort: [{ field: createdAt, direction: asc }] }) { pageInfo { hasNextPage } edges { node { id status text createdAt assets { type source } } } } }",
+        { org: BUFFER_ORG_ID, ch: [t.channelId], since: new Date(start).toISOString() });
+      if (!r.ok) return { ok: false, error: r.error };
+      const posts = r.data.posts || {};
+      const nodes = (posts.edges || []).map(e => e && e.node).filter(Boolean);
+      const text = String(t.text || "").trim(), want = t.assets.map(a => a.image.url).join("\n");
+      const taken = new Set(claimed || []);
+      const hits = nodes.filter(p => {
+        const at = Date.parse(p.createdAt);
+        if (!(at >= start && at <= end) || taken.has(String(p.id)) || String(p.text || "").trim() !== text) return false;
+        return t.loose ? (p.assets || []).length === 1 : (p.assets || []).map(a => a && a.source).join("\n") === want;
+      });
+      const last = nodes.length ? Date.parse(nodes[nodes.length - 1].createdAt) : 0;
+      if (!hits.length && posts.pageInfo && posts.pageInfo.hasNextPage && !(last > end)) {
+        return { ok: false, error: "Buffer has more posts in that window than one look covers: check Buffer by hand" };
       }
-      await env.DB.prepare(
-        "UPDATE social_drafts SET status = ?, remote_id = ?, updated_at = ? WHERE preview_id = ? AND channel_key = ? AND status = 'handing'"
-      ).bind(remoteId ? "drafted" : "needs_check", remoteId, new Date(Date.now()).toISOString(), preview.id, channel).run();
-    }
+      if (hits.length > 1) return { ok: false, error: "More than one matching draft in Buffer: check Buffer by hand" };
+      return { ok: true, id: hits.length ? String(hits[0].id) : null };
+    },
+    async state(id) {
+      const r = await bufferGql(env, "query PostStatus($id: PostId!) { post(input: { id: $id }) { id status } }", { id });
+      if (gone(r) || (r.ok && !r.data.post)) return { ok: true, gone: true };
+      return r.ok ? { ok: true, status: r.data.post.status } : { ok: false, error: r.error };
+    },
+    async remove(id) {
+      const r = await bufferGql(env,
+        "mutation DeletePost($id: PostId!) { deletePost(input: { id: $id }) { __typename ... on DeletePostSuccess { id } ... on MutationError { message } } }", { id });
+      if (gone(r)) return { ok: true, gone: true };
+      if (!r.ok) return { ok: false, error: r.error };
+      const d = r.data.deletePost || {};
+      return d.__typename === "DeletePostSuccess" ? { ok: true } : { ok: false, error: d.message || d.__typename || "no answer" };
+    },
+  };
+}
+
+// What each channel would get for this preview: { targets: [{ key, channelId, text, assets, metadata,
+// loose }], skipped: [{ channel, status: 'skipped', reason }] }. Facebook: the caption and every photo
+// (≤ 10, the preview's own limit and Buffer's). Google: the caption without hashtags and the first photo.
+async function siteSocialTargets(env, preview, mode) {
+  const ids = siteIds(preview.photo_ids);
+  const { results } = await env.DB.prepare(
+    "SELECT id, r2_key, content_type FROM marketing_photos WHERE id IN (SELECT value FROM json_each(?))"
+  ).bind(JSON.stringify(ids)).all();
+  const byId = new Map((results || []).map(r => [r.id, r]));
+  const photos = ids.map(i => byId.get(i)).filter(Boolean);
+  const retail = siteKind(preview) === "retail";
+  const text = String(preview.caption || "").trim() || (retail ? "New on the shelves at Bargain Lane." : "Fresh bins at Bargain Lane.");
+  const url = row => bufferImageUrl(env, "p", row);
+  const targets = [], skipped = [];
+  const skip = (channel, reason) => skipped.push({ channel, status: "skipped", reason });
+
+  const fb = mode === "test" ? siteBufferTestChannel() : BUFFER_FACEBOOK_CHANNELS[preview.store];
+  const badFb = photos.find(r => !BUFFER_IMAGE_TYPE.test(String(r.content_type || "")));
+  if (!fb) skip("facebook", "No Facebook Page for this store in Buffer");
+  else if (!photos.length) skip("facebook", "No photos to post");
+  else if (badFb) skip("facebook", `Facebook takes JPEG, PNG or WebP; photo #${badFb.id} is ${badFb.content_type}`);
+  else if (text.length > BUFFER_FB_TEXT_MAX) skip("facebook", `The caption is over ${BUFFER_FB_TEXT_MAX} characters`);
+  else targets.push({ key: "facebook", channelId: fb, text, assets: photos.map(r => ({ image: { url: url(r) } })), metadata: { facebook: { type: "post" } }, loose: null });
+
+  const g = BUFFER_GOOGLE_CHANNELS[preview.store], gText = bufferGoogleText(text), first = photos[0];
+  if (mode === "test") skip("google", "Test mode: a Facebook draft only, to the test channel");
+  else if (!g) skip("google", "No Google listing for this store in Buffer");
+  else if (!gText) skip("google", "Google needs a caption (hashtags are left off)");
+  else if (gText.length > BUFFER_GOOGLE_TEXT_MAX) skip("google", `Google takes ${BUFFER_GOOGLE_TEXT_MAX} characters without hashtags`);
+  else if (PHONE_NUMBER.test(gText)) skip("google", "Google posts can't contain a phone number");
+  else if (!first) skip("google", "No photos to post");
+  else if (!BUFFER_GOOGLE_IMAGE_TYPE.test(String(first.content_type || ""))) skip("google", `Google takes JPEG or PNG; the first photo is ${first.content_type}`);
+  else targets.push({ key: "google", channelId: g, text: gText, assets: [{ image: { url: url(first) } }], metadata: { google: { type: "whats_new" } }, loose: "image" });
+  return { targets, skipped };
+}
+
+// `onlyIf`: the status the row must still have, so a write never lands on a row that moved on
+// (a Check overlapping a Send again).
+const siteSocialSet = async (env, previewId, key, fields, onlyIf) => {
+  const cols = Object.keys(fields);
+  const r = await env.DB.prepare(`UPDATE social_drafts SET ${cols.map(c => `${c} = ?`).join(", ")}, updated_at = ?
+     WHERE preview_id = ? AND channel_key = ?${onlyIf ? " AND status = ?" : ""}`)
+    .bind(...cols.map(c => fields[c]), new Date(Date.now()).toISOString(), previewId, key, ...(onlyIf ? [onlyIf] : [])).run();
+  return !!(r.meta && r.meta.changes === 1);
+};
+// Every Buffer id some row already owns: a search for one preview's lost draft never takes another's.
+async function siteClaimedIds(env) {
+  const { results } = await env.DB.prepare("SELECT remote_id FROM social_drafts WHERE remote_id IS NOT NULL").all();
+  return (results || []).map(r => String(r.remote_id));
+}
+// A hand-off left 'handing' past the stale limit by a request that died: unknown from now on.
+function siteStaleHanding(env, previewId, key) {
+  return env.DB.prepare(
+    "UPDATE social_drafts SET status = 'needs_check', updated_at = ? WHERE preview_id = ? AND channel_key = ? AND status = 'handing' AND updated_at <= ?"
+  ).bind(new Date(Date.now()).toISOString(), previewId, key, new Date(Date.now() - SITE_HANDING_STALE_MS).toISOString()).run();
+}
+
+// Take a draft out of Buffer for a pull. A post Buffer is sending or has sent can't be unposted:
+// it is reported, never deleted (deleting it in Buffer would not take it off Facebook).
+async function siteRemoveDraft(env, buf, previewId, key, remoteId) {
+  const st = await buf.state(remoteId);
+  if (!st.ok) return siteSocialSet(env, previewId, key, { remote_state: "delete_failed" });
+  if (st.gone) return siteSocialSet(env, previewId, key, { remote_state: "gone", removed_at: new Date(Date.now()).toISOString() });
+  if (st.status === "sending" || st.status === "sent") return siteSocialSet(env, previewId, key, { remote_state: "sent" });
+  const d = await buf.remove(remoteId);
+  return siteSocialSet(env, previewId, key, d.ok
+    ? { remote_state: d.gone ? "gone" : "deleted", removed_at: new Date(Date.now()).toISOString() }
+    : { remote_state: "delete_failed" });
+}
+
+// One hand-off, by the request that won the 'handing' row. A lost answer becomes needs_check and is
+// never re-sent by itself; a definite refusal is needs_check + refused, so Send again is offered.
+// A pull that landed while this was in flight: the draft just made is deleted straight away.
+async function siteSendDraft(env, buf, previewId, t) {
+  const r = await buf.create(t);
+  if (r.ok) {
+    await env.DB.prepare(
+      "UPDATE social_drafts SET status = 'drafted', remote_id = ?, remote_state = NULL, last_error = NULL, updated_at = ? WHERE preview_id = ? AND channel_key = ? AND status = 'handing'"
+    ).bind(r.id, new Date(Date.now()).toISOString(), previewId, t.key).run();
+    const still = await env.DB.prepare("SELECT status FROM bin_previews WHERE id = ?").bind(previewId).first();
+    if (!still || still.status !== "approved") await siteRemoveDraft(env, buf, previewId, t.key, r.id);
+    return;
+  }
+  console.log(JSON.stringify({ social_draft: r.definite ? "refused" : "unknown", previewId, channel: t.key, error: String(r.error || "").slice(0, 200) }));
+  await env.DB.prepare(
+    "UPDATE social_drafts SET status = 'needs_check', remote_state = ?, last_error = ?, updated_at = ? WHERE preview_id = ? AND channel_key = ? AND status = 'handing'"
+  ).bind(r.definite ? "refused" : null, r.definite ? String(r.error || "").slice(0, 300) : null, new Date(Date.now()).toISOString(), previewId, t.key).run();
+}
+
+// At most one draft per channel, whatever the retries: the request that inserts the 'handing' row
+// is the only one that calls Buffer (Buffer has no idempotency key). A hand-off left 'handing' for
+// 10 minutes by a request that died becomes needs_check. Neither is ever sent again automatically.
+// Returns the drafts as the review shows them, with any channel skipped this time and why.
+async function queueBinPreviewSocialDrafts(env, preview) {
+  const buf = await siteBuffer(env);
+  if (!buf || !buf.creates) return listSocialDrafts(env, preview.id);
+  const { targets, skipped } = await siteSocialTargets(env, preview, buf.mode);
+  for (const t of targets) {
+    const nowIso = new Date(Date.now()).toISOString();
+    await siteStaleHanding(env, preview.id, t.key);
+    // Inserted only while the preview is still approved, so a pull that lands between two
+    // channels stops the rest.
+    const won = await env.DB.prepare(
+      `INSERT INTO social_drafts (preview_id, channel_key, channel_id, status, payload_hash, attempts, created_at, updated_at)
+       SELECT ?, ?, ?, 'handing', ?, 1, ?, ? WHERE EXISTS (SELECT 1 FROM bin_previews WHERE id = ? AND status = 'approved')
+       ON CONFLICT (preview_id, channel_key) DO NOTHING`
+    ).bind(preview.id, t.key, t.channelId, await sha256Hex(JSON.stringify([t.channelId, t.text, t.assets])), nowIso, nowIso, preview.id).run();
+    if (!won.meta || won.meta.changes !== 1) continue;
+    await siteSendDraft(env, buf, preview.id, t);
+  }
+  const list = await listSocialDrafts(env, preview.id);
+  return [...list, ...skipped.filter(x => !list.some(l => l.channel === x.channel))].sort((a, b) => a.channel.localeCompare(b.channel));
+}
+
+// A pull: every draft of the preview comes out of Buffer. One whose answer was lost is looked for
+// first; one still being made is left to its own request, which deletes it when it sees the pull.
+async function siteSocialPull(env, preview) {
+  const buf = await siteBuffer(env);
+  if (!buf) return listSocialDrafts(env, preview.id);
+  for (const key of SITE_SOCIAL_CHANNELS) await siteStaleHanding(env, preview.id, key);
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM social_drafts WHERE preview_id = ? AND removed_at IS NULL AND remote_state IS NOT 'sent'"
+  ).bind(preview.id).all();
+  for (const sd of results || []) {
+    if (sd.status === "drafted" && sd.remote_id) { await siteRemoveDraft(env, buf, preview.id, sd.channel_key, sd.remote_id); continue; }
+    if (sd.status === "needs_check" && sd.remote_state !== "refused") await siteCheckDraft(env, buf, preview, sd);
   }
   return listSocialDrafts(env, preview.id);
+}
+
+// One unconfirmed draft looked for in Buffer where it was sent: found → drafted (and deleted again if
+// the preview is no longer approved); not there past the stale limit → not_found, so Send again is
+// offered. Every write is guarded on the row still being needs_check. Returns { error } when Buffer
+// can't answer it.
+async function siteCheckDraft(env, buf, preview, sd) {
+  const { targets } = await siteSocialTargets(env, preview, "on");
+  const t0 = targets.find(x => x.key === sd.channel_key) || (await siteSocialTargets(env, preview, "test")).targets.find(x => x.key === sd.channel_key);
+  if (!t0) return {};
+  const f = await buf.find({ ...t0, channelId: sd.channel_id || t0.channelId }, sd.created_at, await siteClaimedIds(env));
+  if (!f.ok) return { error: f.error };
+  if (f.id) {
+    if (await siteSocialSet(env, preview.id, sd.channel_key, { status: "drafted", remote_id: f.id, remote_state: null }, "needs_check")) {
+      const still = await env.DB.prepare("SELECT status FROM bin_previews WHERE id = ?").bind(preview.id).first();
+      if (!still || still.status !== "approved") await siteRemoveDraft(env, buf, preview.id, sd.channel_key, f.id);
+    }
+  } else if (Date.now() - Date.parse(sd.created_at) >= SITE_HANDING_STALE_MS) {
+    await siteSocialSet(env, preview.id, sd.channel_key, { remote_state: "not_found" }, "needs_check");
+  }
+  return {};
 }
 
 // ── Staff actions ────────────────────────────────────────────────────────────
@@ -9781,7 +9983,63 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson) {
       `SELECT * FROM bin_previews WHERE store IN (SELECT value FROM json_each(?)) ${status ? "AND status = ?" : ""}
        ORDER BY sale_date DESC, id DESC LIMIT 200`
     ).bind(...[JSON.stringify(stores), ...(status ? [status] : [])]).all();
-    return send(200, { ok: true, previews: (results || []).map(r => binPreviewView(r, nowIso)) });
+    // Each preview's Buffer drafts, so the review shows them when it is reopened.
+    const ids = (results || []).map(r => r.id);
+    const has095 = await siteHas095(env);
+    const sd = ids.length ? ((await env.DB.prepare(
+      `SELECT preview_id, channel_key, status, remote_id, updated_at${has095 ? ", remote_state, removed_at, channel_id, last_error" : ""}
+         FROM social_drafts WHERE preview_id IN (SELECT value FROM json_each(?)) ORDER BY channel_key`
+    ).bind(JSON.stringify(ids)).all()).results || []) : [];
+    return send(200, { ok: true, previews: (results || []).map(r => ({ ...binPreviewView(r, nowIso),
+      socialDrafts: sd.filter(x => x.preview_id === r.id).map(siteSocialView) })) });
+  }
+
+  // A reviewer's two buttons for one channel's Buffer draft: "Check Buffer" (a lost answer: is it
+  // there?) and "Send again" (only once Buffer refused it, or it is known not to be there).
+  if (action === "bin-preview-social") {
+    if (!reviewer) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+    const bad = siteOnlyKeys(b, ["id", "channel", "op"]); if (bad) return send(400, { error: bad });
+    if (!SITE_SOCIAL_CHANNELS.includes(b.channel)) return send(400, { error: "channel is facebook or google" });
+    if (!["check", "resend"].includes(b.op)) return send(400, { error: "op is check or resend" });
+    const row = await loadPreview(b.id);
+    if (!row) return send(404, { error: "No such preview" });
+    const buf = await siteBuffer(env);
+    if (!buf) return send(409, { error: "Buffer isn't connected here", code: "NO_BUFFER" });
+    if (!(await env.DB.prepare("SELECT 1 FROM social_drafts WHERE preview_id = ? AND channel_key = ?").bind(row.id, b.channel).first())) {
+      return send(404, { error: "No draft for that channel" });
+    }
+    await siteStaleHanding(env, row.id, b.channel);
+    const sd = await env.DB.prepare("SELECT * FROM social_drafts WHERE preview_id = ? AND channel_key = ?").bind(row.id, b.channel).first();
+    if (b.op === "check") {
+      // Approved or pulled alike: a pulled preview's lost draft is found here and deleted.
+      if (sd.status === "needs_check" && sd.remote_state !== "refused") {
+        const c = await siteCheckDraft(env, buf, row, sd);
+        if (c.error) return send(502, { error: c.error });
+      }
+      return respond(row.id, { socialDrafts: await listSocialDrafts(env, row.id) });
+    }
+    // Send again goes where the switch says now (test mode: the test channel), and records it.
+    const { targets } = await siteSocialTargets(env, row, buf.mode);
+    const t = targets.find(x => x.key === b.channel);
+    // resend
+    if (row.status !== "approved") return send(409, { error: `A ${row.status} preview is not on the site`, code: "NOT_APPROVED" });
+    if (!buf.creates) return send(409, { error: "Buffer drafts are switched off", code: "SWITCHED_OFF" });
+    if (!(sd.status === "needs_check" && (sd.remote_state === "refused" || sd.remote_state === "not_found"))) {
+      return send(409, { error: "Check Buffer first: send it again only once it's known not to be there", code: "NOTHING_TO_RESEND" });
+    }
+    if (!t) return send(409, { error: "That channel takes nothing from this preview now", code: "SKIPPED" });
+    // One Send again wins, and is logged with who pressed it, in the same batch.
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE social_drafts SET status = 'handing', remote_state = NULL, last_error = NULL, channel_id = ?, attempts = attempts + 1, created_at = ?, updated_at = ?
+          WHERE preview_id = ? AND channel_key = ? AND status = 'needs_check' AND remote_state IN ('refused', 'not_found')
+            AND EXISTS (SELECT 1 FROM bin_previews WHERE id = ? AND status = 'approved')`
+      ).bind(t.channelId, nowIso, nowIso, row.id, b.channel, row.id),
+      siteAuditStmt(env, "bin_preview", row.id, "social_resend", currentUser, { channel: b.channel }),
+    ]);
+    if (res[0].meta.changes !== 1) return send(409, { error: "Someone else just sent it again", code: "STALE" });
+    await siteSendDraft(env, buf, row.id, t);
+    return respond(row.id, { socialDrafts: await listSocialDrafts(env, row.id) });
   }
 
   if (action === "bin-preview-review") {
@@ -9830,9 +10088,8 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson) {
       return respond(row.id);
     }
 
-    // approve
-    // Retail highlights get no social drafts yet (social is slice 2).
-    const drafts = async (p) => siteKind(p) === "retail" ? [] : queueBinPreviewSocialDrafts(env, p);
+    // approve. Bins and retail alike become Buffer drafts (slice 2).
+    const drafts = async (p) => queueBinPreviewSocialDrafts(env, p);
     if (row.status === "approved") return respond(row.id, { alreadyApproved: true, socialDrafts: await drafts(row) });
     if (row.status !== "submitted") return send(409, { error: `A ${row.status} preview cannot be approved`, code: "NOT_SUBMITTED" });
     const kind = siteKind(row);
@@ -9884,8 +10141,9 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson) {
     ]);
     const fresh = await loadPreview(row.id);
     if (res[0].meta.changes !== 1 && fresh?.status !== "pulled") return send(409, { error: "This preview changed first. Reload and try again.", code: "STALE" });
-    // Social drafts already made stay in Buffer: listed so the reviewer can delete them there.
-    return respond(row.id, { ...(res[0].meta.changes !== 1 && { alreadyPulled: true }), socialDrafts: await listSocialDrafts(env, row.id) });
+    // Its Buffer drafts come out of Buffer too (slice 2); one Buffer already posted is reported.
+    if (res[0].meta.changes !== 1) return respond(row.id, { alreadyPulled: true, socialDrafts: await listSocialDrafts(env, row.id) });
+    return respond(row.id, { socialDrafts: await siteSocialPull(env, fresh) });
   }
 
   if (action === "store-settings") {
@@ -21429,7 +21687,7 @@ export default {
       || url.searchParams.get("action") === "bin-previews" || url.searchParams.get("action") === "bin-preview-review"
       || url.searchParams.get("action") === "bin-preview-pull" || url.searchParams.get("action") === "store-settings"
       || url.searchParams.get("action") === "store-settings-save" || url.searchParams.get("action") === "store-override-save"
-      || url.searchParams.get("action") === "bin-preview-photos") {
+      || url.searchParams.get("action") === "bin-preview-photos" || url.searchParams.get("action") === "bin-preview-social") {
       return handleSitePilotAction(request, env, url, currentUser, corsJson);
     }
 
@@ -22648,9 +22906,26 @@ export default {
       if (status && status !== "all") { q += " AND d.status = ?"; binds.push(status); }
       q += " ORDER BY COALESCE(d.updated_at, d.created_at) DESC LIMIT 300";
       const { results } = await env.DB.prepare(q).bind(...binds).all();
+      // Slice 2: a weekly bins / new-arrivals draft whose week also has a Bin Preview that is a live
+      // Buffer draft says so on its card, so marketing posts one of them, not both.
+      const weekly = (results || []).filter(d => (d.origin === "photos" || d.origin === "retail") && d.auto_week && d.status === "draft");
+      let inBuffer = [];
+      if (weekly.length && await siteHas095(env)) {
+        const since = weekly.map(d => d.auto_week).sort()[0];
+        inBuffer = ((await env.DB.prepare(
+          `SELECT bp.id, bp.store, bp.kind, bp.sale_date FROM bin_previews bp
+            WHERE bp.status = 'approved' AND bp.sale_date >= ?
+              AND EXISTS (SELECT 1 FROM social_drafts sd WHERE sd.preview_id = bp.id AND sd.status = 'drafted' AND sd.removed_at IS NULL)
+            ORDER BY bp.sale_date DESC, bp.id DESC`
+        ).bind(since).all()).results || []);
+      }
       const drafts = (results || []).map(d => {
         let pids = []; try { pids = JSON.parse(d.photo_ids || "[]"); } catch (_) {}
-        return { ...d, photo_ids: pids };
+        const kind = d.origin === "photos" ? "bins" : d.origin === "retail" ? "retail" : null;
+        const weekEnd = d.auto_week ? siteAddDays(d.auto_week, 7) : null;
+        const bp = kind && weekly.includes(d)
+          ? inBuffer.find(x => x.store === d.store && (x.kind || "bins") === kind && x.sale_date >= d.auto_week && x.sale_date < weekEnd) : null;
+        return { ...d, photo_ids: pids, ...(bp ? { buffer_preview: { id: bp.id, saleDate: bp.sale_date } } : {}) };
       });
       return new Response(JSON.stringify({ ok: true, drafts }), { headers: corsJson });
     }

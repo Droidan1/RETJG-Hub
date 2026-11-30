@@ -1,13 +1,27 @@
-# Slice 2: an approved preview becomes Buffer drafts (2026-11-30) — plan, docs/plans/bargainlane-website.md §7
+# Slice 2: an approved preview becomes Buffer drafts (2026-11-30) — docs/plans/bargainlane-website.md §7
 
-**Ask:** Brian: "plan slice 2" → decisions: Buffer drafts; bins and retail; remove the mock-only path.
+**Ask:** Brian: "plan slice 2" → Buffer drafts; bins and retail; A yes, B yes, C test on Battle Creek (South Bend closing).
 
-- [ ] Brian: confirm A (keep the guarded path, real Buffer adapter), B (Content Studio note), C (test channel = South
-      Bend Facebook)
-- [ ] migration-095 (`social_drafts.removed_at`, `remote_state`), worker (approve, needs_check lookup, pull delete,
-      switch off/test/on), tests first with a fake Buffer
-- [ ] Hub page: per-channel review lines + Content Studio note; browser checks both themes; cache bump
-- [ ] fresh-eyes review; deploy migration → worker (off) → page; Brian's OK → `test` draft checked + deleted → `on`
+- [x] worker: approve (bins + retail) → one Buffer draft per channel (`createPost` + `saveToDraft`, never shareNow);
+      guarded by the `social_drafts` handing row; Google rules (no hashtags, no phone, JPEG/PNG, first photo); pull →
+      `deletePost` (a post Buffer already sent is reported, never deleted); `bin-preview-social` Check Buffer / Send again
+      (reviewer only, logged); switch `SITE_BUFFER_DRAFTS` off/test/on, test = Battle Creek's Page, Facebook only;
+      bin-previews carries each preview's drafts; Content Studio drafts carry `buffer_preview` for the note (B)
+- [x] migration-095: `social_drafts.channel_id`, `remote_state`, `removed_at`, `last_error` (additive, NOT re-runnable;
+      the worker needs all four, else makes no drafts)
+- [x] Hub page: per-channel Buffer drafts list with Check Buffer / Send again (reviewers, approved only); pulled previews
+      show what was deleted or already posted; Content Studio card note; cache v330
+- [x] tests: test-bin-preview.mjs now drives a fake Buffer at the network level (299/0, each new check fails on the old
+      worker); npm test 13,459 / 149 suites; browser-bin-preview 220/0 (Buffer list in both themes, desktop + 390 px,
+      worst contrast 5.21:1 dark, 5.62:1 light); browser-content-buffer-cap 60/0 (note ≥ 4.5:1, fails without the change)
+- [x] fresh-eyes review: 5 found, all fixed, each with a test that fails without its fix (F1–F5): a pull could
+      delete another preview's same-caption Google draft (now: never a claimed id, time-boxed to the hand-off, never a
+      guess between two); "not found" on a busy channel (now: sorted, paged, "check by hand" when it can't rule it out;
+      no status filter, the proven query shape); a stuck hand-off at pull left a draft in Buffer (now promoted and looked
+      for; Check Buffer on pulled previews too); Check overwriting a Send again (guarded writes); Send again ignoring
+      test mode (now follows the switch and records the channel). 314/0; browser 221/0 + 60/0; npm test all passed
+- [ ] deploy: migration-095 (staging, prod) → worker (switch off) → merge page → Brian's OK → `SITE_BUFFER_DRAFTS=test`,
+      one approval → one draft on Battle Creek's Page, checked in Buffer, deleted → `on`
 
 # Stores page + "Change" link on the preview site (2026-11-30) — site branch `stores-page`
 

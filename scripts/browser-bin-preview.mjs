@@ -51,10 +51,15 @@ const P = (id, saleDate, status, phase, extra = {}) => ({
 const PREVIEWS = [
   P(41, '2026-12-04', 'submitted', 'submitted', { photoIds: [501, 502, 503], caption: 'Fresh bins Friday', submittedBy: 'dupont@bargainlane.com', submittedAt: '2026-11-24T14:00:00.000Z' }),
   // Sale Fri Nov 27. 17:00Z = 12:00 PM Eastern (EST, UTC-5) on Thu Nov 26; 02:00Z on the 28th = 9:00 PM on the 27th.
-  P(40, '2026-11-27', 'approved', 'live', { revision: 4, startsAt: '2026-11-26T17:00:00.000Z', endsAt: '2026-11-28T02:00:00.000Z', reviewedBy: 'brian@bargainlane.com' }),
-  P(39, '2026-12-11', 'approved', 'scheduled', { revision: 3, startsAt: '2026-12-10T17:00:00.000Z', endsAt: '2026-12-12T02:00:00.000Z' }),
+  // Slice 2: each approved or pulled preview carries its Buffer drafts, as bin-previews sends them.
+  P(40, '2026-11-27', 'approved', 'live', { revision: 4, startsAt: '2026-11-26T17:00:00.000Z', endsAt: '2026-11-28T02:00:00.000Z', reviewedBy: 'brian@bargainlane.com',
+    socialDrafts: [{ channel: 'facebook', status: 'drafted', remoteState: null, canResend: false }, { channel: 'google', status: 'needs_check', remoteState: null, canResend: false }] }),
+  P(39, '2026-12-11', 'approved', 'scheduled', { revision: 3, startsAt: '2026-12-10T17:00:00.000Z', endsAt: '2026-12-12T02:00:00.000Z',
+    socialDrafts: [{ channel: 'facebook', status: 'needs_check', remoteState: 'refused', canResend: true, reason: 'Buffer refused it: Text is too long for this channel' },
+                   { channel: 'google', status: 'drafted', remoteState: null, canResend: false, testChannel: false }] }),
   P(38, '2026-12-18', 'rejected', 'rejected', { reviewNote: 'Too dark, retake the left bin', reviewedBy: 'brian@bargainlane.com' }),
-  P(37, '2026-11-20', 'pulled', 'pulled', { pullReason: 'Wrong store photos', pulledBy: 'brian@bargainlane.com' }),
+  P(37, '2026-11-20', 'pulled', 'pulled', { pullReason: 'Wrong store photos', pulledBy: 'brian@bargainlane.com',
+    socialDrafts: [{ channel: 'facebook', status: 'drafted', remoteState: 'sent', canResend: false }, { channel: 'google', status: 'needs_check', remoteState: null, canResend: false }] }),
   P(36, '2026-12-25', 'draft', 'draft', { revision: 1 }),
 ];
 const SETTINGS = {
@@ -116,6 +121,13 @@ function mocks({ who, dark, PREVIEWS, SETTINGS, OVERRIDES, PHOTOS }) {
         return J({ ok: true, preview: p, ...(body.decision === 'approve' && { socialDrafts: [] }) });
       }
       case 'bin-preview-pull': { const p = find(body.id); Object.assign(p, { status: 'pulled', phase: 'pulled', pullReason: body.reason, pulledBy: who.email }); p.revision++; return J({ ok: true, preview: p, socialDrafts: [] }); }
+      // Slice 2: Check Buffer finds a lost draft; Send again drafts a refused one.
+      case 'bin-preview-social': {
+        const p = find(body.id);
+        p.socialDrafts = (p.socialDrafts || []).map(d => d.channel !== body.channel ? d : { channel: d.channel, status: 'drafted', remoteState: null, canResend: false });
+        const { socialDrafts, ...rest } = p;
+        return J({ ok: true, preview: rest, socialDrafts });
+      }
       case 'store-settings-save': {
         const s = st.settings; for (const k of ['tz', 'profile', 'hours', 'binPrices', 'previewDefaults', 'public']) if (k in body) s[k] = body[k];
         s.revision++; return J({ ok: true, settings: s });
@@ -313,7 +325,7 @@ await section('3b approve', async () => {
   check(ap && ap.id === 41 && ap.decision === 'approve' && ap.expectedRevision === 2 && !('startsAt' in ap) && !('endsAt' in ap),
     `🛑 approve sends exactly the revision reviewed, and no times so the server applies the default (${JSON.stringify(ap)})`);
   check(/On the site/.test(await row(page, 41)), 'the list shows it on the site');
-  check(/Social posts/.test(await text(page, '#bp-detail')), 'the detail says what happened to social posts');
+  check(/Buffer drafts/.test(await text(page, '#bp-detail')), 'the detail says what happened to Buffer drafts');
 });
 await section('3c approve with chosen times', async () => {
   const { page } = await open(ADMIN, { dark: false });
@@ -593,7 +605,7 @@ await section('9 retail, admin review + retail line', async () => {
   await page.click('#bp-detail [data-act="approve"]'); await settle(page); await settle(page);
   const ap = (await posts(page, 'bin-preview-review'))[0];
   check(ap && ap.id === 77 && ap.decision === 'approve' && ap.expectedRevision === 5, `approve sends the revision shown (${JSON.stringify(ap)})`);
-  check(/only go on the store page/.test(await text(page, '#bp-detail')), 'and says retail posts nothing to social');
+  check(/Buffer drafts: none for this preview/.test(await text(page, '#bp-detail')), 'and says when it made no Buffer drafts');
   // The standing line, in Store page settings.
   const line = 'Name-brand home goods and more, new every week';
   await page.fill('#bp-settings [data-path="profile.retailLine"]', line);
@@ -603,6 +615,78 @@ await section('9 retail, admin review + retail line', async () => {
     `the retail line saves with the profile, nothing else (${JSON.stringify(ss && ss.profile)})`);
   await readable(page, '#bp-settings', 'retail line');
   check(errs.length === 0, `admin retail: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+});
+
+// ── 10. Buffer drafts (slice 2, 2026-11-30): each channel's state, and the one button it may need ──
+for (const dark of [true, false]) {
+  const t = dark ? 'dark' : 'light';
+  for (const [w, h, mobile, label] of [[1440, 900, false, 'desktop'], [390, 844, true, 'phone']]) {
+    await section(`10 Buffer drafts, ${label} ${t}`, async () => {
+      const { page, errs } = await open(SUPER, { dark, width: w, height: h, mobile });
+      await openBP(page);
+      await page.click('#bp-list tr[data-id="40"] .bp-open'); await settle(page);
+      const d40 = await text(page, '#bp-detail .bp-socs');
+      check(/Facebook\s*Draft in Buffer\s*Marketing reviews and schedules it in Buffer/.test(d40), `[${label} ${t}] a drafted channel says it is a draft in Buffer (${d40.slice(0, 120)})`);
+      check(/Google\s*Not confirmed\s*Buffer's answer was lost.*Check Buffer/.test(d40), `[${label} ${t}] a lost answer says so, with Check Buffer`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${label} ${t}] no sideways scroll`);
+      await readable(page, '#bp-detail .bp-socs', `${label} ${t} buffer drafts`);
+      if (label === 'desktop' && t === 'dark') {
+        await page.click('#bp-detail [data-act="soc-check"][data-ch="google"]'); await settle(page);
+        const ck = (await posts(page, 'bin-preview-social'))[0];
+        check(ck && ck.id === 40 && ck.channel === 'google' && ck.op === 'check', `Check Buffer sends that channel and op (${JSON.stringify(ck)})`);
+        check(/Google\s*Draft in Buffer/.test(await text(page, '#bp-detail .bp-socs')), 'and the row updates to drafted');
+        await page.click('#bp-list tr[data-id="39"] .bp-open'); await settle(page);
+        const d39 = await text(page, '#bp-detail .bp-socs');
+        check(/Facebook\s*Refused\s*Buffer refused it: Text is too long/.test(d39), `a refused draft shows Buffer's words (${d39.slice(0, 100)})`);
+        check(!(await page.$('#bp-detail [data-act="soc-check"]')), 'a refused draft offers no Check Buffer');
+        await page.click('#bp-detail [data-act="soc-resend"][data-ch="facebook"]'); await settle(page);
+        const rs = (await posts(page, 'bin-preview-social')).pop();
+        check(rs && rs.id === 39 && rs.channel === 'facebook' && rs.op === 'resend', `Send again sends that channel and op (${JSON.stringify(rs)})`);
+        check(/Facebook\s*Draft in Buffer/.test(await text(page, '#bp-detail .bp-socs')), 'and the row updates to drafted');
+        await page.click('#bp-list [data-filter="all"]'); await settle(page);   // the list hides pulled previews until "All"
+        await page.click('#bp-list tr[data-id="37"] .bp-open'); await settle(page);
+        const d37 = await text(page, '#bp-detail .bp-socs');
+        check(/Facebook\s*Already posted\s*Buffer had already posted it, so it is still on Facebook\. Remove it there\./.test(d37), `a pulled preview says which post it could not take back (${d37.slice(0, 110)})`);
+        check(/Google\s*Not confirmed.*Check Buffer/.test(d37), 'a pulled preview still offers Check Buffer for a lost draft (it is deleted if found)');
+        check(!(await page.$('#bp-detail [data-act="soc-resend"]')), '🛑 but never Send again');
+        await page.click('#bp-detail [data-act="soc-check"][data-ch="google"]'); await settle(page);
+        const ck37 = (await posts(page, 'bin-preview-social')).pop();
+        check(ck37 && ck37.id === 37 && ck37.op === 'check', `Check Buffer on a pulled preview sends a check (${JSON.stringify(ck37)})`);
+        await readable(page, '#bp-detail', 'pulled buffer drafts');
+      }
+      check(errs.length === 0, `[${label} ${t}] no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+      if (process.env.SHOTS) await page.locator('#bp-detail .bp-socs').screenshot({ path: path.join(process.env.SHOTS, `10-socs-${label}-${t}.png`) });
+    });
+  }
+}
+await section('10 Buffer drafts, manager', async () => {
+  const { page } = await open(MANAGER, { dark: false });
+  await openBP(page);
+  await page.click('#bp-list tr[data-id="40"] .bp-open'); await settle(page);
+  check(/Draft in Buffer/.test(await text(page, '#bp-detail')), 'a Dupont manager sees the drafts');
+  check(!(await page.$('#bp-detail [data-act^="soc-"]')), '🛑 but gets no Check Buffer or Send again');
+});
+await section('10 approve shows a skipped channel', async () => {
+  const { page } = await open(SUPER, { dark: true });
+  await page.addInitScript(() => {});
+  await openBP(page);
+  await page.evaluate(() => { window.__skipNext = true; });
+  await page.click('#bp-list tr[data-id="41"] .bp-open'); await settle(page);
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = async (u, o) => {
+      const r = await real(u, o);
+      if (!/action=bin-preview-review/.test(String(u))) return r;
+      const j = await r.json();
+      j.socialDrafts = [{ channel: 'facebook', status: 'drafted', remoteState: null, canResend: false },
+                        { channel: 'google', status: 'skipped', reason: "Google posts can't contain a phone number" }];
+      return new Response(JSON.stringify(j), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+  });
+  await page.click('#bp-detail [data-act="approve"]'); await settle(page); await settle(page);
+  const d = await text(page, '#bp-detail .bp-socs');
+  check(/Google\s*Not sent\s*Google posts can't contain a phone number/.test(d), `an approval that skipped Google says why (${d.slice(0, 120)})`);
+  await readable(page, '#bp-detail .bp-socs', 'skipped');
 });
 
 await b.close(); srv.close();

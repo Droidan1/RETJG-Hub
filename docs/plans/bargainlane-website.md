@@ -323,8 +323,9 @@ worker deploy. With it, every store on the site has a page.
 - **Not in this slice:** BL14's two managers on Bin Preview: after Dupont's first cycle, as for BL1 and BL16.
 - **Rollback:** BL14's Public off in the Hub.
 
-**Phase 2, slice 2 (planned 2026-11-30): an approved preview becomes Buffer drafts.** Brian's decisions
-(2026-11-30): **Buffer drafts** (not the Hub's Content Studio), **bins and retail**, and remove the mock-only path (see A).
+**Phase 2, slice 2 (built 2026-11-30, not deployed): an approved preview becomes Buffer drafts.** Brian's decisions
+(2026-11-30): **Buffer drafts** (not the Hub's Content Studio), **bins and retail**, A yes, B yes, **C: test on Battle
+Creek** (South Bend is closing).
 
 - **What is there today (read-only, 2026-11-30):** the Hub posts through Buffer already (Content Studio → Facebook and,
   for Coliseum and Dupont, Google), with guards against double posts; Buffer channels: Facebook for BL1/BL4 (one shared
@@ -344,15 +345,18 @@ worker deploy. With it, every store on the site has a page.
     photo links): found → `drafted`; not found after 10 minutes → an admin's "Send again" button (logged).
   - **Pull** deletes the preview's drafts in Buffer (`deletePost`) while they are still drafts or scheduled there. One
     Buffer has already sent can't be unposted: the review says "Already posted on Facebook: remove it there". The pull
-    is logged with who pulled, as today. Approving the same preview again after a pull makes new drafts.
+    is logged with who pulled, as today. A pulled preview can't be edited or approved again (a new preview makes new
+    drafts), so the drafts of one preview are made once.
   - **Switch, and the separate OK for the first real draft:** a worker setting `SITE_BUFFER_DRAFTS` = `off` (default)
-    / `test` / `on`. `test` sends every draft to one test channel; `on` to the stores' channels. It ships `off`.
+    / `test` / `on`. `test` sends a Facebook draft only, always to **Battle Creek's Page**, whatever the store; `on` to
+    the stores' channels. It ships `off`. With it off nothing is ever sent, but a pull still deletes drafts that exist.
     With your OK it goes to `test`, one real approval makes one test draft, we check it in Buffer and delete it, and
     only then `on`.
 - **Screens:** the Bin Preview review lists each channel's state ("Facebook, Fort Wayne: draft in Buffer", "Google:
   skipped, phone number in the caption", "check Buffer", "deleted in Buffer"), in place of today's "Social drafts" line.
-- **Data, `migration-095.sql`** (Brian runs it; staging, then prod): `social_drafts.removed_at TEXT` and
-  `social_drafts.remote_state TEXT` (additive; no table rebuild). Without them the worker creates no drafts.
+- **Data, `migration-095.sql`** (Brian runs it; staging, then prod): `social_drafts.channel_id`, `remote_state`,
+  `removed_at`, `last_error` (all TEXT, additive, no table rebuild, NOT re-runnable). Without all four the worker creates
+  no drafts and calls Buffer for nothing.
 - **Measured by** (each fails on main; tests drive `worker.fetch` with a fake Buffer): one approval makes exactly one
   draft per channel with the right channel, text, photos and `saveToDraft`, and never `shareNow`; two approvals at
   once, and a retry, still make one; a lost answer becomes `needs_check` and is not re-sent; a found draft resolves it;
@@ -369,7 +373,7 @@ worker deploy. With it, every store on the site has a page.
     bins or new-arrivals draft and the Buffer draft. The Content Studio card shows "Also in Buffer as a draft from Bin
     Preview" so only one goes out. Alternative: stop making the weekly Hub draft for a store-week that has an approved
     preview.
-  - **C. The test channel is South Bend's Facebook:** a draft never posts, and South Bend is not on the site.
+  - **C. The test channel is Battle Creek's Facebook** (Brian; South Bend is closing). A draft never posts.
 - **Not in this slice:** Instagram; Google for Battle Creek / Indy East (no Buffer channel, all 8 used); scheduling.
 
 **Phase 3**

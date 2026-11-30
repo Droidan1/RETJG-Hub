@@ -4,8 +4,8 @@
 //
 // 🛑 /public/v1/* sits ABOVE every auth gate, so most of what this suite asserts is what
 // the public side must NOT show. Drives the real worker.fetch with a pinned clock; the only
-// fakes are the platform (sqlite D1, in-memory R2) and the social-draft adapter, which is a
-// mock on purpose: this pass makes no Buffer calls of any kind.
+// fakes are the platform (sqlite D1, in-memory R2) and Buffer (slice 2, 2026-11-30): a fake
+// Buffer at the network level, so the worker's real Buffer calls are what get checked.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,8 @@ const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} (got $
 blockNetwork();
 const worker = await loadWorker(repo);
 const { db, env } = makeEnv(repo);
-for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-093.sql']) {
+// migration-080: marketing_videos, which Content Studio's drafts list joins (slice 2's note, S11).
+for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql']) {
   db.exec(fs.readFileSync(path.join(repo, f), 'utf8'));
 }
 // 🔑 migration-093 must be safe to run twice (it is applied by hand).
@@ -44,19 +45,64 @@ const realNow = Date.now;
 Date.now = () => NOW;
 const at = (iso) => { NOW = Date.parse(iso); };
 
-// ── The mock social-draft adapter. Records every call; can "lose" its response. ─
-const calls = [];
-let adapterMode = 'ok';
-const mockAdapter = {
-  async createDraft(p) {
-    await new Promise(r => setTimeout(r, 3)); // a real await, so concurrent requests interleave
-    calls.push(p);
-    if (adapterMode === 'lose') throw new Error('socket hang up (the draft may exist)');
-    return { remoteId: `mock-${calls.length}` };
-  },
+// ── A fake Buffer (slice 2). Only api.buffer.com answers; any other outbound call fails the
+// suite. createPost stores the post; posts() lists; post() reads one; deletePost removes one.
+// bufferMode: 'ok' | 'lose' (Buffer made it, the answer was lost) | 'drop' (never reached
+// Buffer) | 'refuse' (Buffer said no). onCreate runs once, inside the next createPost.
+const BUF = { posts: new Map(), seq: 0 };
+const bufCalls = [];
+let bufferMode = 'ok', onCreate = null, strayFetch = 0;
+const bufErr = (code, message) => new Response(JSON.stringify({ errors: [{ message, extensions: { code } }] }), { status: 200 });
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  if (!u.startsWith('https://api.buffer.com')) { strayFetch++; throw new Error('outbound fetch blocked in test: ' + u.slice(0, 80)); }
+  const { query: q, variables: v = {} } = JSON.parse(init.body);
+  await new Promise(r => setTimeout(r, 3)); // a real await, so concurrent requests interleave
+  const J = (data) => new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
+  if (/createPost/.test(q)) {
+    bufCalls.push({ op: 'create', input: v.input, key: (init.headers || {}).Authorization });
+    if (onCreate) { const h = onCreate; onCreate = null; await h(v.input); }
+    if (bufferMode === 'refuse') return J({ createPost: { __typename: 'InvalidInputError', message: 'Text is too long for this channel' } });
+    if (bufferMode === 'drop') throw new TypeError('fetch failed');
+    const id = `buf-${++BUF.seq}`;
+    BUF.posts.set(id, { id, status: v.input.saveToDraft ? 'draft' : 'scheduled', text: v.input.text, channelId: v.input.channelId,
+      assets: (v.input.assets || []).map(a => ({ type: 'image', source: a.image && a.image.url })), createdAt: new Date(Date.now()).toISOString() });
+    if (bufferMode === 'lose') throw new TypeError('socket hang up');
+    return J({ createPost: { __typename: 'PostActionSuccess', post: { id, status: BUF.posts.get(id).status } } });
+  }
+  if (/deletePost/.test(q)) {
+    bufCalls.push({ op: 'delete', id: v.id });
+    return BUF.posts.delete(v.id) ? J({ deletePost: { __typename: 'DeletePostSuccess', id: v.id } }) : bufErr('NOT_FOUND', 'Post not found');
+  }
+  if (/posts\(/.test(q)) {
+    // Like Buffer: channel, createdAt from `since`, an optional status list, oldest first if asked, `first` per page.
+    bufCalls.push({ op: 'list', vars: v, query: q });
+    const st = (/status:\s*\[([a-z_, ]+)\]/.exec(q) || [])[1];
+    const want = st ? st.split(',').map(x => x.trim()) : null;
+    let rows = [...BUF.posts.values()].filter(p => (v.ch || []).includes(p.channelId) && (!want || want.includes(p.status))
+      && (!v.since || p.createdAt >= v.since));
+    if (/direction:\s*asc/.test(q)) rows = rows.slice().sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
+    const first = Number((/first:\s*(\d+)/.exec(q) || [])[1]) || rows.length;
+    return J({ posts: { pageInfo: { hasNextPage: rows.length > first }, edges: rows.slice(0, first).map(node => ({ node })) } });
+  }
+  if (/post\(input/.test(q)) {
+    bufCalls.push({ op: 'get', id: v.id });
+    const p = BUF.posts.get(v.id);
+    return p ? J({ post: { id: p.id, status: p.status } }) : bufErr('NOT_FOUND', 'Post not found');
+  }
+  throw new Error('fake Buffer: unknown query ' + q.slice(0, 60));
 };
-env.SOCIAL_DRAFT_ADAPTER = mockAdapter;
-const callsFor = (previewId) => calls.filter(c => c.previewId === previewId);
+env.BUFFER_API_KEY = 'test-buffer-key';
+env.SITE_BUFFER_DRAFTS = 'on';
+const FB_FW = '6ac7dd7f6a5c39ccb654853c', G_DUPONT = '6ac7ddf26a5c39ccb6548d8b', FB_BC = '6ac7dd7f6a5c39ccb654853a', FB_INDY = '6ac7dd7f6a5c39ccb6548536';
+const photoOf = (u) => Number((/\/p\/(\d+)-/.exec(u || '') || [])[1]);
+const creates = () => bufCalls.filter(c => c.op === 'create');
+// The drafts made for one preview: the creates whose photos are all that preview's.
+const callsFor = (previewId) => {
+  const ids = new Set(JSON.parse(db.prepare('SELECT photo_ids FROM bin_previews WHERE id = ?').get(previewId)?.photo_ids || '[]'));
+  return creates().filter(c => (c.input.assets || []).length && c.input.assets.every(a => ids.has(photoOf(a.image && a.image.url))));
+};
+const byChannel = (list) => Object.fromEntries((list || []).map(d => [d.channel, d.status]));
 
 // ── Request helpers ─────────────────────────────────────────────────────────
 async function call(action, { user, method, body, secret, qs = '' } = {}) {
@@ -269,9 +315,15 @@ let main;
 // ── E6: no duplicate social draft (before E4 pulls the main preview) ─────────
 {
   eq(callsFor(main.id).length, 2, 'E6 approval made one draft per Dupont channel');
-  eq(callsFor(main.id).map(c => c.channel).sort(), ['facebook:fortwayne', 'google:dupont'], 'E6   Fort Wayne Facebook + Google Dupont');
-  ok(callsFor(main.id).every(c => c.text.includes('Friday bins: fresh truck!') && c.photoIds.length === 2), 'E6   with the caption and both photos');
-  eq(new Set(callsFor(main.id).map(c => c.idempotencyKey)).size, 2, 'E6   each with its own idempotency key');
+  eq(callsFor(main.id).map(c => c.input.channelId).sort(), [FB_FW, G_DUPONT].sort(), 'E6   Fort Wayne Facebook + Google Dupont');
+  const fb = callsFor(main.id).find(c => c.input.channelId === FB_FW)?.input || { assets: [] }, g = callsFor(main.id).find(c => c.input.channelId === G_DUPONT)?.input || { assets: [] };
+  eq([fb.text, (fb.assets || []).map(a => photoOf(a.image?.url))], ['Friday bins: fresh truck!', [P.a, P.b]], 'E6   Facebook: the caption and both photos, in order');
+  eq([g.text, (g.assets || []).map(a => photoOf(a.image?.url))], ['Friday bins: fresh truck!', [P.a]], 'E6   Google: the caption and the first photo only');
+  ok(callsFor(main.id).every(c => c.input.saveToDraft === true && c.input.mode === 'addToQueue'), 'E6 🛑 every one is a Buffer DRAFT (saveToDraft), never shareNow');
+  ok(creates().every(c => c.input.mode !== 'shareNow' && !('dueAt' in c.input)), 'E6 🛑   and nothing is ever scheduled or sent');
+  eq([fb.metadata, g.metadata], [{ facebook: { type: 'post' } }, { google: { type: 'whats_new' } }], "E6   each with its network's post type");
+  ok(fb.assets.length > 0 && fb.assets.every(a => a.image?.url?.startsWith('https://api.retjghub.com/p/')), 'E6   photos by their public /p/ links (Buffer has no upload)');
+  ok(bufCalls.every(c => c.op !== 'create' || c.key === 'Bearer test-buffer-key'), 'E6   with the Buffer key');
   const again = await call('bin-preview-review', { user: 'u-admin', body: { id: main.id, decision: 'approve' } });
   eq(again.status, 200, 'E6 approving again answers');
   eq(again.body?.alreadyApproved, true, 'E6   as already approved');
@@ -291,13 +343,13 @@ let main;
   eq(db.prepare("SELECT COUNT(*) n FROM content_audit WHERE entity='bin_preview' AND entity_id=? AND action='approve'").get(String(p2.id)).n, 1,
      'E6   and one approval is audited');
 
-  // A lost response: the adapter made the draft but the answer never came back.
+  // A lost response: Buffer made the draft but the answer never came back.
   const p3photo = await photo(11);
   const p3 = (await call('bin-preview-save', { user: 'u-mgr2', body: { store: 'BL4', saleDate: '2026-12-06', photoIds: [p3photo] } })).body.preview;
   await call('bin-preview-submit', { user: 'u-mgr2', body: { id: p3.id, expectedRevision: p3.revision } });
-  adapterMode = 'lose';
+  bufferMode = 'lose';
   const lost = await call('bin-preview-review', { user: 'u-admin', body: { id: p3.id, decision: 'approve', expectedRevision: rev(p3.id) } });
-  adapterMode = 'ok';
+  bufferMode = 'ok';
   eq(lost.status, 200, 'E6 an approval whose draft response is lost still approves');
   eq(lost.body?.socialDrafts?.map(d => d.status), ['needs_check', 'needs_check'], 'E6   and marks both channels needs_check');
   eq(callsFor(p3.id).length, 2, 'E6   after one call each');
@@ -312,32 +364,33 @@ let main;
   const p4 = (await call('bin-preview-save', { user: 'u-mgr2', body: { store: 'BL4', saleDate: '2026-12-07', photoIds: [p4photo] } })).body.preview;
   await call('bin-preview-submit', { user: 'u-mgr2', body: { id: p4.id, expectedRevision: p4.revision } });
   db.prepare(`INSERT INTO social_drafts (preview_id, channel_key, status, attempts, created_at, updated_at)
-    VALUES (?, 'facebook:fortwayne', 'handing', 1, '2026-12-03T14:49:00.000Z', '2026-12-03T14:49:00.000Z')`).run(p4.id);
+    VALUES (?, 'facebook', 'handing', 1, '2026-12-03T14:49:00.000Z', '2026-12-03T14:49:00.000Z')`).run(p4.id);
   const st = await call('bin-preview-review', { user: 'u-admin', body: { id: p4.id, decision: 'approve', expectedRevision: rev(p4.id) } });
-  const byCh = Object.fromEntries((st.body?.socialDrafts || []).map(d => [d.channel, d.status]));
-  eq(byCh, { 'facebook:fortwayne': 'needs_check', 'google:dupont': 'drafted' }, 'E6 a hand-off stuck over 10 minutes becomes needs_check; the other channel drafts');
-  eq(callsFor(p4.id).map(c => c.channel), ['google:dupont'], 'E6 🛑 and the stuck channel is never re-sent');
+  eq(byChannel(st.body?.socialDrafts), { facebook: 'needs_check', google: 'drafted' }, 'E6 a hand-off stuck over 10 minutes becomes needs_check; the other channel drafts');
+  eq(callsFor(p4.id).map(c => c.input.channelId), [G_DUPONT], 'E6 🛑 and the stuck channel is never re-sent');
 
   // A hand-off still in flight (under 10 minutes) is left alone.
   const p5photo = await photo(13);
   const p5 = (await call('bin-preview-save', { user: 'u-mgr2', body: { store: 'BL4', saleDate: '2026-12-12', photoIds: [p5photo] } })).body.preview;
   await call('bin-preview-submit', { user: 'u-mgr2', body: { id: p5.id, expectedRevision: p5.revision } });
   db.prepare(`INSERT INTO social_drafts (preview_id, channel_key, status, attempts, created_at, updated_at)
-    VALUES (?, 'google:dupont', 'handing', 1, '2026-12-03T14:55:00.000Z', '2026-12-03T14:55:00.000Z')`).run(p5.id);
+    VALUES (?, 'google', 'handing', 1, '2026-12-03T14:55:00.000Z', '2026-12-03T14:55:00.000Z')`).run(p5.id);
   const fl = await call('bin-preview-review', { user: 'u-admin', body: { id: p5.id, decision: 'approve', expectedRevision: rev(p5.id) } });
-  eq(Object.fromEntries((fl.body?.socialDrafts || []).map(d => [d.channel, d.status]))['google:dupont'], 'handing', 'E6 a hand-off under 10 minutes old stays handing');
-  eq(callsFor(p5.id).map(c => c.channel), ['facebook:fortwayne'], 'E6   and is not sent a second time');
+  eq(byChannel(fl.body?.socialDrafts).google, 'handing', 'E6 a hand-off under 10 minutes old stays handing');
+  eq(callsFor(p5.id).map(c => c.input.channelId), [FB_FW], 'E6   and is not sent a second time');
 
-  // No adapter configured (production in this pass): approval works, nothing is queued.
-  delete env.SOCIAL_DRAFT_ADAPTER;
+  // The switch off (how it ships): approval works, nothing is queued, Buffer is never called.
+  delete env.SITE_BUFFER_DRAFTS;
+  const bufBefore = bufCalls.length;
   const p6photo = await photo(14);
   const p6 = (await call('bin-preview-save', { user: 'u-mgr2', body: { store: 'BL4', saleDate: '2026-12-13', photoIds: [p6photo] } })).body.preview;
   await call('bin-preview-submit', { user: 'u-mgr2', body: { id: p6.id, expectedRevision: p6.revision } });
   const na = await call('bin-preview-review', { user: 'u-admin', body: { id: p6.id, decision: 'approve', expectedRevision: rev(p6.id) } });
-  eq(na.status, 200, 'E6 with no adapter configured, approval still works');
+  eq(na.status, 200, 'E6 with the switch off, approval still works');
   eq(na.body?.socialDrafts, [], 'E6   and queues nothing');
   eq(db.prepare('SELECT COUNT(*) n FROM social_drafts WHERE preview_id = ?').get(p6.id).n, 0, 'E6   not even a row');
-  env.SOCIAL_DRAFT_ADAPTER = mockAdapter;
+  eq(bufCalls.length, bufBefore, 'E6 🛑   and makes no Buffer call of any kind');
+  env.SITE_BUFFER_DRAFTS = 'on';
 
   // One live preview per store and sale day.
   const dupPhoto = await photo(15);
@@ -389,15 +442,13 @@ let main;
 
   // A pull that lands while the first channel's draft is being made stops the second channel.
   const r3 = await sub('2026-12-17', 24);
-  const realCreate = mockAdapter.createDraft;
-  mockAdapter.createDraft = async (pl) => {
-    mockAdapter.createDraft = realCreate;
-    await call('bin-preview-pull', { user: 'u-su', body: { id: r3, reason: 'Pulled mid-approval' } });
-    return realCreate(pl);
-  };
+  onCreate = () => call('bin-preview-pull', { user: 'u-su', body: { id: r3, reason: 'Pulled mid-approval' } });
   const ap3 = await call('bin-preview-review', { user: 'u-admin', body: { id: r3, decision: 'approve', expectedRevision: rev(r3) } });
   eq(ap3.status, 200, 'an approval interrupted by a pull still answers');
   eq(callsFor(r3).length, 1, '🛑 and no channel is drafted after the pull');
+  const madeId = db.prepare("SELECT remote_id FROM social_drafts WHERE preview_id = ? AND remote_id IS NOT NULL").get(r3)?.remote_id;
+  ok(madeId && !BUF.posts.has(madeId), '🛑 the draft made while the pull landed is deleted from Buffer straight away');
+  eq(db.prepare("SELECT remote_state FROM social_drafts WHERE preview_id = ? AND remote_id = ?").get(r3, madeId)?.remote_state, 'deleted', '  and recorded as deleted');
 }
 
 // ── E4: emergency pull ──────────────────────────────────────────────────────
@@ -409,7 +460,9 @@ let main;
   const pl = await call('bin-preview-pull', { user: 'u-admin', body: { id: main.id, reason: 'Wrong store in photo' } });
   eq(pl.status, 200, 'E4 an admin pulls it');
   eq(pl.body?.preview?.status, 'pulled', '  status pulled');
-  eq(pl.body?.socialDrafts?.length, 2, 'E4   and is told which social drafts exist (to delete in Buffer by hand)');
+  eq(pl.body?.socialDrafts?.map(d => [d.channel, d.remoteState]), [['facebook', 'deleted'], ['google', 'deleted']], 'E4 🛑   and its two Buffer drafts are deleted');
+  ok(callsFor(main.id).every(c => ![...BUF.posts.values()].some(x => x.text === c.input.text && x.channelId === c.input.channelId)), 'E4 🛑   gone from Buffer');
+  ok(pl.body?.socialDrafts?.every(d => d.removedAt), 'E4   with the time they were removed');
   ok(!previewIds(await feed()).includes(main.id), 'E4 🛑 gone from the feed on the next read');
   eq((await pub(imgPath)).status, 404, 'E4 🛑 and its images are gone too');
   const audit = db.prepare("SELECT action, actor_id, actor_email, detail_json FROM content_audit WHERE entity='bin_preview' AND entity_id=? ORDER BY id").all(String(main.id));
@@ -564,13 +617,15 @@ let main;
 
   // Approve: the default window is opening on the show-from day to closing six days later.
   eq((await call('bin-preview-submit', { user: 'u-mgr2', body: { id: retail.id, expectedRevision: retail.revision } })).status, 200, 'R3 submitted');
-  const before = calls.length;
+  const before = creates().length;
   const ap = await call('bin-preview-review', { user: 'u-admin', body: { id: retail.id, decision: 'approve', expectedRevision: rev(retail.id) } });
   eq(ap.status, 200, 'R3 an admin approves it');
   retail = ap.body?.preview;
   eq(retail?.startsAt, '2026-12-09T14:00:00.000Z', 'R3   from 9 AM Wednesday Eastern (the show-from day opening)');
   eq(retail?.endsAt, '2026-12-16T02:00:00.000Z', 'R3   to 9 PM the next Tuesday (closing, six days later)');
-  eq([calls.length - before, ap.body?.socialDrafts], [0, []], 'R3 🛑 no social draft for retail (social is slice 2)');
+  eq(creates().length - before, 2, 'R3 a retail highlight makes Buffer drafts too (slice 2: bins and retail)');
+  eq(byChannel(ap.body?.socialDrafts), { facebook: 'drafted', google: 'drafted' }, 'R3   one per Dupont channel');
+  ok(callsFor(retail.id).every(c => c.input.saveToDraft === true), 'R3 🛑   drafts only');
 
   // A bin preview and a retail highlight share a day; two retail highlights don't.
   const bins = (await save({ store: 'BL4', saleDate: '2026-12-09', photoIds: [P.c] })).body?.preview;
@@ -637,6 +692,255 @@ let main;
      'R7 🛑   keeps the stored line and saves the rest');
   eq((await setProfile({ ...PROFILE, phone: '260-555-0199', retailLine: '' })).status, 200, 'R7 an empty line clears it');
   eq((await feed())?.profile?.retailLine, null, 'R7   (null in the feed)');
+}
+
+// ── Slice 2 (2026-11-30): an approved preview becomes Buffer drafts ──────────────────────────
+// Brian: Buffer drafts (marketing schedules them in Buffer), bins and retail, test on Battle Creek.
+{
+  at('2026-12-20T15:00:00Z');
+  let n = 60;
+  const mk = async ({ store = 'BL4', kind = 'bins', saleDate, caption = 'Fresh finds', type = 'image/jpeg', photos = 1, user = 'u-admin' }) => {
+    const ids = [];
+    for (let i = 0; i < photos; i++) {
+      const id = await photo(n++, store, kind === 'retail' ? 'retail' : 'bins');
+      if (i === 0 && type !== 'image/jpeg') db.prepare('UPDATE marketing_photos SET content_type = ? WHERE id = ?').run(type, id);
+      ids.push(id);
+    }
+    const sv = await call('bin-preview-save', { user, body: { store, kind, saleDate, photoIds: ids, caption } });
+    const p = sv.body.preview;
+    await call('bin-preview-submit', { user, body: { id: p.id, expectedRevision: p.revision } });
+    return p.id;
+  };
+  const approve = (id) => call('bin-preview-review', { user: 'u-admin', body: { id, decision: 'approve', expectedRevision: rev(id) } });
+  const social = (id, channel, op, user = 'u-admin') => call('bin-preview-social', { user, body: { id, channel, op } });
+  const row = (id, ch) => db.prepare('SELECT * FROM social_drafts WHERE preview_id = ? AND channel_key = ?').get(id, ch);
+  const reason = (list, ch) => (list || []).find(d => d.channel === ch)?.reason || '';
+
+  // S1 Battle Creek has no Google listing in Buffer: a Facebook draft only, on its own Page.
+  const bc = await mk({ store: 'BL14', saleDate: '2026-12-25', caption: 'Battle Creek bins' });
+  const a1 = await approve(bc);
+  eq(callsFor(bc).map(c => c.input.channelId), [FB_BC], "S1 Battle Creek: one Facebook draft, on Battle Creek's Page");
+  eq(byChannel(a1.body?.socialDrafts), { facebook: 'drafted', google: 'skipped' }, 'S1   and Google says skipped');
+  ok(/Google/.test(reason(a1.body?.socialDrafts, 'google')), 'S1   with the reason');
+  const indy = await mk({ store: 'BL16', saleDate: '2026-12-25', caption: 'Indy bins' });
+  await approve(indy);
+  eq(callsFor(indy).map(c => c.input.channelId), [FB_INDY], "S1 Indy East: its own Page's draft only");
+
+  // S2 Google rules: no phone number, JPEG or PNG only, hashtags left off. Facebook is not held back.
+  const phone = await mk({ saleDate: '2026-12-26', caption: 'Questions? Call 260-555-0100' });
+  const a2 = await approve(phone);
+  eq(byChannel(a2.body?.socialDrafts), { facebook: 'drafted', google: 'skipped' }, 'S2 🛑 a phone number in the caption: Facebook drafted, Google skipped');
+  ok(/phone/i.test(reason(a2.body?.socialDrafts, 'google')), 'S2   and says why');
+  const webp = await mk({ saleDate: '2026-12-27', type: 'image/webp', photos: 2 });
+  const a3 = await approve(webp);
+  eq(byChannel(a3.body?.socialDrafts), { facebook: 'drafted', google: 'skipped' }, "S2 🛑 a WebP first photo: Facebook takes it, Google doesn't");
+  ok(/JPEG or PNG/.test(reason(a3.body?.socialDrafts, 'google')), 'S2   and says why');
+  const tags = await mk({ saleDate: '2026-12-28', caption: 'Fresh bins today!\n#bargainlane #fortwayne' });
+  await approve(tags);
+  const tg = callsFor(tags);
+  eq([tg.find(c => c.input.channelId === FB_FW)?.input.text, tg.find(c => c.input.channelId === G_DUPONT)?.input.text],
+     ['Fresh bins today!\n#bargainlane #fortwayne', 'Fresh bins today!'], 'S2 Google gets the caption without its hashtags; Facebook keeps them');
+
+  // S3 Test mode: every draft goes to Battle Creek's Page, Facebook only, whatever the store.
+  env.SITE_BUFFER_DRAFTS = 'test';
+  const t1 = await mk({ saleDate: '2026-12-29', caption: 'Test me' });
+  const a4 = await approve(t1);
+  env.SITE_BUFFER_DRAFTS = 'on';
+  eq(callsFor(t1).map(c => c.input.channelId), [FB_BC], "S3 🛑 test mode: one draft, to Battle Creek's Facebook (the test channel), for a Dupont preview");
+  eq(byChannel(a4.body?.socialDrafts), { facebook: 'drafted', google: 'skipped' }, 'S3   Google skipped in test mode');
+  eq(row(t1, 'facebook')?.channel_id, FB_BC, 'S3   and the row remembers the channel it really went to');
+
+  // S4 A hand-off that never reached Buffer: needs_check; "Check Buffer" finds nothing; after 10 minutes
+  // an admin may send it again, once.
+  bufferMode = 'drop';
+  const d1 = await mk({ saleDate: '2026-12-30', caption: 'Dropped' });
+  const a5 = await approve(d1);
+  bufferMode = 'ok';
+  eq(byChannel(a5.body?.socialDrafts), { facebook: 'needs_check', google: 'needs_check' }, 'S4 never reached Buffer: needs_check, never re-sent by itself');
+  const c1 = await social(d1, 'facebook', 'check');
+  eq([c1.status, byChannel(c1.body?.socialDrafts).facebook, c1.body?.socialDrafts?.find(d => d.channel === 'facebook')?.canResend], [200, 'needs_check', false],
+     'S4 Check Buffer inside 10 minutes: not found yet, and no Send again');
+  eq((await social(d1, 'facebook', 'resend')).body?.code, 'NOTHING_TO_RESEND', 'S4 🛑 Send again is refused until it is known not to be in Buffer');
+  at('2026-12-20T15:11:00Z');
+  const c2 = await social(d1, 'facebook', 'check');
+  eq(c2.body?.socialDrafts?.find(d => d.channel === 'facebook')?.remoteState, 'not_found', 'S4 after 10 minutes, Check Buffer marks it not found');
+  ok(c2.body?.socialDrafts?.find(d => d.channel === 'facebook')?.canResend, 'S4   and offers Send again');
+  const before = callsFor(d1).length;
+  const [r1, r2] = await Promise.all([social(d1, 'facebook', 'resend'), social(d1, 'facebook', 'resend')]);
+  eq([r1.status, r2.status].sort(), [200, 409], 'S4 🛑 two Send agains at once: one sends, one is refused');
+  eq(callsFor(d1).length - before, 1, 'S4 🛑   exactly one new draft');
+  eq(row(d1, 'facebook')?.status, 'drafted', 'S4   which is now drafted');
+  eq(db.prepare("SELECT COUNT(*) n FROM content_audit WHERE entity='bin_preview' AND entity_id=? AND action='social_resend'").get(String(d1)).n, 1, 'S4   and the Send again is logged');
+
+  // S5 A lost answer: Buffer made it. Check Buffer finds it; nothing is sent again.
+  at('2026-12-20T16:00:00Z');
+  bufferMode = 'lose';
+  const l1 = await mk({ saleDate: '2026-12-31', caption: 'Lost answer' });
+  await approve(l1);
+  bufferMode = 'ok';
+  const made = creates().length;
+  const c3 = await social(l1, 'facebook', 'check');
+  eq(byChannel(c3.body?.socialDrafts).facebook, 'drafted', 'S5 Check Buffer finds the draft Buffer made');
+  ok(BUF.posts.has(row(l1, 'facebook')?.remote_id), 'S5   and records its Buffer id');
+  eq(creates().length, made, 'S5 🛑   without sending anything');
+
+  // S6 Buffer refuses: definitely not there, so Send again is offered at once.
+  bufferMode = 'refuse';
+  const f1 = await mk({ saleDate: '2027-01-01', caption: 'Refused' });
+  const a6 = await approve(f1);
+  bufferMode = 'ok';
+  const fd = a6.body?.socialDrafts?.find(d => d.channel === 'facebook');
+  eq([fd?.status, fd?.remoteState, fd?.canResend], ['needs_check', 'refused', true], 'S6 Buffer refused: needs_check, refused, Send again offered');
+  ok(/too long/.test(fd?.reason || ''), "S6   with Buffer's own words");
+  eq(byChannel((await social(f1, 'facebook', 'resend')).body?.socialDrafts).facebook, 'drafted', 'S6 Send again drafts it');
+
+  // S7 The pull: drafts deleted; one Buffer already sent is reported, not deleted; one marketing already
+  // deleted is noted; a needs_check one found in Buffer is deleted too.
+  const k1 = await mk({ saleDate: '2027-01-02', caption: 'Keep or pull' });
+  await approve(k1);
+  const fbId = row(k1, 'facebook')?.remote_id, gId = row(k1, 'google')?.remote_id;
+  if (BUF.posts.get(fbId)) BUF.posts.get(fbId).status = 'sent';
+  BUF.posts.delete(gId);
+  const pl = await call('bin-preview-pull', { user: 'u-admin', body: { id: k1, reason: 'Wrong photo' } });
+  const st = Object.fromEntries((pl.body?.socialDrafts || []).map(d => [d.channel, d.remoteState]));
+  eq(st, { facebook: 'sent', google: 'gone' }, 'S7 🛑 a draft Buffer already sent is reported (remove it on Facebook), one already gone is noted');
+  ok(BUF.posts.has(fbId), 'S7 🛑   and a sent post is never deleted by the Hub');
+  bufferMode = 'lose';
+  const k2 = await mk({ saleDate: '2027-01-03', caption: 'Unknown then pulled' });
+  await approve(k2);
+  bufferMode = 'ok';
+  const pl2 = await call('bin-preview-pull', { user: 'u-admin', body: { id: k2, reason: 'Pulled' } });
+  eq((pl2.body?.socialDrafts || []).map(d => d.remoteState), ['deleted', 'deleted'], 'S7 🛑 a needs_check draft found in Buffer at pull time is deleted too');
+  eq([...BUF.posts.values()].filter(x => x.text === 'Unknown then pulled').length, 0, 'S7   leaving nothing in Buffer');
+  eq((await social(k2, 'facebook', 'resend')).status, 409, 'S7 🛑 nothing is sent again for a pulled preview');
+
+  // S8 Who may, and how.
+  eq((await social(d1, 'facebook', 'check', 'u-mgr2')).status, 403, 'S8 a manager cannot check or resend Buffer drafts');
+  eq((await call('bin-preview-social', { user: 'u-admin', method: 'GET', qs: `&id=${d1}` })).status, 405, 'S8 GET is refused');
+  eq((await social(d1, 'facebook', 'post')).status, 400, 'S8 an unknown op is refused');
+  eq((await social(d1, 'instagram', 'check')).status, 400, 'S8 an unknown channel is refused');
+  eq((await call('bin-preview-social', { secret: env.SNAPSHOT_SECRET, body: { id: d1, channel: 'facebook', op: 'check' } })).status, 403,
+     'S8 🛑 the leaked X-Snapshot-Secret reaches none of it');
+
+  // S9 The list carries each preview's drafts, so the review shows them when reopened.
+  const listed = (await call('bin-previews', { user: 'u-admin', qs: '&store=BL4' })).body?.previews || [];
+  eq(byChannel(listed.find(p => p.id === tags)?.socialDrafts), { facebook: 'drafted', google: 'drafted' }, "S9 bin-previews lists each preview's drafts");
+  ok(!JSON.stringify(listed).includes('test-buffer-key'), 'S9 🛑   and never the Buffer key');
+
+  // S10 Without migration-095 the worker makes no drafts and calls nothing (deploy order safety).
+  db.exec('ALTER TABLE social_drafts DROP COLUMN remote_state');
+  const m1 = await mk({ saleDate: '2027-01-04', caption: 'No migration' });
+  const calls0 = bufCalls.length;
+  const a10 = await approve(m1);
+  eq([a10.status, a10.body?.socialDrafts, bufCalls.length - calls0], [200, [], 0], 'S10 🛑 without migration-095: approved, no drafts, no Buffer call');
+  db.exec('ALTER TABLE social_drafts ADD COLUMN remote_state TEXT');
+  db.exec('ALTER TABLE social_drafts DROP COLUMN last_error');
+  const m2 = await mk({ saleDate: '2027-01-05', caption: 'Half a migration' });
+  const calls1 = bufCalls.length;
+  eq([(await approve(m2)).body?.socialDrafts, bufCalls.length - calls1], [[], 0], 'S10 🛑 a migration-095 stopped part-way counts as not run');
+  db.exec('ALTER TABLE social_drafts ADD COLUMN last_error TEXT');
+
+  // S11 B (Brian): Content Studio's weekly draft says when its week is also a Buffer draft from Bin Preview.
+  const wk = (store, origin, week) => db.prepare(`INSERT INTO marketing_drafts (store, photo_ids, caption_source, topic, post_type, status, origin, auto_week, created_by, created_at, updated_at)
+    VALUES (?, '[]', 'manual', 'This week', 'bin_preview', 'draft', ?, ?, 'auto:test', '2026-12-20T15:00:00.000Z', '2026-12-20T15:00:00.000Z')`).run(store, origin, week).lastInsertRowid;
+  const wBins = Number(wk('BL4', 'photos', '2026-12-27')), wNone = Number(wk('BL4', 'photos', '2027-01-03')), wBc = Number(wk('BL14', 'photos', '2026-12-20'));
+  const ds = async () => (await call('drafts', { user: 'u-admin', qs: '&status=draft' })).body?.drafts || [];
+  let list = await ds();
+  // Dupont's week of Dec 27 has several Buffer-drafted bin previews (Dec 27, 28, 31, Jan 1): the note names the latest.
+  eq(list.find(d => d.id === wBins)?.buffer_preview?.saleDate, '2027-01-01', "S11 the week of a drafted Bin Preview: the Content Studio draft says so (the latest day's)");
+  eq(list.find(d => d.id === wNone)?.buffer_preview, undefined, 'S11 🛑 a week whose preview was pulled (its drafts deleted) says nothing');
+  eq(list.find(d => d.id === wBc)?.buffer_preview?.saleDate, '2026-12-25', 'S11 Battle Creek too');
+  await call('bin-preview-pull', { user: 'u-admin', body: { id: f1, reason: 'Done' } });
+  eq((await ds()).find(d => d.id === wBins)?.buffer_preview?.saleDate, '2026-12-31', "S11 pull one: the week's next drafted preview (Dec 31) keeps the note");
+  await call('bin-preview-pull', { user: 'u-admin', body: { id: bc, reason: 'Done' } });
+  eq((await ds()).find(d => d.id === wBc)?.buffer_preview, undefined, 'S11 🛑 and once a week has none left in Buffer, the note goes');
+
+  // ── Fresh-eyes review of slice 2 (2026-11-30), each pinned ──
+  at('2027-01-10T15:00:00Z');
+  // F1 Two previews with the same caption: pulling one whose Google answer was lost never takes the other's draft.
+  const twinB = await mk({ saleDate: '2027-01-15', caption: 'Same words' });
+  await approve(twinB);
+  const bGoogle = row(twinB, 'google')?.remote_id;
+  bufferMode = 'drop';
+  const twinA = await mk({ saleDate: '2027-01-16', caption: 'Same words' });
+  await approve(twinA);
+  bufferMode = 'ok';
+  await call('bin-preview-pull', { user: 'u-admin', body: { id: twinA, reason: 'Twin' } });
+  ok(bGoogle && BUF.posts.has(bGoogle), "F1 🛑 pulling A leaves B's Google draft (same text, one image) in Buffer");
+  eq(row(twinB, 'google')?.status, 'drafted', "F1   and B's row still says drafted");
+  // Two unclaimed drafts that both match: never a guess.
+  BUF.posts.set('buf-twin-1', { id: 'buf-twin-1', status: 'draft', text: 'Same words', channelId: G_DUPONT, assets: [{ type: 'image', source: 'https://x/1.jpg' }], createdAt: new Date(Date.now()).toISOString() });
+  BUF.posts.set('buf-twin-2', { id: 'buf-twin-2', status: 'draft', text: 'Same words', channelId: G_DUPONT, assets: [{ type: 'image', source: 'https://x/2.jpg' }], createdAt: new Date(Date.now()).toISOString() });
+  bufferMode = 'drop';
+  const twinC = await mk({ saleDate: '2027-01-17', caption: 'Same words' });
+  await approve(twinC);
+  bufferMode = 'ok';
+  const amb = await social(twinC, 'google', 'check');
+  eq([amb.status, row(twinC, 'google')?.status, row(twinC, 'google')?.remote_state], [502, 'needs_check', null], 'F1 🛑 two candidates: Check Buffer says check by hand, and claims neither');
+  ok(/More than one/.test(amb.body?.error || ''), 'F1   and says why');
+  BUF.posts.delete('buf-twin-1'); BUF.posts.delete('buf-twin-2');
+
+  // F2 A busy channel: more posts in the window than one page. Never a false "not found".
+  bufferMode = 'drop';
+  const busy = await mk({ saleDate: '2027-01-18', caption: 'Busy channel' });
+  await approve(busy);
+  bufferMode = 'ok';
+  const t0 = new Date(Date.now() - 30 * 1000).toISOString();
+  for (let i = 0; i < 120; i++) BUF.posts.set(`buf-noise-${i}`, { id: `buf-noise-${i}`, status: 'draft', text: `noise ${i}`, channelId: FB_FW, assets: [], createdAt: t0 });
+  at('2027-01-10T15:11:00Z');
+  const bz = await social(busy, 'facebook', 'check');
+  eq([bz.status, row(busy, 'facebook')?.remote_state], [502, null], 'F2 🛑 a full page that does not reach past the window: no "not found", no Send again');
+  ok(/check Buffer by hand/.test(bz.body?.error || ''), 'F2   and says to check by hand');
+  ok(bufCalls.filter(c => c.op === 'list').slice(-1)[0]?.query?.includes('direction: asc'), 'F2   the search is oldest first');
+  ok(!/status:/.test(bufCalls.filter(c => c.op === 'list').slice(-1)[0]?.query || ''), 'F2   with no status filter (the proven query shape)');
+  for (let i = 0; i < 120; i++) BUF.posts.delete(`buf-noise-${i}`);
+
+  // F3 A hand-off stuck 'handing' when the preview is pulled: looked for and deleted, not left in Buffer.
+  at('2027-01-10T16:00:00Z');
+  const stuck = await mk({ saleDate: '2027-01-19', caption: 'Stuck then pulled' });
+  db.prepare("UPDATE bin_previews SET status = 'approved', starts_at = '2027-01-18T17:00:00.000Z', ends_at = '2027-01-20T02:00:00.000Z' WHERE id = ?").run(stuck);
+  const stuckPhoto = JSON.parse(db.prepare('SELECT photo_ids FROM bin_previews WHERE id = ?').get(stuck).photo_ids)[0];
+  const stuckUrl = `https://api.retjghub.com/p/${stuckPhoto}-${db.prepare('SELECT r2_key FROM marketing_photos WHERE id = ?').get(stuckPhoto).r2_key.split('/').pop()}`;
+  db.prepare(`INSERT INTO social_drafts (preview_id, channel_key, channel_id, status, attempts, created_at, updated_at)
+    VALUES (?, 'facebook', ?, 'handing', 1, '2027-01-10T14:30:00.000Z', '2027-01-10T14:30:00.000Z')`).run(stuck, FB_FW);
+  BUF.posts.set('buf-stuck', { id: 'buf-stuck', status: 'draft', text: 'Stuck then pulled', channelId: FB_FW, assets: [{ type: 'image', source: stuckUrl }], createdAt: '2027-01-10T14:30:02.000Z' });
+  const sp = await call('bin-preview-pull', { user: 'u-admin', body: { id: stuck, reason: 'Pulled while stuck' } });
+  ok(!BUF.posts.has('buf-stuck'), 'F3 🛑 a hand-off stuck over 10 minutes is looked for at pull time and its draft deleted');
+  eq(byChannel(sp.body?.socialDrafts).facebook, 'drafted', 'F3   recorded with the draft it found');
+  eq(row(stuck, 'facebook')?.remote_state, 'deleted', 'F3   and deleted');
+
+  // F4 A Check never overwrites a row that moved on: between its read and its write, a Send again
+  // turned the row back to 'handing'. Without the status guard the Check would stamp the old draft over it.
+  bufferMode = 'lose';
+  const moving = await mk({ saleDate: '2027-01-20', caption: 'In flight' });
+  await approve(moving);
+  bufferMode = 'ok';
+  const realPrep = env.DB.prepare;
+  env.DB.prepare = (sql) => {
+    if (/^UPDATE social_drafts SET status = \?, remote_id = \?/.test(sql)) {
+      env.DB.prepare = realPrep;
+      db.prepare("UPDATE social_drafts SET status = 'handing', remote_id = NULL WHERE preview_id = ? AND channel_key = 'facebook'").run(moving);
+    }
+    return realPrep.call(env.DB, sql);
+  };
+  await social(moving, 'facebook', 'check');
+  env.DB.prepare = realPrep;
+  eq([row(moving, 'facebook')?.status, row(moving, 'facebook')?.remote_id], ['handing', null], 'F4 🛑 a Check that loses the race to a Send again leaves the hand-off alone');
+
+  // F5 Send again follows the switch now: in test mode it goes to the test channel, and says so.
+  bufferMode = 'refuse';
+  const late = await mk({ saleDate: '2027-01-21', caption: 'Refused in on mode' });
+  await approve(late);
+  bufferMode = 'ok';
+  env.SITE_BUFFER_DRAFTS = 'test';
+  const before5 = creates().length;
+  const rs5 = await social(late, 'facebook', 'resend');
+  eq([rs5.status, creates().slice(before5).map(c => c.input.channelId)], [200, [FB_BC]], "F5 🛑 Send again in test mode goes to Battle Creek's Page, not the store's");
+  eq(row(late, 'facebook')?.channel_id, FB_BC, 'F5   and records it');
+  eq((await social(late, 'google', 'resend')).body?.code, 'SKIPPED', 'F5   Google sends nothing in test mode');
+  env.SITE_BUFFER_DRAFTS = 'on';
+
+  eq(strayFetch, 0, '🛑 no outbound call anywhere but Buffer, in the whole suite');
 }
 
 Date.now = realNow;
