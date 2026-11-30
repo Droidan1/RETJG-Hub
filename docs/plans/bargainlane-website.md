@@ -376,6 +376,54 @@ Creek** (South Bend is closing).
   - **C. The test channel is Battle Creek's Facebook** (Brian; South Bend is closing). A draft never posts.
 - **Not in this slice:** Instagram; Google for Battle Creek / Indy East (no Buffer channel, all 8 used); scheduling.
 
+**Phase 2, slice 4a (version 1 built 2026-11-30, not deployed): the home page.** Brian: "what is the plan for a home page?" → "plan it".
+Today `/` opens the Stores page, a stopgap.
+
+- **What the home page replaces** (bargainlane.com, read 2026-11-30): nav Weekly Flyer · Bargain Bins · Auction ·
+  Locations · About Us; the weekly-flyer link; 12 department image tiles; an "Indy is coming" announcement (stale: Indy
+  East is open); a holiday carousel; bin prices **Fri $10 / Sat $6 / Sun $3 / Mon $2 / Tue $1 / Wed $0.50** (out of
+  date: the Hub's schedule is Fri $12→$9 at 2 PM, Sat $6, Sun $4, Mon $2, Tue $1, Wed $0.50); an "Insider" email signup;
+  BidFTA auctions; gift cards; Mylty rewards; Facebook, Instagram, YouTube; footer: FAQs, Return Policy, Gift Card
+  Program, Loyalty, Terms, Privacy. The site has 14 pages (page-sitemap.xml), no store pages, no hours.
+- **What the design asks for** (Fresh Finds, design review, home): a promo bar ("Ready to Host: 30% off furniture");
+  header with "Your store" chip; green hero "Good finds. Great prices." with the dollar mascot, "Explore this week's
+  finds" + "Find a store", and a promo card; a yellow strip (Everyday value · New finds each week · Shop your local
+  store · Free loyalty rewards); "A little of everything" department tiles (Furniture, Apparel, Food & essentials, Home
+  & more); Bargain Bins "New week. New finds." with the day-by-day price ladder and "How the bins work"; Rewards
+  (Mylty) and Auctions (BidFTA) cards; an email signup; "Big finds. Happy dance."; footer (Plan your visit, More
+  savings, Let's connect).
+- **Version 1: what the Hub's data already supports, no Hub change** (the site reads every store's feed, as the Stores
+  page does):
+  1. **Hero:** eyebrow, "Good finds. Great prices.", one line, "Find your store" (→ `/stores`).
+  2. **Value strip:** the four lines, static.
+  3. **Bargain Bins:** the week's ladder **from the feed** (all four stores share one schedule today). If the stores'
+     schedules ever differ, it says "Bin prices by store" and links each store instead of showing one ladder.
+     "How the bins work" → `/bargain-bins/` (the current page until it is rebuilt).
+  4. **Your stores:** the Stores page's cards (open now, today's bins, link).
+  5. **New on the shelves:** the newest retail highlights across stores (through the Hub's approval-checked images);
+     hidden when there are none.
+  6. **Rewards + Auctions cards:** Mylty and BidFTA links, as today.
+  7. **Footer:** Plan your visit · More savings · Let's connect, plus social links. Pages not rebuilt yet (weekly
+     flyer, gift cards, FAQs, return policy, terms, privacy, about) link to the current bargainlane.com pages while the
+     site is a preview; at launch each needs a rebuilt page or a kept old one (Phase 3 inventory).
+  `/` serves this page (no more redirect); cached no longer than its shortest feed, like `/stores`; no script; phone
+  first; both themes; contrast ≥ 4.5:1 measured.
+- **Not in version 1, each needing something first:**
+  - the **mascot and the Fresh Finds wordmark**: their image files (only the round "$" logo is in hand);
+  - **department tiles**: photos (the mockup's are stock) and somewhere for each tile to go (a Deals page);
+  - the **email signup**: where the current "Insider" list lives (which provider), so the form can post to it;
+  - the **promo bar and hero promo card**: Flash Sales (slice 3), so a promo is entered and approved in the Hub;
+  - **"Your store" on the home page**: remembering the last store visited (a cookie set by the store page) changes how
+    the home page is cached; later.
+- **Measured by** (site repo; each fails on main): `/` answers the home page, not a redirect; the ladder matches the
+  feed's week and says "by store" when two stores differ; a store switched off is not listed; an unreachable store keeps
+  its card without hours and the page is not cached; retail highlights only through the image route, newest first,
+  hidden when none; every link resolves to a site page or a current bargainlane.com page; the browser check at 390 and
+  1440 px in both themes (no sideways scroll, contrast ≥ 4.5:1).
+- **Decisions (defaults in bold):** 1. **Version 1 as above, without mascot, departments, signup or promo**; 2. the old
+  bin prices on the current site are wrong today: **fix them there now** (WordPress, not this repo) or leave until
+  launch; 3. the stale "Indy is coming" block: **drop it** from the new home (and from the current site, your call).
+
 **Phase 3**
 - Inventory the 17 WordPress URLs plus QR destinations, then redirects and the sitemap.
 - Accessibility and mobile audit; a rollback plan (the DNS flip is reversible).

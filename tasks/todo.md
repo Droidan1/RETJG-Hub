@@ -1,3 +1,18 @@
+# Home page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 4a
+
+**Ask:** Brian: "what is the plan for a home page?" → "plan it". Read: current bargainlane.com home + sitemap, the
+Fresh Finds design review (home, desktop + phone).
+
+- [x] Brian: "Yes, build it" on the defaults (v1 from Hub data; Brian fixes the old bin prices on the current site in
+      WordPress; the stale Indy block dropped)
+- [ ] Brian: the mascot + wordmark image files; where the "Insider" email list lives (both for later versions)
+- [x] site branch `home-page` (b9d66ab…): `/` = home v1 (hero, value strip, bins ladder from the feeds, store cards, new
+      on the shelves, rewards + auctions, footer). 20 tests, each failing on main; 118/0; browser 380/0 (both themes,
+      390 + 1440 px, contrast ≥ 5.05:1). Fresh-eyes review: the ladder could show one store's price as everyone's (store
+      open with no bins, an unreadable store, a short week): fixed and pinned. Known: after closing, today's tile is
+      today's price (the feed holds seven days)
+- [ ] push + site PR; Brian merges + deploys (guarded); verify live
+
 # Slice 2: an approved preview becomes Buffer drafts (2026-11-30) — docs/plans/bargainlane-website.md §7
 
 **Ask:** Brian: "plan slice 2" → Buffer drafts; bins and retail; A yes, B yes, C test on Battle Creek (South Bend closing).
