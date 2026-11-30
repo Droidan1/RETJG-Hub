@@ -13,7 +13,8 @@
       phone light/dark: text ≥ 7.37:1, no overflow, no errors; tap a store → its page → Change → back
 - [x] Brian: "Why does each store name different?" → store names only (Dupont, Coliseum, Indy East, Battle Creek), site
       branch `store-names`; search description now "<brand> in <city>, <state>". 99/0, browser 340/0
-- [ ] push + PR; Brian merges + deploys (guarded); verify live
+- [x] site #8 merged (c61af11, tree = reviewed 23b5d48), deployed ca807c71; live 3/3: list Dupont | Coliseum | Indy East |
+      Battle Creek, store headlines and labels match. BL16's Hub name "Bargain Lane Indy" still shows above "Indy East".
 
 # BL2 South Bend is not on the site (2026-11-30)
 
