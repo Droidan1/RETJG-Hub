@@ -254,7 +254,7 @@ that's a store main page". Today the page is all bins. Dupont already uploads re
 - **Deploy order:** migration (staging, prod) → worker → site → merge the Hub page. The worker needs the column; the
   page needs the worker; the site reads either feed shape.
 
-**Phase 2, slice 1c (planned 2026-11-30): a second store page on the preview site.** Brian: "Plan turning on the
+**Phase 2, slice 1c (LIVE 2026-11-30, site f307f072): a second store page on the preview site.** Brian: "Plan turning on the
 next store's page on the preview site". Store: **BL1 Coliseum** (Brian, 2026-11-30).
 
 - **Why BL1:** it is in the same city as Dupont, so it tests the multi-store question that matters before launch
@@ -278,6 +278,29 @@ next store's page on the preview site". Store: **BL1 Coliseum** (Brian, 2026-11-
 - **Rollback:** switch BL1's Public off in the Hub. The page falls back at once; no deploy.
 - **Measured by:** the site test that `/stores/coliseum` reads BL1 fails on main; the BL1 feed is 404 before
   Public and 200 after; Dupont's existing site tests pass unchanged.
+
+**Phase 2, slice 1d (planned 2026-11-30): BL16 Indy East's page on the preview site.** Brian: "Plan turning on BL16
+Indy East's page on the preview site". The same steps as Coliseum (slice 1c): no Hub code, migration or worker deploy.
+
+- **What is new:** the first store outside Fort Wayne. Nothing in the site assumes Fort Wayne (the time zone comes from
+  the feed, and Indianapolis keeps the same Eastern time as `America/New_York`). With two cities, `/` going to Dupont
+  matters more, but it stays until the Stores page (Phase 2 backlog, needed before launch). BL16 shares a Clover
+  account with the closed BL12; that does not touch the site, and its photos are filed under BL16.
+- **Steps:**
+  1. **Site PR** (me): `indy-east` → BL16 in `src/stores.js`, named **"Indianapolis, Indy East"** with the maps search
+     "Bargain Lane Indy East Indianapolis IN" (Brian can rename it in the PR). The store-list test becomes three
+     stores; new tests copy Coliseum's (reads BL16, names itself, refuses another store's feed, its own fallback),
+     each failing on main; the browser check gets an Indy East pass. Brian merges and deploys the site.
+  2. **Brian, in Hub › Bin Preview › Store page settings, store BL16.** From Coliseum's first go:
+     - display name **"Bargain Lane Indy East"** (the page title and footer use it; Dupont's is "Bargain Lane Dupont");
+     - address with a 5-digit ZIP (a ZIP+4 wraps mid-number on phones), phone, and the Google Maps link;
+     - hours, and BL16's own bin prices by day;
+     - a retail line that says what is new, not "New on the shelves" (that is already the card's heading);
+     - Christmas and New Year's Day closures.
+     Then switch Public on.
+  3. **Verify** (me): feed and page 3/3, phone width in both themes, contrast, Dupont and Coliseum unchanged.
+- **Not in this slice:** BL16's one manager on Bin Preview, for the same reason as BL1: after Dupont's first cycle.
+- **Rollback:** BL16's Public off in the Hub.
 
 **Phase 3**
 - Inventory the 17 WordPress URLs plus QR destinations, then redirects and the sitemap.
