@@ -20,8 +20,12 @@
       no status filter, the proven query shape); a stuck hand-off at pull left a draft in Buffer (now promoted and looked
       for; Check Buffer on pulled previews too); Check overwriting a Send again (guarded writes); Send again ignoring
       test mode (now follows the switch and records the channel). 314/0; browser 221/0 + 60/0; npm test all passed
-- [ ] deploy: migration-095 (staging, prod) → worker (switch off) → merge page → Brian's OK → `SITE_BUFFER_DRAFTS=test`,
-      one approval → one draft on Battle Creek's Page, checked in Buffer, deleted → `on`
+- [x] migration-095 applied on staging and prod (2026-11-30, checked read-only: four columns, 0 rows)
+- [x] worker b55f7403 LIVE (from a20f7d5), byte-identical to the dry-run build; 3/3 clean; switch unset = off
+- [x] #426 merged (e612ad1, tree = reviewed a20f7d5); Pages deployed; live `/` and `/sw.js` byte-identical to main 3/3
+      (cache v330)
+- [ ] Brian's separate OK → `SITE_BUFFER_DRAFTS=test`; one test preview approved → one draft on Battle Creek's Page,
+      checked in Buffer; pulled → deleted from Buffer (proves deletePost) → then `on`
 
 # Stores page + "Change" link on the preview site (2026-11-30) — site branch `stores-page`
 
