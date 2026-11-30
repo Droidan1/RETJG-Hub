@@ -302,6 +302,27 @@ Indy East's page on the preview site". The same steps as Coliseum (slice 1c): no
 - **Not in this slice:** BL16's one manager on Bin Preview, for the same reason as BL1: after Dupont's first cycle.
 - **Rollback:** BL16's Public off in the Hub.
 
+**Phase 2, slice 1e (planned 2026-11-30): BL14 Battle Creek's page on the preview site.** Brian: "Plan turning on
+BL14 Battle Creek's page on the preview site". The same steps as Coliseum and Indy East: no Hub code, migration or
+worker deploy. With it, every open store has a page (BL2 South Bend aside).
+
+- **What is new:** the first store in Michigan. Battle Creek keeps Eastern time, which is the Hub's default zone
+  (`America/New_York`; the Hub validates any zone), and nothing in the site assumes Indiana. The store's name is also
+  its city, so "City, Store" would read "Battle Creek, Battle Creek": the site name is **"Battle Creek, MI"** instead
+  (Brian can rename it in the PR).
+- **Steps:**
+  1. **Site PR** (me): `battle-creek` → BL14 in `src/stores.js`, maps search "Bargain Lane Battle Creek MI". The store
+     list test becomes four stores; tests copy Indy East's (reads BL14, names itself, refuses another store's feed, its
+     own fallback), each failing on main; the browser check gets a Battle Creek pass. Brian merges, then deploys the
+     site. 🛑 If `git pull` says "Already up to date" right after the merge, pull again before deploying: Indy East's
+     first deploy shipped the old site that way.
+  2. **Brian, in Hub › Bin Preview › Store page settings, store BL14:** display name "Bargain Lane Battle Creek";
+     address with a 5-digit ZIP and the full street name; phone and Google Maps link; hours; BL14's own bin prices by
+     day; a retail line that says what is new; Christmas and New Year's Day closures. Then switch Public on.
+  3. **Verify** (me): feed and page 3/3, phone width in both themes, contrast, the other three stores unchanged.
+- **Not in this slice:** BL14's two managers on Bin Preview: after Dupont's first cycle, as for BL1 and BL16.
+- **Rollback:** BL14's Public off in the Hub.
+
 **Phase 3**
 - Inventory the 17 WordPress URLs plus QR destinations, then redirects and the sitemap.
 - Accessibility and mobile audit; a rollback plan (the DNS flip is reversible).

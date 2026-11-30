@@ -1,3 +1,14 @@
+# BL14 Battle Creek's page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1e
+
+**Ask:** Brian: "Plan turning on BL14 Battle Creek's page on the preview site". Same steps as Indy East (slice 1d).
+
+- [x] site branch `battle-creek-page`: `battle-creek` → BL14 ("Battle Creek, MI"); 5 tests, each failing on main
+      (`npm test` 70/0); a Battle Creek pass in the browser check (308/0)
+- [ ] Brian merges and deploys the site from main (pull again if it says "Already up to date")
+- [ ] Brian fills BL14's Store page settings ("Bargain Lane Battle Creek", full street + 5-digit ZIP, phone, maps
+      link, own bin prices, a retail line that isn't the heading, Christmas + New Year's), then Public on
+- [ ] verify feed + page 3/3, phone width both themes, contrast, the other three stores unchanged
+
 # BL16 Indy East's page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1d
 
 **Ask:** Brian: "Plan turning on BL16 Indy East's page on the preview site". Same steps as Coliseum (slice 1c).
