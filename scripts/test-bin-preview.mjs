@@ -77,6 +77,12 @@ globalThis.fetch = async (url, init = {}) => {
   if (/posts\(/.test(q)) {
     // Like Buffer: channel, createdAt from `since`, an optional status list, oldest first if asked, `first` per page.
     bufCalls.push({ op: 'list', vars: v, query: q });
+    // 🛑 Like real Buffer (checked read-only 2026-11-30): `sort` must sit inside `input` (one brace deep
+    // in posts(...)); outside it, Buffer answers HTTP 500.
+    { const at = q.indexOf('posts('); let depth = 0, sortDepth = null;
+      for (let i = at; i < q.length; i++) { const ch = q[i];
+        if (ch === '{') depth++; else if (ch === '}') depth--; else if (q.startsWith('sort:', i)) { sortDepth = depth; break; } else if (ch === ')' && depth === 0) break; }
+      if (sortDepth !== null && sortDepth !== 1) return new Response(JSON.stringify({ errors: [{ message: 'An unexpected error occurred', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] }), { status: 500 }); }
     const st = (/status:\s*\[([a-z_, ]+)\]/.exec(q) || [])[1];
     const want = st ? st.split(',').map(x => x.trim()) : null;
     let rows = [...BUF.posts.values()].filter(p => (v.ch || []).includes(p.channelId) && (!want || want.includes(p.status))

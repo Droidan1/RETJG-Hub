@@ -9600,12 +9600,13 @@ async function siteBuffer(env) {
     // our links); Google re-hosts its one image, so there the text and a single image are the match.
     // Only posts made inside the hand-off's own window (from a minute before it to the stale limit after),
     // never one another row already claims (two previews can share a caption), and never a guess between
-    // two. No status filter: the query shape is the proven one (syncBufferPosts), sorted oldest first,
-    // and a full page that does not reach past the window can't rule anything out.
+    // two. No status filter: the query shape is the proven one (bufferFindEarlierPost), sorted oldest
+    // first, and a full page that does not reach past the window can't rule anything out.
+    // 🛑 `sort` goes INSIDE `input`. Outside it, Buffer answers HTTP 500 (found 2026-11-30, read-only).
     async find(t, sinceIso, claimed) {
       const start = Date.parse(sinceIso) - 60 * 1000, end = Date.parse(sinceIso) + SITE_HANDING_STALE_MS;
       const r = await bufferGql(env,
-        "query Recent($org: OrganizationId!, $ch: [ChannelId!], $since: DateTime!) { posts(first: 100, input: { organizationId: $org, filter: { channelIds: $ch, createdAt: { start: $since } } }, sort: [{ field: createdAt, direction: asc }] }) { pageInfo { hasNextPage } edges { node { id status text createdAt assets { type source } } } } }",
+        "query Recent($org: OrganizationId!, $ch: [ChannelId!], $since: DateTime!) { posts(first: 100, input: { organizationId: $org, filter: { channelIds: $ch, createdAt: { start: $since } }, sort: [{ field: createdAt, direction: asc }] }) { pageInfo { hasNextPage } edges { node { id status text createdAt assets { type source } } } } }",
         { org: BUFFER_ORG_ID, ch: [t.channelId], since: new Date(start).toISOString() });
       if (!r.ok) return { ok: false, error: r.error };
       const posts = r.data.posts || {};

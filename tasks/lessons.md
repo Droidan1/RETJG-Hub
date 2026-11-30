@@ -1,3 +1,16 @@
+## A fake API accepts any query shape; the real one doesn't (2026-11-30)
+
+Slice 2's "is this lost draft in Buffer?" search put `sort` OUTSIDE `posts(input: …)`. The fake Buffer in
+`test-bin-preview.mjs` ignored where `sort` sat, so 314 tests passed, two fresh-eyes reviews passed, and it
+shipped. A read-only baseline call before the first real test answered HTTP 500. The proven query a few
+hundred lines away (`bufferFindEarlierPost`) had `sort` inside `input` all along: I rewrote a working shape
+from memory instead of copying it.
+
+**Rule:** a new call to an external API either copies a shape already proven in prod verbatim, or is run
+once, read-only, against the real API before it ships. A fake must reject what the real API rejects for
+the shapes we rely on (the fake now 500s on a misplaced `sort`, and the old query fails 18 checks).
+Reviews can't see this: they compare the code with itself. Related: "`node:sqlite` beats a hand-stubbed D1".
+
 ## A shell's command line mentions the program it is about to run (2026-11-19)
 
 The deploy guard decided "is this a dry run?" by finding an ancestor process whose args contained
