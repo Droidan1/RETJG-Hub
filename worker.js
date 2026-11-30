@@ -5400,7 +5400,9 @@ function ticketLineL2Resolver(recordRows) {
     t.set(l2, (t.get(l2) || 0) + gross);
   };
   for (const r of recordRows) {
-    if (!r.l2) continue;
+    // A "Refund" filing is the record of an item RETURNED, which says nothing about what the item
+    // is; letting it count would make the item read as ambiguous, or as never retail.
+    if (!r.l2 || r.l2 === "Refund") continue;
     const n = normalizeItemName(r.name), c = norm(r.code), g = Number(r.gross) || 0;
     add(`s\u0000${r.store}\u0000${n}\u0000${c}`, r.l2, g);
     add(`n\u0000${r.store}\u0000${n}`, r.l2, g);
@@ -34566,17 +34568,22 @@ export default {
     // archive, paid-only rule and range caps as item-sales; each line's L2 from
     // ticketLineL2Resolver; retail = every L2 but TICKET_NON_RETAIL_L2 and the bins.
     //
-    // A ticket's retail total: its retail lines (line totals, after LINE discounts) minus the
-    // ones Clover had flagged refunded when the day was banked. basis=net also takes off the
-    // retail lines' pro-rata share of the order-level discount (discount_lines, level 'order'),
-    // shared over every positive line by its total, as the Retail Summary allocates it. A ticket
-    // with no retail line is not a retail ticket. Amount-only refunds and returns after banking
-    // are on no line, so they are not taken off (refundPayments says how much that is).
+    // A ticket's retail total: its retail lines (line totals, after LINE discounts), minus the
+    // ones Clover had flagged refunded when the day was banked, minus retail items returned on
+    // the same ticket (negative lines, an exchange). basis=net also takes off the sold lines'
+    // share of the order-level discount (discount_lines, level 'order'), shared over every
+    // positive line by its total, as the Retail Summary allocates it. A ticket is a retail ticket
+    // only if a retail line was sold on it and not refunded: one whose retail lines all came
+    // back has no retail lines left. Amount-only refunds and returns after banking are on no
+    // line, so they are not taken off (refundPayments says how much that is).
     //
-    // 🛑 Two round trips: the line keys are classified in JS (the bin-split rule is a regex from
-    // KV), then sent back as ONE bound JSON parameter, never an IN list (D1's 100-parameter cap).
-    // A key banked between the two reads is in no list, so its lines count as not retail: the
-    // nightly banks one day of a range at most, and that way round undercounts, never invents.
+    // 🛑 Nothing here leans on SQLite building an AUTOMATIC index, which D1 may not do. The line
+    // keys are classified in JS (the bin-split rule is a regex from KV) and sent back as ONE
+    // bound JSON parameter, never an IN list of binds (D1's 100-parameter cap), tested with
+    // `IN (SELECT value FROM json_each(?))`, which SQLite always answers from a temporary index
+    // of its own. discount_lines has no index on order_id, so the discount is applied in JS, per
+    // ticket. A key banked between the two reads is in no list, so its lines count as not
+    // retail: the nightly banks one day of a range at most, and that way round undercounts.
     if (url.searchParams.get("action") === "ticket-sizes" && request.method === "GET") {
       const range = itemRangeScope(url, currentUser, corsJson);
       if (range.response) return range.response;
@@ -34589,12 +34596,25 @@ export default {
       const basis = (url.searchParams.get("basis") || "gross").toLowerCase();
       if (basis !== "gross" && basis !== "net") return bad("basis must be gross or net");
       const grain = (url.searchParams.get("grain") || "").toLowerCase() || null;
-      const PERIOD = { d: "date", w: "date(date, 'weekday 6')", m: "substr(date, 1, 7)" };
+      // The period a ticket's day falls in: the day, the week ending Saturday, or the month.
+      const PERIOD = { d: (d) => d, w: (d) => addDaysYmd(d, 6 - new Date(d + "T12:00:00Z").getUTCDay()), m: (d) => d.slice(0, 7) };
       if (grain && !PERIOD[grain]) return bad("grain must be d, w or m");
       const unmapped = (url.searchParams.get("unmapped") || "exclude").toLowerCase();
       if (unmapped !== "exclude" && unmapped !== "include") return bad("unmapped must be exclude or include");
       const head = { ok: true, from, to, stores, basis, threshold: thresholdCents / 100, grain, unmapped };
-      if (!stores.length) return new Response(JSON.stringify({ ...head, byStore: [], chain: [] }), { headers: corsJson });
+
+      // One accumulator per store-period; the answer's rows are read off it.
+      const newAcc = () => ({ tickets: 0, over: 0, total: 0, hist: TICKET_BUCKETS.map(() => 0), refundedTickets: 0, refunded: 0, returnedTickets: 0, returned: 0 });
+      const row = (a) => ({
+        retailTickets: a.tickets, ticketsOverThreshold: a.over,
+        pctOverThreshold: a.tickets ? Math.round(a.over / a.tickets * 1000) / 10 : null,
+        avgRetailTicket: a.tickets ? Math.round(a.total / a.tickets) / 100 : null,
+        retailSales: a.total / 100,
+        histogram: Object.fromEntries(TICKET_BUCKETS.map(([, label], n) => [label, a.hist[n]])),
+        refundedRetail: { tickets: a.refundedTickets, sales: a.refunded / 100 },
+        returnedRetail: { tickets: a.returnedTickets, sales: a.returned / 100 },
+      });
+      if (!stores.length) return new Response(JSON.stringify({ ...head, byStore: [], chain: grain ? [] : row(newAcc()) }), { headers: corsJson });
 
       const inList = stores.map(() => "?").join(",");
       const scope = [...stores, from, to];
@@ -34604,17 +34624,22 @@ export default {
       // record began, from its first four weeks. Bounded either way: one store × 92 days, or
       // every store × 31 days or those four weeks.
       const mapTo = to > addDaysYmd(ITEM_RECORD_FROM, 27) ? to : addDaysYmd(ITEM_RECORD_FROM, 27);
+      // The discount record dates an order by the register's clock, the archive by when it
+      // reached Clover; an order rung offline can sit a few days apart, so read either side.
+      const discFrom = addDaysYmd(from, -3), discTo = addDaysYmd(to, 3);
       const f = (k) => `json_extract(j.value, '$.${k}')`;
-      let keyRows, recordRows, banked, bareDays, refundPay, itemless, discDays;
+      let keyRows, recordRows, banked, bareDays, refundPay, itemless, discDays, discRows;
       try {
-        [keyRows, recordRows, banked, bareDays, refundPay, itemless, discDays] = await env.DB.batch([
-          // Every receipt line key on a PAID ticket, with what it sold (refunded lines apart).
+        [keyRows, recordRows, banked, bareDays, refundPay, itemless, discDays, discRows] = await env.DB.batch([
+          // Every receipt line key on a PAID ticket, with what it sold (refunded lines and
+          // returns apart). Returns are keyed too: a retail item returned on a ticket counts.
           env.DB.prepare(`WITH ${paid}
-            SELECT i.store, COALESCE(i.name, '') AS name, COALESCE(i.code, '') AS code, COUNT(*) AS lines,
-                   COALESCE(SUM(CASE WHEN i.refunded = 0 THEN i.price ELSE 0 END), 0) AS sales
+            SELECT i.store, COALESCE(i.name, '') AS name, COALESCE(i.code, '') AS code,
+                   SUM(CASE WHEN i.price >= 0 THEN 1 ELSE 0 END) AS lines,
+                   COALESCE(SUM(CASE WHEN i.refunded = 0 AND i.price >= 0 THEN i.price ELSE 0 END), 0) AS sales
               FROM payment_archive_items i
               JOIN paid p ON p.store = i.store AND p.date = i.date AND p.order_id = i.order_id
-             WHERE i.store IN (${inList}) AND i.date BETWEEN ? AND ? AND i.price >= 0
+             WHERE i.store IN (${inList}) AND i.date BETWEEN ? AND ?
              GROUP BY i.store, COALESCE(i.name, ''), COALESCE(i.code, '')`).bind(...scope, ...scope),
           env.DB.prepare(`SELECT d.store AS store, ${f("name")} AS name, ${f("code")} AS code, ${f("l2")} AS l2,
                    SUM(${f("gross")}) AS gross
@@ -34640,9 +34665,13 @@ export default {
              GROUP BY p.store, p.date`).bind(...scope),
           env.DB.prepare(`SELECT store, date, complete FROM discount_days
               WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...scope),
+          // Each order's order-level discount, in cents. Few orders carry one.
+          env.DB.prepare(`SELECT store, order_id, SUM(value_cents) AS cents FROM discount_lines
+              WHERE store IN (${inList}) AND date BETWEEN ? AND ? AND level = 'order'
+              GROUP BY store, order_id`).bind(...stores, discFrom, discTo),
         ]);
       } catch (e) {
-        return new Response(JSON.stringify({ error: "the receipt archive or item record is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return new Response(JSON.stringify({ error: "the receipt archive, item record or discount record is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
       }
 
       // ── Classify each key ──
@@ -34652,25 +34681,32 @@ export default {
       const mix = { retail: {}, notRetail: {} };
       const unmappedLines = { lines: 0, sales: 0, items: [] };
       const mapping = { fromRecord: 0, fromNameRules: 0, unmapped: 0, ambiguousItems: 0, recordFrom: from, recordTo: mapTo };
+      const KEY_SEP = "\u001f";   // char(31) in the SQL below: no item name or code carries it
       const retailKeys = [];
       for (const k of keyRows.results || []) {
         const lines = Number(k.lines) || 0, sales = Number(k.sales) || 0;
         const { l2, how, ambiguous } = resolve(k.store, k.name, k.code);
-        if (ambiguous) mapping.ambiguousItems++;
-        if (how === "record") mapping.fromRecord += lines; else if (how === "name-rule") mapping.fromNameRules += lines; else mapping.unmapped += lines;
+        // The bins test runs whether or not an L2 was found: an $8 XMAS button the record never
+        // saw is still a bin, and must not become retail under unmapped=include.
+        const bins = !!isBins({ l2, name: k.name, code: k.code });
+        const filedBy = how || (bins ? "name-rule" : null);   // a bin known by its name alone
         let retail;
-        if (!l2) {
-          unmappedLines.lines += lines; unmappedLines.sales += sales;
-          unmappedLines.items.push({ store: k.store, name: k.name, code: k.code, lines, sales: cents(sales) });
+        if (!l2 && !bins) {
           retail = unmapped === "include";
+          if (lines) {
+            unmappedLines.lines += lines; unmappedLines.sales += sales;
+            unmappedLines.items.push({ store: k.store, name: k.name, code: k.code, lines, sales: cents(sales) });
+          }
         } else {
-          const bins = isBins({ l2, name: k.name, code: k.code });
-          retail = !TICKET_NON_RETAIL_L2.has(l2) && !bins;
+          retail = !bins && !TICKET_NON_RETAIL_L2.has(l2);
           const label = bins && l2 !== "Bin Products" ? "Bin Products ($N XMAS buttons)" : l2;
-          const m = (retail ? mix.retail : mix.notRetail)[label] ||= { lines: 0, sales: 0 };
-          m.lines += lines; m.sales += sales;
+          if (lines) { const m = (retail ? mix.retail : mix.notRetail)[label] ||= { lines: 0, sales: 0 }; m.lines += lines; m.sales += sales; }
         }
-        if (retail) retailKeys.push([k.store, k.name, k.code]);
+        if (lines) {
+          if (ambiguous) mapping.ambiguousItems++;
+          if (filedBy === "record") mapping.fromRecord += lines; else if (filedBy === "name-rule") mapping.fromNameRules += lines; else mapping.unmapped += lines;
+        }
+        if (retail) retailKeys.push(k.store + KEY_SEP + k.name + KEY_SEP + k.code);
       }
       for (const side of Object.values(mix)) for (const m of Object.values(side)) m.sales = cents(m.sales);
       unmappedLines.sales = cents(unmappedLines.sales);
@@ -34684,17 +34720,19 @@ export default {
       for (const c of archiveDayCoverage(stores, from, to, bankedRows)) {
         const mine = bankedRows.filter(d => d.store === c.store);
         const withoutLines = mine.filter(d => bare.has(c.store + "|" + d.date)).map(d => d.date).sort();
+        // net needs the day's order-level discounts; a day without a complete record is left
+        // out of the counts, so it is not covered either.
+        const noDisc = basis === "net" ? mine.filter(d => !bare.has(c.store + "|" + d.date) && !discOk.has(c.store + "|" + d.date)).map(d => d.date).sort() : [];
         coverage[c.store] = {
           ...(c.closedFrom && { closedFrom: c.closedFrom }),
-          daysInRange: c.open, daysCovered: mine.length - withoutLines.length,
+          daysInRange: c.open, daysCovered: mine.length - withoutLines.length - noDisc.length,
           notYetBanked: c.notYetBanked, missing: c.missing, withoutLines,
           incomplete: mine.filter(d => !d.complete).map(d => d.date).sort(),
-          // net needs the day's order-level discounts; a day without a complete record is left out.
-          ...(basis === "net" && { withoutDiscountRecord: mine.filter(d => !bare.has(c.store + "|" + d.date) && !discOk.has(c.store + "|" + d.date)).map(d => d.date).sort() }),
+          ...(basis === "net" && { withoutDiscountRecord: noDisc }),
         };
       }
 
-      // ── Per ticket, then per store (and period) ──
+      // ── Per ticket ──
       // D1 takes a string of up to 2 MB as one parameter. An estimate, not a measurement: BL4 sold
       // 121 different items on 2026-11-22, so every store × 31 days is a few thousand keys of ~60
       // bytes, a few hundred KB. Past 1.5 MB say how to narrow, rather than letting D1 fail the call.
@@ -34704,72 +34742,67 @@ export default {
       }
       // Line totals in whole cents, so a ticket of exactly the threshold is not over it by a float.
       const lineCents = "CAST(ROUND(i.price * 100) AS INTEGER)";
-      const period = grain ? `${PERIOD[grain]} AS period, ` : "";
-      const hist = TICKET_BUCKETS.map(([hi], n) => `SUM(CASE WHEN total ${n ? `> ${TICKET_BUCKETS[n - 1][0]}` : `<= ${hi}`}${Number.isFinite(hi) && n ? ` AND total <= ${hi}` : ""} THEN 1 ELSE 0 END) AS h${n}`).join(", ");
-      let groups;
+      let tickets;
       try {
-        groups = await env.DB.prepare(`WITH ${paid},
-          cls AS MATERIALIZED (SELECT json_extract(value, '$[0]') AS store, json_extract(value, '$[1]') AS name,
-                                      json_extract(value, '$[2]') AS code FROM json_each(?)),
-          o AS (
-            SELECT i.store AS store, i.date AS date, i.order_id AS order_id,
-                   SUM(CASE WHEN i.price >= 0 THEN ${lineCents} ELSE 0 END) AS subtotal,
-                   SUM(CASE WHEN c.store IS NOT NULL AND i.price >= 0 THEN 1 ELSE 0 END) AS retail_lines,
-                   SUM(CASE WHEN c.store IS NOT NULL AND i.price >= 0 AND i.refunded = 0 THEN ${lineCents} ELSE 0 END) AS retail,
-                   SUM(CASE WHEN c.store IS NOT NULL AND i.price >= 0 AND i.refunded = 1 THEN ${lineCents} ELSE 0 END) AS refunded
+        tickets = await env.DB.prepare(`WITH ${paid},
+          l AS (
+            SELECT i.store AS store, i.date AS date, i.order_id AS order_id, i.price AS price, i.refunded AS flagged,
+                   ${lineCents} AS c,
+                   (i.store || char(31) || COALESCE(i.name, '') || char(31) || COALESCE(i.code, '')) IN (SELECT value FROM json_each(?)) AS retail
               -- 🛑 CROSS JOIN fixes the order: each paid ticket, then ITS lines by the primary key. With a
               -- plain JOIN the planner put the lines first and scanned every paid ticket per line.
               FROM paid p
               CROSS JOIN payment_archive_items i ON i.store = p.store AND i.date = p.date AND i.order_id = p.order_id
-              LEFT JOIN cls c ON c.store = i.store AND c.name = COALESCE(i.name, '') AND c.code = COALESCE(i.code, '')
-             WHERE i.store IN (${inList}) AND i.date BETWEEN ? AND ?
-             GROUP BY i.store, i.date, i.order_id
-            HAVING retail_lines > 0),
-          disc AS MATERIALIZED (SELECT store, order_id, SUM(value_cents) AS cents FROM discount_lines
-             WHERE store IN (${inList}) AND date BETWEEN ? AND ? AND level = 'order' GROUP BY store, order_id),
-          t AS (
-            SELECT o.store AS store, o.date AS date, o.refunded AS refunded,
-                   CASE WHEN ? = 'net' AND o.subtotal > 0 THEN o.retail - COALESCE(d.cents, 0) * 1.0 * o.retail / o.subtotal
-                        ELSE o.retail END AS total
-              FROM o LEFT JOIN disc d ON d.store = o.store AND d.order_id = o.order_id
-             WHERE ? = 'gross' OR EXISTS (SELECT 1 FROM discount_days dd WHERE dd.store = o.store AND dd.date = o.date AND dd.complete = 1))
-          SELECT store, ${period}COUNT(*) AS tickets, SUM(CASE WHEN total > ? THEN 1 ELSE 0 END) AS over,
-                 COALESCE(SUM(total), 0) AS total, SUM(CASE WHEN refunded > 0 THEN 1 ELSE 0 END) AS refunded_tickets,
-                 COALESCE(SUM(refunded), 0) AS refunded, ${hist}
-            FROM t GROUP BY store${grain ? ", period" : ""} ORDER BY store${grain ? ", period" : ""}`)
-          .bind(...scope, retailKeysJson, ...scope, ...stores, addDaysYmd(from, -3), addDaysYmd(to, 3), basis, basis, thresholdCents)
+             WHERE i.store IN (${inList}) AND i.date BETWEEN ? AND ?)
+          SELECT store, date, order_id,
+                 SUM(CASE WHEN price >= 0 THEN c ELSE 0 END) AS subtotal,
+                 SUM(CASE WHEN retail AND price > 0 AND flagged = 0 THEN 1 ELSE 0 END) AS sold_lines,
+                 SUM(CASE WHEN retail AND price >= 0 AND flagged = 0 THEN c ELSE 0 END) AS sold,
+                 SUM(CASE WHEN retail AND price >= 0 AND flagged = 1 THEN c ELSE 0 END) AS refunded,
+                 SUM(CASE WHEN retail AND price < 0 THEN -c ELSE 0 END) AS returned
+            FROM l GROUP BY store, date, order_id HAVING sold_lines > 0`)
+          .bind(...scope, retailKeysJson, ...scope)
           .all();
       } catch (e) {
-        return new Response(JSON.stringify({ error: "the receipt archive or discount record is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return new Response(JSON.stringify({ error: "the receipt archive is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
       }
 
-      const row = (g) => {
-        const tickets = Number(g.tickets) || 0, over = Number(g.over) || 0;
-        return {
-          retailTickets: tickets, ticketsOverThreshold: over,
-          pctOverThreshold: tickets ? Math.round(over / tickets * 1000) / 10 : null,
-          avgRetailTicket: tickets ? Math.round((Number(g.total) || 0) / tickets) / 100 : null,
-          retailSales: Math.round(Number(g.total) || 0) / 100,
-          histogram: Object.fromEntries(TICKET_BUCKETS.map(([, label], n) => [label, Number(g["h" + n]) || 0])),
-          refundedRetail: { tickets: Number(g.refunded_tickets) || 0, sales: Math.round(Number(g.refunded) || 0) / 100 },
-        };
+      const discByOrder = new Map((discRows.results || []).map(r => [r.store + "|" + r.order_id, Number(r.cents) || 0]));
+      const accs = new Map();   // store|period → accumulator
+      for (const t of tickets.results || []) {
+        if (basis === "net" && !discOk.has(t.store + "|" + t.date)) continue;
+        const sold = Number(t.sold) || 0, subtotal = Number(t.subtotal) || 0;
+        const refunded = Number(t.refunded) || 0, returned = Number(t.returned) || 0;
+        const disc = basis === "net" && subtotal > 0 ? (discByOrder.get(t.store + "|" + t.order_id) || 0) * sold / subtotal : 0;
+        const total = Math.round(sold - disc) - returned;
+        const key = t.store + "|" + (grain ? PERIOD[grain](t.date) : "");
+        let a = accs.get(key);
+        if (!a) { a = newAcc(); accs.set(key, a); }
+        a.tickets++; a.total += total;
+        if (total > thresholdCents) a.over++;
+        a.hist[TICKET_BUCKETS.findIndex(([hi]) => total <= hi)]++;
+        if (refunded) { a.refundedTickets++; a.refunded += refunded; }
+        if (returned) { a.returnedTickets++; a.returned += returned; }
+      }
+      const addInto = (x, a) => {
+        for (const k of ["tickets", "over", "total", "refundedTickets", "refunded", "returnedTickets", "returned"]) x[k] += a[k];
+        a.hist.forEach((n, i) => { x.hist[i] += n; });
+        return x;
       };
-      const sumInto = (acc, g) => {
-        for (const k of ["tickets", "over", "total", "refunded_tickets", "refunded", ...TICKET_BUCKETS.map((_, n) => "h" + n)]) acc[k] = (acc[k] || 0) + (Number(g[k]) || 0);
-        return acc;
-      };
-      const rows = groups.results || [];
-      const byStore = rows.map(g => ({ store: g.store, ...(grain && { period: g.period }), ...row(g) }));
-      // The chain: every store added, per period when there is one. Counts add; the average and
-      // percent are recomputed from the sums, never averaged.
-      const chainAcc = new Map();
-      for (const g of rows) { const k = grain ? g.period : ""; chainAcc.set(k, sumInto(chainAcc.get(k) || {}, g)); }
-      const chainRows = [...chainAcc].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, g]) => ({ ...(grain && { period: k }), ...row(g) }));
-      const chain = grain ? chainRows : (chainRows[0] || row({}));
-      // Stores in scope that had no retail ticket still get a row, so a quiet store reads 0 and a
+      const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+      const parts = [...accs].map(([k, a]) => { const [store, period] = k.split("|"); return { store, period, a }; });
+      // Every store in scope gets a row when there is no bucket, so a quiet store reads 0 and a
       // store with nothing banked is named by coverage, never dropped silently.
-      if (!grain) for (const s of stores) if (!byStore.some(b => b.store === s)) byStore.push({ store: s, ...row({}) });
-      byStore.sort((a, b) => stores.indexOf(a.store) - stores.indexOf(b.store) || (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
+      const byStore = grain
+        ? parts.sort((x, y) => stores.indexOf(x.store) - stores.indexOf(y.store) || order(x.period, y.period)).map(p => ({ store: p.store, period: p.period, ...row(p.a) }))
+        : stores.map(s => ({ store: s, ...row(accs.get(s + "|") || newAcc()) }));
+      // The chain: every store added, per period when there is one. Counts and sums add; the
+      // average and percent are worked out again from the sums, never averaged.
+      const chainAccs = new Map();
+      for (const p of parts) chainAccs.set(p.period, addInto(chainAccs.get(p.period) || newAcc(), p.a));
+      const chain = grain
+        ? [...chainAccs].sort(([x], [y]) => order(x, y)).map(([period, a]) => ({ period, ...row(a) }))
+        : row(chainAccs.get("") || newAcc());
 
       const itemlessRows = (itemless.results || []).filter(r => !bare.has(r.store + "|" + r.date));
       const refundByKind = Object.fromEntries((refundPay.results || []).map(r => [r.kind, { amount: cents(r.amount), count: r.n }]));

@@ -45,6 +45,7 @@ record('BL1', '2026-10-20', [
   { name: 'Custom thing', code: null, l2: 'Custom Sales', gross: 200 },
   { name: 'Mystery', code: 'BL-1', l2: 'Home', gross: 10 },
   { name: 'Mystery', code: 'BL-1', l2: 'Hardlines', gross: 30 },
+  { name: HOME[0], code: HOME[1], l2: 'Refund', gross: 0 },   // the record of a RETURN of it: says nothing about what it is
 ]);
 
 // One ticket: its payment(s), then its lines as [name, code, price, refunded].
@@ -70,10 +71,13 @@ ticket('BL1', D, 'T11', [['Refund', null, -50], [...HOME, 60]]);                
 ticket('BL1', D, 'T13', [[...HOME, 40], ['FG BL HOME - KITCHEN', 'BL-10390-50', 50]], { payments: 2 }); // split tender, counted once → 90
 ticket('BL1', D, 'T15', [['Mystery', 'BL-1', 76]]);                                          // filed two ways: most gross wins (Hardlines) → over
 pay.run('T14-p0', 'BL1', D, 'payment', 'T14', 55, 3);                                        // a keyed amount: paid, no lines at all
+ticket('BL1', D, 'T17', [[...HOME, 100, 1], ['$3 bin product', '$3 bin product', 3]]);     // its only retail line came back → not a retail ticket
+ticket('BL1', D, 'T18', [[...HOME, -50], [...HOME, 90]]);                                    // an exchange: the return is taken off → 40
+ticket('BL1', D2, 'T19', [['$8 XMAS', null, 80]]);                                           // an XMAS button the record never saw: still a bin
 ticket('BL1', D2, 'T12', [['FG BL SEASONAL - CHRISTMAS - GM', 'BL-10377-30', 30]]);         // not in the record: its name is an L3 → Seasonal
 ticket('BL1', '2026-10-25', 'T16', [[...HOME, 100]]);                                        // the next week (Sunday)
-day.run('BL1', D, 14, 1, null);
-day.run('BL1', D2, 1, 1, null);
+day.run('BL1', D, 16, 1, null);
+day.run('BL1', D2, 2, 1, null);
 day.run('BL1', '2026-10-22', 0, 0, 'net off by 6%');
 day.run('BL1', '2026-10-25', 1, 1, null);
 // BL2: a day banked with its payments but no lines (the item write failed), and a normal one.
@@ -98,19 +102,20 @@ const q = (extra = '') => `?action=ticket-sizes&store=BL1&from=${D}&to=${D2}${ex
   const { status, body: b } = await keyed(q());
   eq(status, 200, 'the key reads ticket-sizes');
   eq([b?.basis, b?.threshold, b?.grain, b?.unmapped], ['gross', 75, null, 'exclude'], 'basis, threshold and the rest are echoed back');
-  eq(core(store(b, 'BL1')), [10, 4, 40, 64.6, 646],
-    'BL1: 10 retail tickets, 4 over $75 (T1 80, T9 200, T13 90, T15 76) — not T2 at exactly 75, not the bins-only, voided, never-paid or unmapped ones');
-  eq(store(b, 'BL1')?.histogram, { '0-25': 3, '25-50': 1, '50-75': 2, '75-100': 3, '100-150': 0, '150+': 1 },
-    'histogram: T4 10, T5 5, T6 20 | T12 30 | T2 75, T11 60 | T1, T13, T15 | — | T9');
-  eq(store(b, 'BL1')?.refundedRetail, { tickets: 1, sales: 100 }, 'the refunded retail line is counted apart, not in the total');
+  eq(core(store(b, 'BL1')), [11, 4, 36.4, 62.36, 686],
+    'BL1: 11 retail tickets, 4 over $75 (T1 80, T9 200, T13 90, T15 76) — not T2 at exactly 75, not the bins-only, voided, never-paid, unmapped or fully refunded ones');
+  eq(store(b, 'BL1')?.histogram, { '0-25': 3, '25-50': 2, '50-75': 2, '75-100': 3, '100-150': 0, '150+': 1 },
+    'histogram: T4 10, T5 5, T6 20 | T12 30, T18 40 | T2 75, T11 60 | T1, T13, T15 | — | T9');
+  eq(store(b, 'BL1')?.refundedRetail, { tickets: 1, sales: 100 }, 'the refunded retail line is counted apart, not in the total (T6; T17 is no retail ticket)');
+  eq(store(b, 'BL1')?.returnedRetail, { tickets: 1, sales: 50 }, 'and the item returned in an exchange (T18: 90 - 50 = 40)');
   eq(core(b?.chain), core(store(b, 'BL1')), 'one store: the chain is that store');
-  eq(b?.mapping?.ambiguousItems, 1, 'Mystery was filed two ways and says so');
+  eq(b?.mapping?.ambiguousItems, 1, 'Mystery was filed two ways and says so; a Refund filing (a return) does not count as a second way');
   eq(b?.lines?.retail?.Hardlines, { lines: 1, sales: 76 }, 'and took the L2 with the most gross (Hardlines)');
   eq(b?.lines?.retail?.Seasonal, { lines: 1, sales: 30 }, 'a key the record never saw is filed by its name (an L3) — Seasonal counts');
-  eq(b?.lines?.notRetail?.['Bin Products ($N XMAS buttons)'], { lines: 1, sales: 90 }, 'the $3 XMAS button (filed under Seasonal) is shown with the bins');
-  eq([b?.lines?.notRetail?.['Bin Products']?.sales, b?.lines?.notRetail?.['Gift Cards']?.sales], [93, 100], 'bins and gift cards, not retail');
+  eq(b?.lines?.notRetail?.['Bin Products ($N XMAS buttons)'], { lines: 2, sales: 170 }, 'the XMAS buttons (filed under Seasonal, or never filed) are shown with the bins');
+  eq([b?.lines?.notRetail?.['Bin Products']?.sales, b?.lines?.notRetail?.['Gift Cards']?.sales], [96, 100], 'bins and gift cards, not retail');
   eq([b?.lines?.unmapped?.lines, b?.lines?.unmapped?.sales, b?.lines?.unmapped?.items?.[0]?.name], [1, 120, 'Zzz weird'], 'the unmapped line is named');
-  eq([b?.mapping?.fromRecord, b?.mapping?.fromNameRules, b?.mapping?.unmapped], [15, 1, 1], 'mapping: lines from the record, from name rules, unmapped');
+  eq([b?.mapping?.fromRecord, b?.mapping?.fromNameRules, b?.mapping?.unmapped], [18, 2, 1], 'mapping: lines from the record, from name rules, unmapped');
   eq(b?.nonItemTickets, { tickets: 1, amount: 52, byStore: { BL1: 1 } }, 'the keyed amount (paid, no lines) is flagged, before tax, and not a retail ticket');
   ok(!JSON.stringify(b?.lines).includes('Refund'), 'a negative line is not listed as a line sold');
   // Two cross-checks that do not re-derive the rules. Every line sold on a paid ticket lands in exactly
@@ -120,17 +125,18 @@ const q = (extra = '') => `?action=ticket-sizes&store=BL1&from=${D}&to=${D2}${ex
   const is = (await keyed(`?action=item-sales&store=BL1&from=${D}&to=${D2}`)).body;
   eq(Math.round((add(b?.lines?.retail) + add(b?.lines?.notRetail) + b?.lines?.unmapped?.sales) * 100),
     Math.round(is.items.reduce((s, i) => s + i.sales, 0) * 100), 'retail + not retail + unmapped = item-sales\' sales, to the cent');
-  eq(Math.round(add(b?.lines?.retail) * 100), Math.round(b?.chain?.retailSales * 100), 'and the tickets\' retail totals add up to the retail lines (gross)');
+  eq(Math.round(add(b?.lines?.retail) * 100), Math.round((b?.chain?.retailSales + b?.chain?.returnedRetail?.sales) * 100),
+    'and the tickets\' retail totals plus the returns taken off them add up to the retail lines sold (gross)');
 }
 // ── Options ────────────────────────────────────────────────────────────────
 {
-  eq(core(store((await keyed(q('&unmapped=include'))).body, 'BL1')), [11, 5, 45.5, 69.64, 766], 'unmapped=include: T10 becomes a retail ticket, over');
+  eq(core(store((await keyed(q('&unmapped=include'))).body, 'BL1')), [12, 5, 41.7, 67.17, 806], 'unmapped=include: T10 becomes a retail ticket, over; the $8 XMAS button (T19) does not');
   eq(store((await keyed(q('&threshold=74.99'))).body, 'BL1')?.ticketsOverThreshold, 5, 'threshold 74.99: T2 at 75 is over it');
   eq(store((await keyed(q('&threshold=200'))).body, 'BL1')?.ticketsOverThreshold, 0, 'threshold 200: T9 at exactly 200 is not');
   const n = (await keyed(q('&basis=net'))).body;
-  eq(core(store(n, 'BL1')), [9, 3, 33.3, 67.56, 608],
+  eq(core(store(n, 'BL1')), [10, 3, 30, 64.8, 648],
     'net: T1 loses its $8 share of the order discount (80 → 72, no longer over); 10-21 has no discount record and is left out');
-  eq(n?.coverage?.BL1?.withoutDiscountRecord, [D2], 'and that day is named');
+  eq([n?.coverage?.BL1?.withoutDiscountRecord, n?.coverage?.BL1?.daysCovered], [[D2], 1], 'and that day is named, and not counted as covered');
   eq((await keyed(q('&basis=gross'))).body?.coverage?.BL1?.withoutDiscountRecord, undefined, 'gross does not need the discount record');
   for (const bad of ['&threshold=-1', '&threshold=abc', '&threshold=100001', '&basis=after', '&grain=x', '&unmapped=maybe'])
     eq((await keyed(q(bad))).status, 400, `${bad} → 400`);
@@ -139,17 +145,17 @@ const q = (extra = '') => `?action=ticket-sizes&store=BL1&from=${D}&to=${D2}${ex
 // ── Periods and the chain ──────────────────────────────────────────────────
 {
   const w = (await keyed(`?action=ticket-sizes&store=BL1&from=${D}&to=2026-10-25&grain=w`)).body;
-  eq(w?.byStore?.map(x => [x.period, x.retailTickets, x.ticketsOverThreshold]), [['2026-10-24', 10, 4], ['2026-10-31', 1, 1]],
+  eq(w?.byStore?.map(x => [x.period, x.retailTickets, x.ticketsOverThreshold]), [['2026-10-24', 11, 4], ['2026-10-31', 1, 1]],
     'by week ending Saturday: Tue–Wed in one, Sunday 10-25 starts the next');
   const d = (await keyed(`?action=ticket-sizes&store=BL1&from=${D}&to=${D2}&grain=d`)).body;
-  eq(d?.chain?.map(x => [x.period, x.retailTickets]), [[D, 9], [D2, 1]], 'by day, the chain per day');
+  eq(d?.chain?.map(x => [x.period, x.retailTickets]), [[D, 10], [D2, 1]], 'by day, the chain per day');
   const m = (await keyed(`?action=ticket-sizes&store=BL1&from=${D}&to=2026-10-25&grain=m`)).body;
-  eq(m?.byStore?.map(x => [x.period, x.retailTickets]), [['2026-10', 11]], 'by month');
+  eq(m?.byStore?.map(x => [x.period, x.retailTickets]), [['2026-10', 12]], 'by month');
   const all = (await keyed(`?action=ticket-sizes&from=${D}&to=${D2}`)).body;
   eq(all?.byStore?.map(x => x.store), ['BL1', 'BL2', 'BL4', 'BL8', 'BL14', 'BL16'], 'every store gets a row, in store order');
   eq(core(store(all, 'BL2')), [1, 1, 100, 150, 150], 'BL2: its one ticket');
   eq(core(store(all, 'BL4')), [0, 0, null, null, 0], 'a store with nothing reads 0 tickets, and no average or percent (unknown, not 0)');
-  eq(core(all?.chain), [11, 5, 45.5, 72.36, 796], 'the chain adds the stores and recomputes the average and percent from the sums');
+  eq(core(all?.chain), [12, 5, 41.7, 69.67, 836], 'the chain adds the stores and recomputes the average and percent from the sums');
   const sum = (k) => all.byStore.reduce((s, x) => s + x.histogram[k], 0);
   eq(Object.keys(all.chain.histogram).map(sum), Object.values(all.chain.histogram), 'the chain histogram is the stores added');
   eq(all?.coverage?.BL2?.withoutLines, [D], 'BL2 10-20 was banked without its lines: named, not covered');
@@ -183,10 +189,14 @@ const q = (extra = '') => `?action=ticket-sizes&store=BL1&from=${D}&to=${D2}${ex
   for (const g of ['', '&grain=d', '&basis=net&grain=w']) await keyed(`?action=ticket-sizes&from=${D}&to=${D2}` + g);
   ok(seen.length >= 8, 'statements were recorded');
   eq(nestedScans(db, seen), [], 'no ticket-sizes statement scans a whole table or CTE inside a loop');
+  // 🛑 Fast locally is not fast on D1 if it rests on an index SQLite builds on the fly: D1 may not.
+  const autos = [...new Set(seen)].filter(sql => /^\s*(WITH|SELECT)\b/i.test(sql))
+    .flatMap(sql => db.prepare('EXPLAIN QUERY PLAN ' + sql).all().map(r => r.detail)).filter(d => /AUTOMATIC/.test(d));
+  eq(autos, [], 'and none leans on an AUTOMATIC index');
   const batches = [], realBatch = mainEnv.DB.batch;
   mainEnv.DB.batch = async (st) => { batches.push(st.length); return realBatch(st); };
   try { await keyed(q()); } finally { mainEnv.DB.batch = realBatch; }
-  eq(batches, [7], 'the first read is ONE batch of seven, so its counts agree with each other');
+  eq(batches, [8], 'the first read is ONE batch of eight, so its counts agree with each other');
 }
 
 // ── The tool, through the MCP worker ───────────────────────────────────────
@@ -210,10 +220,10 @@ async function tool(name, args = {}) {
   eq([...upstream[n].entries()].sort(), [['action', 'ticket-sizes'], ['basis', 'net'], ['from', D], ['grain', 'w'], ['store', 'BL1'], ['threshold', '74.99'], ['to', D2], ['unmapped', 'include']],
     'calls ticket-sizes with every argument, the store upper-cased and the bucket as a grain');
   eq([t.bucket, t.basis, t.threshold, t.grain, t.ok], ['week', 'net', 74.99, undefined, undefined], 'the bucket named as given; no grain or ok');
-  eq(t.byStore?.map(x => [x.period, x.retailTickets, x.ticketsOverThreshold]), [['2026-10-24', 10, 5]], 'net, $74.99, unmapped included: T1 72 out, T2 and T10 in');
+  eq(t.byStore?.map(x => [x.period, x.retailTickets, x.ticketsOverThreshold]), [['2026-10-24', 11, 5]], 'net, $74.99, unmapped included: T1 72 out, T2 and T10 in');
   eq(Object.keys(t.coverage?.BL1 || {}), ['daysInRange', 'daysCovered', 'withoutDiscountRecord'], 'coverage keeps only what a store has');
   const plain = await tool('get_ticket_sizes', { storeId: 'BL1', from: D, to: D2 });
-  eq([plain.bucket, core(plain.chain)], ['total', [10, 4, 40, 64.6, 646]], 'no bucket: total, $75, gross');
+  eq([plain.bucket, core(plain.chain)], ['total', [11, 4, 36.4, 62.36, 686]], 'no bucket: total, $75, gross');
   const before = upstream.length;
   ok((await tool('get_ticket_sizes', { storeId: 'BL1', from: D, to: D2, threshold: '75' })).isError && upstream.length === before, 'a threshold given as text is refused before any call');
   ok((await tool('get_ticket_sizes', { from: '2026-09-20', to: '2026-10-21' })).isError && upstream.length === before, 'a chain range over 31 days is refused before any call');
