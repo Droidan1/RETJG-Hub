@@ -7,9 +7,11 @@
 - [x] site #4 merged (7b5e409, tree = reviewed 8de4af2) and deployed ac6a5280; 3/3: `/stores/indy-east` is the
       fallback (404, noindex, its own name) while BL16 is not public; Dupont + Coliseum 200. (The first deploy,
       49aa69f9, pulled before the merge landed and re-shipped the old main.)
-- [ ] Brian fills BL16's Store page settings ("Bargain Lane Indy East", 5-digit ZIP, phone, maps link, own bin prices,
-      a retail line that isn't the heading, Christmas + New Year's), then Public on
-- [ ] verify feed + page 3/3, phone width both themes, contrast, Dupont + Coliseum unchanged
+- [x] Brian filled BL16's Store page settings and switched Public on (2026-11-30)
+- [x] verified: feed 200; page 3/3 (200, noindex, own name, no other store named); 390 px light/dark, text contrast
+      13.4:1 / 13.7:1, no overflow, no console errors; Dupont + Coliseum 200 (Coliseum now "Bargain Lane Coliseum")
+- [ ] Brian: BL16 street ("10101 east Washington" → full street name); confirm Tue bins $2 (others $1); holiday
+      closures at all three stores; phone numbers; a retail line that isn't the card heading
 
 # Second store page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1c
 

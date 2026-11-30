@@ -279,7 +279,7 @@ next store's page on the preview site". Store: **BL1 Coliseum** (Brian, 2026-11-
 - **Measured by:** the site test that `/stores/coliseum` reads BL1 fails on main; the BL1 feed is 404 before
   Public and 200 after; Dupont's existing site tests pass unchanged.
 
-**Phase 2, slice 1d (planned 2026-11-30): BL16 Indy East's page on the preview site.** Brian: "Plan turning on BL16
+**Phase 2, slice 1d (LIVE 2026-11-30, site ac6a5280): BL16 Indy East's page on the preview site.** Brian: "Plan turning on BL16
 Indy East's page on the preview site". The same steps as Coliseum (slice 1c): no Hub code, migration or worker deploy.
 
 - **What is new:** the first store outside Fort Wayne. Nothing in the site assumes Fort Wayne (the time zone comes from
