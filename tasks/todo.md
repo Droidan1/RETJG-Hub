@@ -15,7 +15,10 @@
 - [x] fix built (site branch `feed-resilience`): a 6 s wait, one retry of a quick failure, a JSON log line per
       failure / rescued retry / slow page, Workers Logs on. No backup copy: the Cache API does nothing on
       `*.workers.dev`, and a cold start has nothing in memory. 15 tests (13 fail on main); 85/0; browser 308/0.
-- [ ] Brian merges + deploys the site; after a day, read `feed_slow` / `feed_error` in Workers Logs to tune the wait
+- [x] site #6 merged (ae6542b, tree = reviewed 1d459b9) and deployed 15986e41 (two earlier deploys pulled before the
+      merge landed and re-shipped old code). Checked: four pages 3/3; then 160 loads, all 200 on 15986e41, no error
+      page, no log lines; site median 142 ms, max 520 ms.
+- [ ] after a day of traffic: read `feed_slow` / `feed_error` / `feed_retry` in Workers Logs to tune the 6 s wait
 - [ ] Brian: holiday closures (no store has any); phone numbers; BL16's street + Tue $2
 
 # BL16 Indy East's page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1d
