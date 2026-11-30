@@ -90,6 +90,8 @@ day.run('BL2', D2, 1, 1, null);
 discDay.run('BL1', D, 830, 1);
 orderDisc.run('BL1', D, 'A1', 'Home', 'FG BL HOME - KITCHEN', 'T1', 830);
 discDay.run('BL2', D2, 0, 1);
+// BL8 closed 2026-07-25, yet the nightly still banks its empty days: they are not days covered.
+day.run('BL8', D, 0, 1, null);
 
 const keyed = async (q) => { const r = await main.fetch(new Request('https://api.retjghub.com/' + q, { headers: { 'X-API-Key': UP } }), mainEnv, ctx); return { status: r.status, body: await r.json().catch(() => null) }; };
 const asUser = async (q, user) => { const r = await main.fetch(req('/' + q, { user }), mainEnv, ctx); return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -137,6 +139,8 @@ const q = (extra = '') => `?action=ticket-sizes&store=BL1&from=${D}&to=${D2}${ex
   eq(core(store(n, 'BL1')), [10, 3, 30, 64.8, 648],
     'net: T1 loses its $8 share of the order discount (80 → 72, no longer over); 10-21 has no discount record and is left out');
   eq([n?.coverage?.BL1?.withoutDiscountRecord, n?.coverage?.BL1?.daysCovered], [[D2], 1], 'and that day is named, and not counted as covered');
+  const n3 = (await keyed(`?action=ticket-sizes&store=BL1&from=${D}&to=2026-10-22&basis=net`)).body?.coverage?.BL1;
+  eq([n3?.withoutDiscountRecord, n3?.daysCovered], [[D2], 2], 'a banked day with no payments (10-22) needs no discount record, and is covered');
   eq((await keyed(q('&basis=gross'))).body?.coverage?.BL1?.withoutDiscountRecord, undefined, 'gross does not need the discount record');
   for (const bad of ['&threshold=-1', '&threshold=abc', '&threshold=100001', '&basis=after', '&grain=x', '&unmapped=maybe'])
     eq((await keyed(q(bad))).status, 400, `${bad} → 400`);
@@ -160,7 +164,8 @@ const q = (extra = '') => `?action=ticket-sizes&store=BL1&from=${D}&to=${D2}${ex
   eq(Object.keys(all.chain.histogram).map(sum), Object.values(all.chain.histogram), 'the chain histogram is the stores added');
   eq(all?.coverage?.BL2?.withoutLines, [D], 'BL2 10-20 was banked without its lines: named, not covered');
   eq([all?.coverage?.BL2?.daysCovered, all?.nonItemTickets?.byStore?.BL2], [1, undefined], 'and its tickets are not flagged as keyed amounts');
-  eq([all?.coverage?.BL8?.closedFrom, all?.coverage?.BL8?.daysInRange], ['2026-07-25', 0], 'BL8 is closed: no days owed');
+  eq([all?.coverage?.BL8?.closedFrom, all?.coverage?.BL8?.daysInRange, all?.coverage?.BL8?.daysCovered], ['2026-07-25', 0, 0], 'BL8 is closed: no days owed, and its banked empty day is not a day covered');
+  eq((await keyed(`?action=ticket-sizes&from=${D}&to=${D2}&basis=net`)).body?.coverage?.BL8?.withoutDiscountRecord, [], 'nor a day missing its discount record');
 }
 // ── Coverage: banked, incomplete, missing, not banked yet ──────────────────
 {

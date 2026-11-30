@@ -34646,7 +34646,7 @@ export default {
               FROM item_day_lines d, json_each(d.items_json) j
              WHERE d.store IN (${inList}) AND d.date BETWEEN ? AND ?
              GROUP BY d.store, name, code, l2`).bind(...stores, from, mapTo),
-          env.DB.prepare(`SELECT store, date, complete, note FROM payment_archive_days
+          env.DB.prepare(`SELECT store, date, complete, note, payments FROM payment_archive_days
               WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...scope),
           // Banked with its payments but WITHOUT its lines (the item write failed): every ticket
           // that day would read as itemless, so the day is not covered.
@@ -34718,11 +34718,14 @@ export default {
       const discOk = new Set((discDays.results || []).filter(d => d.complete).map(d => d.store + "|" + d.date));
       const coverage = {};
       for (const c of archiveDayCoverage(stores, from, to, bankedRows)) {
-        const mine = bankedRows.filter(d => d.store === c.store);
+        // Only days the store was open: the nightly banks a closed store's empty days too (BL8 read
+        // 31 days covered of 0 open, live, 2026-11-30).
+        const mine = bankedRows.filter(d => d.store === c.store && !(c.closedFrom && d.date >= c.closedFrom));
         const withoutLines = mine.filter(d => bare.has(c.store + "|" + d.date)).map(d => d.date).sort();
-        // net needs the day's order-level discounts; a day without a complete record is left
-        // out of the counts, so it is not covered either.
-        const noDisc = basis === "net" ? mine.filter(d => !bare.has(c.store + "|" + d.date) && !discOk.has(c.store + "|" + d.date)).map(d => d.date).sort() : [];
+        // net needs the day's order-level discounts; a day without a complete record is left out of
+        // the counts, so it is not covered either. A day with no payments has no discounts to record
+        // and writes none (Thanksgiving read as uncovered at every store, live, 2026-11-30).
+        const noDisc = basis === "net" ? mine.filter(d => Number(d.payments) > 0 && !bare.has(c.store + "|" + d.date) && !discOk.has(c.store + "|" + d.date)).map(d => d.date).sort() : [];
         coverage[c.store] = {
           ...(c.closedFrom && { closedFrom: c.closedFrom }),
           daysInRange: c.open, daysCovered: mine.length - withoutLines.length - noDisc.length,
@@ -34733,9 +34736,9 @@ export default {
       }
 
       // ── Per ticket ──
-      // D1 takes a string of up to 2 MB as one parameter. An estimate, not a measurement: BL4 sold
-      // 121 different items on 2026-11-22, so every store × 31 days is a few thousand keys of ~60
-      // bytes, a few hundred KB. Past 1.5 MB say how to narrow, rather than letting D1 fail the call.
+      // D1 takes a string of up to 2 MB as one parameter. An estimate, not a measurement: a store sells
+      // a little over a hundred different items a day, so every store × 31 days is a few thousand keys
+      // of ~60 bytes, a few hundred KB. Past 1.5 MB say how to narrow, rather than letting D1 fail it.
       const retailKeysJson = JSON.stringify(retailKeys);
       if (new TextEncoder().encode(retailKeysJson).length > 1500000) {
         return new Response(JSON.stringify({ error: "Too many different items in this range; give a store or a shorter range" }), { status: 400, headers: corsJson });

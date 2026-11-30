@@ -38,8 +38,15 @@ per store and chain, any range; gross or net basis; total/day/week/month; histog
   ambiguous; reliance on automatic indexes; `chain` shape with no stores.
 - Open (Brian's call): keyed-amount tickets (no lines; BL1's register since 2026-11-02) are flagged in
   `nonItemTickets` but can never count; a toggle would need a rule for what they are.
-- Not verified live: no prod read was possible from here; first live call after deploy, one store-week, compare
-  `lines` totals with get_item_sales for the same range.
+- LIVE (worker only) 2026-11-30: Brian deployed d337de7 from a frozen clone, clover-sales-api cdf56cac, 1416.50 KiB =
+  dry run; 3/3 clean passes 14:05 UTC (wrong-key probe: new `{"error":"Unauthorized"}`, old adds `NO_SESSION`).
+- Live check (branch CLI, read-only; figures kept out of this public repo): one store-week answered in under a
+  second, and its lines' sales equal get_item_sales to the cent; the heaviest call (every store × 31 days) answered,
+  gross and net; across it every line was filed from the record but one (name rule), none unmapped. BL1's
+  keyed-amount tickets show up in `nonItemTickets`, as expected.
+- Found live and fixed (the third commit): BL8 read 31 days covered of 0 open (the nightly banks a closed store's
+  empty days), and net flagged no-sales days (Thanksgiving, all of BL8) as missing a discount record. Counts were
+  right; only coverage was wrong. The worker needs redeploying for it.
 
 # Bargain Lane website pilot, Phase 2 slice 1b: retail on the store page (2026-11-25) — branch `claude/retail-highlights`
 
