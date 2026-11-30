@@ -304,7 +304,7 @@ Indy East's page on the preview site". The same steps as Coliseum (slice 1c): no
 
 **Phase 2, slice 1e (LIVE 2026-11-30, site 8587a762): BL14 Battle Creek's page on the preview site.** Brian: "Plan turning on
 BL14 Battle Creek's page on the preview site". The same steps as Coliseum and Indy East: no Hub code, migration or
-worker deploy. With it, every open store has a page (BL2 South Bend aside).
+worker deploy. With it, every store on the site has a page.
 
 - **What is new:** the first store in Michigan. Battle Creek keeps Eastern time, which is the Hub's default zone
   (`America/New_York`; the Hub validates any zone), and nothing in the site assumes Indiana. The store's name is also
@@ -340,6 +340,9 @@ worker deploy. With it, every open store has a page (BL2 South Bend aside).
 3. **Default preview window** = noon the day before the sale date until close on the sale date, with the reviewer able to change it. Should it run through the cycle (Wednesday) instead?
 4. **Real bin prices and Friday cutover time** are needed before launch, not for the pilot.
 5. **Buffer drafts vs Hub-scheduled posts** (§3.3), before Phase 2's Buffer test.
+6. **BL2 South Bend is not on the site** (Brian, 2026-11-30). The site has four stores: Dupont, Coliseum, Indy East,
+   Battle Creek. BL2 has no site page, no Store page settings and no public feed (404), and the site's test that the
+   store list is exactly those four keeps it off. Decided, not open.
 
 ## 9. Problems found in passing (not fixed)
 - 🛑 The burned `X-Snapshot-Secret` passes `requireInventoryAccess`, so whoever has it can call `publish-draft` today. Rotation is already owed (ORIENT.md: Auth).

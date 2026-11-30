@@ -1,3 +1,11 @@
+# BL2 South Bend is not on the site (2026-11-30)
+
+**Ask:** Brian: "BL2 will not be on the site anymore". Recorded as decision 6 in docs/plans/bargainlane-website.md §8.
+
+- [x] checked: no site page (`/stores/south-bend`, `/stores/bl2` 404), Hub feed BL2 404, no `store_settings`,
+      `bin_previews` or `store_day_overrides` rows for BL2 in prod (read-only). Nothing to remove.
+- [x] the site's "exactly the four stores" test keeps it off
+
 # BL14 Battle Creek's page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 1e
 
 **Ask:** Brian: "Plan turning on BL14 Battle Creek's page on the preview site". Same steps as Indy East (slice 1d).
