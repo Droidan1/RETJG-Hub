@@ -5369,6 +5369,88 @@ function binSplitClassifier(rules) {
   };
 }
 
+// ─── Ticket sizes: which receipt lines are RETAIL (get_ticket_sizes, Brian 2026-11-30) ──────
+// Every L2 is retail except these, so Seasonal, Custom Sales and Uncategorized count. Bins are
+// tested by binSplitClassifier as well, so the $N XMAS register buttons (filed under Seasonal)
+// leave with the bins, exactly as get_bin_split counts them.
+const TICKET_NON_RETAIL_L2 = new Set(["Bin Products", "Gift Cards", "Refund", "Manual Refund", "Auction", "Other / Non-Item"]);
+// The first day item_day_lines was recorded in the normal course (migration-078). A range that
+// ends before it reads its item filing from the four weeks after it instead.
+const ITEM_RECORD_FROM = "2026-10-16";
+// Histogram buckets, in cents, each holding its upper bound, so "over $75" is exactly the last
+// three when the threshold is 75. The first also holds a ticket at or below $0.
+const TICKET_BUCKETS = [[2500, "0-25"], [5000, "25-50"], [7500, "50-75"], [10000, "75-100"], [15000, "100-150"], [Infinity, "150+"]];
+
+// The L2 of a receipt line, from its (store, name, code): the archive keeps no Clover item id,
+// so the line takes the L2 the app itself filed that item under in item_day_lines (the nightly
+// per-item record), matching the same store and code, then the name at that store, then the code
+// and name at any store, then the name anywhere. When one key was filed two ways (two items share
+// a name and code) the one with the most gross wins and the key counts as ambiguous. A key the
+// record never saw falls to the pipeline's name rules for an item with no catalog category (an
+// L3 name, an IM#, a gift card, a bin), and stops there: the pipeline's last rungs (word
+// heuristics, then Custom Sales for anything at all) would decide every line, and a guess must
+// stay visible as unmapped rather than read as retail.
+// → (store, name, code) → { l2, how: "record" | "name-rule" | null, ambiguous }
+function ticketLineL2Resolver(recordRows) {
+  const tally = new Map();
+  const norm = (s) => String(s ?? "").trim().toLowerCase();
+  const add = (k, l2, gross) => {
+    let t = tally.get(k);
+    if (!t) { t = new Map(); tally.set(k, t); }
+    t.set(l2, (t.get(l2) || 0) + gross);
+  };
+  for (const r of recordRows) {
+    if (!r.l2) continue;
+    const n = normalizeItemName(r.name), c = norm(r.code), g = Number(r.gross) || 0;
+    add(`s\u0000${r.store}\u0000${n}\u0000${c}`, r.l2, g);
+    add(`n\u0000${r.store}\u0000${n}`, r.l2, g);
+    add(`c\u0000${n}\u0000${c}`, r.l2, g);
+    add(`a\u0000${n}`, r.l2, g);
+  }
+  const pick = (k) => {
+    const t = tally.get(k);
+    if (!t) return null;
+    // Most gross wins; a tie goes to the L2 first in name order, so an answer never depends on
+    // the order the database returned the rows in.
+    const [l2] = [...t].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1))[0];
+    return { l2, how: "record", ambiguous: t.size > 1 };
+  };
+  return (store, name, code) => {
+    const n = normalizeItemName(name), c = norm(code);
+    const hit = pick(`s\u0000${store}\u0000${n}\u0000${c}`) || pick(`n\u0000${store}\u0000${n}`)
+      || pick(`c\u0000${n}\u0000${c}`) || pick(`a\u0000${n}`);
+    if (hit) return hit;
+    const raw = String(name ?? "");
+    const dashed = raw.replace(/–|—/g, "-");
+    // The code carries the IM# too (BL-50038-1_5 = IM# 50038 at $1.50), where a name may not.
+    const im = extractImNumber(raw) || extractImNumber(String(code ?? ""));
+    const l2 = raw === "Refund" ? "Refund"
+      : (L3_TO_L2[dashed] || L3_TO_L2[raw]
+        || (im && IM_TO_L2[im])
+        || (/\bGIFT\s*CARD\b/i.test(raw) ? "Gift Cards" : null)
+        || (isBinItem(raw) ? "Bin Products" : null));
+    return { l2: l2 || null, how: l2 ? "name-rule" : null, ambiguous: false };
+  };
+}
+
+// Which days of [from, to] the receipt archive holds, per store (item-sales, ticket-sizes). The
+// nightly banks today−3 at 23:55 ET, so only days up to today−4 are owed for sure: a day after
+// that is not banked YET, and a day after a store closed is no gap at all. A failed fetch the
+// cron never retried is a gap, and is what `missing` is for.
+function archiveDayCoverage(stores, from, to, bankedRows) {
+  const owedUntil = addDaysYmd(getETToday().dateStr, -4);
+  const bankedSet = new Set(bankedRows.map(d => d.store + "|" + d.date));
+  const span = [];
+  for (let d = from; d <= to; d = addDaysYmd(d, 1)) span.push(d);
+  return stores.map(store => {
+    const closed = STORE_CLOSED_FROM[store] || null;
+    const open = span.filter(d => !(closed && d >= closed));
+    const absent = open.filter(d => !bankedSet.has(store + "|" + d));
+    return { store, closedFrom: closed, open: open.length,
+      missing: absent.filter(d => d <= owedUntil), notYetBanked: absent.filter(d => d > owedUntil) };
+  });
+}
+
 // ─── Save a snapshot to KV + D1 ─────────────────────────────────
 async function saveSnapshot(env, store, dateStr, data) {
   const snapshotTime = new Date().toISOString();
@@ -5904,6 +5986,7 @@ const ACTION_BUSINESS = new Map([
   ["transactions", "bl"],
   ["item-sales", "bl"],
   ["item-lines", "bl"],
+  ["ticket-sizes", "bl"],
   ["live-items", "bl"],
   ["bin-split", "bl"],
   ["whatnot-shows", "bl"],
@@ -20328,13 +20411,17 @@ export default {
     // bin-split joined 2026-11-17 (Brian: the bin vs Christmas bin split): final saved days from
     // item_day_lines, with today (and yesterday until its nightly run saves it) pulled live
     // through the same live-items: cache, its one write. scripts/test-bin-split.mjs pins it.
+    //
+    // ticket-sizes joined 2026-11-30 (Brian: how many retail tickets are over $75): the receipt
+    // archive per ticket, D1 only. `threshold`, `basis` and `unmapped` are its own; it writes
+    // nothing. scripts/test-ticket-sizes.mjs pins it.
     const REPORTING_READ_THROUGH = new Set([
       "weekly-summary", "weekly-store-detail", "weekly-t13", "category-series", "category-hours",
       "labor", "labor-plan",
       "inventory-items", "list-sale-schedules", "bin-dump-list", "truck-current", "truck-detail",
       "truck-list", "mos-list",
       "supply-requests", "supply-request", "supply-budgets",
-      "item-sales", "item-lines", "live-items", "bin-split",
+      "item-sales", "item-lines", "live-items", "bin-split", "ticket-sizes",
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
     ]);
@@ -20347,7 +20434,7 @@ export default {
     const READ_THROUGH_PARAMS = new Set([
       "action", "key", "from", "to", "store", "level", "grain", "week", "year", "end", "endWeek", "weeks",
       "offset", "filter", "months", "limit", "id", "status", "month", "cursor",
-      "category", "employee", "class", "search", "kind", "fresh",
+      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped",
     ]);
     const reportingAction = url.searchParams.get("action");
     const reportingKeyGiven = request.headers.has("X-API-Key") || url.searchParams.has("key");
@@ -34449,22 +34536,10 @@ export default {
         orders: r.orders, firstDate: r.first_date, lastDate: r.last_date,
       }));
       const bankedRows = banked.results || [];
-      // The nightly banks today−3 at 23:55 ET, so only days up to today−4 are owed for sure.
-      // A day after that, or after a store closed, is not a gap; a failed fetch the cron
-      // never retried is, and is what `missing` is for.
-      const { dateStr: todayET } = getETToday();
-      const shift = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-      const owedUntil = shift(todayET, -4);
-      const span = [];
-      for (let d = from; d <= to; d = shift(d, 1)) span.push(d);
-      const bankedSet = new Set(bankedRows.map(d => d.store + "|" + d.date));
       const missing = [], notYetBanked = [];
-      for (const s of stores) {
-        const closed = STORE_CLOSED_FROM[s] || null;
-        const absent = span.filter(d => !bankedSet.has(s + "|" + d) && !(closed && d >= closed));
-        const owed = absent.filter(d => d <= owedUntil);
-        if (owed.length) missing.push({ store: s, days: owed.length, dates: owed.slice(0, 31) });
-        if (absent.length > owed.length) notYetBanked.push({ store: s, days: absent.length - owed.length });
+      for (const c of archiveDayCoverage(stores, from, to, bankedRows)) {
+        if (c.missing.length) missing.push({ store: c.store, days: c.missing.length, dates: c.missing.slice(0, 31) });
+        if (c.notYetBanked.length) notYetBanked.push({ store: c.store, days: c.notYetBanked.length });
       }
       const coverage = {
         daysBanked: bankedRows.length,
@@ -34479,6 +34554,234 @@ export default {
       return new Response(JSON.stringify({
         ok: true, from, to, grain, stores, items,
         excluded: { lines: (Number(allLines?.lines) || 0) - paidLines, sales: cents((Number(allLines?.sales) || 0) - paidSales) },
+        refundPayments: { refunds: refundByKind.refund || { amount: 0, count: 0 }, manual: refundByKind.manual || { amount: 0, count: 0 } },
+        coverage,
+      }), { headers: corsJson });
+    }
+
+    // ─── Ticket sizes: how many tickets' RETAIL total is over a threshold ──
+    //    GET ?action=ticket-sizes&from=YYYY-MM-DD&to=YYYY-MM-DD[&store=BL1][&threshold=75]
+    //        [&basis=gross|net][&grain=d|w|m][&unmapped=exclude|include]
+    // Brian, 2026-11-30, for agents (get_ticket_sizes). Read-only; D1 only. The same receipt
+    // archive, paid-only rule and range caps as item-sales; each line's L2 from
+    // ticketLineL2Resolver; retail = every L2 but TICKET_NON_RETAIL_L2 and the bins.
+    //
+    // A ticket's retail total: its retail lines (line totals, after LINE discounts) minus the
+    // ones Clover had flagged refunded when the day was banked. basis=net also takes off the
+    // retail lines' pro-rata share of the order-level discount (discount_lines, level 'order'),
+    // shared over every positive line by its total, as the Retail Summary allocates it. A ticket
+    // with no retail line is not a retail ticket. Amount-only refunds and returns after banking
+    // are on no line, so they are not taken off (refundPayments says how much that is).
+    //
+    // 🛑 Two round trips: the line keys are classified in JS (the bin-split rule is a regex from
+    // KV), then sent back as ONE bound JSON parameter, never an IN list (D1's 100-parameter cap).
+    // A key banked between the two reads is in no list, so its lines count as not retail: the
+    // nightly banks one day of a range at most, and that way round undercounts, never invents.
+    if (url.searchParams.get("action") === "ticket-sizes" && request.method === "GET") {
+      const range = itemRangeScope(url, currentUser, corsJson);
+      if (range.response) return range.response;
+      const { from, to, stores } = range;
+      const bad = (error) => new Response(JSON.stringify({ error }), { status: 400, headers: corsJson });
+      const tRaw = url.searchParams.get("threshold");
+      const threshold = tRaw == null || tRaw.trim() === "" ? 75 : Number(tRaw);
+      if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100000) return bad("threshold must be dollars, from 0 to 100000");
+      const thresholdCents = Math.round(threshold * 100);
+      const basis = (url.searchParams.get("basis") || "gross").toLowerCase();
+      if (basis !== "gross" && basis !== "net") return bad("basis must be gross or net");
+      const grain = (url.searchParams.get("grain") || "").toLowerCase() || null;
+      const PERIOD = { d: "date", w: "date(date, 'weekday 6')", m: "substr(date, 1, 7)" };
+      if (grain && !PERIOD[grain]) return bad("grain must be d, w or m");
+      const unmapped = (url.searchParams.get("unmapped") || "exclude").toLowerCase();
+      if (unmapped !== "exclude" && unmapped !== "include") return bad("unmapped must be exclude or include");
+      const head = { ok: true, from, to, stores, basis, threshold: thresholdCents / 100, grain, unmapped };
+      if (!stores.length) return new Response(JSON.stringify({ ...head, byStore: [], chain: [] }), { headers: corsJson });
+
+      const inList = stores.map(() => "?").join(",");
+      const scope = [...stores, from, to];
+      const paid = `paid AS (SELECT DISTINCT store, date, order_id FROM payment_archive
+                     WHERE store IN (${inList}) AND date BETWEEN ? AND ? AND kind = 'payment')`;
+      // Item filing comes from the record over the range itself, or, for a range before the
+      // record began, from its first four weeks. Bounded either way: one store × 92 days, or
+      // every store × 31 days or those four weeks.
+      const mapTo = to > addDaysYmd(ITEM_RECORD_FROM, 27) ? to : addDaysYmd(ITEM_RECORD_FROM, 27);
+      const f = (k) => `json_extract(j.value, '$.${k}')`;
+      let keyRows, recordRows, banked, bareDays, refundPay, itemless, discDays;
+      try {
+        [keyRows, recordRows, banked, bareDays, refundPay, itemless, discDays] = await env.DB.batch([
+          // Every receipt line key on a PAID ticket, with what it sold (refunded lines apart).
+          env.DB.prepare(`WITH ${paid}
+            SELECT i.store, COALESCE(i.name, '') AS name, COALESCE(i.code, '') AS code, COUNT(*) AS lines,
+                   COALESCE(SUM(CASE WHEN i.refunded = 0 THEN i.price ELSE 0 END), 0) AS sales
+              FROM payment_archive_items i
+              JOIN paid p ON p.store = i.store AND p.date = i.date AND p.order_id = i.order_id
+             WHERE i.store IN (${inList}) AND i.date BETWEEN ? AND ? AND i.price >= 0
+             GROUP BY i.store, COALESCE(i.name, ''), COALESCE(i.code, '')`).bind(...scope, ...scope),
+          env.DB.prepare(`SELECT d.store AS store, ${f("name")} AS name, ${f("code")} AS code, ${f("l2")} AS l2,
+                   SUM(${f("gross")}) AS gross
+              FROM item_day_lines d, json_each(d.items_json) j
+             WHERE d.store IN (${inList}) AND d.date BETWEEN ? AND ?
+             GROUP BY d.store, name, code, l2`).bind(...stores, from, mapTo),
+          env.DB.prepare(`SELECT store, date, complete, note FROM payment_archive_days
+              WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...scope),
+          // Banked with its payments but WITHOUT its lines (the item write failed): every ticket
+          // that day would read as itemless, so the day is not covered.
+          env.DB.prepare(`SELECT d.store, d.date FROM payment_archive_days d
+              WHERE d.store IN (${inList}) AND d.date BETWEEN ? AND ? AND d.payments > 0
+                AND NOT EXISTS (SELECT 1 FROM payment_archive_items i WHERE i.store = d.store AND i.date = d.date)`).bind(...scope),
+          env.DB.prepare(`SELECT kind, COALESCE(SUM(amount), 0) AS amount, COUNT(*) AS n FROM payment_archive
+              WHERE store IN (${inList}) AND date BETWEEN ? AND ? AND kind IN ('refund', 'manual') GROUP BY kind`).bind(...scope),
+          // Paid tickets with no lines at all: a keyed amount, the app's "Other / Non-Item". Their
+          // amount is before tax. Per day, so a day without lines can be left out.
+          env.DB.prepare(`SELECT p.store, p.date, COUNT(DISTINCT p.order_id) AS tickets,
+                   COALESCE(SUM(p.amount - COALESCE(p.tax, 0)), 0) AS amount
+              FROM payment_archive p
+             WHERE p.store IN (${inList}) AND p.date BETWEEN ? AND ? AND p.kind = 'payment' AND p.order_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM payment_archive_items i WHERE i.store = p.store AND i.date = p.date AND i.order_id = p.order_id)
+             GROUP BY p.store, p.date`).bind(...scope),
+          env.DB.prepare(`SELECT store, date, complete FROM discount_days
+              WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...scope),
+        ]);
+      } catch (e) {
+        return new Response(JSON.stringify({ error: "the receipt archive or item record is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+      }
+
+      // ── Classify each key ──
+      const resolve = ticketLineL2Resolver(recordRows.results || []);
+      const isBins = binSplitClassifier((await loadBinGroups(env)).rules);
+      const cents = (n) => Math.round((Number(n) || 0) * 100) / 100;
+      const mix = { retail: {}, notRetail: {} };
+      const unmappedLines = { lines: 0, sales: 0, items: [] };
+      const mapping = { fromRecord: 0, fromNameRules: 0, unmapped: 0, ambiguousItems: 0, recordFrom: from, recordTo: mapTo };
+      const retailKeys = [];
+      for (const k of keyRows.results || []) {
+        const lines = Number(k.lines) || 0, sales = Number(k.sales) || 0;
+        const { l2, how, ambiguous } = resolve(k.store, k.name, k.code);
+        if (ambiguous) mapping.ambiguousItems++;
+        if (how === "record") mapping.fromRecord += lines; else if (how === "name-rule") mapping.fromNameRules += lines; else mapping.unmapped += lines;
+        let retail;
+        if (!l2) {
+          unmappedLines.lines += lines; unmappedLines.sales += sales;
+          unmappedLines.items.push({ store: k.store, name: k.name, code: k.code, lines, sales: cents(sales) });
+          retail = unmapped === "include";
+        } else {
+          const bins = isBins({ l2, name: k.name, code: k.code });
+          retail = !TICKET_NON_RETAIL_L2.has(l2) && !bins;
+          const label = bins && l2 !== "Bin Products" ? "Bin Products ($N XMAS buttons)" : l2;
+          const m = (retail ? mix.retail : mix.notRetail)[label] ||= { lines: 0, sales: 0 };
+          m.lines += lines; m.sales += sales;
+        }
+        if (retail) retailKeys.push([k.store, k.name, k.code]);
+      }
+      for (const side of Object.values(mix)) for (const m of Object.values(side)) m.sales = cents(m.sales);
+      unmappedLines.sales = cents(unmappedLines.sales);
+      unmappedLines.items = unmappedLines.items.sort((a, b) => b.sales - a.sales).slice(0, 15);
+
+      // ── Coverage ──
+      const bankedRows = banked.results || [];
+      const bare = new Set((bareDays.results || []).map(d => d.store + "|" + d.date));
+      const discOk = new Set((discDays.results || []).filter(d => d.complete).map(d => d.store + "|" + d.date));
+      const coverage = {};
+      for (const c of archiveDayCoverage(stores, from, to, bankedRows)) {
+        const mine = bankedRows.filter(d => d.store === c.store);
+        const withoutLines = mine.filter(d => bare.has(c.store + "|" + d.date)).map(d => d.date).sort();
+        coverage[c.store] = {
+          ...(c.closedFrom && { closedFrom: c.closedFrom }),
+          daysInRange: c.open, daysCovered: mine.length - withoutLines.length,
+          notYetBanked: c.notYetBanked, missing: c.missing, withoutLines,
+          incomplete: mine.filter(d => !d.complete).map(d => d.date).sort(),
+          // net needs the day's order-level discounts; a day without a complete record is left out.
+          ...(basis === "net" && { withoutDiscountRecord: mine.filter(d => !bare.has(c.store + "|" + d.date) && !discOk.has(c.store + "|" + d.date)).map(d => d.date).sort() }),
+        };
+      }
+
+      // ── Per ticket, then per store (and period) ──
+      // D1 takes a string of up to 2 MB as one parameter. An estimate, not a measurement: BL4 sold
+      // 121 different items on 2026-11-22, so every store × 31 days is a few thousand keys of ~60
+      // bytes, a few hundred KB. Past 1.5 MB say how to narrow, rather than letting D1 fail the call.
+      const retailKeysJson = JSON.stringify(retailKeys);
+      if (new TextEncoder().encode(retailKeysJson).length > 1500000) {
+        return new Response(JSON.stringify({ error: "Too many different items in this range; give a store or a shorter range" }), { status: 400, headers: corsJson });
+      }
+      // Line totals in whole cents, so a ticket of exactly the threshold is not over it by a float.
+      const lineCents = "CAST(ROUND(i.price * 100) AS INTEGER)";
+      const period = grain ? `${PERIOD[grain]} AS period, ` : "";
+      const hist = TICKET_BUCKETS.map(([hi], n) => `SUM(CASE WHEN total ${n ? `> ${TICKET_BUCKETS[n - 1][0]}` : `<= ${hi}`}${Number.isFinite(hi) && n ? ` AND total <= ${hi}` : ""} THEN 1 ELSE 0 END) AS h${n}`).join(", ");
+      let groups;
+      try {
+        groups = await env.DB.prepare(`WITH ${paid},
+          cls AS MATERIALIZED (SELECT json_extract(value, '$[0]') AS store, json_extract(value, '$[1]') AS name,
+                                      json_extract(value, '$[2]') AS code FROM json_each(?)),
+          o AS (
+            SELECT i.store AS store, i.date AS date, i.order_id AS order_id,
+                   SUM(CASE WHEN i.price >= 0 THEN ${lineCents} ELSE 0 END) AS subtotal,
+                   SUM(CASE WHEN c.store IS NOT NULL AND i.price >= 0 THEN 1 ELSE 0 END) AS retail_lines,
+                   SUM(CASE WHEN c.store IS NOT NULL AND i.price >= 0 AND i.refunded = 0 THEN ${lineCents} ELSE 0 END) AS retail,
+                   SUM(CASE WHEN c.store IS NOT NULL AND i.price >= 0 AND i.refunded = 1 THEN ${lineCents} ELSE 0 END) AS refunded
+              -- 🛑 CROSS JOIN fixes the order: each paid ticket, then ITS lines by the primary key. With a
+              -- plain JOIN the planner put the lines first and scanned every paid ticket per line.
+              FROM paid p
+              CROSS JOIN payment_archive_items i ON i.store = p.store AND i.date = p.date AND i.order_id = p.order_id
+              LEFT JOIN cls c ON c.store = i.store AND c.name = COALESCE(i.name, '') AND c.code = COALESCE(i.code, '')
+             WHERE i.store IN (${inList}) AND i.date BETWEEN ? AND ?
+             GROUP BY i.store, i.date, i.order_id
+            HAVING retail_lines > 0),
+          disc AS MATERIALIZED (SELECT store, order_id, SUM(value_cents) AS cents FROM discount_lines
+             WHERE store IN (${inList}) AND date BETWEEN ? AND ? AND level = 'order' GROUP BY store, order_id),
+          t AS (
+            SELECT o.store AS store, o.date AS date, o.refunded AS refunded,
+                   CASE WHEN ? = 'net' AND o.subtotal > 0 THEN o.retail - COALESCE(d.cents, 0) * 1.0 * o.retail / o.subtotal
+                        ELSE o.retail END AS total
+              FROM o LEFT JOIN disc d ON d.store = o.store AND d.order_id = o.order_id
+             WHERE ? = 'gross' OR EXISTS (SELECT 1 FROM discount_days dd WHERE dd.store = o.store AND dd.date = o.date AND dd.complete = 1))
+          SELECT store, ${period}COUNT(*) AS tickets, SUM(CASE WHEN total > ? THEN 1 ELSE 0 END) AS over,
+                 COALESCE(SUM(total), 0) AS total, SUM(CASE WHEN refunded > 0 THEN 1 ELSE 0 END) AS refunded_tickets,
+                 COALESCE(SUM(refunded), 0) AS refunded, ${hist}
+            FROM t GROUP BY store${grain ? ", period" : ""} ORDER BY store${grain ? ", period" : ""}`)
+          .bind(...scope, retailKeysJson, ...scope, ...stores, addDaysYmd(from, -3), addDaysYmd(to, 3), basis, basis, thresholdCents)
+          .all();
+      } catch (e) {
+        return new Response(JSON.stringify({ error: "the receipt archive or discount record is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+      }
+
+      const row = (g) => {
+        const tickets = Number(g.tickets) || 0, over = Number(g.over) || 0;
+        return {
+          retailTickets: tickets, ticketsOverThreshold: over,
+          pctOverThreshold: tickets ? Math.round(over / tickets * 1000) / 10 : null,
+          avgRetailTicket: tickets ? Math.round((Number(g.total) || 0) / tickets) / 100 : null,
+          retailSales: Math.round(Number(g.total) || 0) / 100,
+          histogram: Object.fromEntries(TICKET_BUCKETS.map(([, label], n) => [label, Number(g["h" + n]) || 0])),
+          refundedRetail: { tickets: Number(g.refunded_tickets) || 0, sales: Math.round(Number(g.refunded) || 0) / 100 },
+        };
+      };
+      const sumInto = (acc, g) => {
+        for (const k of ["tickets", "over", "total", "refunded_tickets", "refunded", ...TICKET_BUCKETS.map((_, n) => "h" + n)]) acc[k] = (acc[k] || 0) + (Number(g[k]) || 0);
+        return acc;
+      };
+      const rows = groups.results || [];
+      const byStore = rows.map(g => ({ store: g.store, ...(grain && { period: g.period }), ...row(g) }));
+      // The chain: every store added, per period when there is one. Counts add; the average and
+      // percent are recomputed from the sums, never averaged.
+      const chainAcc = new Map();
+      for (const g of rows) { const k = grain ? g.period : ""; chainAcc.set(k, sumInto(chainAcc.get(k) || {}, g)); }
+      const chainRows = [...chainAcc].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, g]) => ({ ...(grain && { period: k }), ...row(g) }));
+      const chain = grain ? chainRows : (chainRows[0] || row({}));
+      // Stores in scope that had no retail ticket still get a row, so a quiet store reads 0 and a
+      // store with nothing banked is named by coverage, never dropped silently.
+      if (!grain) for (const s of stores) if (!byStore.some(b => b.store === s)) byStore.push({ store: s, ...row({}) });
+      byStore.sort((a, b) => stores.indexOf(a.store) - stores.indexOf(b.store) || (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
+
+      const itemlessRows = (itemless.results || []).filter(r => !bare.has(r.store + "|" + r.date));
+      const refundByKind = Object.fromEntries((refundPay.results || []).map(r => [r.kind, { amount: cents(r.amount), count: r.n }]));
+      return new Response(JSON.stringify({
+        ...head, byStore, chain,
+        lines: { ...mix, unmapped: unmappedLines },
+        mapping,
+        nonItemTickets: {
+          tickets: itemlessRows.reduce((n, r) => n + (Number(r.tickets) || 0), 0),
+          amount: cents(itemlessRows.reduce((n, r) => n + (Number(r.amount) || 0), 0)),
+          byStore: Object.fromEntries(stores.map(s => [s, itemlessRows.filter(r => r.store === s).reduce((n, r) => n + (Number(r.tickets) || 0), 0)]).filter(([, n]) => n)),
+        },
         refundPayments: { refunds: refundByKind.refund || { amount: 0, count: 0 }, manual: refundByKind.manual || { amount: 0, count: 0 } },
         coverage,
       }), { headers: corsJson });

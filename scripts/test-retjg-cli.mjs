@@ -251,6 +251,25 @@ const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
   ok(/period custom/.test(bad.stderr) && seen.length === m, 'without reaching the API');
 }
 
+// ── Ticket sizes (2026-11-30): a dollar threshold is a NUMBER flag ─────────
+{
+  for (const mig of ['063', '064', '089']) db.exec(fs.readFileSync(path.join(repo, `migration-${mig}.sql`), 'utf8'));   // the archive and discount record, empty
+  db.exec('ALTER TABLE payment_archive_items ADD COLUMN code TEXT');   // migration-072
+  const h = await run(['--help']);
+  ok(h.stdout.includes('retjg ticket-sizes --from YYYY-MM-DD --to YYYY-MM-DD [--store BL1] [--threshold N] [--basis gross|net]'),
+    '--help shows ticket-sizes with --threshold and --basis');
+  const n = seen.length;
+  const r = await run(['ticket-sizes', '--from', '2026-10-20', '--to', '2026-10-21', '--store', 'bl1', '--threshold', '74.5', '--basis', 'net', '--bucket', 'week']);
+  eq(r.code, 0, 'retjg ticket-sizes exits 0');
+  const q = new URL(seen[n]?.url ?? '/', BASE).searchParams;
+  eq([q.get('action'), q.get('store'), q.get('threshold'), q.get('basis'), q.get('grain')].join(), 'ticket-sizes,BL1,74.5,net,w',
+    'and sends --threshold 74.5 as a number, --basis, and --bucket week as grain w');
+  eq([json(r.stdout)?.threshold, json(r.stdout)?.bucket].join(), '74.5,week', 'the answer echoes them');
+  const m = seen.length;
+  const bad = await run(['ticket-sizes', '--from', '2026-10-20', '--to', '2026-10-21', '--threshold', 'lots']);
+  ok(bad.code === 2 && /--threshold must be a number/.test(bad.stderr) && seen.length === m, '--threshold lots exits 2 without reaching the API');
+}
+
 // ── The key never appears in a URL ───────────────────────────────────────
 ok(seen.length > 0 && seen.every(s => !new URL(s.url, BASE).searchParams.has('key') && !s.url.includes(KEY)),
   `the key was never put in a URL (${seen.length} requests checked)`);

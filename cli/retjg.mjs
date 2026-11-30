@@ -21,7 +21,7 @@ const flagOf = (name) => argSpec(name).flag;
 const usageLine = (q) => {
   const flags = q.args.map(({ name, required }) => {
     const s = argSpec(name);
-    const v = s.type === 'enum' ? s.values.join('|') : s.type === 'date' ? 'YYYY-MM-DD' : s.type === 'integer' ? 'N' : name === 'storeId' ? 'BL1' : 'TEXT';
+    const v = s.type === 'enum' ? s.values.join('|') : s.type === 'date' ? 'YYYY-MM-DD' : s.type === 'integer' || s.type === 'number' ? 'N' : name === 'storeId' ? 'BL1' : 'TEXT';
     return required ? `--${s.flag} ${v}` : `[--${s.flag} ${v}]`;
   });
   return `  retjg ${[q.cli, ...flags].join(' ')}\n      ${wrap(q.description, '      ')}`;
@@ -126,7 +126,8 @@ for (const [flag, value] of Object.entries(opts)) {
   if (flag === 'help' || value === undefined) continue;
   const name = byFlag[flag];
   if (!name) fail(2, { error: `retjg ${cmd} does not take --${flag}. It takes: ${Object.keys(byFlag).map(f => '--' + f).join(', ') || 'no flags'}` });
-  args[name] = argSpec(name).type === 'integer' && /^-?\d+$/.test(value) ? Number(value) : value;
+  const type = argSpec(name).type;
+  args[name] = (type === 'integer' && /^-?\d+$/.test(value)) || (type === 'number' && /^-?\d+(\.\d+)?$/.test(value)) ? Number(value) : value;
 }
 try {
   checkArgs(query, args);

@@ -1,3 +1,28 @@
+# get_ticket_sizes: retail tickets over a dollar threshold (2026-11-30) — branch `claude/ticket-sizes`
+
+**Ask:** Brian: a read-only MCP tool counting tickets whose RETAIL-ONLY total is over a threshold (default $75),
+per store and chain, any range; gross or net basis; total/day/week/month; histogram; days not banked yet named.
+
+- [ ] worker `GET ?action=ticket-sizes&from&to[&store][&threshold][&basis][&grain][&unmapped]`: same paid-only
+      receipt archive and range caps as item-sales; read-through + business gate (`bl`) like item-sales.
+- [ ] L2 per line: the archive has no Clover item id, so each (store, name, code) takes the L2 the app filed it
+      under in `item_day_lines` (dominant by gross; same store, then any store, then name alone), then the
+      pipeline's name/IM# rules; else **unmapped** (= "Other / Non-Item": excluded by default, `unmapped=include`).
+      `item_day_lines` starts 2026-10-16, so earlier days use the mapping recorded from then on.
+- [ ] retail = every L2 except Bin Products (incl. the $N XMAS buttons, by the bin-split's own rule), Gift Cards,
+      Refund (and negative lines), Manual Refund, Auction. Seasonal, Custom Sales, Uncategorized included.
+- [ ] ticket retail total: gross = retail line totals (after line discounts) minus refunded retail lines;
+      net = that minus the order-level discount's pro-rata share (`discount_lines`, level order). Net leaves out
+      and names days with no complete discount record.
+- [ ] output per store, chain (and per period): retailTickets, ticketsOverThreshold (strictly >),
+      pctOverThreshold, avgRetailTicket, histogram ≤25/50/75/100/150/150+; days covered / not banked yet /
+      missing; basis + threshold echoed; line mix by L2; unmapped lines; refund note.
+- [ ] `cli/reporting.mjs` QUERIES entry + reading rule; CLI + MCP from it; ORIENT.md.
+- [ ] `scripts/test-ticket-sizes.mjs` through `worker.fetch` and the MCP worker; read-through pin.
+- [ ] `npm test`; fresh-eyes review; PR.
+- Verify: tests fail on main; after deploy, a live call for one store-week vs get_item_sales totals.
+- Deploy (Brian): worker, then retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI. No migration.
+
 # Bargain Lane website pilot, Phase 2 slice 1b: retail on the store page (2026-11-25) — branch `claude/retail-highlights`
 
 **Ask:** Brian: "make sure retail is also highlighted if that's a store main page", then "Yes, plan it", then
