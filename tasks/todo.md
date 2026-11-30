@@ -7,8 +7,11 @@
       pass in the browser check (220/0)
 - [x] site #3 merged (8aadc49, tree = reviewed c79f429) and deployed f307f072; 3/3: `/stores/coliseum` is the
       fallback (404, noindex, its own name) while BL1 is not public; Dupont unchanged
-- [ ] Brian fills BL1's Store page settings (own bin prices, holidays, retail line), then Public on
-- [ ] verify feed + page 3/3, phone width both themes, contrast, Dupont unchanged
+- [x] Brian filled BL1's Store page settings and switched Public on (2026-11-30)
+- [x] verified: feed 200; page 3/3 (200, noindex, own name, no Dupont text); 390 px light/dark, text contrast
+      13.4:1 / 13.7:1, no overflow, no console errors; Dupont unchanged
+- [ ] Brian: name "Bargain Lane Coliseum" (now "Fort Wayne - Coliseum", so the title and footer lack the brand);
+      Christmas + New Year's closures at both stores; confirm BL1's bin prices really match Dupont's
 - [ ] later, after Dupont's first Fri→Wed cycle: BL1 managers on Bin Preview
 
 # get_ticket_sizes: retail tickets over a dollar threshold (2026-11-30) — branch `claude/ticket-sizes`
