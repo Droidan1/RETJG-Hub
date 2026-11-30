@@ -8,7 +8,7 @@
 // Viewer, Schedule Sale, Bin Dump, Receiver, Mark Out of Stock — not Opportunity Buys)
 // three Supply Request reads (2026-10-15: requests, one request, budgets) and the
 // receipt archive summed per item plus the app's own per-item record (2026-10-16:
-// item-sales, item-lines), and three Whatnot reads (2026-10-30: whatnot-shows,
+// item-sales, item-lines; 2026-11-30: ticket-sizes), and three Whatnot reads (2026-10-30: whatnot-shows,
 // whatnot-items from the D1 mirror; whatnot-products live from Whatnot, GET only).
 //
 // 🔑 The strongest check is a DIFFERENTIAL: for every action, the key's answer
@@ -177,6 +177,8 @@ const ACTIONS = {
   // Item sales from the receipt archive (2026-10-16)
   'item-sales':          '?action=item-sales&from=2026-10-01&to=2026-10-03',
   'item-lines':          '?action=item-lines&from=2026-10-01&to=2026-10-03',
+  // Retail tickets over a threshold, from the same archive (2026-11-30), with every parameter it reads
+  'ticket-sizes':        '?action=ticket-sizes&from=2026-10-01&to=2026-10-03&threshold=4&basis=gross&grain=d&unmapped=exclude',
   // Whatnot (2026-10-30)
   'whatnot-shows':       '?action=whatnot-shows&from=2026-10-01&to=2026-10-03',
   'whatnot-items':       '?action=whatnot-items&from=2026-10-01&to=2026-10-03',
@@ -264,6 +266,8 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   eq(JSON.stringify(sb?.budgets?.filter(b => b.store === 'BL1').map(b => [b.budget, b.spent, b.remaining])), '[[250,84.5,165.5]]', 'supply-budgets through the key: BL1\'s October budget, spend and remainder');
   const is = await bodyOf(await fetchW(withKey(ACTIONS['item-sales'])));
   eq(JSON.stringify(is?.items?.map(i => [i.store, i.code, i.units, i.sales])), '[["BL1","BL-50038-1_5",3,4.5]]', 'item-sales through the key: the paid order\'s units, not the voided one\'s');
+  const ts = await bodyOf(await fetchW(withKey(ACTIONS['ticket-sizes'])));
+  eq(JSON.stringify(ts?.chain?.map(c => [c.period, c.retailTickets, c.ticketsOverThreshold])), '[["2026-10-01",1,1]]', 'ticket-sizes through the key: the paid ticket, over $4; not the voided one');
   const ws2 = await bodyOf(await fetchW(withKey(ACTIONS['whatnot-shows'])));
   eq(JSON.stringify([ws2?.shows?.map(x => [x.storeId, x.analytics?.sales, x.items?.units]), ws2?.days?.map(d => [d.store, d.sales])]), '[[["BL1",18,1]],[["BL1",18]]]', 'whatnot-shows through the key: the show, its analytics, and the store-day total');
   const wi = await bodyOf(await fetchW(withKey(ACTIONS['whatnot-items'])));

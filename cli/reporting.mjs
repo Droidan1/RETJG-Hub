@@ -41,6 +41,7 @@ export const READING_RULES = [
   'Out of stock: monthly totals always cover the whole period; moreRows means only the newest limit entries are listed. shrinkCost is the cost of Stolen, Damaged and Expired; storeUseCost is Store Use. linesWithoutCost and linesWithoutPrice mean those totals are short.',
   'Discounts (get_discounts) come from the discount record, written with each nightly snapshot by the same rule as the Retail Summary\'s discounts, so a store-day\'s total matches that day\'s Retail Summary discounts. An order-level discount is split over the order\'s lines by their share, so byCategory adds up to the total. applications counts uses (one press of a discount); discountedOrders counts orders with any. class is planned or manual as an admin set it for that discount NAME (get_discount_classes); unclassified = not set yet, so a large unclassified share means the split is not ready to read. pctOfGrossRetail = discounts not on bins ÷ gross retail sales (bins and live sales left out of both). Weeks end Saturday. Check coverage first: missing store-days are not in the record (before its history starts, or a night that failed), incomplete ones did not match their day\'s snapshot.',
   'Returns (get_returns) come from the payment archive, banked 3 days behind; amounts include tax, as Clover\'s refund totals do. A payment refund\'s items are the lines marked refunded on its sale\'s receipt, but that receipt is banked once, 3 days after the sale, so a return after that can never show its item: itemsChecked false, saleReceipt lists the whole sale instead, and it is not flagged "no item recorded" (nor is a sale older than the archive, 2026-06-18, saleInArchive false). A manual refund\'s items are what the cashier typed on its ticket (often the real reason, e.g. "forgot discount"); Clover\'s bare "Manual Transaction" or nothing at all is "no item recorded". ratePct = refunds ÷ the till\'s payments for the same store-days. reason is what the cashier picked from Clover\'s list; most manual refunds carry none. "(unknown)" = no employee on the record, and is never counted toward "3+ manual refunds that week".',
+  'Ticket sizes (get_ticket_sizes) come from the receipt archive: paid tickets only, banked 3 days behind. coverage names each store\'s days notYetBanked, missing, withoutLines and (net only) withoutDiscountRecord; those days are left out, never counted as 0, so check them before comparing stores or periods. A ticket\'s retail total is its retail lines\' totals after line discounts, minus lines flagged refunded when the day was banked and retail items returned on the same ticket (refundedRetail, returnedRetail); net also takes off their share of the order-level discount. A ticket whose retail lines all came back is not a retail ticket. Retail = every category (L2) except Bin Products (with the $N XMAS register buttons, as get_bin_split counts them), Gift Cards, Refund, Manual Refund and Auction; Seasonal, Custom Sales and Uncategorized count. The archive holds no item id, so each line takes the L2 the app filed that item under (mapping: lines from that record, from name rules, or unmapped); unmapped lines are left out unless unmapped is include, and nonItemTickets (paid tickets with no lines, e.g. a keyed amount) never count. pctOverThreshold is a percent (43.2 = 43.2%); over means strictly greater; each histogram bucket holds its upper bound. Refunds of an amount, and returns after the day was banked, are on no line and are not taken off: compare refundPayments.',
 ];
 
 // The caller can fix this: a bad or missing argument. CLI exit 2; MCP tool error.
@@ -119,6 +120,10 @@ const ARG = {
   returnLimit: { type: 'integer', flag: 'limit', min: 1, max: 300, description: 'Most refunds to list, newest first. Default 150. Totals always cover everything.' },
   // Bin split (2026-11-17)
   period: { type: 'enum', flag: 'period', values: ['today', 'wtd', 'cycle', 'mtd', 'custom'], description: 'today (default); wtd = this Sunday to today; cycle = this bin cycle, Friday to today or Wednesday (on a Thursday, the cycle that just ended); mtd = the 1st to today; custom = from..to.' },
+  // Ticket sizes (2026-11-30)
+  threshold: { type: 'number', flag: 'threshold', min: 0, max: 100000, description: 'Dollars. Count retail tickets whose retail total is strictly over this. Default 75.' },
+  basis: { type: 'enum', flag: 'basis', values: ['gross', 'net'], description: "gross (default) = retail line totals before order-level discounts; net = after them, each order's discount shared over its lines by line total." },
+  unmapped: { type: 'enum', flag: 'unmapped', values: ['exclude', 'include'], description: 'Lines whose category cannot be found: exclude (default) or count them as retail. Either way they are listed under lines.unmapped.' },
   groupBy: { type: 'enum', flag: 'group-by', values: ['store', 'price', 'day'], description: 'Break the totals down by store (default), price (each group\'s price tiers, highest first, "no price" last) or day.' },
 };
 
@@ -144,6 +149,9 @@ export function checkArgs(query, args) {
     if (spec.type === 'integer' && !(Number.isInteger(v) && v >= spec.min && v <= spec.max)) {
       throw new UsageError(`${name} must be a whole number from ${spec.min} to ${spec.max}`);
     }
+    if (spec.type === 'number' && !(typeof v === 'number' && Number.isFinite(v) && v >= spec.min && v <= spec.max)) {
+      throw new UsageError(`${name} must be a number from ${spec.min} to ${spec.max}`);
+    }
     if (spec.type === 'enum' && !spec.values.includes(v)) throw new UsageError(`${name} must be one of: ${spec.values.join(', ')}`);
   }
   query.check?.(args);
@@ -156,6 +164,7 @@ export function inputSchema(query) {
   for (const { name } of query.args) {
     const s = ARG[name];
     properties[name] = s.type === 'integer' ? { type: 'integer', minimum: s.min, maximum: s.max, description: s.description }
+      : s.type === 'number' ? { type: 'number', minimum: s.min, maximum: s.max, description: s.description }
       : s.type === 'enum' ? { type: 'string', enum: s.values, description: s.description }
       : s.type === 'date' ? { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: s.description }
       : { type: 'string', description: s.description };
@@ -732,6 +741,19 @@ function shapeLiveItems(b, a) {
   };
 }
 
+// ── Ticket sizes (2026-11-30) ──
+// The worker's answer, with the bucket named as the caller gave it and each store's coverage cut
+// to what it has: most days are simply covered, and empty lists six stores wide are noise.
+function shapeTicketSizes(b) {
+  const { ok, grain, coverage, ...rest } = b;
+  const bucket = Object.keys(ITEM_GRAIN).find(k => ITEM_GRAIN[k] === grain) || 'total';
+  return {
+    ...rest, bucket,
+    coverage: Object.fromEntries(Object.entries(coverage || {}).map(([s, c]) =>
+      [s, Object.fromEntries(Object.entries(c).filter(([, v]) => !(Array.isArray(v) && !v.length)))])),
+  };
+}
+
 // ── Running a query ────────────────────────────────────────────────────────
 // One request, or for a query with `next`, every page (its shape then gets the
 // list of page bodies). The CLI and the MCP server both run queries through here.
@@ -1050,5 +1072,19 @@ export const QUERIES = [
     args: [opt('storeId'), opt('search'), opt('limit')],
     request: (a) => ({ action: 'live-items', store: upper(a.storeId) }),
     shape: shapeLiveItems,
+  },
+  // ── Ticket sizes (2026-11-30) ──
+  {
+    name: 'get_ticket_sizes', cli: 'ticket-sizes', title: 'Retail tickets over a dollar amount',
+    description: "How many tickets' RETAIL-ONLY total is over a threshold (default $75), per store and for the chain, from "
+      + 'the receipt archive: retail tickets, tickets over, percent over, average retail ticket and a histogram ($0-25 to $150+). '
+      + 'Retail leaves out bins (with the $N XMAS buttons), gift cards, refunds and live sales. basis gross (default) or net of '
+      + 'order-level discounts; bucket by day, week or month. Names the days not banked yet (3 days behind). At most 92 days '
+      + 'for one store, 31 for every store.',
+    args: [req('from'), req('to'), opt('storeId'), opt('threshold'), opt('basis'), opt('bucket'), opt('unmapped')],
+    check: itemRangeCheck,
+    request: (a) => ({ action: 'ticket-sizes', from: a.from, to: a.to, store: upper(a.storeId), threshold: a.threshold,
+      basis: a.basis, grain: ITEM_GRAIN[a.bucket], unmapped: a.unmapped }),
+    shape: shapeTicketSizes,
   },
 ];

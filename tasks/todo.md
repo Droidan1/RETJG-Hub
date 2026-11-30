@@ -1,3 +1,46 @@
+# get_ticket_sizes: retail tickets over a dollar threshold (2026-11-30) — branch `claude/ticket-sizes`
+
+**Ask:** Brian: a read-only MCP tool counting tickets whose RETAIL-ONLY total is over a threshold (default $75),
+per store and chain, any range; gross or net basis; total/day/week/month; histogram; days not banked yet named.
+
+- [x] worker `GET ?action=ticket-sizes&from&to[&store][&threshold][&basis][&grain][&unmapped]`: same paid-only
+      receipt archive and range caps as item-sales; read-through + business gate (`bl`) like item-sales.
+- [x] L2 per line: the archive has no Clover item id, so each (store, name, code) takes the L2 the app filed it
+      under in `item_day_lines` (dominant by gross; same store, then any store, then name alone; "Refund" filings
+      ignored), then the pipeline's name/IM# rules (IM# from the code too); else **unmapped** (excluded by default,
+      `unmapped=include`). `item_day_lines` starts 2026-10-16, so earlier days use the mapping recorded from then on.
+- [x] retail = every L2 except Bin Products (incl. the $N XMAS buttons, by the bin-split's own rule, mapped or not),
+      Gift Cards, Refund, Manual Refund, Auction. Seasonal, Custom Sales, Uncategorized included.
+- [x] ticket retail total: gross = sold retail lines (after line discounts) minus refunded-flag lines minus retail
+      items returned on the ticket; net = sold lines less their pro-rata order-level discount (`discount_lines`).
+      A ticket whose retail lines all came back is not a retail ticket. Net leaves out (and names) days with no
+      complete discount record.
+- [x] output per store, chain (and per period): retailTickets, ticketsOverThreshold (strictly >),
+      pctOverThreshold, avgRetailTicket, histogram ≤25/50/75/100/150/150+; days covered / not banked yet /
+      missing; basis + threshold echoed; line mix by L2; unmapped lines; keyed-amount tickets; refund note.
+- [x] `cli/reporting.mjs` QUERIES entry + reading rule + a `number` arg type; CLI + MCP from it (MCP 1.8.0); ORIENT.md.
+- [x] `scripts/test-ticket-sizes.mjs` through `worker.fetch` and the MCP worker; read-through pin; tool-count pins.
+- [x] `npm test`; fresh-eyes review; PR.
+- Verify: tests fail on main; after deploy, a live call for one store-week vs get_item_sales totals.
+- Deploy (Brian): worker, then retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI. No migration.
+
+## Review
+- `test-ticket-sizes.mjs` 62 / 0: every rule has a ticket built to break it (exactly $75, bins-only, XMAS buttons
+  mapped and not, gift card, refunded line, fully refunded ticket, exchange, Custom Sales, unmapped, split tender,
+  voided, never paid, keyed amount, ambiguous filing, name-rule filing, net share, days without a discount record,
+  bare day, closed store, not banked yet). Cross-checks: retail + not retail + unmapped = item-sales' sales to the
+  cent; tickets' totals + returns = retail lines. Against main's worker: 401, 14 fail, then it crashes.
+- Plan guards: no whole-table scan in a loop, and no AUTOMATIC index (D1 may not build one): classification is
+  `IN (SELECT value FROM json_each(?))` (SQLite's own list index), the discount share is applied in JS per ticket
+  (`discount_lines` has no order_id index), and a CROSS JOIN keeps paid tickets outermost.
+- Fresh-eyes review: no serious defects. Fixed from it: fully refunded tickets counted at $0; exchange returns
+  ignored; unmapped=include skipped the bins check; net daysCovered counted dropped days; Refund filings made items
+  ambiguous; reliance on automatic indexes; `chain` shape with no stores.
+- Open (Brian's call): keyed-amount tickets (no lines; BL1's register since 2026-11-02) are flagged in
+  `nonItemTickets` but can never count; a toggle would need a rule for what they are.
+- Not verified live: no prod read was possible from here; first live call after deploy, one store-week, compare
+  `lines` totals with get_item_sales for the same range.
+
 # Bargain Lane website pilot, Phase 2 slice 1b: retail on the store page (2026-11-25) — branch `claude/retail-highlights`
 
 **Ask:** Brian: "make sure retail is also highlighted if that's a store main page", then "Yes, plan it", then
