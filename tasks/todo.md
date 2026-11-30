@@ -4,7 +4,8 @@
 
 - [x] site branch `battle-creek-page`: `battle-creek` → BL14 ("Battle Creek, MI"); 5 tests, each failing on main
       (`npm test` 70/0); a Battle Creek pass in the browser check (308/0)
-- [ ] Brian merges and deploys the site from main (pull again if it says "Already up to date")
+- [x] site #5 merged (5451016, tree = reviewed ceced83) and deployed 8587a762; 3/3: `/stores/battle-creek` is the
+      fallback (404, noindex, its own name) while BL14 is not public; the other three stores 200
 - [ ] Brian fills BL14's Store page settings ("Bargain Lane Battle Creek", full street + 5-digit ZIP, phone, maps
       link, own bin prices, a retail line that isn't the heading, Christmas + New Year's), then Public on
 - [ ] verify feed + page 3/3, phone width both themes, contrast, the other three stores unchanged
