@@ -1,3 +1,15 @@
+# Stores page + "Change" link on the preview site (2026-11-30) — site branch `stores-page`
+
+**Ask:** Brian: "How can I changes stores" → "Yes, build it". The only way was editing the address.
+
+- [x] `/stores` lists every store (address, open now, bins price, button to its page); `/` opens it; each store page's
+      "Your store" label is a "Change" link to it. Unreachable store keeps its card without hours (page not cached);
+      a switched-off store is left off.
+- [x] fresh-eyes review: max-age=NaN on a feed hour like "23", a fast store's feed cached past its life, a negative Age
+      stretching a page past 60 s (pre-existing), render-error status: all fixed with tests. `npm test` 97/0, browser 340/0.
+- [ ] push + PR, then Brian merges and deploys (guarded by the reviewed commit)
+- [ ] verify live: `/` → `/stores`, four cards, Change link, both themes
+
 # BL2 South Bend is not on the site (2026-11-30)
 
 **Ask:** Brian: "BL2 will not be on the site anymore". Recorded as decision 6 in docs/plans/bargainlane-website.md §8.
