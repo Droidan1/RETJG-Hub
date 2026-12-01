@@ -20,7 +20,15 @@
       in three flaky older cache tests
 - [x] fresh-eyes reviews, both repos: no code bugs. Hub: 4 tests a broken worker passed → fixed, each now fails on its
       mutant. Site: slides-feed ageing untested, silent drops, screen-reader slide count, flaky old test → all fixed
-- [ ] Brian: OK to push both branches and open the Hub PR + site PR
+- [x] pushed; Hub #427 + site #11 opened (2026-12-01)
+- [x] migration-096 on staging and prod (read-only check: 21 columns, idx_site_slides_live, 0 rows)
+- [x] worker afd5c1d4 LIVE from e4a725d (guard ok), byte-identical to the dry-run build 3/3; `/public/v1/slides` answers
+      an empty list, the slide image route 404, Dupont's feed 200, `site-slides` 401 without a session
+- [x] #427 merged (544473d, tree = reviewed e4a725d); Pages deployed; live `/` and `/sw.js` byte-identical to main 3/3 (v331)
+- [x] site #11 merged (7140bb1, tree = reviewed 66937d8), deployed 50745927 via the guarded command; bundle
+      byte-identical to the dry-run 3/3; `/` cached (slides feed read clean), no carousel with no slides, one H1, no
+      script; live browser check 3/3 (phone + desktop, light + dark, contrast ≥ 5.05:1, Buddy 4/4, logo by theme)
+- [ ] Brian: make and approve a first slide in Marketing › Home Slides, then I check it on the site
 - [ ] Brian: migration → worker → merge Hub page → site deploy, then live 3/3
 
 # Logo + mascot on the preview site (2026-12-01) — docs/plans/bargainlane-website.md §7 slice 4a

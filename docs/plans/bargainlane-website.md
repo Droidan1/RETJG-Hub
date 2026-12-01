@@ -425,7 +425,7 @@ Today `/` opens the Stores page, a stopgap.
   bin prices on the current site are wrong today: **fix them there now** (WordPress, not this repo) or leave until
   launch; 3. the stale "Indy is coming" block: **drop it** from the new home (and from the current site, your call).
 
-**Phase 2, slice 4b (planned 2026-12-01): slides in the home page hero.** Brian asked whether "Good finds. Great
+**Phase 2, slice 4b (LIVE 2026-12-01: migration-096, worker afd5c1d4, Hub #427 / 544473d, site #11 / 50745927): slides in the home page hero.** Brian asked whether "Good finds. Great
 prices." would be scrollable, then "Plan slides now".
 
 - **What exists today:**
