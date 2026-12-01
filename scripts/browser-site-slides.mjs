@@ -1,4 +1,4 @@
-// Hub › Marketing › Home Slides (website slice 4b), driven in a REAL BROWSER against a stubbed API.
+// Hub › Website › Home Slides (website slice 4b), driven in a REAL BROWSER against a stubbed API.
 //
 // 🛑 NOT PART OF `scripts/test.sh` — it needs playwright-core and a Chromium. Run by hand:
 //
@@ -233,7 +233,7 @@ for (const dark of [true, false]) {
   await section(`1 ${t}`, async () => {
     const { page, errs } = await open(ADMIN, { dark });
     check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
-    check(await page.evaluate(() => { const e = document.getElementById('nav-home-slides'); return !!e && !e.classList.contains('hidden'); }), `[${t}] an admin has Marketing › Home Slides in the sidebar`);
+    check(await page.evaluate(() => { const e = document.getElementById('nav-home-slides'); return !!e && !e.classList.contains('hidden'); }), `[${t}] an admin has Website › Home Slides in the sidebar`);
     check(await page.evaluate(() => document.getElementById('nav-home-slides').previousElementSibling.id === 'nav-bin-preview'), `[${t}] next to Bin Preview`);
     await openSL(page);
     check(await shown(page, '#page-home-slides'), `[${t}] the page opens`);

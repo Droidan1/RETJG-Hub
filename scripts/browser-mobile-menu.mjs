@@ -53,9 +53,10 @@ const URL_ = 'http://127.0.0.1:8096/index.html';
 const BL = { id: 'bl', name: 'Bargain Lane' }, ECOM = { id: 'ecom', name: 'E-Commerce' }, LIVE = { id: 'live', name: 'Live Sales' };
 // Discounts & Returns (2026-11-12) sits after the Retail Summary for everyone who may see money.
 const STORE = ['dashboard', 'weekly-summary', 'discounts', 'labor', 'supply-request'];
-// Bin Preview (2026-11-25) is admins' and superusers' only until the website exists, so no manager list has it.
-// Home Slides (2026-12-01, website slice 4b) is reviewers' only: admins and superusers.
-const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'bin-preview', 'home-slides', 'submit-photos'];
+// Website (Brian, 2026-12-02): Bin Preview and Home Slides left Marketing for a group of their own.
+// Bin Preview is admins', superusers' and the pilot store's managers' (Dupont); Home Slides is reviewers' only.
+const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'];
+const WEBSITE = ['bin-preview', 'home-slides'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'mos', 'opportunity-buys'];
@@ -63,12 +64,12 @@ const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-d
 const EXPECT = {
   superuser: { role: 'superuser', businesses: [BL, ECOM], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Content', 'Flow', 'Menu'],
-    menu: [['Store', STORE], ['Marketing', MARKETING], ['Merchandising', MERCH], ['Inventory', INVENTORY],
+    menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY],
            // Admin and Users are reached from Landing's header button only (2026-11-19), never a business sidebar.
            ['Account', ['@switch', 'settings', '@signout']]] },
   admin: { role: 'admin', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Content', 'Flow', 'Menu'],
-    menu: [['Store', STORE], ['Marketing', MARKETING], ['Merchandising', MERCH], ['Inventory', INVENTORY],
+    menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY],
            // An admin reaches Landing (and its Users button) from Hub since 2026-11-19, even with one business.
            ['Account', ['@switch', 'settings', '@signout']]] },
   // Price Scan left this bar for the Menu (Brian, 2026-09-22). Comments is NOT here: it is
@@ -76,6 +77,11 @@ const EXPECT = {
   manager: { role: 'manager', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan', 'merch-signs']],
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'mos', 'opportunity-buys']], ['Account', ['settings', '@signout']]] },
+  // A manager of the Bin Preview pilot store (Dupont, BL4): Bin Preview, under Website, and nothing else there.
+  pilotManager: { role: 'manager', stores: ['BL4'], businesses: [BL], biz: 'bl',
+    bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
+    menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Website', ['bin-preview']], ['Merchandising', ['merch-scan', 'merch-signs']],
            ['Inventory', ['bin-dump', 'inventory-receiver', 'mos', 'opportunity-buys']], ['Account', ['settings', '@signout']]] },
   // The router admits an executive to Price Scan but not Sign Studio; the
   // Merchandising header used to hide both from them. No Supply, so four tabs, not five.
@@ -147,7 +153,7 @@ async function open(key, { theme = 'dark', width = 393, height = 852 } = {}) {
       const s = String(u);
       const J = v => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } });
       if (s.includes('auth-me')) return J({ authenticated: true, email: 'dana.ruiz@example.com', name: 'Dana Ruiz',
-        role: x.role, associate: !!x.associate, pages: x.pages || {}, businesses: x.businesses });
+        role: x.role, associate: !!x.associate, pages: x.pages || {}, businesses: x.businesses, ...(x.stores && { stores: x.stores }) });
       // Weekly Retail renders `d.stores[s]` for every store; a bare {ok:true} throws there
       // at any width. That is the stub's fault, not the Menu's, so give it the shape.
       if (s.includes('action=weekly-summary')) return J({ ok: true, from: '2026-09-14', to: '2026-09-20', stores: {}, totals: {} });
@@ -293,8 +299,11 @@ for (const key of Object.keys(EXPECT)) {
   eq(await visiblePages(page), ['page-merch-products'], 'Enter opens the first page left');
   await page.evaluate(() => navigateToPage('menu'));
   eq(await page.$eval('#menu-search', e => e.value), '', 'coming back to the Menu starts with an empty search');
-  // Five since 2026-11-19: Store, Marketing, Merchandising, Inventory, Account (Admin left for Landing).
-  eq((await menuState(page)).length, 5, '...and every section showing');
+  // Six since 2026-12-02: Store, Marketing, Website, Merchandising, Inventory, Account (Admin left for Landing 2026-11-19).
+  eq((await menuState(page)).length, 6, '...and every section showing');
+  await page.fill('#menu-search', 'website');
+  eq(await menuState(page), [['Website', WEBSITE]], 'search "website" finds the Website section whole');
+  await page.fill('#menu-search', '');
   // The pages the phone never had, and the Desktop tag on the one wide table left.
   const hints = await page.$$eval('#menu-list .menu-row[data-page]', rs => rs
     .filter(r => r.querySelectorAll('span').length > 2).map(r => r.dataset.page));
