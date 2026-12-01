@@ -11,7 +11,10 @@ get 10% off".
       (exact devDependency, build-time only; no outside service); print SVG + 2400 px PNG in
       ~/Desktop/bargainlane-art/Rewards QR/. Both decode (Chrome BarcodeDetector) to exactly the sign-up link.
       npm test 157/0 (16 fail on main), browser 533/0 (worst contrast 5.05:1)
-- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- [x] #14 merged (3080890, tree = reviewed 59870d0), deployed c7a56989 via the guarded command; bundle + QR file
+      byte-identical 3/3; live /rewards reached from the home card, 3/3 at phone + desktop, light + dark: links, lead
+      line, 10% welcome, five tiers, QR shown on computers and SCANNED live to the sign-up link, contrast ≥ 5.05:1
+- [ ] Brian: print the QR from ~/Desktop/bargainlane-art/Rewards QR/ if wanted for the stores
 
 # Site home page: no "Our stores" (2026-12-01) — site #13
 
