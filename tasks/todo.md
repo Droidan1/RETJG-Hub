@@ -1,3 +1,16 @@
+# Home Slides: upload a photo from the computer (2026-12-01) — branch `claude/slide-upload`
+
+**Ask:** Brian: "On the home slide within the hub add option to upload from coomputer". Event photos: Brian "Event is fine".
+
+- [x] ed2e2b3: "Upload from computer" beside the Retail / Bins / Event tabs in the slide form (reviewers, form only). Submit
+      Photos' path (downscale to JPEG + thumb) → `photo-upload` with the picker's store, `photo_type=event`, note "Home
+      slide"; then the Event tab, the photo first and picked, "Uploaded and picked." Always Event: the weekly auto post
+      rebuilds from EVERY bins/retail photo of the store-week, so a slide photo filed there would join that post.
+      A photo the site can't show (undecodable HEIC, GIF, AVIF) is refused before upload. Page only, no worker change;
+      cache v332. browser-site-slides 242/0 (94 new; 17 fail on main's page), contrast ≥ 5.21:1 both themes;
+      browser-bin-preview 221/0; npm test 13,814 all passed; test-shell-cache 37/0; test-pages-polish 24/0
+- [ ] Brian: OK to push + open the PR; merge → live (Pages); then live `/` + `/sw.js` 3/3
+
 # Home hero slides (2026-12-01) — plan, docs/plans/bargainlane-website.md §7 slice 4b
 
 **Ask:** Brian: will "Good finds. Great prices." be scrollable? → "Plan slides now". Read: the current bargainlane.com home
