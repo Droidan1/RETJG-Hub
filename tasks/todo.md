@@ -9,7 +9,7 @@
       A photo the site can't show (undecodable HEIC, GIF, AVIF) is refused before upload. Page only, no worker change;
       cache v332. browser-site-slides 242/0 (94 new; 17 fail on main's page), contrast ≥ 5.21:1 both themes;
       browser-bin-preview 221/0; npm test 13,814 all passed; test-shell-cache 37/0; test-pages-polish 24/0
-- [ ] Brian: OK to push + open the PR; merge → live (Pages); then live `/` + `/sw.js` 3/3
+- [x] #428 merged (1eab27c, tree = reviewed 9499775); Pages deployed; live `/` and `/sw.js` byte-identical to main 3/3 (v332)
 
 # Home hero slides (2026-12-01) — plan, docs/plans/bargainlane-website.md §7 slice 4b
 
