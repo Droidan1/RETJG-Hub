@@ -1,3 +1,14 @@
+# First live slides + photos shown whole (2026-12-01) — site branch `slide-photo-whole`
+
+**Ask:** Brian: "I approved a slide in Home Slides, check it on the site" → "Yes, fix it" (phones cropped the photo).
+
+- [x] two slides live, both for every store ("Spend $75 Get $5 Gift Card on US!", Dec 1–24; "Whole Store 70% Off",
+      "South Bend only", to Dec 8); feed + site checked 3/3 in both themes, phone + desktop; images load, text ≥ 13.43:1
+- [x] found: a phone cut the graphics' edge words (4:3 box, object-fit cover: "TORE CLOSING"); desktop lost ~6% a side
+- [x] site `slide-photo-whole`: 16:9 box, object-fit contain on white. Browser check 490/0 (8 new checks fail on
+      main); npm test 144/0
+- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check of the two real slides
+
 # Home Slides: upload a photo from the computer (2026-12-01) — branch `claude/slide-upload`
 
 **Ask:** Brian: "On the home slide within the hub add option to upload from coomputer". Event photos: Brian "Event is fine".
