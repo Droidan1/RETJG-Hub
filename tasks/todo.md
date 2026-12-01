@@ -1,3 +1,13 @@
+# Site home page: no "Our stores" (2026-12-01) — site #13
+
+**Ask:** Brian: "On the home page remove the 'Our Stores' section. Keep that as a button up top".
+
+- [x] site c087e00: the store cards are gone from `/`; "Find your store" stays up top twice (header pill + hero button),
+      both to `/stores`. npm test 144/0, browser 494/0 (1 test + 4 browser checks fail on main)
+- [x] #13 merged (ada5c2a, tree = reviewed c087e00), deployed 61187594 via the guarded command; bundle byte-identical to
+      the dry-run 3/3; live in a browser 3/3 at phone + desktop, light + dark: no store cards, both buttons, the two
+      slides whole, contrast ≥ 13.43:1 on slide text
+
 # Stale check in browser-submit-photo-targets (2026-12-01) — branch `claude/submit-check-414`
 
 **Ask:** Brian: "Fix the stale check in scripts/browser-submit-photo-targets.mjs".
