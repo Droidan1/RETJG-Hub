@@ -1,3 +1,17 @@
+# Launch slice L1: FAQs, Return Policy, About, Terms, Privacy (2026-12-01) — site branch `info-pages`
+
+**Ask:** Brian: "write the launch plan and start on the pages and redirects. Only work on these pages: FAQs, Return Policy,
+About (inside-bargain-lane), Terms, Privacy." Launch plan: docs/plans/bargainlane-website.md, Phase 3 (3d67f15).
+Brian: contact email assistance@bargainlane.com; FAQ links to the live bin prices.
+
+- [x] site bab0644 + a93cefb: `/faqs`, `/return-policy`, `/about`, `/terms`, `/privacy`, words copied from WordPress's REST API
+      except the listed changes (Hostinger test address → assistance@bargainlane.com; Shopify sentence removed; FAQ
+      prices → link to live prices; Return Policy form → "Questions?" line; About's flyer link removed). Old WordPress
+      paths 301 to them; footer links them. npm test 176/0 (14 fail on main); browser 686/0 with the real font AND the
+      fallback (my rerun caught in-text links at 40px with the fallback font: padding 11 → 13px)
+- [ ] Brian: approve the text changes; the flagged Privacy/Terms statements stay as they are until he decides
+- [ ] then push + open the site PR; merge → guarded deploy → live check
+
 # Site: Whatnot in place of auctions (2026-12-01) — site branch `whatnot-link`
 
 **Ask:** Brian: "Remove the auction card and link and replace it with a Whatnot link to this URL:
