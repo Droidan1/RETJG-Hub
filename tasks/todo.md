@@ -6,7 +6,8 @@ https://www.whatnot.com/user/bargainlane".
 - [x] site: home card "Shop us live." / "Catch our live shows and bid on Whatnot." / "Whatnot shop →"; footer "Shop live on
       Whatnot" (on / and /rewards); no BidFTA or auction link left. npm test 163/0, browser 561/0 ×2 (2 tests + 4 browser
       checks fail on main)
-- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- [x] #16 merged (02b3834, tree = reviewed 120ce9e), deployed c9660e8d via the guarded command; bundle byte-identical 3/3;
+      live 3/3 at phone + desktop, light + dark: Whatnot card + footer link, no auction or BidFTA on / or /rewards
 - note: Hub slide buttons may still link BidFTA (allow-list unchanged); add whatnot.com there only if Brian wants slides to
 
 # Site: a Rewards slide in the home hero (2026-12-01) — site branch `rewards-slide`
