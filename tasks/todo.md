@@ -1,3 +1,14 @@
+# Site: Whatnot in place of auctions (2026-12-01) — site branch `whatnot-link`
+
+**Ask:** Brian: "Remove the auction card and link and replace it with a Whatnot link to this URL:
+https://www.whatnot.com/user/bargainlane".
+
+- [x] site: home card "Shop us live." / "Catch our live shows and bid on Whatnot." / "Whatnot shop →"; footer "Shop live on
+      Whatnot" (on / and /rewards); no BidFTA or auction link left. npm test 163/0, browser 561/0 ×2 (2 tests + 4 browser
+      checks fail on main)
+- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- note: Hub slide buttons may still link BidFTA (allow-list unchanged); add whatnot.com there only if Brian wants slides to
+
 # Site: a Rewards slide in the home hero (2026-12-01) — site branch `rewards-slide`
 
 **Ask:** Brian: "Add a Rewards slide to the home page hero pointing to /rewards" → built into the site (not a Hub slide).
