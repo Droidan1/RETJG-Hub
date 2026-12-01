@@ -10,7 +10,9 @@
       Every art file checked by a test for script, handlers, foreignObject, `<image>`, external links
 - [x] found while checking: the hero sticker's desktop rule sat above the base rule and did nothing (covered his hand);
       moved below it, then put the sticker on his right at every size (the hand is on his left)
-- [ ] Brian: OK to push `brand-art` and open the site PR; then merge + guarded deploy; then verify live 3/3
+- [x] site #10 merged (83c02d6, tree = reviewed e4f0bd5), deployed 24516edb via the guarded command; live 3/3: the six
+      art files byte-identical to main, logo on `/`, `/stores`, a store page and the 404; phone + desktop, light + dark:
+      logo matches the theme, 4/4 Buddies drawn, sticker clear of his hand, contrast ≥ 5.05:1, no sideways scroll, no errors
 
 # Home page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 4a
 
