@@ -8,7 +8,7 @@ Website sidebar".
       gates; header hidden when neither page is visible; Bargain Lane only; phone Menu gets a Website section; cache v333.
       browser-website-nav 90/0 (27 fail on main); browser-mobile-menu 189/0; bin-preview 221/0; site-slides 242/0;
       sidebar-scroll 18/0; npm test 13,817 all passed. Lowest contrast 4.8:1 (the existing nav ink; Marketing's header same)
-- [ ] Brian: OK to push + open the PR; merge → live (Pages); then live `/` + `/sw.js` 3/3
+- [x] #429 merged (d3e1e8e, tree = reviewed abeb7c6); Pages deployed; live `/` and `/sw.js` byte-identical to main 3/3 (v333)
 - found: `scripts/browser-submit-photo-targets.mjs` fails 1 check on main too ("Submit tab in their phone bar" for an
   associate), stale since #414 moved associates' Submit Photos to the Menu; not in npm test; left alone
 
