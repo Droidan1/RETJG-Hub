@@ -235,7 +235,15 @@ await section('3', async () => {
   await page.evaluate(() => window.navigateToPage('submit-photos'));
   await page.waitForTimeout(500);
   check(await shown(page, '#page-submit-photos'), '🔑 an associate can open Submit Photos');
-  check(await shown(page, '#bn-submit-photos'), 'with the Submit tab in their phone bar');
+  // 🛑 Not on the bar since #414 (Brian, 2026-11-24): an associate's bar is their granted pages + Menu (seven tabs had
+  // squeezed one under the 48px touch minimum), so they reach Submit Photos from Menu › Marketing instead.
+  check(!(await shown(page, '#bn-submit-photos')) && await shown(page, '#bn-menu'), '🛑 no Submit tab on their phone bar (#414), Menu instead');
+  await page.click('#bn-menu');
+  await page.waitForTimeout(150);
+  check(await shown(page, '#menu-list .menu-row[data-page="submit-photos"]'), 'and Submit Photos is a row on that Menu');
+  await page.click('#menu-list .menu-row[data-page="submit-photos"]');
+  await page.waitForTimeout(300);
+  check(await shown(page, '#page-submit-photos'), 'which opens Submit Photos');
   check(await page.evaluate(() => !document.getElementById('nav-submit-photos').classList.contains('hidden')
     && !document.getElementById('nav-marketing-group').classList.contains('hidden')), 'and Submit Photos in their menu');
   check(await page.evaluate(() => ['nav-content', 'nav-flow-calendar', 'nav-comments', 'nav-marketing-ads']
