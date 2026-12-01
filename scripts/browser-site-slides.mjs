@@ -73,6 +73,9 @@ function mocks({ who, dark, SLIDES, STORES, PHOTOS }) {
     localStorage.setItem('bioPromptDismissed', '1'); localStorage.setItem('coachTipsDisabled', '1');
   } catch (e) {}
   window.__calls = []; window.__posts = []; window.__stale = new Set(); window.__fail = {};
+  // photo-upload goes out for real, to be answered at the route level (open()), so the multipart body the
+  // page builds is what gets checked.
+  const realFetch = window.fetch.bind(window);
   const st = { slides: JSON.parse(JSON.stringify(SLIDES)), next: 90 };
   window.__st = st;
   const J = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
@@ -115,6 +118,7 @@ function mocks({ who, dark, SLIDES, STORES, PHOTOS }) {
       }
       case 'site-slide-pull': { const s = find(body.id); Object.assign(s, { status: 'pulled', phase: 'pulled', onSite: false, pullReason: body.reason || null, pulledBy: who.email }); s.revision++; return list({ slide: s }); }
       case 'site-slide-order': { body.ids.forEach((id, i) => { find(id).sort = i + 1; }); return list(); }
+      case 'photo-upload': return realFetch(u, o);
       default: return J({ error: 'Forbidden' }, 403);
     }
   };
@@ -130,13 +134,28 @@ async function open(who, { dark, width = 1440, height = 900, mobile = false, sli
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   // <img> requests skip the fetch stub: answer photos here, refuse everything else off-origin.
-  await page.route(u => !u.href.startsWith(ORIGIN), r => /[?&]action=photo&/.test(r.request().url())
-    ? r.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers: { 'access-control-allow-origin': '*' } }) : r.abort());
+  // photo-upload is stubbed here too, at the route: up.list records each multipart body as the worker
+  // would read it; up.reply is the answer; up.gate (a promise) holds the answer back.
+  const up = { list: [], reply: { status: 200, body: { ok: true, id: 801, photo_type: 'event' } }, gate: null };
+  await page.route(u => !u.href.startsWith(ORIGIN), async r => {
+    const rq = r.request();
+    if (/[?&]action=photo-upload\b/.test(rq.url())) {
+      const fd = await new Response(rq.postDataBuffer(), { headers: { 'content-type': rq.headers()['content-type'] } }).formData();
+      const ph = fd.get('photo'), th = fd.get('thumb');
+      up.list.push({ store: fd.get('store'), photo_type: fd.get('photo_type'), note: fd.get('note'),
+        photoType: ph && ph.type, photoName: ph && ph.name, photoBytes: ph && ph.size, thumbType: th ? th.type : null, keys: [...new Set(fd.keys())].sort() });
+      if (up.gate) await up.gate;
+      return r.fulfill({ status: up.reply.status, contentType: 'application/json', body: JSON.stringify(up.reply.body),
+        headers: { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' } });
+    }
+    return /[?&]action=photo&/.test(rq.url())
+      ? r.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers: { 'access-control-allow-origin': '*' } }) : r.abort();
+  });
   await page.addInitScript(mocks, { who, dark, SLIDES: slides, STORES, PHOTOS });
   await page.goto(ORIGIN + '/index.html', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__calls?.includes('auth-me'), null, { timeout: 10000 });
   await page.waitForTimeout(900);
-  return { page, errs };
+  return { page, errs, up };
 }
 async function section(name, fn) {
   try { await fn(); }
@@ -245,7 +264,7 @@ for (const dark of [true, false]) {
     check(await shown(page, '#sld-detail #sld-headline'), `[${t}] a draft opens as a form`);
     check(await page.evaluate(() => document.getElementById('sld-pstore').value === 'BL4' && document.querySelector('#sld-detail [data-ptype="bins"]').classList.contains('on')
       && document.querySelector('#sld-photos .sld-pick.on')?.dataset.photo === '501'), `[${t}] its picker opens on the photo's own store and type, with the photo picked`);
-    check(await page.evaluate(() => [...document.querySelectorAll('#sld-detail input:not([type="datetime-local"])')].every(i => i.getAttribute('type') === 'text')), `[${t}] every text field says type="text" (§4.8 trap 1)`);
+    check(await page.evaluate(() => [...document.querySelectorAll('#sld-detail input:not([type="datetime-local"]):not([type="file"])')].every(i => i.getAttribute('type') === 'text')), `[${t}] every text field says type="text" (§4.8 trap 1)`);
     await settle(page);
     await readable(page, '#sld-detail', `${t} form`);
     await shot(page, `sld-desktop-${t}`);
@@ -481,6 +500,150 @@ await section('10 manager', async () => {
   await openSL(page);
   check(!(await shown(page, '#page-home-slides')), '🛑 and the router refuses the page');
   check(!(await page.evaluate(() => window.__calls.includes('site-slides'))), 'so nothing is asked of the worker');
+});
+
+// ── 11. Upload from computer (Brian, 2026-12-01) ────────────────────────────
+// One photo, Submit Photos' path, always saved as an EVENT photo of the picker's store, then picked.
+const imgOf = (page, w, h, type = 'image/png') => page.evaluate(([w, h, type]) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.fillStyle = '#b4533a'; x.fillRect(0, 0, w, h); x.fillStyle = '#2f6f4e'; x.fillRect(0, 0, w / 2, h / 2);
+  return c.toDataURL(type).split(',')[1];
+}, [w, h, type]).then(b64 => Buffer.from(b64, 'base64'));
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+const gridIds = page => page.evaluate(() => [...document.querySelectorAll('#sld-photos .sld-pick')].map(x => +x.dataset.photo));
+const pickedIds = page => page.evaluate(() => [...document.querySelectorAll('#sld-photos .sld-pick.on')].map(x => +x.dataset.photo));
+const tabOn = page => page.evaluate(() => [...document.querySelectorAll('#sld-detail [data-ptype]')].filter(x => x.classList.contains('on') && x.getAttribute('aria-pressed') === 'true').map(x => x.dataset.ptype));
+const msgOf = page => page.evaluate(() => { const m = document.querySelector('#sld-detail .sld-msg'); return m ? [m.textContent.trim(), m.className] : null; });
+const upBtn = page => page.evaluate(() => { const b = document.querySelector('#sld-detail [data-act="upload"]'); return b ? [b.textContent.trim(), b.disabled] : null; });
+async function upload(page, file) { await page.setInputFiles('#sld-file', file); await settle(page); await settle(page); }
+
+for (const dark of [true, false]) {
+  const t = dark ? 'dark' : 'light';
+  for (const [w, h, mobile, label] of [[1440, 900, false, 'desktop'], [390, 844, true, 'phone']]) {
+    await section(`11 upload, ${label} ${t}`, async () => {
+      const { page, errs, up } = await open(ADMIN, { dark, width: w, height: h, mobile });
+      await openSL(page);
+      await page.click('#sld-list [data-act="new"]'); await settle(page);
+      check(JSON.stringify(await upBtn(page)) === '["Upload from computer",false]', `[${label} ${t}] the form's photo picker has "Upload from computer"`);
+      check(await page.evaluate(() => { const b = document.querySelector('#sld-detail [data-act="upload"]'); return b.closest('.sld-photobar') && b.previousElementSibling && !!b.previousElementSibling.querySelector('[data-ptype="event"]'); }),
+        `[${label} ${t}] next to the Retail / Bins / Event tabs`);
+      check(await page.evaluate(() => { const f = document.getElementById('sld-file'); return f.type === 'file' && f.hidden && !f.multiple && /image\/jpeg/.test(f.accept) && /image\/png/.test(f.accept) && /image\/webp/.test(f.accept) && /heic/.test(f.accept); }),
+        `[${label} ${t}] it opens a hidden file input for one JPEG, PNG, WebP or HEIC`);
+      check(/Saved to Dupont's Event photos, so it never joins a weekly bins or new-arrivals post\./.test(await text(page, '#sld-upnote')), `[${label} ${t}] the line under it says where the photo goes, and why`);
+      await readable(page, '#sld-detail', `${label} ${t} upload, before`);
+      if (process.env.SHOTS) await page.locator('#sld-detail .sld-photobar').locator('xpath=..').screenshot({ path: path.join(process.env.SHOTS, `sld-upload-picker-${label}-${t}.png`) });
+      check(JSON.stringify(await tabOn(page)) === '["retail"]', `[${label} ${t}] (the Retail tab is showing)`);
+      await upload(page, { name: 'Holiday table.png', mimeType: 'image/png', buffer: await imgOf(page, 640, 480) });
+      const p = up.list[0] || {};
+      check(up.list.length === 1 && p.store === 'BL4' && p.photo_type === 'event' && p.note === 'Home slide',
+        `[${label} ${t}] 🛑 one POST: the picker's store, photo_type=event although Retail was showing, the note (${JSON.stringify(p)})`);
+      check(p.photoType === 'image/png' && p.thumbType === 'image/jpeg' && JSON.stringify(p.keys) === '["note","photo","photo_type","store","thumb"]',
+        `[${label} ${t}] the photo as it is (already small), with a JPEG thumb (${p.photoType}, ${p.thumbType}, ${JSON.stringify(p.keys)})`);
+      check(JSON.stringify(await tabOn(page)) === '["event"]', `[${label} ${t}] afterwards the Event tab is active (${JSON.stringify(await tabOn(page))})`);
+      check(await page.evaluate(() => document.getElementById('sld-pstore').value) === 'BL4', `[${label} ${t}] for that store`);
+      const g = await gridIds(page);
+      check(g[0] === 801 && JSON.stringify(await pickedIds(page)) === '[801]', `[${label} ${t}] the new photo is first and picked (${JSON.stringify(g)})`);
+      check(await page.evaluate(() => /[?&]id=801(&|$)/.test(document.querySelector('#sld-detail .sld-card-img')?.src || '')), `[${label} ${t}] and the card shows it`);
+      const m = await msgOf(page);
+      check(m && m[0] === 'Uploaded and picked.' && /sld-msg-good/.test(m[1]), `[${label} ${t}] "Uploaded and picked." in the page's message style (${JSON.stringify(m)})`);
+      check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.photo === '801'), `[${label} ${t}] the keyboard lands on the picked photo`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${label} ${t}] no sideways scroll`);
+      await readable(page, '#sld-detail', `${label} ${t} upload, after`);
+      if (process.env.SHOTS) await page.locator('#sld-detail .sld-photobar').locator('xpath=..').screenshot({ path: path.join(process.env.SHOTS, `sld-upload-done-${label}-${t}.png`) });
+      check(errs.length === 0, `[${label} ${t}] upload: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+    });
+  }
+}
+await section('11 upload from Bins, list cached', async () => {
+  const { page, up } = await open(ADMIN, { dark: true });
+  await openSL(page);
+  await page.click('#sld-list [data-act="new"]'); await settle(page);
+  await page.click('#sld-detail [data-ptype="event"]'); await settle(page);   // Dupont's event list, loaded: [701]
+  await page.click('#sld-detail [data-ptype="bins"]'); await settle(page);
+  const loads = () => page.evaluate(() => window.__calls.filter(c => c === 'site-slide-photos:BL4:event').length);
+  const before = await loads();
+  await upload(page, { name: 'big.png', mimeType: 'image/png', buffer: await imgOf(page, 2400, 1600) });
+  const p = up.list[0] || {};
+  check(p.photo_type === 'event' && p.store === 'BL4', `🛑 from the Bins tab it is still saved as event (${p.photo_type})`);
+  check(p.photoType === 'image/jpeg' && /^big\.jpg$/.test(p.photoName) && p.thumbType === 'image/jpeg', `a large photo is downscaled to a JPEG first (${p.photoType} ${p.photoName})`);
+  check(JSON.stringify(await gridIds(page)) === '[801,701]' && await loads() === before, `the cached Event list gets it first, without a reload (${JSON.stringify(await gridIds(page))})`);
+});
+await section('11 upload to another store', async () => {
+  const { page, up } = await open(SUPER, { dark: false });
+  await openSL(page);
+  await openSlide(page, 74);
+  await page.selectOption('#sld-pstore', 'BL1'); await settle(page);
+  check(/Saved to Coliseum's Event photos/.test(await text(page, '#sld-upnote')), 'the line names the store picked');
+  up.reply = { status: 200, body: { ok: true, id: 812, photo_type: 'event' } };
+  await upload(page, { name: 'sign.jpg', mimeType: 'image/jpeg', buffer: await imgOf(page, 800, 600, 'image/jpeg') });
+  check((up.list[0] || {}).store === 'BL1', `🛑 the POST carries the picker's store (${(up.list[0] || {}).store})`);
+  check(await page.evaluate(() => document.getElementById('sld-pstore').value) === 'BL1' && JSON.stringify(await tabOn(page)) === '["event"]', "the picker shows Coliseum's Event photos");
+  check(JSON.stringify(await pickedIds(page)) === '[812]', 'with the new photo picked, in place of the slide\'s old one');
+  await page.click('#sld-detail [data-act="save"]'); await settle(page);
+  const sv = (await posts(page, 'site-slide-save'))[0];
+  check(sv && sv.id === 74 && sv.photoId === 812, `saving the slide sends the uploaded photo (${JSON.stringify(sv && { id: sv.id, photoId: sv.photoId })})`);
+});
+await section('11 refused before upload', async () => {
+  const { page, up } = await open(ADMIN, { dark: true });
+  await openSL(page);
+  await page.click('#sld-list [data-act="new"]'); await settle(page);
+  const WANT = "This photo can't be shown on the website. Save it as a JPEG or PNG and try again.";
+  await upload(page, { name: 'IMG_0412.HEIC', mimeType: 'image/heic', buffer: Buffer.from('ftypheic but not really a picture') });
+  let m = await msgOf(page);
+  check(up.list.length === 0 && m && m[0] === WANT && /sld-msg-bad/.test(m[1]), `🛑 a file the browser can't decode (HEIC) is refused, and nothing is sent (${up.list.length} POSTs, ${JSON.stringify(m)})`);
+  check(JSON.stringify(await upBtn(page)) === '["Upload from computer",false]', 'and the button is back');
+  await upload(page, { name: 'dance.gif', mimeType: 'image/gif', buffer: GIF });
+  m = await msgOf(page);
+  check(up.list.length === 0 && m && m[0] === WANT, `🛑 a GIF, passed through unchanged, is refused too (${up.list.length} POSTs)`);
+  check(JSON.stringify(await pickedIds(page)) === '[]' && /No photo picked yet/.test(await text(page, '#sld-detail .sld-card')), 'nothing is picked');
+  await readable(page, '#sld-detail', 'dark refused');
+});
+await section('11 worker refuses', async () => {
+  const { page, up } = await open(ADMIN, { dark: false });
+  await openSL(page);
+  await page.click('#sld-list [data-act="new"]'); await settle(page);
+  up.reply = { status: 400, body: { error: 'Image too large (max 15MB)' } };
+  await upload(page, { name: 'huge.png', mimeType: 'image/png', buffer: await imgOf(page, 640, 480) });
+  const m = await msgOf(page);
+  check(up.list.length === 1 && m && m[0] === 'Image too large (max 15MB)' && /sld-msg-bad/.test(m[1]), `🛑 a 400 shows the worker's own words (${JSON.stringify(m)})`);
+  check(JSON.stringify(await pickedIds(page)) === '[]' && JSON.stringify(await tabOn(page)) === '["retail"]' && /No photo picked yet/.test(await text(page, '#sld-detail .sld-card')),
+    'and picks nothing, leaving the picker as it was');
+  await readable(page, '#sld-detail', 'light worker refused');
+});
+await section('11 keyboard', async () => {
+  const { page, up } = await open(ADMIN, { dark: true });
+  await openSL(page);
+  await page.click('#sld-list [data-act="new"]'); await settle(page);
+  await page.focus('#sld-detail [data-ptype="event"]');
+  await page.keyboard.press('Tab');
+  check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.act === 'upload'), 'Tab from the Event tab reaches "Upload from computer"');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.keyboard.press('Enter')]);
+  check(!!chooser && !chooser.isMultiple(), 'Enter opens the file chooser, for one file');
+  await chooser.setFiles({ name: 'k.png', mimeType: 'image/png', buffer: await imgOf(page, 640, 480) }); await settle(page); await settle(page);
+  check(up.list.length === 1 && JSON.stringify(await pickedIds(page)) === '[801]', 'and the photo chosen that way is uploaded and picked');
+});
+await section('11 in flight', async () => {
+  const { page, up } = await open(ADMIN, { dark: true });
+  await openSL(page);
+  await page.click('#sld-list [data-act="new"]'); await settle(page);
+  let release; up.gate = new Promise(r => { release = r; });
+  await page.setInputFiles('#sld-file', { name: 'slow.png', mimeType: 'image/png', buffer: await imgOf(page, 640, 480) }); await settle(page);
+  check(JSON.stringify(await upBtn(page)) === '["Uploading…",true]', `while it uploads the button says "Uploading…" and is off (${JSON.stringify(await upBtn(page))})`);
+  // Another slide opened mid-upload: the photo must not land in its form.
+  await openSlide(page, 74);
+  release(); await settle(page); await settle(page);
+  check(up.list.length === 1, 'the upload still finished');
+  check(JSON.stringify(await pickedIds(page)) === '[501]', `🛑 and was not attached to the slide opened meanwhile (${JSON.stringify(await pickedIds(page))})`);
+  check(!/Uploaded and picked/.test(await text(page, '#sld-detail')), 'which is not told it was');
+  check(JSON.stringify(await upBtn(page)) === '["Upload from computer",false]', 'and the button is back');
+});
+await section('11 only in the form', async () => {
+  const { page } = await open(ADMIN, { dark: true });
+  await openSL(page);
+  await openSlide(page, 71);   // a live slide, shown read-only
+  check(!(await page.$('#sld-detail [data-act="upload"]')) && !(await page.$('#sld-file')), 'a slide shown read-only has no upload');
+  await page.click('#sld-detail [data-act="edit"]'); await settle(page);
+  check(!!(await page.$('#sld-detail [data-act="upload"]')), 'editing it brings the picker, and the upload with it');
 });
 
 await b.close(); srv.close();
