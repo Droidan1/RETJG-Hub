@@ -9,8 +9,9 @@ Brian: contact email assistance@bargainlane.com; FAQ links to the live bin price
       prices → link to live prices; Return Policy form → "Questions?" line; About's flyer link removed). Old WordPress
       paths 301 to them; footer links them. npm test 176/0 (14 fail on main); browser 686/0 with the real font AND the
       fallback (my rerun caught in-text links at 40px with the fallback font: padding 11 → 13px)
-- [ ] Brian: approve the text changes; the flagged Privacy/Terms statements stay as they are until he decides
-- [ ] then push + open the site PR; merge → guarded deploy → live check
+- [x] Brian approved the text changes ("Yes"); the flagged Privacy/Terms statements stay as they are until he decides
+- [x] pushed; site PR #17 open
+- [ ] Brian: merge #17 → guarded deploy (a93cefb) → live check
 
 # Site: Whatnot in place of auctions (2026-12-01) — site branch `whatnot-link`
 
