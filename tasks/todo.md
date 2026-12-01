@@ -11,7 +11,12 @@ Brian: contact email assistance@bargainlane.com; FAQ links to the live bin price
       fallback (my rerun caught in-text links at 40px with the fallback font: padding 11 → 13px)
 - [x] Brian approved the text changes ("Yes"); the flagged Privacy/Terms statements stay as they are until he decides
 - [x] pushed; site PR #17 open
-- [ ] Brian: merge #17 → guarded deploy (a93cefb) → live check
+- [x] #17 merged (536807e, tree = reviewed a93cefb), deployed da124e8e via the guarded command; bundle byte-identical 3/3;
+      all 11 old-address redirects 301 (GET + HEAD) and land 3/3, the other 6 old URLs still 404 (later slice); the five pages
+      in a browser 3/3 at phone + desktop, light + dark: one H1 each, contrast ≥ 5.05:1, in-page links ≥ 44px, no Hostinger
+      or Shopify text
+- [ ] next (launch plan): L2 redirects + Bargain Bins / Gift Cards / Flyer; Brian's decisions on tracking, email signup,
+      QR list, holiday hours, launch day
 
 # Site: Whatnot in place of auctions (2026-12-01) — site branch `whatnot-link`
 
