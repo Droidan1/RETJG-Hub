@@ -1,3 +1,17 @@
+# Home hero slides (2026-12-01) — plan, docs/plans/bargainlane-website.md §7 slice 4b
+
+**Ask:** Brian: will "Good finds. Great prices." be scrollable? → "Plan slides now". Read: the current bargainlane.com home
+(two auto-rotating rows of 14 pictures with the words and "Their prices" baked in, no links), the Hub's
+`sale_schedules` (item price changes only) and `bin_previews` (kind CHECK is bins/retail: widening it = table rebuild).
+
+- [ ] Brian: decisions 1–5 in the plan (defaults: Hub-made + approved; admins/marketing make them; no "Their prices";
+      swipe only; old pictures stay on the old site)
+- [ ] Hub PR 1: migration (`site_slides`, additive) + worker (save/submit/approve/pull/reorder, `/public/v1/slides`,
+      `/public/v1/img/slide/...`) + tests
+- [ ] Hub PR 2: the Slides page next to Bin Preview + browser check
+- [ ] site PR: the swipeable hero row, feed read, cache to the next start/end, tests + browser check
+- [ ] Brian: migration → worker → merge Hub page → site deploy, then live 3/3
+
 # Logo + mascot on the preview site (2026-12-01) — docs/plans/bargainlane-website.md §7 slice 4a
 
 **Ask:** Brian: "The logo and mascot files are in ~/Desktop/bargainlane-art, in their own folders, add them to the home page".
