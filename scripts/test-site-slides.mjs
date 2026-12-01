@@ -176,6 +176,23 @@ await section('V', async () => {
   eq(db.prepare("SELECT COUNT(*) n FROM content_audit WHERE entity = 'site_slide'").get().n, before + 1, 'V   and audited in the same batch');
   eq(db.prepare("SELECT entity_id, action, actor_email FROM content_audit WHERE entity = 'site_slide' ORDER BY id DESC LIMIT 1").get(),
     { entity_id: String(first?.id), action: 'save', actor_email: 'bgeorges@retjg.com' }, '   with the new id, the action and who');
+  // 🛑 Same batch, not just a row each: when the audit write fails, the slide is not written either.
+  {
+    const realPrep = env.DB.prepare;
+    const boom = () => { throw new Error('audit write failed'); };
+    const failing = (st) => ({ ...st, bind: (...a) => failing(st.bind(...a)), run: async () => boom(), all: async () => boom(),
+      first: async () => boom(), inBatch: async () => boom(), inBatchSync: boom });
+    env.DB.prepare = (sql) => /^\s*INSERT INTO content_audit/.test(sql) ? failing(realPrep.call(env.DB, sql)) : realPrep.call(env.DB, sql);
+    const n0 = db.prepare('SELECT COUNT(*) n FROM site_slides').get().n;
+    // The batch rejects, and like Bin Preview's the handler lets it throw (a 500 from the runtime).
+    let r;
+    try { r = await call('site-slide-save', { body: { ...BASE, headline: 'No audit, no slide' } }); }
+    catch (e) { r = { status: `threw: ${e.message}` }; }
+    finally { env.DB.prepare = realPrep; }
+    ok(r.status !== 200, `V 🛑 a save whose audit row fails is not reported saved (${r.status})`);
+    eq([db.prepare('SELECT COUNT(*) n FROM site_slides').get().n, db.prepare("SELECT COUNT(*) n FROM site_slides WHERE headline = 'No audit, no slide'").get().n],
+      [n0, 0], 'V 🛑 and the slide is not written either: the audit is in the same batch');
+  }
 
   const refused = async (over, m, code) => {
     const r = await call('site-slide-save', { body: { ...BASE, ...over } });
@@ -229,7 +246,6 @@ await section('V', async () => {
   await refused({ startsAt: '2026-02-30T09:00' }, 'an impossible date is refused');
   await refused({ startsAt: '2027-03-14T02:30', endsAt: '2027-03-20T09:00' }, 'a time the clocks skip is refused', 'NONEXISTENT_LOCAL_TIME');
   eq((await call('site-slide-save', { body: { ...BASE, startsAt: '2026-12-01T09:00', endsAt: '2027-02-01T09:00' } })).status, 200, 'V a 62-day window is allowed');
-  // Any photo type, any store (the contract): a team photo from Dupont on a chain-wide slide.
   // The /p/ rule (PUBLIC_PHOTO_TYPES): retail, bins or event, from any store; never team or "other".
   eq((await call('site-slide-save', { body: { ...BASE, photoId: eventPhoto, store: 'BL1' } })).status, 200, 'V an event photo, from any store, is allowed');
   await refused({ photoId: teamPhoto }, 'a team photo is refused', 'BAD_PHOTO');
@@ -253,10 +269,12 @@ await section('F1', async () => {
   eq((f0.body?.slides || []).length, 0, 'F1 🛑 an unapproved slide inside its window is not in the feed');
   ok(!/SECRET/.test(f0.text), 'F1   nor is any of its text');
   eq((await pub(`/public/v1/img/slide/${dNow.id}/${dNow.photoId}.jpeg`)).status, 404, 'F1 🛑 and its photo 404s');
+  eq((await pub(`/public/v1/img/slide/${dNow.id}/${dNow.photoId}.jpeg`, 'HEAD')).status, 404, 'F1 🛑   HEAD too');
   live1 = await approve(d.id);
   eq(live1?.phase, 'scheduled', 'F1 approved before its start reads "scheduled"');
   eq(await feedIds(), [], 'F1 🛑 a slide before its start is not in the feed');
   eq((await pub(`/public/v1/img/slide/${d.id}/${d.photoId}.jpeg`)).status, 404, 'F1 🛑 and its photo 404s');
+  eq((await pub(`/public/v1/img/slide/${d.id}/${d.photoId}.jpeg`, 'HEAD')).status, 404, 'F1 🛑   HEAD too');
   at('2026-12-03T13:59:59Z');
   eq(await feedIds(), [], 'F1 absent 1 s before it starts');
   at('2026-12-03T14:00:00Z');
@@ -280,6 +298,7 @@ await section('F1', async () => {
   at('2026-12-05T02:00:00Z');
   eq(await feedIds(), [], 'F1 🛑 absent at its end');
   eq((await pub(imgPath(u))).status, 404, 'F1 🛑 and its photo stops too');
+  eq((await pub(imgPath(u), 'HEAD')).status, 404, 'F1 🛑   HEAD too');
   const l = await call('site-slides');
   eq(l.body?.slides?.find(s => s.id === d.id)?.phase, 'expired', 'F1 the Hub lists it as expired');
 });
@@ -296,6 +315,7 @@ await section('F2', async () => {
   eq([p.status, p.body?.slide?.phase, p.body?.slide?.pullReason], [200, 'pulled', 'Wrong price'], 'F2 a reviewer pulls it');
   eq(await feedIds(), [], 'F2 🛑 the feed is empty at once (same clock, no wait)');
   eq((await pub(imgPath(u))).status, 404, 'F2 🛑 and its photo 404s at once');
+  eq((await pub(imgPath(u), 'HEAD')).status, 404, 'F2 🛑   HEAD too');
   eq(audits(s.id), before + 1, 'F2   audited');
   const again = await pull(s.id);
   eq([again.status, again.body?.alreadyPulled], [200, true], 'F2 a second pull changes nothing');
@@ -352,6 +372,7 @@ await section('F4', async () => {
   const col = await approve((await mk({ headline: 'At Coliseum', store: 'BL1', photoId: PH[3] })).id);
   eq(await feedIds(), [all.id, col.id], 'F4 🛑 a slide for a store whose page is off is left out');
   eq((await pub(`/public/v1/img/slide/${sb.id}/${sb.photoId}.jpeg`)).status, 404, 'F4 🛑 and its photo 404s');
+  eq((await pub(`/public/v1/img/slide/${sb.id}/${sb.photoId}.jpeg`, 'HEAD')).status, 404, 'F4 🛑   HEAD too');
   eq((await call('site-slides')).body?.slides?.find(s => s.id === sb.id)?.offSite, 'store_not_public', 'F4 the list says why');
   db.prepare("UPDATE store_settings SET public = 1 WHERE store = 'BL2'").run();
   eq(await feedIds(), [sb.id, all.id, col.id], 'F4 it shows once the store\'s page is switched on');
@@ -360,6 +381,7 @@ await section('F4', async () => {
   db.prepare("UPDATE store_settings SET public = 0 WHERE store = 'BL2'").run();
   eq(await feedIds(), [all.id, col.id], 'F4 🛑 and goes again when it is switched off');
   eq((await pub(`/public/v1/img/slide/${sb.id}/${sb.photoId}.jpeg`)).status, 404, 'F4 🛑 photo included');
+  eq((await pub(`/public/v1/img/slide/${sb.id}/${sb.photoId}.jpeg`, 'HEAD')).status, 404, 'F4 🛑   HEAD too');
   db.prepare("DELETE FROM store_settings WHERE store = 'BL2'").run();
   eq(await feedIds(), [all.id, col.id], 'F4 🛑 a store with no settings at all has no page');
   db.prepare("INSERT INTO store_settings (store, tz, public, revision, updated_at) VALUES ('BL2','America/Chicago',0,1,'2026-12-01')").run();
@@ -421,6 +443,37 @@ await section('R', async () => {
   eq([a2.status, a2.body?.slide?.status, a2.body?.slide?.phase, a2.body?.slide?.approvedBy], [200, 'approved', 'live', 'bgeorges@retjg.com'], 'R the current revision approves');
   eq(audits(s.id), before + 1, 'R   audited');
   eq((await call('site-slide-approve', { body: { id: s.id, revision: rev(s.id) } })).body?.code, 'NOT_DRAFT', 'R a draft only: approving again is refused');
+  // 🛑 Two at once, at the same revision: the revision is checked IN the UPDATE, so exactly one wins.
+  // (Checked in JavaScript first, both would pass the check before either wrote.)
+  {
+    const c = await mk({ headline: 'Race' });
+    const a0 = audits(c.id);
+    const both = await Promise.all(['Race A', 'Race B'].map(h => call('site-slide-save', { body: { ...BASE, id: c.id, revision: c.revision, headline: h } })));
+    eq(both.map(r => r.status).sort(), [200, 409], 'R 🛑 two saves at the same revision: one 200, one 409');
+    eq(both.find(r => r.status === 409)?.body?.code, 'STALE', 'R   the loser is told STALE');
+    eq([rev(c.id), audits(c.id)], [c.revision + 1, a0 + 1], 'R   one new revision, one new audit row');
+    eq(db.prepare('SELECT headline FROM site_slides WHERE id = ?').get(c.id).headline, both.find(r => r.status === 200)?.body?.slide?.headline, 'R   holding the winner\'s edit');
+    const a1 = audits(c.id), r1 = rev(c.id);
+    const two = await Promise.all([0, 1].map(() => call('site-slide-approve', { body: { id: c.id, revision: r1 } })));
+    eq(two.map(r => r.status).sort(), [200, 409], 'R 🛑 two approvals at the same revision: one 200, one 409');
+    eq(two.find(r => r.status === 409)?.body?.code, 'STALE', 'R   the loser is told STALE');
+    eq([rev(c.id), audits(c.id)], [r1 + 1, a1 + 1], 'R   one approval, one audit row');
+    // 🛑 An edit that lands between an approval's read and its write: the approval must not take the
+    // edit nobody reviewed. (The status guard alone lets it through: the edited slide is still a draft.)
+    const e = await mk({ headline: 'Reviewed text' });
+    const realPrep = env.DB.prepare;
+    env.DB.prepare = (sql) => {
+      if (/^\s*UPDATE site_slides SET status = 'approved'/.test(sql)) {
+        env.DB.prepare = realPrep;
+        db.prepare("UPDATE site_slides SET headline = 'Unreviewed text', revision = revision + 1 WHERE id = ?").run(e.id);
+      }
+      return realPrep.call(env.DB, sql);
+    };
+    let mid;
+    try { mid = await call('site-slide-approve', { body: { id: e.id, revision: e.revision } }); } finally { env.DB.prepare = realPrep; }
+    eq([mid.status, mid.body?.code], [409, 'STALE'], 'R 🛑 an approval that lost a race to an edit is a 409 STALE');
+    eq(db.prepare('SELECT status, headline FROM site_slides WHERE id = ?').get(e.id), { status: 'draft', headline: 'Unreviewed text' }, 'R   and the unreviewed edit stays a draft');
+  }
   // A draft whose window is over is not approved: it would be "approved" and never shown.
   const old = await mk({ headline: 'Too late', startsAt: '2026-12-01T09:00', endsAt: '2026-12-02T09:00' });   // ended 14:00Z on the 2nd
   const beforeOld = audits(old.id);
@@ -461,9 +514,16 @@ await section('C', async () => {
   eq(await maxAge(), 20, 'C 🛑 20 s before another slide starts: max-age=20');
   at('2026-12-11T01:59:30Z');
   eq(await maxAge(), 30, 'C 🛑 30 s before a slide ends: max-age=30');
-  // A draft or a pulled slide is not a boundary: nothing changes when it would start.
-  await mk({ headline: 'Draft soon', startsAt: '2026-12-10T21:00', endsAt: '2026-12-11T21:00' });   // a draft starting 02:00Z
-  eq(await maxAge(), 30, 'C a draft\'s start is not a boundary');
+  // A draft or a pulled slide is not a boundary: nothing changes when it would start. Each starts at
+  // an instant no approved slide shares (set to the second, which the minutes-only form can't type),
+  // so counting it would show as a shorter max-age.
+  const dr = await mk({ headline: 'Draft soon', startsAt: '2026-12-10T21:00', endsAt: '2026-12-11T21:00' });
+  db.prepare("UPDATE site_slides SET starts_at = '2026-12-11T01:59:45.000Z' WHERE id = ?").run(dr.id);
+  eq(await maxAge(), 30, 'C 🛑 a draft starting in 15 s is not a boundary (max-age stays 30)');
+  const pu = await approve((await mk({ headline: 'Pulled soon', startsAt: '2026-12-10T21:00', endsAt: '2026-12-11T21:00' })).id);
+  await pull(pu.id);
+  db.prepare("UPDATE site_slides SET starts_at = '2026-12-11T01:59:50.000Z' WHERE id = ?").run(pu.id);
+  eq(await maxAge(), 30, 'C 🛑 nor is a pulled slide starting in 20 s');
   at('2026-12-11T02:00:00Z');
   ok(!(await feedIds()).includes(s.id) && (await feedIds()).includes(later.id), 'C at the end the first one is gone');
   const sm = await pub(`/public/v1/img/slide/${later.id}/${later.photoId}.jpeg`);

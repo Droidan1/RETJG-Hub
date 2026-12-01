@@ -500,7 +500,9 @@ prices." would be scrollable, then "Plan slides now".
     - `id` INTEGER PK AUTOINCREMENT; `headline` TEXT NOT NULL (≤ 40 chars); `line` TEXT (≤ 90); `price` TEXT (≤ 20,
       shown as typed, e.g. "$1–$3"); `button_label` TEXT (≤ 24); `button_url` TEXT (both or neither);
     - `store` TEXT (NULL = every store, else a BL code); `photo_id` INTEGER NOT NULL (`marketing_photos.id`: any
-      store, any photo type, not rejected); `sort` INTEGER NOT NULL DEFAULT 0;
+      store; retail, bins or event only, the `/p/` rule `PUBLIC_PHOTO_TYPES`, never team or "other"; not
+      rejected. Refused at save, and re-checked by the feed and the image route on every request, so a photo whose
+      type changes later drops its slide); `sort` INTEGER NOT NULL DEFAULT 0;
     - `status` TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','pulled')); `starts_at`,
       `ends_at` TEXT NOT NULL (UTC ISO; the Hub takes Eastern "YYYY-MM-DDTHH:MM", or the store's time zone for a
       one-store slide; end after start; at most 62 days);
@@ -508,7 +510,9 @@ prices." would be scrollable, then "Plan slides now".
       `approved_at`, `pulled_by`, `pulled_at`, `pull_reason`.
   - Button links allowed: a site path (`/`, `/stores`, `/stores/<slug>`, lower-case letters, digits, `-`, `/`), or
     https on `bargainlane.com`, `www.bargainlane.com`, `start.mylty.co`, `bidfta.com` or any `*.bidfta.com`.
-    Anything else is refused at save.
+    Anything else is refused at save. Tightened 2026-12-01 (both sides): a path matches `^/(?!/)[a-z0-9/-]*$`
+    exactly (never `//…`, which a browser reads as another host); an https link has no user, password or port as
+    typed, and its host is exactly one of those.
   - Who: every action is a signed-in session (no X-Snapshot-Secret), `isSiteReviewer` (a superuser, or an admin
     whose Bargain Lane grant is admin), registered under business `bl`. There is no separate marketing role in the
     Hub; marketing work is done by admins.
@@ -519,9 +523,11 @@ prices." would be scrollable, then "Plan slides now".
       startsAt, endsAt}`. Creates a slide, or edits one with optimistic concurrency (a stale revision is a 409).
       Unknown keys are refused. Editing an approved slide puts it back to draft, so it leaves the site until
       approved again.
-    - POST `site-slide-approve`: `{id, revision}`, a draft only.
+    - POST `site-slide-approve`: `{id, revision}`, a draft only, and not once its window has ended (409 `WINDOW_ENDED`).
     - POST `site-slide-pull`: `{id, reason?}`, approved only; off the site at once.
     - POST `site-slide-order`: `{ids:[…]}`, sets `sort`.
+    - Hub only (the site never calls it): GET `site-slide-photos?store=<BL code>&type=retail|bins|event`, the photo
+      picker's list: that store's photos of that type, rejected ones left out, id and upload time only.
     - Each write is audited (`content_audit`, entity `site_slide`) in the same batch as the change.
   - Public feed `GET /public/v1/slides`, above every auth gate like `/public/v1/stores/`, built field by field:
     ```
