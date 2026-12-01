@@ -21477,6 +21477,7 @@
     slides: null, stores: {}, chainTz: 'America/New_York', max: 5, err: null, filter: 'open',
     sel: null, form: null, msg: null, busy: false, editing: false,
     pick: { store: 'BL4', type: 'retail' }, photos: {}, photosErr: {},   // the picker's photos, by "store:type"
+    uploading: false, focusPhoto: null,   // an "Upload from computer" in flight; the photo to focus once drawn
     seq: 0, wired: false,
   };
   // A new page's escaper is quote-safe from its first line (tasks/lessons.md): stored text goes into value="…".
@@ -21673,6 +21674,12 @@
     const box = el('sld-photos'); if (!box || !sld.form) return;
     box.innerHTML = sldPhotosHtml();
     const k = `${sld.pick.store}:${sld.pick.type}`;
+    // After an upload the keyboard goes to the new photo, once its list is drawn (it may still be loading).
+    if (sld.focusPhoto && (sld.photos[k] || sld.photosErr[k])) {
+      const tile = box.querySelector(`[data-photo="${sld.focusPhoto}"]`);
+      sld.focusPhoto = null;
+      if (tile) tile.focus();
+    }
     if (!(k in sld.photos) && !sld.photosErr[k]) sldLoadPhotos();
   }
   async function sldLoadPhotos() {
@@ -21683,6 +21690,62 @@
     if (seq !== sld.seq) return;
     if (r.err) { delete sld.photos[k]; sld.photosErr[k] = r.err; } else sld.photos[k] = r.j.photos || [];
     if (`${sld.pick.store}:${sld.pick.type}` === k) sldRenderPhotos();
+  }
+  // ── Upload from computer (Brian, 2026-12-01) ──
+  // Submit Photos' path (spDownscale, then photo-upload), for one photo, into the picker's store.
+  // 🔑 Always saved as an EVENT photo, whichever tab is showing: ensureAutoDraftForPhotos rebuilds a
+  // store's weekly bins and new-arrivals posts from EVERY bins/retail photo of that store and week, so a
+  // slide photo saved as bins or retail would join that week's social draft. Event photos never do, and
+  // event is one of the types a slide may use (PUBLIC_PHOTO_TYPES).
+  const SLD_WEB_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const sldUploadNote = () => `Saved to ${bpStoreName(sld.pick.store)}'s Event photos, so it never joins a weekly bins or new-arrivals post.`;
+  const sldUploadBtnHtml = () => `<button type="button" class="sld-btn" data-act="upload"${sld.uploading ? ' disabled' : ''}>${sld.uploading ? 'Uploading…' : 'Upload from computer'}</button>`
+    + '<input type="file" id="sld-file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>';
+  function sldUploadBtnSync() {
+    const b = document.querySelector('#sld-detail [data-act="upload"]');
+    if (b) { b.disabled = sld.uploading; b.textContent = sld.uploading ? 'Uploading…' : 'Upload from computer'; }
+  }
+  async function sldUpload(input) {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file || !sld.form || sld.uploading) return;
+    // 🔑 Fixed now: the photo belongs to the store it was uploaded for, and to this form only.
+    const store = sld.pick.store, seq = sld.seq, sel = sld.sel;
+    sld.uploading = true; sldUploadBtnSync(); sldSay('Uploading…');
+    let id = null, err = null;
+    try {
+      const full = await spDownscale(file, SP_UPLOAD_MAX, 0.85);
+      // 🛑 Refused before anything is sent: a HEIC the browser can't decode comes back null, and a small
+      // AVIF or GIF passes through unchanged. Neither can be shown on the website.
+      if (!full || !SLD_WEB_TYPES.includes(full.type)) err = "This photo can't be shown on the website. Save it as a JPEG or PNG and try again.";
+      else {
+        const thumb = await spDownscale(file, SP_PREVIEW_MAX, 0.72);
+        const fd = new FormData();
+        fd.append('photo', full, full !== file ? String(file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg' : (file.name || 'photo'));
+        // The worker stores thumbs as image/jpeg, so only a JPEG thumb is sent.
+        if (thumb && thumb.type === 'image/jpeg') fd.append('thumb', thumb, 'thumb.jpg');
+        fd.append('store', store);
+        fd.append('photo_type', 'event');
+        fd.append('note', 'Home slide');
+        const r = await fetch(`${WORKER_BASE}?action=photo-upload`, { method: 'POST', credentials: 'include', body: fd });
+        const d = await r.json().catch(() => null);
+        if (r.ok && d && d.ok && Number.isInteger(d.id)) id = d.id;
+        else err = (d && d.error) || `The upload failed: the server answered ${r.status}.`;
+      }
+    } catch (_) { err = "Couldn't reach the server. Try again."; }
+    sld.uploading = false;
+    // The page reloaded, or another slide is open: the photo is saved, but it is not this form's to pick.
+    if (seq !== sld.seq || sel !== sld.sel || !sld.form) { sldUploadBtnSync(); return; }
+    if (!id) { sldUploadBtnSync(); return sldSay(err, 'bad'); }
+    sld.pick = { store, type: 'event' };
+    const k = `${store}:event`;
+    // Into the cached list, first; a list still loading will have it; one never loaded is fetched.
+    if (Array.isArray(sld.photos[k])) sld.photos[k] = [{ id, createdAt: new Date().toISOString() }, ...sld.photos[k].filter(p => p.id !== id)];
+    else if (sld.photos[k] !== null) { delete sld.photos[k]; delete sld.photosErr[k]; }
+    sld.form.photoId = id;
+    sld.msg = ['Uploaded and picked.', 'good'];
+    sld.focusPhoto = id;
+    sldRenderDetail();
   }
   function sldFormHtml(s) {
     const f = sld.form, tz = sldTzOf(f.store), zone = sldZone(tz);
@@ -21700,7 +21763,8 @@
       + `<label class="sld-field">Where it shows<select id="sld-store" class="sld-in"><option value=""${f.store ? '' : ' selected'}>Every store</option>${stores}</select></label>`
       + sldStoreNote(f.store)
       + `<div class="sld-field"><span>Photo · pick one</span><div class="sld-photobar"><select id="sld-pstore" class="sld-in" aria-label="Photos from">${pstores}</select>`
-      + `<span>${types}</span></div><div id="sld-photos"></div>`
+      + `<span>${types}</span>${sldUploadBtnHtml()}</div>`
+      + `<span class="sld-dim" id="sld-upnote">${sldEsc(sldUploadNote())}</span><div id="sld-photos"></div>`
       + '<span class="sld-dim">Retail, bin and event photos only: team and other photos never go on the website.</span></div>'
       + `<div class="sld-row"><label class="sld-field">Starts (${sldEsc(zone)} time)<input type="datetime-local" id="sld-start" class="sld-in" value="${sldEsc(f.startsAt)}"></label>`
       + `<label class="sld-field">Ends (${sldEsc(zone)} time)<input type="datetime-local" id="sld-end" class="sld-in" value="${sldEsc(f.endsAt)}"></label></div>`
@@ -21885,6 +21949,7 @@
           case 'pull': return sldPull();
           case 'edit': { const s = sldFind(sld.sel); if (!s) return; sld.editing = true; sld.msg = null; sld.form = sldFormOf(s); sldPickFor(s); return sldRenderDetail(); }
           case 'cancel-edit': sld.editing = false; sld.msg = null; return sldRenderDetail();
+          case 'upload': { if (sld.uploading) return; const f = el('sld-file'); if (f) f.click(); return; }
         }
         return;
       }
@@ -21903,7 +21968,8 @@
       if (k && sld.form) { sld.form[k] = t.value; return sldRefreshCard(); }
       // A one-store slide's times are that store's: redraw so the labels name the zone.
       if (t.id === 'sld-store' && sld.form) { sld.form.store = t.value; if (t.value) sld.pick.store = t.value; return sldRenderDetail(); }
-      if (t.id === 'sld-pstore') { sld.pick.store = t.value; return sldRenderPhotos(); }
+      if (t.id === 'sld-pstore') { sld.pick.store = t.value; const n = el('sld-upnote'); if (n) n.textContent = sldUploadNote(); return sldRenderPhotos(); }
+      if (t.id === 'sld-file') return sldUpload(t);
     });
   }
 
