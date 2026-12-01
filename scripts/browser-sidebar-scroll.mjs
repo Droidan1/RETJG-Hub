@@ -117,8 +117,8 @@ const inView = (m) => m.bottom.filter(x => x.top < 0 || x.bottom > m.vh + 0.5).m
   const off = inView(m);
   check(off.length === 0, `🛑 at 1280×600 Settings, dark mode and the collapse toggle are on screen${off.length ? ` — off screen: ${off.join(', ')}` : ''}`);
 
-  // ── 2. …and with all three groups open, the longest the list gets ───────────
-  for (const id of ['nav-marketing', 'nav-merch', 'nav-inventory']) {
+  // ── 2. …and with every group open (Website joined 2026-12-02), the longest the list gets
+  for (const id of ['nav-marketing', 'nav-website', 'nav-merch', 'nav-inventory']) {
     const shown = await page.$eval(`#${id}`, e => !!e.offsetParent).catch(() => false);
     check(shown, `the ${id} group header is visible to a superuser`);
     if (shown) await click(`#${id}`);

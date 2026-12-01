@@ -177,7 +177,7 @@ ol{padding-left:22px}li{margin:6px 0}code{background:#ebe7dc;border-radius:4px;p
 <body><main><h1>Bin Preview demo</h1>
 <p class="warn">Made-up data on this computer only. Nothing here reaches the real Hub, Clover, Buffer or bargainlane.com.</p>
 <h2>1. Sign in as</h2>
-${Object.entries(PERSONAS).map(([k, p]) => `<a class="p" href="/demo/login?as=${k}">${esc(p.label)}<span>${k === 'mgr' ? 'Makes and submits previews for Dupont. Reviewing is for admins.' : 'Opens Marketing › Bin Preview.'}</span></a>`).join('')}
+${Object.entries(PERSONAS).map(([k, p]) => `<a class="p" href="/demo/login?as=${k}">${esc(p.label)}<span>${k === 'mgr' ? 'Makes and submits previews for Dupont. Reviewing is for admins.' : 'Opens Website › Bin Preview.'}</span></a>`).join('')}
 <h2>2. The website</h2>
 <a class="p site" href="${SITE}/stores/dupont" target="_blank" rel="noopener">Open the Dupont page →<span>${esc(SITE)}/stores/dupont</span></a>
 <h2>3. Try this</h2><ol>
