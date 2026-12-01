@@ -54,7 +54,8 @@ const BL = { id: 'bl', name: 'Bargain Lane' }, ECOM = { id: 'ecom', name: 'E-Com
 // Discounts & Returns (2026-11-12) sits after the Retail Summary for everyone who may see money.
 const STORE = ['dashboard', 'weekly-summary', 'discounts', 'labor', 'supply-request'];
 // Bin Preview (2026-11-25) is admins' and superusers' only until the website exists, so no manager list has it.
-const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'bin-preview', 'submit-photos'];
+// Home Slides (2026-12-01, website slice 4b) is reviewers' only: admins and superusers.
+const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'bin-preview', 'home-slides', 'submit-photos'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'mos', 'opportunity-buys'];

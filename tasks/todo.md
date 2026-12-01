@@ -1,3 +1,28 @@
+# Home hero slides (2026-12-01) — plan, docs/plans/bargainlane-website.md §7 slice 4b
+
+**Ask:** Brian: will "Good finds. Great prices." be scrollable? → "Plan slides now". Read: the current bargainlane.com home
+(two auto-rotating rows of 14 pictures with the words and "Their prices" baked in, no links), the Hub's
+`sale_schedules` (item price changes only) and `bin_previews` (kind CHECK is bins/retail: widening it = table rebuild).
+
+- [x] Brian: "Yes, build it" on all five defaults (Hub-made + approved; admins make and approve, as there is no marketing
+      role in the Hub; no "Their prices"; swipe only; old pictures stay on the old site). Contract fixed in the plan
+- [x] Hub branch `claude/hero-slides` (cb4e62f…4c97b6a): migration-096 (`site_slides`, new table only, re-runnable);
+      reviewer-only actions `site-slides`, `-save`, `-approve`, `-pull`, `-order`, `-photos`, each write audited in its
+      batch; `/public/v1/slides` (approved + live only, ≤ 5, field by field) and `/public/v1/img/slide/…` (re-checked per
+      request); photos retail/bins/event only (the /p/ rule); links: site path or https on the allow-list, no `//`,
+      user or port; Marketing › Home Slides page (cache v331). test-site-slides 332/0 (138 fail on the old worker);
+      npm test 13,812/150 suites all passed; browser-site-slides 148/0 (worst contrast 5.21:1 dark, 5.44:1 light),
+      browser-bin-preview 221/0, browser-mobile-menu 172/0
+- [x] site branch `hero-slides` (605065e…66937d8): `/` reads the slides feed; the hero becomes a CSS scroll-snap row
+      (slide 1 = today's hero with the H1; arrows + dots in Chrome/Edge; phone peek; no script); no slides or a failed
+      feed = today's hero byte for byte (failed = no-store + feed_error); refused slides logged once per page.
+      npm test 144/0 (twice), browser 482/0 (slide text ≥ 10.32:1, page ≥ 5.05:1); a separate commit freezes the clock
+      in three flaky older cache tests
+- [x] fresh-eyes reviews, both repos: no code bugs. Hub: 4 tests a broken worker passed → fixed, each now fails on its
+      mutant. Site: slides-feed ageing untested, silent drops, screen-reader slide count, flaky old test → all fixed
+- [ ] Brian: OK to push both branches and open the Hub PR + site PR
+- [ ] Brian: migration → worker → merge Hub page → site deploy, then live 3/3
+
 # Logo + mascot on the preview site (2026-12-01) — docs/plans/bargainlane-website.md §7 slice 4a
 
 **Ask:** Brian: "The logo and mascot files are in ~/Desktop/bargainlane-art, in their own folders, add them to the home page".

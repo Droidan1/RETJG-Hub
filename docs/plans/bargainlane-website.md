@@ -425,6 +425,141 @@ Today `/` opens the Stores page, a stopgap.
   bin prices on the current site are wrong today: **fix them there now** (WordPress, not this repo) or leave until
   launch; 3. the stale "Indy is coming" block: **drop it** from the new home (and from the current site, your call).
 
+**Phase 2, slice 4b (planned 2026-12-01): slides in the home page hero.** Brian asked whether "Good finds. Great
+prices." would be scrollable, then "Plan slides now".
+
+- **What exists today:**
+  - The new home: one fixed hero. It scrolls away with the page and has no sideways movement.
+  - bargainlane.com: no hero slider. It has two auto-rotating rows, four pictures at a time, changing every 5 s:
+    - "Our top discount retail categories": 8 pictures;
+    - "Top holiday bargains": 6 pictures, uploaded 2026-02.
+  - Each of those pictures is a photo with the words baked in, for example "Name brand appliances $250+, Their
+    prices: $500–$3,000". None links anywhere, and each picture's alt text is its file name.
+- **What a slide is:**
+  - Made in the Hub and reviewed like Bin Preview: submitted, then an admin approves. It shows from a start time
+    and drops off by itself at its end time; a pull removes it at once.
+  - The fields:
+    - a photo from the Hub's photo library (served only through an approval-checked image route, like the retail
+      highlights);
+    - a headline, up to about 40 characters;
+    - one short line;
+    - our price, optional ("$1–$3");
+    - a button, optional, pointing to a site page or to BidFTA or Mylty only.
+  - The site draws all text as real text over or beside the photo, with contrast measured. No words inside images.
+- **Where slides show:** the home page hero.
+  - Slide 1 is always today's "Good finds. Great prices." with Buddy; it keeps the page's one H1.
+  - Approved slides that are live now follow, in the order set in the Hub, at most 5.
+  - With none live, the hero is exactly today's.
+  - Slides apply chain-wide; a slide for one store names the store ("At Coliseum"). Store pages are later.
+- **How it moves** (no script, keeping the site's no-script rule and strict CSP):
+  - A sideways row that snaps from slide to slide (CSS scroll-snap). Swipe on a phone; trackpad, shift + wheel or
+    keyboard on a computer.
+  - On a phone the next slide peeks in at the edge, so the row reads as swipeable.
+  - Chrome and Edge also get arrows and dots (CSS `::scroll-button` / `::scroll-marker`). Other browsers keep swipe
+    only. Checked, not assumed, during the build.
+  - No auto-rotate. It needs a script, and moving content needs a pause control (WCAG 2.2.2).
+- **Hub side:**
+  - A new table, `site_slides`, added by an additive migration.
+  - Not a new kind in `bin_previews`: that table's CHECK allows only `bins`/`retail`. Widening it means a table
+    rebuild, and `social_drafts` hangs off it (memory: D1 table-rebuild cascade).
+  - Worker: save, submit, approve, pull, reorder.
+  - Public feed `GET /public/v1/slides`: only approved slides inside their window, with image URLs.
+  - Image route `/public/v1/img/slide/<slideId>/<photoId>.<ext>`. Never an R2 key: memory says an R2 UUID is a
+    permanent link.
+  - A Hub page next to Bin Preview.
+- **Site side:**
+  - Read the slides feed alongside the store feeds.
+  - Render the row.
+  - Cache the page no longer than the time until the next slide starts or ends.
+  - If the slides feed fails, the page shows today's single hero and logs `feed_error`.
+- **Deploy order:**
+  1. migration
+  2. worker (inert until something calls it)
+  3. Hub page (Pages)
+  4. site
+  Two PRs in the Hub repo and one in the site repo, about two sessions.
+- **Measured by** (each test fails on main):
+  - The feed and the image route never return a slide that is unapproved, pulled, before its start or after its end
+    (404 for the image).
+  - A pull empties the feed at once.
+  - At most 5 slides; a disallowed button link is refused at save.
+  - Site: with no slides, the hero markup is unchanged. With slides, the hero comes first with the H1, then the slides.
+  - The row is the only thing that scrolls sideways (no page-wide sideways scroll).
+  - No `<script>`.
+  - Images only through the image route.
+  - Cache max-age ≤ seconds to the next start or end.
+  - Every slide's button is reachable by Tab, and the row by keyboard.
+  - Browser check at 390 and 1440 px, light and dark, contrast ≥ 4.5:1.
+- **Not in this slice:**
+  - store pages' own slides;
+  - promo bar;
+  - turning a sale-scheduler sale into a slide (`sale_schedules` holds item price changes only, no headline or photo);
+  - porting the 14 current pictures (words baked in; "Their prices" claims).
+- **Contract (fixed 2026-12-01, both repos build to it):**
+  - Table `site_slides` (migration-096, additive, new table only):
+    - `id` INTEGER PK AUTOINCREMENT; `headline` TEXT NOT NULL (≤ 40 chars); `line` TEXT (≤ 90); `price` TEXT (≤ 20,
+      shown as typed, e.g. "$1–$3"); `button_label` TEXT (≤ 24); `button_url` TEXT (both or neither);
+    - `store` TEXT (NULL = every store, else a BL code); `photo_id` INTEGER NOT NULL (`marketing_photos.id`: any
+      store; retail, bins or event only, the `/p/` rule `PUBLIC_PHOTO_TYPES`, never team or "other"; not
+      rejected. Refused at save, and re-checked by the feed and the image route on every request, so a photo whose
+      type changes later drops its slide); `sort` INTEGER NOT NULL DEFAULT 0;
+    - `status` TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','pulled')); `starts_at`,
+      `ends_at` TEXT NOT NULL (UTC ISO; the Hub takes Eastern "YYYY-MM-DDTHH:MM", or the store's time zone for a
+      one-store slide; end after start; at most 62 days);
+    - `revision` INTEGER NOT NULL DEFAULT 1; `created_by`, `created_at`, `updated_at`, `approved_by`,
+      `approved_at`, `pulled_by`, `pulled_at`, `pull_reason`.
+  - Button links allowed: a site path (`/`, `/stores`, `/stores/<slug>`, lower-case letters, digits, `-`, `/`), or
+    https on `bargainlane.com`, `www.bargainlane.com`, `start.mylty.co`, `bidfta.com` or any `*.bidfta.com`.
+    Anything else is refused at save. Tightened 2026-12-01 (both sides): a path matches `^/(?!/)[a-z0-9/-]*$`
+    exactly (never `//…`, which a browser reads as another host); an https link has no user, password or port as
+    typed, and its host is exactly one of those.
+  - Who: every action is a signed-in session (no X-Snapshot-Secret), `isSiteReviewer` (a superuser, or an admin
+    whose Bargain Lane grant is admin), registered under business `bl`. There is no separate marketing role in the
+    Hub; marketing work is done by admins.
+  - Actions:
+    - GET `site-slides`: every draft, scheduled, live and expired slide, plus pulled ones from the last 30 days, each
+      with its phase (draft / scheduled / live / expired / pulled).
+    - POST `site-slide-save`: `{id?, revision?, headline, line?, price?, buttonLabel?, buttonUrl?, store?, photoId,
+      startsAt, endsAt}`. Creates a slide, or edits one with optimistic concurrency (a stale revision is a 409).
+      Unknown keys are refused. Editing an approved slide puts it back to draft, so it leaves the site until
+      approved again.
+    - POST `site-slide-approve`: `{id, revision}`, a draft only, and not once its window has ended (409 `WINDOW_ENDED`).
+    - POST `site-slide-pull`: `{id, reason?}`, approved only; off the site at once.
+    - POST `site-slide-order`: `{ids:[…]}`, sets `sort`.
+    - Hub only (the site never calls it): GET `site-slide-photos?store=<BL code>&type=retail|bins|event`, the photo
+      picker's list: that store's photos of that type, rejected ones left out, id and upload time only.
+    - Each write is audited (`content_audit`, entity `site_slide`) in the same batch as the change.
+  - Public feed `GET /public/v1/slides`, above every auth gate like `/public/v1/stores/`, built field by field:
+    ```
+    { "version": 1, "generatedAt": "<iso>",
+      "slides": [ { "id": 3, "headline": "…", "line": "…"|null, "price": "…"|null,
+                    "button": {"label": "…", "url": "…"}|null, "store": "BL1"|null,
+                    "image": "<origin>/public/v1/img/slide/3/701.jpg", "startsAt": "<iso>", "endsAt": "<iso>" } ] }
+    ```
+    - Only approved slides with `starts_at <= now < ends_at`, ordered by `sort`, then `starts_at`, then `id`; at most 5.
+    - A one-store slide is left out while that store's page is not public. A slide whose photo cannot be served
+      (rejected, unsafe type, bad key) is left out whole.
+    - No slides is a 200 with `"slides": []`. Any error is a 503 `{"error":"unavailable"}` with no-store.
+    - `Cache-Control: public, max-age` no longer than the next start or end of any approved slide (`siteMaxAge`).
+  - Image route `/public/v1/img/slide/<slideId>/<photoId>.<ext>`: re-checks on every request that the slide is
+    approved, live and uses that photo, and that a one-store slide's store is public. Same headers as the preview
+    image route. Never the R2 key.
+  - Site: on `/` only, read the slides feed alongside the store feeds (same `readFeed`: 6 s wait, one retry, JSON
+    logs with feed `slides`).
+    - A slide whose `store` is not one of the site's stores is dropped; otherwise it is labelled with the site's
+      store name ("At Coliseum").
+    - Slides follow the "Good finds" slide, which keeps the H1. Zero slides, or a failed feed, leaves today's hero
+      markup unchanged. A failed feed also makes the page `no-store`.
+    - The page's max-age is no longer than the slides feed's.
+- **Decisions (defaults in bold):**
+  1. **Slides made and approved in the Hub**, or fixed in the site's code (a deploy for every change).
+  2. **Who makes them: admins and marketing make and approve**, or store managers make and admins approve (as Bin Preview).
+  3. **No "Their prices" line in v1.** FTC 16 CFR 233.2: a compare-at price must be one at which the area's main
+     retailers actually sell. Add it later with a source for each figure, or never.
+  4. **Swipe only, no auto-rotate.**
+  5. **The 14 current pictures stay on the old site.** If the original photos exist without the words, they can
+     become slides.
+
 **Phase 3**
 - Inventory the 17 WordPress URLs plus QR destinations, then redirects and the sitemap.
 - Accessibility and mobile audit; a rollback plan (the DNS flip is reversible).
