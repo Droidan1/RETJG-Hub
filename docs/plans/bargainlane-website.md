@@ -560,10 +560,67 @@ prices." would be scrollable, then "Plan slides now".
   5. **The 14 current pictures stay on the old site.** If the original photos exist without the words, they can
      become slides.
 
-**Phase 3**
-- Inventory the 17 WordPress URLs plus QR destinations, then redirects and the sitemap.
-- Accessibility and mobile audit; a rollback plan (the DNS flip is reversible).
-- Launch approval.
+**Phase 3: launch plan (written 2026-12-01).** Brian: "We want to make the site live very soon" → "Yes, plan it ... Only
+work on these pages: FAQs, Return Policy, About (inside-bargain-lane), Terms, Privacy."
+
+- **What bargainlane.com is today** (read 2026-12-01, public records only):
+  - DNS at GoDaddy (ns63/ns64.domaincontrol.com); the WordPress site behind Cloudflare.
+  - Email on **Google Workspace**: five Google MX records.
+  - SPF `v=spf1 include:dc-aa8e722993._spfm.bargainlane.com ~all`. 🛑 It relies on a GoDaddy-made sub-record, which has
+    to be copied too.
+  - Google and Klaviyo verification TXT records.
+  - Scripts on the old site: Google tag `GT-K825LVF7`, Meta Pixel, Klaviyo onsite (company `YypguG`, almost certainly the
+    "Insider" list).
+- **The 14 WordPress pages** (`page-sitemap.xml`; the "17" above was an estimate) and where each goes:
+
+  | Old URL | At launch |
+  |---|---|
+  | `/` | the new home |
+  | `/locations/` | 301 → `/stores` |
+  | `/customer-loyalty-program/` | 301 → `/rewards` |
+  | `/auction/` | 301 → https://www.whatnot.com/user/bargainlane |
+  | `/indy-landing-page/` | 301 → `/stores/indy-east` |
+  | `/thank-you/` | 301 → `/` |
+  | `/faqs/` | **L1**: rebuilt as `/faqs` |
+  | `/return-policy/` | **L1**: rebuilt as `/return-policy` |
+  | `/inside-bargain-lane/` | **L1**: rebuilt as `/about` |
+  | `/terms-of-service/` | **L1**: rebuilt as `/terms` |
+  | `/privacy-policy/` | **L1**: rebuilt as `/privacy` |
+  | `/bargain-bins/` | to rebuild (later slice) |
+  | `/weekly-flyer/` | to rebuild or drop (Brian) |
+  | `/gift-card-program/` | to rebuild (later slice) |
+
+- **Slices:**
+  - **L1 (now): the five pages Brian named.**
+    - Text is copied from the live WordPress pages through its public REST API, as the starting point; Brian approves
+      the words before merge.
+    - Each old WordPress path (with and without its trailing slash) answers 301 to the new one.
+    - The footer links them.
+    - The privacy text is copied as-is. Its statements about cookies, analytics or email tools are flagged for Brian,
+      not rewritten: the new site runs none of them until decision 2 below.
+  - **L2:** the other redirects in the table, plus Bargain Bins, Gift Cards and (if kept) Weekly Flyer; sitemap.xml and
+    robots.txt.
+  - **L3:** tracking and email signup, per Brian's decision.
+  - **L4, the switch:**
+    1. Add the bargainlane.com zone to Cloudflare and copy EVERY record (MX, SPF and its `_spfm` sub-record,
+       verifications; read the full GoDaddy zone export, not just a lookup), checked record for record.
+    2. Brian changes the nameservers at GoDaddy.
+    3. Confirm mail still delivers.
+    4. Attach bargainlane.com and www to the site Worker.
+    5. SITE_STAGE preview → live (no banner, indexable).
+    6. Submit the sitemap in Search Console.
+    7. Verify 3/3.
+
+    Rollback: point the A/CNAME back at the WordPress host, which stays as it is. Pick a quiet weekday.
+- **Decisions for Brian:**
+  1. Weekly Flyer: keep (what is it, and who updates it?) or drop.
+  2. Tracking: Google tag + Meta Pixel (the Hub's Meta ad reporting may rely on the pixel) / privacy-friendly Cloudflare
+     analytics / none.
+  3. Email signup: Klaviyo, through a form the Worker posts (no script), or none.
+  4. Printed QR codes: marketing lists what's printed and where each points, so L2's redirects cover them.
+  5. Holiday hours (Dec 24, 25 and 31, Jan 1) at all four stores, in the Hub; phone numbers if wanted.
+  6. The launch day.
+- Still owed from before: an accessibility and mobile audit of the finished site; launch approval.
 - After launch: Sign Studio assets, AI captions, and MCP draft-only tools through the agent door.
 
 **Out of v1:** checkout, a rewards rebuild, unattended social publishing.
