@@ -1,3 +1,13 @@
+# Stale check in browser-submit-photo-targets (2026-12-01) — branch `claude/submit-check-414`
+
+**Ask:** Brian: "Fix the stale check in scripts/browser-submit-photo-targets.mjs".
+
+- [x] §3 still asserted an associate's phone bar has a Submit tab; #414 (2026-11-24) moved it to the Menu only (the bar is
+      granted pages + Menu). Now: no Submit tab and a Menu tab on the bar, Submit Photos is a Menu row, and the row opens
+      the page. 62/0 on main (was 59/1); with the pre-#414 gate built back in, the new check fails (61/1). 🔑 these
+      checks serve `dist/`: rebuild after changing index.html, or a mutation proves nothing
+- [ ] Brian: OK to push + open the PR
+
 # Hub sidebar: a Website group (2026-12-01) — branch `claude/website-nav`
 
 **Ask:** Brian: "create a new sidebar option for 'Website' then move the pages inside Marketing for the website in to the
