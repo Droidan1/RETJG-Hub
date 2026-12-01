@@ -1,3 +1,16 @@
+# Site: a Rewards slide in the home hero (2026-12-01) — site branch `rewards-slide`
+
+**Ask:** Brian: "Add a Rewards slide to the home page hero pointing to /rewards" → built into the site (not a Hub slide).
+
+- [x] bdf9a03: the hero row is always [today's hero, Hub slides (≤ 5), Rewards]: Buddy cheering, "Your finds. Your
+      rewards.", "Free to join. Earn 1 point for every $1 you spend.", "New members get 10% off", "Join rewards →" to
+      /rewards; every value from `src/rewards.js`. A failed slides feed still shows hero + Rewards (no-store).
+      npm test 162/0 (22 fail on main)
+- [x] my rerun found a flaky check (Buddy measured before it loaded on a phone → "CROPPED"); fixed in the check
+      (site 3e21636), browser 557/0 three runs in a row
+- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- found: the home page now says "Your finds. Your rewards." twice (the slide and the rewards card further down)
+
 # Site: Rewards page (Loyalzoo / Mylty) (2026-12-01) — site branch `rewards-page`
 
 **Ask:** Brian: "add our Loyalzoo to the website" (Loyalzoo's sign-up + QR instructions). Decisions: Merchant ID 23410; a
