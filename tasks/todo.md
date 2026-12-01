@@ -8,7 +8,10 @@
       npm test 162/0 (22 fail on main)
 - [x] my rerun found a flaky check (Buddy measured before it loaded on a phone → "CROPPED"); fixed in the check
       (site 3e21636), browser 557/0 three runs in a row
-- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- [x] #15 merged (cdf5e61, tree = reviewed 3e21636), deployed 3c94990d via the guarded command; bundle byte-identical
+      3/3; live in a browser 3/3 at phone + desktop, light + dark: 4 slides (hero, the two Hub slides, Rewards last with
+      its words, sticker and /rewards button), every picture whole, contrast ≥ 10.32:1. (One earlier pass hit this Mac's
+      ERR_NETWORK_CHANGED; rerun clean.)
 - found: the home page now says "Your finds. Your rewards." twice (the slide and the rewards card further down)
 
 # Site: Rewards page (Loyalzoo / Mylty) (2026-12-01) — site branch `rewards-page`
