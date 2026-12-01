@@ -495,6 +495,56 @@ prices." would be scrollable, then "Plan slides now".
   - promo bar;
   - turning a sale-scheduler sale into a slide (`sale_schedules` holds item price changes only, no headline or photo);
   - porting the 14 current pictures (words baked in; "Their prices" claims).
+- **Contract (fixed 2026-12-01, both repos build to it):**
+  - Table `site_slides` (migration-096, additive, new table only):
+    - `id` INTEGER PK AUTOINCREMENT; `headline` TEXT NOT NULL (≤ 40 chars); `line` TEXT (≤ 90); `price` TEXT (≤ 20,
+      shown as typed, e.g. "$1–$3"); `button_label` TEXT (≤ 24); `button_url` TEXT (both or neither);
+    - `store` TEXT (NULL = every store, else a BL code); `photo_id` INTEGER NOT NULL (`marketing_photos.id`: any
+      store, any photo type, not rejected); `sort` INTEGER NOT NULL DEFAULT 0;
+    - `status` TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','pulled')); `starts_at`,
+      `ends_at` TEXT NOT NULL (UTC ISO; the Hub takes Eastern "YYYY-MM-DDTHH:MM", or the store's time zone for a
+      one-store slide; end after start; at most 62 days);
+    - `revision` INTEGER NOT NULL DEFAULT 1; `created_by`, `created_at`, `updated_at`, `approved_by`,
+      `approved_at`, `pulled_by`, `pulled_at`, `pull_reason`.
+  - Button links allowed: a site path (`/`, `/stores`, `/stores/<slug>`, lower-case letters, digits, `-`, `/`), or
+    https on `bargainlane.com`, `www.bargainlane.com`, `start.mylty.co`, `bidfta.com` or any `*.bidfta.com`.
+    Anything else is refused at save.
+  - Who: every action is a signed-in session (no X-Snapshot-Secret), `isSiteReviewer` (a superuser, or an admin
+    whose Bargain Lane grant is admin), registered under business `bl`. There is no separate marketing role in the
+    Hub; marketing work is done by admins.
+  - Actions:
+    - GET `site-slides`: every draft, scheduled, live and expired slide, plus pulled ones from the last 30 days, each
+      with its phase (draft / scheduled / live / expired / pulled).
+    - POST `site-slide-save`: `{id?, revision?, headline, line?, price?, buttonLabel?, buttonUrl?, store?, photoId,
+      startsAt, endsAt}`. Creates a slide, or edits one with optimistic concurrency (a stale revision is a 409).
+      Unknown keys are refused. Editing an approved slide puts it back to draft, so it leaves the site until
+      approved again.
+    - POST `site-slide-approve`: `{id, revision}`, a draft only.
+    - POST `site-slide-pull`: `{id, reason?}`, approved only; off the site at once.
+    - POST `site-slide-order`: `{ids:[…]}`, sets `sort`.
+    - Each write is audited (`content_audit`, entity `site_slide`) in the same batch as the change.
+  - Public feed `GET /public/v1/slides`, above every auth gate like `/public/v1/stores/`, built field by field:
+    ```
+    { "version": 1, "generatedAt": "<iso>",
+      "slides": [ { "id": 3, "headline": "…", "line": "…"|null, "price": "…"|null,
+                    "button": {"label": "…", "url": "…"}|null, "store": "BL1"|null,
+                    "image": "<origin>/public/v1/img/slide/3/701.jpg", "startsAt": "<iso>", "endsAt": "<iso>" } ] }
+    ```
+    - Only approved slides with `starts_at <= now < ends_at`, ordered by `sort`, then `starts_at`, then `id`; at most 5.
+    - A one-store slide is left out while that store's page is not public. A slide whose photo cannot be served
+      (rejected, unsafe type, bad key) is left out whole.
+    - No slides is a 200 with `"slides": []`. Any error is a 503 `{"error":"unavailable"}` with no-store.
+    - `Cache-Control: public, max-age` no longer than the next start or end of any approved slide (`siteMaxAge`).
+  - Image route `/public/v1/img/slide/<slideId>/<photoId>.<ext>`: re-checks on every request that the slide is
+    approved, live and uses that photo, and that a one-store slide's store is public. Same headers as the preview
+    image route. Never the R2 key.
+  - Site: on `/` only, read the slides feed alongside the store feeds (same `readFeed`: 6 s wait, one retry, JSON
+    logs with feed `slides`).
+    - A slide whose `store` is not one of the site's stores is dropped; otherwise it is labelled with the site's
+      store name ("At Coliseum").
+    - Slides follow the "Good finds" slide, which keeps the H1. Zero slides, or a failed feed, leaves today's hero
+      markup unchanged. A failed feed also makes the page `no-store`.
+    - The page's max-age is no longer than the slides feed's.
 - **Decisions (defaults in bold):**
   1. **Slides made and approved in the Hub**, or fixed in the site's code (a deploy for every change).
   2. **Who makes them: admins and marketing make and approve**, or store managers make and admins approve (as Bin Preview).

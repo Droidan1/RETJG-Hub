@@ -4,8 +4,8 @@
 (two auto-rotating rows of 14 pictures with the words and "Their prices" baked in, no links), the Hub's
 `sale_schedules` (item price changes only) and `bin_previews` (kind CHECK is bins/retail: widening it = table rebuild).
 
-- [ ] Brian: decisions 1–5 in the plan (defaults: Hub-made + approved; admins/marketing make them; no "Their prices";
-      swipe only; old pictures stay on the old site)
+- [x] Brian: "Yes, build it" on all five defaults (Hub-made + approved; admins make and approve, as there is no marketing
+      role in the Hub; no "Their prices"; swipe only; old pictures stay on the old site). Contract fixed in the plan
 - [ ] Hub PR 1: migration (`site_slides`, additive) + worker (save/submit/approve/pull/reorder, `/public/v1/slides`,
       `/public/v1/img/slide/...`) + tests
 - [ ] Hub PR 2: the Slides page next to Bin Preview + browser check
