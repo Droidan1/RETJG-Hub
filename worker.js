@@ -10273,14 +10273,19 @@ const SITE_SLIDE_TZ = "America/New_York";   // a chain-wide slide's times; a one
 // Where a button may go besides a site page: the current site (pages not rebuilt yet), Mylty, BidFTA.
 const SITE_SLIDE_HOSTS = ["bargainlane.com", "www.bargainlane.com", "start.mylty.co", "bidfta.com"];
 // A site path: "/", "/stores", "/stores/<slug>", in lower-case letters, digits, "-" and "/".
-const SITE_SLIDE_PATH = /^\/[a-z0-9\-\/]*$/;
+// 🛑 Never "//…": a browser reads "//evilhost" as another host. This is the site's own rule,
+// character for character (coordinator, 2026-12-01), so the Hub never saves a link the site drops.
+const SITE_SLIDE_PATH = /^\/(?!\/)[a-z0-9\/-]*$/;
 
 // The link as stored, or null when it is not allowed.
 function siteSlideButtonUrl(v) {
   if (typeof v !== "string" || !v || v.length > 500) return null;
-  // 🛑 "//host" is a link to another site, not a path.
-  if (SITE_SLIDE_PATH.test(v)) return v.includes("//") ? null : v;
+  if (SITE_SLIDE_PATH.test(v)) return v;
   if (!/^https:\/\/[^\s"'<>\\`]+$/.test(v)) return null;
+  // No user, password or port as typed, not only as parsed: URL drops an empty "@" and a default
+  // ":443", and either would otherwise pass.
+  const authority = /^https:\/\/([^/?#]*)/.exec(v)[1];
+  if (/[@:]/.test(authority)) return null;
   let u;
   try { u = new URL(v); } catch (_) { return null; }
   if (u.protocol !== "https:" || u.username || u.password || u.port) return null;

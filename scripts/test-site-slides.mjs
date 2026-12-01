@@ -176,14 +176,26 @@ await section('V', async () => {
   await refused({ buttonLabel: '', buttonUrl: '/stores' }, 'an empty label with a link is refused', 'BUTTON_PAIR');
   for (const u of ['http://bargainlane.com/', 'https://evil.example/', 'javascript:alert(1)', '//evil.example', '/\\evil.example',
     'https://bargainlane.com.evil.example/', 'https://bidfta.com@evil.example/', 'https://evil.example/#.bidfta.com', 'https://xbidfta.com/',
-    'https://bargainlane.com:8443/', 'https://user:pw@www.bargainlane.com/', '/Stores', '/stores?x=1', '/stores/../admin', '/stores//x',
-    'data:text/html,<b>x</b>', 'stores', 'https://www.bargainlane.com/"onmouseover="x', 'https://mylty.co/', ' /stores', 'https://bidfta.com./']) {
+    'https://bargainlane.com:8443/', 'https://user:pw@www.bargainlane.com/', '/Stores', '/stores?x=1', '/stores/../admin',
+    'data:text/html,<b>x</b>', 'stores', 'https://www.bargainlane.com/"onmouseover="x', 'https://mylty.co/', ' /stores', 'https://bidfta.com./',
+    // The site side's five (coordinator, 2026-12-01), and the two the URL parser would otherwise hide.
+    '//evilhost', 'https://user@bidfta.com', 'https://bidfta.com:8443', 'https://evilbidfta.com', 'https://bidfta.com.evil.com',
+    'https://@bidfta.com/', 'https://bidfta.com:443/', '///evilhost', '//']) {
     await refused({ buttonLabel: 'Go', buttonUrl: u }, `the link ${JSON.stringify(u)} is refused`, 'BAD_BUTTON_URL');
   }
   for (const u of ['/', '/stores', '/stores/coliseum', '/stores/indy-east/', 'https://www.bargainlane.com/bargain-bins/', 'https://bargainlane.com/',
     'https://start.mylty.co/join', 'https://bidfta.com/', 'https://www.bidfta.com/search?q=fort+wayne', 'https://auctions.bidfta.com/x']) {
     const r = await call('site-slide-save', { body: { ...BASE, buttonLabel: 'Go', buttonUrl: u } });
     eq(r.status, 200, `V the link ${u} is allowed`);
+  }
+  // 🔑 A path is saved exactly when the site's own rule accepts it, so no saved button is dropped there.
+  const SITE_PATH = /^\/(?!\/)[a-z0-9\/-]*$/;
+  for (const u of ['/', '/stores', '/stores/', '/stores//x', '/a-b/c-9', '//evilhost', '//', '/Stores', '/stores?x', '/stores#x', '/st ores', '/stores.',
+    '/\\evil', '/é', 'stores', '']) {
+    const r = await call('site-slide-save', { body: { ...BASE, buttonLabel: 'Go', buttonUrl: u } });
+    const saved = r.status === 200;
+    // An empty link with a label is a lone label, refused before the path rule.
+    eq(saved, SITE_PATH.test(u), `V the path ${JSON.stringify(u)} is ${SITE_PATH.test(u) ? 'saved' : 'refused'}, as the site's rule says`);
   }
   await refused({ store: 'XX9' }, 'an unknown store is refused');
   await refused({ store: '' }, 'an empty store is refused (null means every store)');
