@@ -6,7 +6,7 @@
       granted pages + Menu). Now: no Submit tab and a Menu tab on the bar, Submit Photos is a Menu row, and the row opens
       the page. 62/0 on main (was 59/1); with the pre-#414 gate built back in, the new check fails (61/1). 🔑 these
       checks serve `dist/`: rebuild after changing index.html, or a mutation proves nothing
-- [ ] Brian: OK to push + open the PR
+- [x] #430 merged (0de1c0c, tree = reviewed 121055e); test script only, nothing to deploy
 
 # Hub sidebar: a Website group (2026-12-01) — branch `claude/website-nav`
 
@@ -19,8 +19,7 @@ Website sidebar".
       browser-website-nav 90/0 (27 fail on main); browser-mobile-menu 189/0; bin-preview 221/0; site-slides 242/0;
       sidebar-scroll 18/0; npm test 13,817 all passed. Lowest contrast 4.8:1 (the existing nav ink; Marketing's header same)
 - [x] #429 merged (d3e1e8e, tree = reviewed abeb7c6); Pages deployed; live `/` and `/sw.js` byte-identical to main 3/3 (v333)
-- found: `scripts/browser-submit-photo-targets.mjs` fails 1 check on main too ("Submit tab in their phone bar" for an
-  associate), stale since #414 moved associates' Submit Photos to the Menu; not in npm test; left alone
+- found: `scripts/browser-submit-photo-targets.mjs` failed 1 check on main too (stale since #414); fixed in #430
 
 # First live slides + photos shown whole (2026-12-01) — site branch `slide-photo-whole`
 
