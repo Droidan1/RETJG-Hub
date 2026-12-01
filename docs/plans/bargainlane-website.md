@@ -409,7 +409,8 @@ Today `/` opens the Stores page, a stopgap.
   `/` serves this page (no more redirect); cached no longer than its shortest feed, like `/stores`; no script; phone
   first; both themes; contrast ≥ 4.5:1 measured.
 - **Not in version 1, each needing something first:**
-  - the **mascot and the Fresh Finds wordmark**: their image files (only the round "$" logo is in hand);
+  - ~~the **mascot and the Fresh Finds wordmark**~~: BUILT 2026-12-01 (site branch `brand-art`, e4f0bd5) from Brian's
+    `~/Desktop/bargainlane-art`: wordmark in every header (dark-mode copy), Buddy Lane in four poses on the home page;
   - **department tiles**: photos (the mockup's are stock) and somewhere for each tile to go (a Deals page);
   - the **email signup**: where the current "Insider" list lives (which provider), so the form can post to it;
   - the **promo bar and hero promo card**: Flash Sales (slice 3), so a promo is entered and approved in the Hub;

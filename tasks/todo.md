@@ -1,3 +1,17 @@
+# Logo + mascot on the preview site (2026-12-01) — docs/plans/bargainlane-website.md §7 slice 4a
+
+**Ask:** Brian: "The logo and mascot files are in ~/Desktop/bargainlane-art, in their own folders, add them to the home page".
+
+- [x] site branch `brand-art` (e4f0bd5): the wordmark in every page header (`public/brand/logo.svg`; `logo-dark.svg` swaps
+      the two fills so it reads on the dark header, picked by `prefers-color-scheme`); Buddy Lane on the home page:
+      waving in the hero with a "Big finds. Happy dance." sticker on his right, thumbs-up beside the bins ladder (only
+      with a ladder), cheering on rewards, explorer on auctions; the not-found page gets the header too. 4 new tests
+      (2 fail on main); 122/0; browser 388/0 (logo matches the theme, 4 Buddies drawn; both themes, 390 + 1440 px).
+      Every art file checked by a test for script, handlers, foreignObject, `<image>`, external links
+- [x] found while checking: the hero sticker's desktop rule sat above the base rule and did nothing (covered his hand);
+      moved below it, then put the sticker on his right at every size (the hand is on his left)
+- [ ] Brian: OK to push `brand-art` and open the site PR; then merge + guarded deploy; then verify live 3/3
+
 # Home page on the preview site (2026-11-30) — plan, docs/plans/bargainlane-website.md §7 slice 4a
 
 **Ask:** Brian: "what is the plan for a home page?" → "plan it". Read: current bargainlane.com home + sitemap, the
@@ -5,7 +19,8 @@ Fresh Finds design review (home, desktop + phone).
 
 - [x] Brian: "Yes, build it" on the defaults (v1 from Hub data; Brian fixes the old bin prices on the current site in
       WordPress; the stale Indy block dropped)
-- [ ] Brian: the mascot + wordmark image files; where the "Insider" email list lives (both for later versions)
+- [x] Brian: the mascot + wordmark image files (2026-12-01, in ~/Desktop/bargainlane-art; see the entry above)
+- [ ] Brian: where the "Insider" email list lives (for a later version)
 - [x] site branch `home-page` (b9d66ab…): `/` = home v1 (hero, value strip, bins ladder from the feeds, store cards, new
       on the shelves, rewards + auctions, footer). 20 tests, each failing on main; 118/0; browser 380/0 (both themes,
       390 + 1440 px, contrast ≥ 5.05:1). Fresh-eyes review: the ladder could show one store's price as everyone's (store
