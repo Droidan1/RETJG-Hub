@@ -7,7 +7,8 @@
 - [x] found: a phone cut the graphics' edge words (4:3 box, object-fit cover: "TORE CLOSING"); desktop lost ~6% a side
 - [x] site `slide-photo-whole`: 16:9 box, object-fit contain on white. Browser check 490/0 (8 new checks fail on
       main); npm test 144/0
-- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check of the two real slides
+- [x] site #12 merged (e37f268, tree = reviewed 70e7f62), deployed 6ca74703 via the guarded command; bundle byte-identical
+      to the dry-run 3/3; both real slides whole (99% of a 16:9 box) at phone + desktop, light + dark, 3/3
 
 # Home Slides: upload a photo from the computer (2026-12-01) — branch `claude/slide-upload`
 
