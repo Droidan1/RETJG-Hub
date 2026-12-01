@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS site_slides (
   button_label  TEXT,                                           -- up to 24; both button fields or neither
   button_url    TEXT,                                           -- a site path, or https on an allowed host
   store         TEXT,                                           -- NULL = every store, else a BL code
-  photo_id      INTEGER NOT NULL,                               -- marketing_photos.id: any store, any type, not rejected
+  photo_id      INTEGER NOT NULL,                               -- marketing_photos.id: any store; retail, bins or event; not rejected
   sort          INTEGER NOT NULL DEFAULT 0,                     -- the order set in the Hub
   status        TEXT NOT NULL DEFAULT 'draft'
                 CHECK (status IN ('draft','approved','pulled')),

@@ -84,6 +84,8 @@ async function photo(n, store = 'BL1', type = 'retail', status = 'new') {
 const PH = [];
 for (let i = 1; i <= 12; i++) PH.push(await photo(i, i % 2 ? 'BL1' : 'BL4', i % 3 ? 'retail' : 'bins'));
 const teamPhoto = await photo(20, 'BL4', 'team');
+const otherPhoto = await photo(22, 'BL1', 'other');
+const eventPhoto = await photo(23, 'BL4', 'event');
 const rejectedPhoto = await photo(21, 'BL1', 'retail', 'rejected');
 
 // Store pages: Coliseum (BL1) and Dupont (BL4) public, South Bend (BL2) off and on Central time.
@@ -105,7 +107,8 @@ const pull = (id, reason) => call('site-slide-pull', { body: { id, ...(reason ==
 
 console.log('home page hero slides');
 
-const ACTIONS = ['site-slides', 'site-slide-save', 'site-slide-approve', 'site-slide-pull', 'site-slide-order'];
+const ACTIONS = ['site-slides', 'site-slide-save', 'site-slide-approve', 'site-slide-pull', 'site-slide-order', 'site-slide-photos'];
+const READS = ['site-slides', 'site-slide-photos'];
 
 // ── M0: the migration ───────────────────────────────────────────────────────
 await section('M0', async () => {
@@ -125,7 +128,7 @@ await section('M0', async () => {
 // ── G: who may call them ────────────────────────────────────────────────────
 await section('G', async () => {
   for (const a of ACTIONS) {
-    const body = a === 'site-slides' ? undefined : { id: 1 };
+    const body = READS.includes(a) ? undefined : { id: 1 };
     const r = await call(a, { user: 'u-su', body });
     ok(r.body?.code !== 'UNCLASSIFIED_ACTION' && r.body?.code !== 'NOT_MIGRATED' && (r.status !== 404 || r.body?.error === 'No such slide'),
       `G ${a} is a classified, routed action (${r.status} ${r.body?.code || r.body?.error || ''})`);
@@ -142,6 +145,22 @@ await section('G', async () => {
   eq((await call('site-slides', { user: 'u-su' })).status, 200, 'G so does a superuser');
   eq((await call('site-slide-save', { method: 'GET' })).status, 405, 'G writes are POST only');
   eq((await call('site-slides', { method: 'POST', body: {} })).status, 405, 'G the list is GET only');
+  eq((await call('site-slide-photos', { method: 'POST', body: {}, qs: '&store=BL4&type=retail' })).status, 405, 'G the photo list is GET only');
+});
+
+// ── P: the picker's photos, and the /p/ rule (retail, bins or event only) ───
+await section('P', async () => {
+  const r = await call('site-slide-photos', { qs: '&store=BL4&type=retail' });
+  eq(r.status, 200, 'P a reviewer lists one store\'s photos of one type');
+  const want = db.prepare("SELECT id FROM marketing_photos WHERE store = 'BL4' AND photo_type = 'retail' AND status != 'rejected' ORDER BY created_at DESC, id DESC").all().map(x => x.id);
+  eq((r.body?.photos || []).map(x => x.id), want, 'P   newest first, that store and type only');
+  eq(Object.keys(r.body?.photos?.[0] || {}).sort(), ['createdAt', 'id'], 'P   only id and time leave the worker (no R2 key, no uploader)');
+  ok(!(await call('site-slide-photos', { qs: '&store=BL1&type=retail' })).body?.photos?.some(x => x.id === rejectedPhoto), 'P 🛑 a rejected photo is not offered');
+  eq((await call('site-slide-photos', { qs: '&store=BL4&type=event' })).body?.photos?.map(x => x.id), [eventPhoto], 'P event photos are offered');
+  for (const t of ['team', 'other', '', 'video']) {
+    eq((await call('site-slide-photos', { qs: `&store=BL4&type=${t}` })).status, 400, `P 🛑 the type ${JSON.stringify(t)} is refused`);
+  }
+  eq((await call('site-slide-photos', { qs: '&store=XX9&type=retail' })).status, 400, 'P an unknown store is refused');
 });
 
 // ── V: save validation ──────────────────────────────────────────────────────
@@ -211,7 +230,10 @@ await section('V', async () => {
   await refused({ startsAt: '2027-03-14T02:30', endsAt: '2027-03-20T09:00' }, 'a time the clocks skip is refused', 'NONEXISTENT_LOCAL_TIME');
   eq((await call('site-slide-save', { body: { ...BASE, startsAt: '2026-12-01T09:00', endsAt: '2027-02-01T09:00' } })).status, 200, 'V a 62-day window is allowed');
   // Any photo type, any store (the contract): a team photo from Dupont on a chain-wide slide.
-  eq((await call('site-slide-save', { body: { ...BASE, photoId: teamPhoto } })).status, 200, 'V a photo of any type and store is allowed');
+  // The /p/ rule (PUBLIC_PHOTO_TYPES): retail, bins or event, from any store; never team or "other".
+  eq((await call('site-slide-save', { body: { ...BASE, photoId: eventPhoto, store: 'BL1' } })).status, 200, 'V an event photo, from any store, is allowed');
+  await refused({ photoId: teamPhoto }, 'a team photo is refused', 'BAD_PHOTO');
+  await refused({ photoId: otherPhoto }, 'an "other" photo is refused', 'BAD_PHOTO');
   // One store: its own time zone. South Bend is on Central here: 9 AM CST = 15:00Z.
   const sb = await call('site-slide-save', { body: { ...BASE, store: 'BL2' } });
   eq([sb.status, sb.body?.slide?.startsAt, sb.body?.slide?.timezone], [200, '2026-12-02T15:00:00.000Z', 'America/Chicago'], 'V a one-store slide takes the store\'s time zone');
@@ -360,10 +382,13 @@ await section('F5', async () => {
     ok(!f.text.includes('P0'), `F5   ${what}: none of its text is in the feed`);
     eq((await pub(`/public/v1/img/slide/${ids[0]}/${fresh[0]}.jpeg`)).status, 404, `F5 🛑 ${what}: its photo 404s`);
     eq((await call('site-slides')).body?.slides?.find(s => s.id === ids[0])?.offSite, 'photo_unavailable', `F5   ${what}: the list says why`);
-    db.prepare('UPDATE marketing_photos SET status = ?, content_type = ?, r2_key = ?, store = ? WHERE id = ?').run(keep.status, keep.content_type, keep.r2_key, keep.store, fresh[0]);
+    db.prepare('UPDATE marketing_photos SET status = ?, content_type = ?, r2_key = ?, store = ?, photo_type = ? WHERE id = ?').run(keep.status, keep.content_type, keep.r2_key, keep.store, keep.photo_type, fresh[0]);
     eq(await feedIds(), ids.slice(0, 5), `F5   ${what}: and it is back once the photo is`);
   };
   await check('a rejected photo', "UPDATE marketing_photos SET status = 'rejected' WHERE id = ?");
+  // The /p/ rule, re-checked on every read: a photo that became team (or "other") after approval.
+  await check('a photo that became team after approval', "UPDATE marketing_photos SET photo_type = 'team' WHERE id = ?");
+  await check('a photo that became "other" after approval', "UPDATE marketing_photos SET photo_type = 'other' WHERE id = ?");
   await check('an SVG (unsafe type)', "UPDATE marketing_photos SET content_type = 'image/svg+xml' WHERE id = ?");
   await check('a non-image type', "UPDATE marketing_photos SET content_type = 'text/html' WHERE id = ?");
   await check('a key outside the marketing folder', "UPDATE marketing_photos SET r2_key = 'bin-dumps/BL4/x.jpeg' WHERE id = ?");
@@ -396,6 +421,17 @@ await section('R', async () => {
   eq([a2.status, a2.body?.slide?.status, a2.body?.slide?.phase, a2.body?.slide?.approvedBy], [200, 'approved', 'live', 'bgeorges@retjg.com'], 'R the current revision approves');
   eq(audits(s.id), before + 1, 'R   audited');
   eq((await call('site-slide-approve', { body: { id: s.id, revision: rev(s.id) } })).body?.code, 'NOT_DRAFT', 'R a draft only: approving again is refused');
+  // A draft whose window is over is not approved: it would be "approved" and never shown.
+  const old = await mk({ headline: 'Too late', startsAt: '2026-12-01T09:00', endsAt: '2026-12-02T09:00' });   // ended 14:00Z on the 2nd
+  const beforeOld = audits(old.id);
+  const late = await call('site-slide-approve', { body: { id: old.id, revision: rev(old.id) } });
+  eq([late.status, late.body?.code], [409, 'WINDOW_ENDED'], 'R 🛑 approving a draft whose window has ended is refused');
+  eq([db.prepare('SELECT status FROM site_slides WHERE id = ?').get(old.id).status, audits(old.id)], ['draft', beforeOld], 'R   it stays a draft and nothing is audited');
+  at('2026-12-02T14:00:00Z');
+  eq((await call('site-slide-approve', { body: { id: old.id, revision: rev(old.id) } })).body?.code, 'WINDOW_ENDED', 'R 🛑 refused at the very instant it ends');
+  at('2026-12-02T13:59:59Z');
+  eq((await call('site-slide-approve', { body: { id: old.id, revision: rev(old.id) } })).status, 200, 'R and allowed a second before');
+  at('2026-12-10T15:00:00Z');
 });
 
 // ── E: editing an approved slide returns it to draft and off the feed ───────
@@ -481,7 +517,9 @@ await section('L', async () => {
   const d = await mk({ headline: 'A draft' });
   const sc = await approve((await mk({ headline: 'Scheduled', startsAt: '2026-12-12T09:00', endsAt: '2026-12-13T09:00' })).id);
   const lv = await approve((await mk({ headline: 'Live' })).id);
+  at('2026-12-01T15:00:00Z');   // approved while it was still running; it has ended by the 10th
   const ex = await approve((await mk({ headline: 'Expired', startsAt: '2026-12-01T09:00', endsAt: '2026-12-02T09:00' })).id);
+  at('2026-12-10T15:00:00Z');
   const pl = await approve((await mk({ headline: 'Pulled' })).id); await pull(pl.id);
   const l = await call('site-slides');
   const phase = Object.fromEntries((l.body?.slides || []).map(s => [s.id, s.phase]));
@@ -500,7 +538,7 @@ await section('N', async () => {
   eq(Object.keys(f.body || {}), ['version', 'generatedAt', 'slides'], 'N   in the contract\'s shape');
   ok(/^public, max-age=([1-9]|[1-5]\d|60)$/.test(f.headers.get('cache-control') || ''), `N   with a short max-age (${f.headers.get('cache-control')})`);
   for (const a of ACTIONS) {
-    const r = await call(a, { e: env0, body: a === 'site-slides' ? undefined : { id: 1 } });
+    const r = await call(a, { e: env0, body: READS.includes(a) ? undefined : { id: 1 } });
     eq([r.status, r.body?.code], [503, 'NOT_MIGRATED'], `N 🛑 ${a} answers a clear 503, not a crash`);
   }
   const im = await pub('/public/v1/img/slide/1/1.jpeg', 'GET', env0);

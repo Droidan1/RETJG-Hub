@@ -65,7 +65,7 @@ const STORES = { BL1: { timezone: 'America/New_York', public: true }, BL2: { tim
   BL14: { timezone: 'America/Detroit', public: true }, BL16: { timezone: 'America/Indiana/Indianapolis', public: true } };
 const PHOTOS = [601, 602, 603].map(id => ({ id, store: 'BL4', type: 'retail' }))
   .concat([501, 502].map(id => ({ id, store: 'BL4', type: 'bins' })))
-  .concat([{ id: 611, store: 'BL1', type: 'retail' }]);
+  .concat([{ id: 611, store: 'BL1', type: 'retail' }, { id: 701, store: 'BL4', type: 'event' }, { id: 702, store: 'BL4', type: 'team' }]);
 
 function mocks({ who, dark, SLIDES, STORES, PHOTOS }) {
   try {
@@ -84,7 +84,7 @@ function mocks({ who, dark, SLIDES, STORES, PHOTOS }) {
   window.fetch = async (u, o = {}) => {
     const url = new URL(String(u), location.href);
     const action = url.searchParams.get('action');
-    window.__calls.push(action + (action === 'bin-preview-photos' ? `:${url.searchParams.get('store')}:${url.searchParams.get('type')}` : ''));
+    window.__calls.push(action + (action === 'site-slide-photos' ? `:${url.searchParams.get('store')}:${url.searchParams.get('type')}` : ''));
     const body = o.body && typeof o.body === 'string' ? JSON.parse(o.body) : null;
     if (body) window.__posts.push({ action, body });
     if (window.__stale.has(action)) { window.__stale.delete(action); return J({ error: 'Someone changed this slide first. Reload and try again.', code: 'STALE' }, 409); }
@@ -92,7 +92,12 @@ function mocks({ who, dark, SLIDES, STORES, PHOTOS }) {
     switch (action) {
       case 'auth-me': return J(who);
       case 'site-slides': return list();
-      case 'bin-preview-photos': return J({ ok: true, photos: PHOTOS.filter(p => p.store === url.searchParams.get('store') && p.type === url.searchParams.get('type')).map(p => ({ id: p.id, createdAt: '2026-11-30T12:00:00.000Z' })) });
+      // The worker's site-slide-photos: retail, bins or event only (a team type is a 400), id and time only.
+      case 'site-slide-photos': {
+        const type = url.searchParams.get('type');
+        if (!['retail', 'bins', 'event'].includes(type)) return J({ error: 'type is retail, bins, event' }, 400);
+        return J({ ok: true, photos: PHOTOS.filter(p => p.store === url.searchParams.get('store') && p.type === type).map(p => ({ id: p.id, createdAt: '2026-11-30T12:00:00.000Z' })) });
+      }
       case 'site-slide-save': {
         const tz = body.store ? STORES[body.store].timezone : 'America/New_York';
         const v = { headline: body.headline, line: body.line, price: body.price, buttonLabel: body.buttonLabel, buttonUrl: body.buttonUrl, store: body.store,
@@ -291,8 +296,15 @@ await section('3 new', async () => {
   check(JSON.stringify(grid) === '[601,602,603]', `the picker shows Dupont's retail photos first (${JSON.stringify(grid)})`);
   await page.click('#sld-detail [data-ptype="bins"]'); await settle(page);
   const bins = await page.evaluate(() => [...document.querySelectorAll('#sld-photos .sld-pick')].map(x => +x.dataset.photo));
-  check(JSON.stringify(bins) === '[501,502]', `Bins shows the bin photos, through the Bin Preview photo list (${JSON.stringify(bins)})`);
-  check(await page.evaluate(() => window.__calls.includes('bin-preview-photos:BL4:bins')), 'asking for that store and type');
+  check(JSON.stringify(bins) === '[501,502]', `Bins shows the bin photos (${JSON.stringify(bins)})`);
+  check(await page.evaluate(() => window.__calls.includes('site-slide-photos:BL4:bins')), 'asking site-slide-photos for that store and type');
+  await page.click('#sld-detail [data-ptype="event"]'); await settle(page);
+  const ev = await page.evaluate(() => [...document.querySelectorAll('#sld-photos .sld-pick')].map(x => +x.dataset.photo));
+  check(JSON.stringify(ev) === '[701]' && await page.evaluate(() => window.__calls.includes('site-slide-photos:BL4:event')), `Event shows the event photos (${JSON.stringify(ev)})`);
+  const segs = await page.evaluate(() => [...document.querySelectorAll('#sld-detail [data-ptype]')].map(x => x.dataset.ptype));
+  check(JSON.stringify(segs) === '["retail","bins","event"]', `🛑 the picker offers retail, bins and event only, never team or other (${JSON.stringify(segs)})`);
+  check(/team and other photos never go on the website/.test(await text(page, '#sld-detail')), 'and says so');
+  await page.click('#sld-detail [data-ptype="bins"]'); await settle(page);
   await page.click('#sld-photos [data-photo="502"]'); await settle(page);
   check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.photo === '502'), 'the keyboard stays on the picked photo');
   check(await page.evaluate(() => document.querySelector('#sld-detail .sld-card-img').src.includes('id=502')), 'the hero card shows it');
@@ -413,6 +425,16 @@ await section('8 stale', async () => {
   check(/changed/i.test(msg), `a 409 says someone changed it first (${msg.slice(0, 80)})`);
   const after = await page.evaluate(() => window.__calls.filter(a => a === 'site-slides').length);
   check(after > before, 'and reloads the list');
+});
+await section('8 window ended', async () => {
+  const { page } = await open(ADMIN, { dark: true });
+  await openSL(page);
+  await openSlide(page, 74);
+  await page.evaluate(() => { window.__fail['site-slide-approve'] = { status: 409, code: 'WINDOW_ENDED', error: "This slide's window has already ended. Change its times, save, then approve it." }; });
+  await page.click('#sld-detail [data-act="approve"]'); await settle(page);
+  check(/window has already ended/.test(await text(page, '#sld-detail .sld-msg')), "an ended window's refusal says why, in place");
+  check(await shown(page, '#sld-detail #sld-start') && /Draft/.test(await row(page, 74)), 'leaving the form open and the slide a draft');
+  await readable(page, '#sld-detail', 'dark window ended');
 });
 await section('8 bad link', async () => {
   const { page } = await open(ADMIN, { dark: true });

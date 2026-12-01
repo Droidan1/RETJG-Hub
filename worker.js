@@ -5806,6 +5806,7 @@ const ACTION_BUSINESS = new Map([
   ["store-settings", "bl"], ["store-settings-save", "bl"], ["store-override-save", "bl"],
   // Home page hero slides (migration-096). Reviewer-only inside handleSiteSlideAction.
   ["site-slides", "bl"], ["site-slide-save", "bl"], ["site-slide-approve", "bl"], ["site-slide-pull", "bl"], ["site-slide-order", "bl"],
+  ["site-slide-photos", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -10311,10 +10312,11 @@ function siteSlideWindow(startsAt, endsAt, tz) {
   return { startsAt: ps.d.toISOString(), endsAt: pe.d.toISOString() };
 }
 
-// The photo's extension when the public image route can serve it, else null: not rejected, a raster
+// The photo's extension when the public image route can serve it, else null: not rejected, a type
+// a store would post (PUBLIC_PHOTO_TYPES, the /p/ rule: never team or "other"), a raster content
 // type, and an R2 key under its own store's marketing folder.
 function siteSlidePhotoExt(p) {
-  if (!p || p.status === "rejected") return null;
+  if (!p || p.status === "rejected" || !PUBLIC_PHOTO_TYPES.includes(p.photo_type)) return null;
   if (!SAFE_IMAGE_TYPE.test(String(p.content_type || ""))) return null;
   const key = String(p.r2_key || "");
   const ext = /\.([a-z0-9]{2,5})$/.exec(key);
@@ -10349,7 +10351,7 @@ async function siteSlideSelection(env, nowIso) {
   const ids = [...new Set(live.map(r => r.photo_id))];
   if (ids.length) {
     const { results: ph } = await env.DB.prepare(
-      "SELECT id, store, r2_key, content_type, status FROM marketing_photos WHERE id IN (SELECT value FROM json_each(?))"
+      "SELECT id, store, r2_key, content_type, photo_type, status FROM marketing_photos WHERE id IN (SELECT value FROM json_each(?))"
     ).bind(JSON.stringify(ids)).all();
     for (const p of ph || []) photos.set(p.id, p);
   }
@@ -10412,7 +10414,8 @@ async function servePublicSlideImage(request, env, m, notFound) {
     const settings = await siteSettings(env, s.store);
     if (!settings || !settings.public) return notFound();
   }
-  const row = await env.DB.prepare("SELECT store, r2_key, content_type, status FROM marketing_photos WHERE id = ?").bind(s.photo_id).first();
+  // Re-checked here too: a photo whose type changes to team after approval stops at once.
+  const row = await env.DB.prepare("SELECT store, r2_key, content_type, photo_type, status FROM marketing_photos WHERE id = ?").bind(s.photo_id).first();
   if (siteSlidePhotoExt(row) !== ext) return notFound();
   const key = String(row.r2_key);
   const ct = String(row.content_type || "").toLowerCase();
@@ -10477,7 +10480,7 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson) {
   if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
   // Making and approving alike: a superuser, or an admin whose Bargain Lane grant is admin.
   if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
-  const isRead = action === "site-slides";
+  const isRead = action === "site-slides" || action === "site-slide-photos";
   if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
   if (!env.DB) return send(503, { error: "Database unavailable" });
   if (!(await siteHasSlides(env))) {
@@ -10505,6 +10508,19 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson) {
 
   if (action === "site-slides") return respond(null);
 
+  // The page's photo picker: one store's photos of one type a slide may use, rejected ones left out.
+  // Only the id and time leave the worker; the picker shows each through ?action=photo.
+  if (action === "site-slide-photos") {
+    const store = url.searchParams.get("store");
+    if (!ALL_STORES.includes(store)) return send(400, { error: "Unknown store" });
+    const type = url.searchParams.get("type");
+    if (!PUBLIC_PHOTO_TYPES.includes(type)) return send(400, { error: `type is ${PUBLIC_PHOTO_TYPES.join(", ")}` });
+    const { results } = await env.DB.prepare(
+      "SELECT id, created_at FROM marketing_photos WHERE store = ? AND photo_type = ? AND status != 'rejected' ORDER BY created_at DESC, id DESC LIMIT 200"
+    ).bind(store, type).all();
+    return send(200, { ok: true, photos: (results || []).map(r => ({ id: r.id, createdAt: r.created_at })) });
+  }
+
   if (action === "site-slide-save") {
     const bad = siteOnlyKeys(b, ["id", "revision", "headline", "line", "price", "buttonLabel", "buttonUrl", "store", "photoId", "startsAt", "endsAt"]);
     if (bad) return send(400, { error: bad });
@@ -10525,8 +10541,11 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson) {
     const store = b.store === undefined || b.store === null ? null : b.store;
     if (store !== null && !ALL_STORES.includes(store)) return send(400, { error: "Unknown store" });
     if (!Number.isInteger(b.photoId) || b.photoId <= 0) return send(400, { error: "photoId is a photo id" });
-    const ph = await env.DB.prepare("SELECT status FROM marketing_photos WHERE id = ?").bind(b.photoId).first();
-    if (!ph || ph.status === "rejected") return send(400, { error: "Pick a photo from the photo library that hasn't been rejected", code: "BAD_PHOTO" });
+    // 🛑 The /p/ rule: a retail, bins or event photo only, never a team or "other" one.
+    const ph = await env.DB.prepare("SELECT status, photo_type FROM marketing_photos WHERE id = ?").bind(b.photoId).first();
+    if (!ph || ph.status === "rejected" || !PUBLIC_PHOTO_TYPES.includes(ph.photo_type)) {
+      return send(400, { error: "Pick a retail, bins or event photo from the photo library that hasn't been rejected", code: "BAD_PHOTO" });
+    }
     // 🔑 Typed in Eastern time for every store, or in the store's own zone for a one-store slide.
     const tz = store ? ((await siteSettings(env, store)) || siteDefaultSettings(store)).tz : SITE_SLIDE_TZ;
     const w = siteSlideWindow(b.startsAt, b.endsAt, tz);
@@ -10570,6 +10589,7 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson) {
     const row = await load(b.id);
     if (!row) return send(404, { error: "No such slide" });
     if (row.status !== "draft") return send(409, { error: `A ${row.status} slide can't be approved. Only a draft can.`, code: "NOT_DRAFT" });
+    if (row.ends_at <= nowIso) return send(409, { error: "This slide's window has already ended. Change its times, save, then approve it.", code: "WINDOW_ENDED" });
     const res = await env.DB.batch([
       env.DB.prepare(
         `UPDATE site_slides SET status = 'approved', approved_by = ?, approved_at = ?, revision = revision + 1, updated_at = ?
@@ -22073,7 +22093,7 @@ export default {
     // Spelled out, like the block above, so test-business-gate's completeness scan sees each one.
     if (url.searchParams.get("action") === "site-slides" || url.searchParams.get("action") === "site-slide-save"
       || url.searchParams.get("action") === "site-slide-approve" || url.searchParams.get("action") === "site-slide-pull"
-      || url.searchParams.get("action") === "site-slide-order") {
+      || url.searchParams.get("action") === "site-slide-order" || url.searchParams.get("action") === "site-slide-photos") {
       return handleSiteSlideAction(request, env, url, currentUser, corsJson);
     }
 

@@ -5259,6 +5259,7 @@
           border:1px solid var(--sld-border);background:var(--sld-panel);color:var(--sld-dim)}
         #page-home-slides .sld-seg:first-child{border-radius:9px 0 0 9px}
         #page-home-slides .sld-seg+.sld-seg{border-left:0;border-radius:0 9px 9px 0}
+        #page-home-slides .sld-seg+.sld-seg:not(:last-child){border-radius:0}
         #page-home-slides .sld-seg.on{color:var(--sld-ink);background:var(--sld-panelHi);border-color:var(--sld-dim)}
         #page-home-slides .sld-in{font:inherit;font-size:14px;color:var(--sld-ink);background:var(--sld-field);
           border:1px solid var(--sld-border);border-radius:9px;padding:7px 10px;min-height:36px;max-width:100%;box-sizing:border-box;width:100%}
@@ -21467,9 +21468,11 @@
   // Why a slide inside its window isn't on the site (the worker's offSite).
   const SLD_OFF = {
     store_not_public: "its store's page on the new site is switched off (Bin Preview › Store page settings)",
-    photo_unavailable: "its photo can't be shown on the site (rejected, or not a web image). Pick another photo",
+    photo_unavailable: "its photo can't be shown on the site (rejected, a team or other photo, or not a web image). Pick another photo",
     over_limit: 'five slides come before it in the order',
   };
+  // The photo types a slide may use: the worker's PUBLIC_PHOTO_TYPES (the /p/ rule), as the picker names them.
+  const SLD_PTYPES = { retail: 'retail', bins: 'bin', event: 'event' };
   const sld = {
     slides: null, stores: {}, chainTz: 'America/New_York', max: 5, err: null, filter: 'open',
     sel: null, form: null, msg: null, busy: false, editing: false,
@@ -21609,7 +21612,7 @@
   function sldPickFor(s) {
     const store = s.photoStore || s.store;
     if (store && spStores().includes(store)) sld.pick.store = store;
-    if (s.photoType === 'retail' || s.photoType === 'bins') sld.pick.type = s.photoType;
+    if (SLD_PTYPES[s.photoType]) sld.pick.type = s.photoType;
   }
   function sldNew() {
     // From the next whole hour, Eastern, for a week.
@@ -21652,7 +21655,7 @@
   }
   function sldPhotosHtml() {
     const k = `${sld.pick.store}:${sld.pick.type}`, photos = sld.photos[k], err = sld.photosErr[k];
-    const what = `${bpStoreName(sld.pick.store)} ${sld.pick.type === 'bins' ? 'bin' : 'retail'} photos`;
+    const what = `${bpStoreName(sld.pick.store)} ${SLD_PTYPES[sld.pick.type] || sld.pick.type} photos`;
     if (err) return `<p class="sld-msg sld-msg-bad">Couldn't load ${sldEsc(what)}: ${sldEsc(err)}</p>`;
     if (!photos) return '<p class="sld-dim">Loading photos…</p>';
     const picked = sld.form && sld.form.photoId, ids = photos.map(p => p.id);
@@ -21675,8 +21678,8 @@
   async function sldLoadPhotos() {
     const { store, type } = sld.pick, k = `${store}:${type}`, seq = sld.seq;
     sld.photos[k] = null;
-    // The Bin Preview picker's list: one store's photos of one type, rejected ones left out, id and time only.
-    const r = await sldApi('bin-preview-photos', { store, type });
+    // site-slide-photos: one store's photos of one type a slide may use, rejected ones left out, id and time only.
+    const r = await sldApi('site-slide-photos', { store, type });
     if (seq !== sld.seq) return;
     if (r.err) { delete sld.photos[k]; sld.photosErr[k] = r.err; } else sld.photos[k] = r.j.photos || [];
     if (`${sld.pick.store}:${sld.pick.type}` === k) sldRenderPhotos();
@@ -21685,7 +21688,7 @@
     const f = sld.form, tz = sldTzOf(f.store), zone = sldZone(tz);
     const stores = spStores().map(c => `<option value="${c}"${f.store === c ? ' selected' : ''}>${sldEsc(bpStoreName(c))} (${c})</option>`).join('');
     const pstores = spStores().map(c => `<option value="${c}"${sld.pick.store === c ? ' selected' : ''}>${sldEsc(bpStoreName(c))}</option>`).join('');
-    const types = [['retail', 'Retail'], ['bins', 'Bins']].map(([v, l]) =>
+    const types = [['retail', 'Retail'], ['bins', 'Bins'], ['event', 'Event']].map(([v, l]) =>
       `<button type="button" class="sld-seg${sld.pick.type === v ? ' on' : ''}" data-ptype="${v}" aria-pressed="${sld.pick.type === v}">${l}</button>`).join('');
     const live = s && s.status === 'approved' && (s.phase === 'live' || s.phase === 'scheduled');
     return `<label class="sld-field">Headline (up to 40 characters)<input type="text" id="sld-headline" class="sld-in" maxlength="40" value="${sldEsc(f.headline)}"></label>`
@@ -21697,7 +21700,8 @@
       + `<label class="sld-field">Where it shows<select id="sld-store" class="sld-in"><option value=""${f.store ? '' : ' selected'}>Every store</option>${stores}</select></label>`
       + sldStoreNote(f.store)
       + `<div class="sld-field"><span>Photo · pick one</span><div class="sld-photobar"><select id="sld-pstore" class="sld-in" aria-label="Photos from">${pstores}</select>`
-      + `<span>${types}</span></div><div id="sld-photos"></div></div>`
+      + `<span>${types}</span></div><div id="sld-photos"></div>`
+      + '<span class="sld-dim">Retail, bin and event photos only: team and other photos never go on the website.</span></div>'
       + `<div class="sld-row"><label class="sld-field">Starts (${sldEsc(zone)} time)<input type="datetime-local" id="sld-start" class="sld-in" value="${sldEsc(f.startsAt)}"></label>`
       + `<label class="sld-field">Ends (${sldEsc(zone)} time)<input type="datetime-local" id="sld-end" class="sld-in" value="${sldEsc(f.endsAt)}"></label></div>`
       + `<p class="sld-dim">At most 62 days. ${f.store ? `Times are ${sldEsc(bpStoreName(f.store))}'s own (${sldEsc(zone)}).` : 'A slide for every store takes Eastern time.'}</p>`
