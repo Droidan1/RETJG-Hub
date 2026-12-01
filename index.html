@@ -1174,6 +1174,10 @@
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20"/><path d="M8 14h3"/><path d="M8 17h6"/></svg></span>
               <span class="nav-label">Bin Preview</span>
             </div>
+            <div id="nav-home-slides" class="nav-item nav-subitem hidden" data-page="home-slides" onclick="navigateToPage('home-slides')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="m3 13 5-4 4 3 3-2 6 4"/><circle cx="9" cy="20" r="1"/><circle cx="12" cy="20" r="1"/><circle cx="15" cy="20" r="1"/></svg></span>
+              <span class="nav-label">Home Slides</span>
+            </div>
             <div id="nav-submit-photos" class="nav-item nav-subitem" data-page="submit-photos" onclick="navigateToPage('submit-photos')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
               <span class="nav-label">Submit Photos</span>
@@ -5198,6 +5202,171 @@
         <div id="bp-settings" class="bp-panel hidden"></div>
       </div>
     </div><!-- end #page-bin-preview -->
+    <!-- Marketing › Home slides: the Hub half of slice 4b of the Bargain Lane website
+         (docs/plans/bargainlane-website.md §7): slides in the hero of the new home page. Bin
+         Preview's look (panel + bar + legend, the same chips), with its own page-scoped colours.
+         Two render targets, each owned by one function (DESIGN.md §4.8 trap 7): #sld-list and
+         #sld-detail; #sld-photos inside the detail is owned by sldRenderPhotos. -->
+    <div id="page-home-slides" class="hidden">
+      <style>
+        /* Bin Preview's tokens, repeated rather than shared: a page's <style> must not reach another
+           page. Light literals (each one a token, named), dark through rgb(var(--op-*)) so pure black
+           and Halloween follow. Set on the page, so nothing in it inherits a colour (§4.8 trap 3). */
+        #page-home-slides{--sld-panel:#ffffff;--sld-panelHi:#fafaf6;--sld-ink:#14110a;--sld-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
+          --sld-hair:rgba(20,16,8,.10);--sld-border:rgba(20,16,8,.18);--sld-field:#ffffff;
+          --sld-brand:#166534;                                                                         /* green-800: accent text in light */
+          --sld-warn:#92400e;--sld-warnBg:rgba(245,158,11,.14);--sld-warnB:rgba(245,158,11,.55);       /* amber-800 on the amber wash */
+          --sld-bad:#c0392b;--sld-badBg:rgba(192,57,43,.08);--sld-badB:rgba(192,57,43,.45);
+          --sld-good:#166534;--sld-goodBg:rgba(34,197,94,.12);--sld-goodB:rgba(22,101,52,.35);
+          --sld-info:#1d4ed8;--sld-infoBg:rgba(59,130,246,.10);--sld-infoB:rgba(29,78,216,.35);
+          color:var(--sld-ink)}
+        .dark #page-home-slides{--sld-panel:rgb(var(--op-panel));--sld-panelHi:rgb(var(--op-panelHi));--sld-ink:rgb(var(--op-ink));
+          --sld-dim:rgb(var(--op-inkDim));--sld-hair:rgba(255,255,255,.09);--sld-border:rgba(255,255,255,.16);
+          --sld-field:rgba(255,255,255,.04);--sld-brand:rgb(var(--accent-green));
+          --sld-warn:#f59e0b;--sld-warnBg:rgba(245,158,11,.16);--sld-warnB:rgba(245,158,11,.5);
+          --sld-bad:#f87171;--sld-badBg:rgba(239,68,68,.12);--sld-badB:rgba(248,113,113,.5);
+          --sld-good:#22c55e;--sld-goodBg:rgba(34,197,94,.14);--sld-goodB:rgba(34,197,94,.45);        /* op-good: never retints */
+          --sld-info:#93c5fd;--sld-infoBg:rgba(59,130,246,.16);--sld-infoB:rgba(147,197,253,.45)}
+        /* §4.8 trap 4: the UA draws date fields and selects from color-scheme. */
+        .dark #page-home-slides select,.dark #page-home-slides input,.dark #page-home-slides textarea{color-scheme:dark}
+        /* Every rule here outranks Tailwind's .hidden, so .hidden is restated for this page. */
+        #page-home-slides .hidden{display:none!important}
+        #page-home-slides .sld-stack>*+*{margin-top:16px}
+        #page-home-slides .sld-panel{background:var(--sld-panel);border:1px solid var(--sld-border);border-radius:14px;
+          overflow:hidden;color:var(--sld-ink);min-width:0}
+        #page-home-slides .sld-bar{background:var(--sld-panelHi);border-bottom:1px solid var(--sld-hair);
+          padding:13px 18px;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+        #page-home-slides .sld-lbl{font-size:12px;font-weight:600;color:var(--sld-ink)}
+        #page-home-slides .sld-grow{flex:1 1 0}
+        #page-home-slides .sld-status{padding:10px 18px;font-size:12px;color:var(--sld-dim);border-bottom:1px solid var(--sld-hair);margin:0}
+        #page-home-slides .sld-dim,#page-home-slides .sld-dimc{color:var(--sld-dim)}
+        #page-home-slides .sld-dim{font-size:12px;line-height:1.5;margin:0}
+        #page-home-slides .sld-ink{color:var(--sld-ink);font-weight:600}
+        #page-home-slides .sld-h{font-size:13px;font-weight:600;color:var(--sld-ink);margin:0}
+
+        /* Controls: Bin Preview's. */
+        #page-home-slides .sld-btn{appearance:none;font:inherit;font-size:12px;font-weight:600;display:inline-flex;align-items:center;
+          justify-content:center;gap:6px;min-height:36px;padding:0 12px;border-radius:9px;cursor:pointer;
+          border:1px solid var(--sld-border);background:var(--sld-panel);color:var(--sld-ink);transition:border-color .2s}
+        #page-home-slides .sld-btn:hover{border-color:var(--sld-dim)}
+        #page-home-slides .sld-btn:disabled{opacity:.5;cursor:not-allowed}
+        /* The fill is the brand accent; the label is #06210f, never white (DESIGN.md §4.8: 7.48:1). */
+        #page-home-slides .sld-btn-pri{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        #page-home-slides .sld-btn-pri:hover{border-color:#06210f}
+        #page-home-slides .sld-btn-bad{border-color:var(--sld-badB);color:var(--sld-bad)}
+        #page-home-slides .sld-btn-sm{min-height:32px;min-width:32px;padding:0 8px}
+        #page-home-slides .sld-seg{appearance:none;font:inherit;font-size:12px;font-weight:600;min-height:32px;padding:0 11px;cursor:pointer;
+          border:1px solid var(--sld-border);background:var(--sld-panel);color:var(--sld-dim)}
+        #page-home-slides .sld-seg:first-child{border-radius:9px 0 0 9px}
+        #page-home-slides .sld-seg+.sld-seg{border-left:0;border-radius:0 9px 9px 0}
+        #page-home-slides .sld-seg.on{color:var(--sld-ink);background:var(--sld-panelHi);border-color:var(--sld-dim)}
+        #page-home-slides .sld-in{font:inherit;font-size:14px;color:var(--sld-ink);background:var(--sld-field);
+          border:1px solid var(--sld-border);border-radius:9px;padding:7px 10px;min-height:36px;max-width:100%;box-sizing:border-box;width:100%}
+        #page-home-slides select.sld-in{width:auto}
+        #page-home-slides .sld-in:focus{outline:2px solid rgb(var(--accent-green) / .6);outline-offset:1px}
+        #page-home-slides .sld-in::placeholder{color:var(--sld-dim);opacity:1}   /* never mistaken for a typed value */
+        #page-home-slides .sld-in:disabled{opacity:.55}
+        #page-home-slides .sld-field{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:500;color:var(--sld-dim);min-width:0}
+        #page-home-slides .sld-row{display:flex;flex-wrap:wrap;gap:10px 14px}
+        #page-home-slides .sld-row>.sld-field{flex:1 1 190px}
+        #page-home-slides .sld-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+        #page-home-slides .sld-msg{font-size:12px;min-height:18px;margin:0;color:var(--sld-dim)}
+        #page-home-slides .sld-msg-good{color:var(--sld-good)}
+        #page-home-slides .sld-msg-bad{color:var(--sld-bad)}
+
+        /* Status chips. The tint is background + border; the text colour is measured on the tint. */
+        #page-home-slides .sld-chip{display:inline-flex;align-items:center;white-space:nowrap;font-size:11px;font-weight:600;
+          padding:2px 8px;border-radius:999px;border:1px solid var(--sld-border);color:var(--sld-ink)}
+        #page-home-slides .sld-c-ended{color:var(--sld-dim)}
+        #page-home-slides .sld-c-wait{background:var(--sld-warnBg);border-color:var(--sld-warnB);color:var(--sld-warn)}
+        #page-home-slides .sld-c-sched{background:var(--sld-infoBg);border-color:var(--sld-infoB);color:var(--sld-info)}
+        #page-home-slides .sld-c-live{background:var(--sld-goodBg);border-color:var(--sld-goodB);color:var(--sld-good)}
+        #page-home-slides .sld-c-pulled{border-color:var(--sld-badB);color:var(--sld-bad)}
+        #page-home-slides .sld-chips{display:inline-flex;flex-wrap:wrap;gap:4px}
+
+        /* The slides table (§4.8: sticky header, sticky first column with its own background). */
+        #page-home-slides .sld-tblwrap{overflow-x:auto}
+        #page-home-slides .sld-tbl{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;color:var(--sld-ink)}
+        #page-home-slides .sld-tbl th,#page-home-slides .sld-tbl td{padding:0 10px;height:44px;white-space:nowrap;text-align:left;
+          border-bottom:1px solid var(--sld-hair);font-size:12px}
+        #page-home-slides .sld-tbl thead th{height:34px;position:sticky;top:0;background:var(--sld-panelHi);font-size:11px;font-weight:600;color:var(--sld-dim);z-index:2}
+        #page-home-slides .sld-tbl .k{position:sticky;left:0;background:var(--sld-panel);z-index:1;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+        #page-home-slides .sld-tbl thead .k{background:var(--sld-panelHi);z-index:3}
+        #page-home-slides .sld-tbl tbody tr{cursor:pointer}
+        #page-home-slides .sld-tbl tbody tr:hover td,#page-home-slides .sld-tbl tbody tr.on td{background:var(--sld-panelHi)}
+        #page-home-slides .sld-open{appearance:none;font:inherit;font-size:12px;font-weight:600;background:none;border:0;padding:0;
+          color:var(--sld-brand);cursor:pointer;min-height:36px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+        #page-home-slides .sld-open:hover{text-decoration:underline}
+        #page-home-slides .sld-move{display:inline-flex;gap:4px}
+        #page-home-slides .sld-legend{border-top:1px solid var(--sld-hair);padding:12px 18px 14px;display:grid;
+          grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 18px}
+        #page-home-slides .sld-lgr{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:var(--sld-dim);line-height:1.5}
+        #page-home-slides .sld-lgr .sld-chip{flex:none}
+        #page-home-slides .sld-empty,#page-home-slides .sld-err{padding:18px;font-size:13px;color:var(--sld-dim)}
+        #page-home-slides .sld-err{color:var(--sld-bad);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        #page-home-slides .sld-skrow{height:42px;margin:8px 18px;border-radius:8px}
+
+        /* One slide: the form or the review on the left, the hero card on the right. */
+        #page-home-slides .sld-dbody{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:16px 18px 18px}
+        #page-home-slides .sld-dmain{min-width:0;display:flex;flex-direction:column;gap:14px}
+        #page-home-slides .sld-facts{font-size:12px;color:var(--sld-dim);margin:0}
+        #page-home-slides .sld-note{font-size:13px;line-height:1.5;padding:10px 12px;border-radius:10px;border:1px solid var(--sld-border);color:var(--sld-ink);margin:0}
+        #page-home-slides .sld-note-bad{background:var(--sld-badBg);border-color:var(--sld-badB)}
+        #page-home-slides .sld-note-warn{background:var(--sld-warnBg);border-color:var(--sld-warnB)}
+        #page-home-slides .sld-review{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:12px;
+          border:1px solid var(--sld-border);background:var(--sld-panelHi)}
+        #page-home-slides .sld-review p{margin:0;font-size:13px;line-height:1.5;color:var(--sld-ink)}
+        #page-home-slides .sld-kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;margin:0;font-size:13px}
+        #page-home-slides .sld-kv dt{color:var(--sld-dim);font-size:12px;font-weight:500}
+        #page-home-slides .sld-kv dd{margin:0;color:var(--sld-ink);overflow-wrap:anywhere}
+        #page-home-slides .sld-photobar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+        #page-home-slides .sld-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+        #page-home-slides .sld-pick{appearance:none;position:relative;padding:0;border:2px solid transparent;border-radius:10px;
+          overflow:hidden;cursor:pointer;background:var(--sld-panelHi);aspect-ratio:1/1}
+        #page-home-slides .sld-pick img{display:block;width:100%;height:100%;object-fit:cover}
+        #page-home-slides .sld-pick.on{border-color:rgb(var(--accent-green))}
+        #page-home-slides .sld-pick:focus-visible{outline:2px solid rgb(var(--accent-green) / .6);outline-offset:2px}
+        #page-home-slides .sld-tick{position:absolute;top:5px;left:5px;min-width:22px;height:22px;padding:0 5px;border-radius:999px;
+          display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;
+          background:rgb(var(--accent-green));color:#06210f}
+
+        /* The hero card: how the slide reads on the home page. Text beside the photo, never over it,
+           so its contrast is a measured fact here; the website draws the final layout. */
+        #page-home-slides .sld-card{width:100%;max-width:340px;border:1px solid var(--sld-border);border-radius:18px;overflow:hidden;
+          background:var(--sld-panelHi);box-sizing:border-box;color:var(--sld-ink)}
+        #page-home-slides .sld-card-img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:var(--sld-panel)}
+        #page-home-slides .sld-card-none{aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;font-size:12px;
+          color:var(--sld-dim);border-bottom:1px dashed var(--sld-border)}
+        #page-home-slides .sld-card-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+        #page-home-slides .sld-card-where{font-size:12px;font-weight:600;color:var(--sld-dim)}
+        #page-home-slides .sld-card-h{font-size:20px;line-height:1.2;font-weight:600;color:var(--sld-ink);overflow-wrap:anywhere}
+        #page-home-slides .sld-card-line{font-size:14px;line-height:1.45;color:var(--sld-ink);margin:0;overflow-wrap:anywhere}
+        #page-home-slides .sld-card-price{font-size:16px;font-weight:600;color:var(--sld-brand)}
+        #page-home-slides .sld-card-btn{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;margin-top:4px;
+          background:rgb(var(--accent-green));color:#06210f;font-size:13px;font-weight:600}
+        #page-home-slides .sld-card-note{font-size:12px;color:var(--sld-dim);margin:8px 2px 0;max-width:340px;line-height:1.5}
+
+        @media (max-width:1023px){
+          #page-home-slides .sld-dbody{grid-template-columns:minmax(0,1fr)}
+        }
+        @media (max-width:640px){
+          #page-home-slides .sld-bar,#page-home-slides .sld-status,#page-home-slides .sld-legend,
+          #page-home-slides .sld-empty,#page-home-slides .sld-err{padding-left:12px;padding-right:12px}
+          #page-home-slides .sld-dbody{padding:12px}
+        }
+      </style>
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-6xl mx-auto min-w-0">
+          <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Home Slides</h1>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Slides in the hero of the new website's home page, after its own "Good finds. Great prices." Nothing shows until an admin approves it, and at most five show at once, in the order set here.</p>
+        </div>
+      </div>
+
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sld-stack">
+        <div id="sld-list" class="sld-panel"></div>
+        <div id="sld-detail" class="sld-panel hidden"></div>
+      </div>
+    </div><!-- end #page-home-slides -->
 
     <div id="page-content" class="hidden">
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -13908,7 +14077,7 @@
         && !(page === 'supply-request' && pageLevel('supply-request') >= 1)) return;
 
     // Guard admin-only pages
-    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products'];
+    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides'];
     // Bin Preview: the sidebar's rule exactly (admins, superusers, managers of a pilot store).
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
     // Price Scan is the one Merchandising page a MANAGER uses — they price items on the
@@ -14095,6 +14264,9 @@
     }
     if (page === 'bin-preview') {
       if (typeof initBinPreview === 'function') initBinPreview();
+    }
+    if (page === 'home-slides') {
+      if (typeof initHomeSlides === 'function') initHomeSlides();
     }
     if (page === 'content') {
       if (typeof initContent === 'function') initContent();
@@ -21272,6 +21444,462 @@
         t.closest('.bp-check').classList.toggle('bp-dirty', bpIsDirty(t.dataset.path));
       }
       if (t.dataset.path && t.tagName === 'SELECT') { bpPut(bp.setForm, t.dataset.path, t.value); t.classList.toggle('bp-dirty', bpIsDirty(t.dataset.path)); }
+    });
+  }
+
+  // ── Home Slides (Marketing › Home Slides) ─────────────────────────────────
+  // The Hub half of slice 4b of the Bargain Lane website (docs/plans/bargainlane-website.md §7):
+  // slides in the hero of the new home page, after its own "Good finds. Great prices." A reviewer
+  // makes a slide, approves the revision on screen, pulls it, and sets the order. The same people
+  // make and approve (Brian, 2026-12-01), so there is no submit step. The worker
+  // (handleSiteSlideAction) decides who may and checks every revision; this page draws what it
+  // answers and sends back the revision it showed.
+  // 🔑 Reviewers only. The worker's rule (isSiteReviewer) is a superuser, or an admin whose Bargain
+  // Lane grant is admin; the client can't see grants, so admins and superusers get the page, as they
+  // get Bin Preview's review controls, and a REVIEWER_ONLY answer is said on the page.
+  const SLD_PHASE = {
+    draft:     ['Draft', 'sld-c-draft', 'Saved, not approved yet. Not on the site.'],
+    scheduled: ['Scheduled', 'sld-c-sched', 'Approved. Shows on the site when its window starts.'],
+    live:      ['On the site', 'sld-c-live', 'Approved, and inside its window now.'],
+    expired:   ['Ended', 'sld-c-ended', 'Approved, and its window is over. Edit it to use it again.'],
+    pulled:    ['Pulled', 'sld-c-pulled', 'Taken off the site by an admin. Listed here for 30 days.'],
+  };
+  // Why a slide inside its window isn't on the site (the worker's offSite).
+  const SLD_OFF = {
+    store_not_public: "its store's page on the new site is switched off (Bin Preview › Store page settings)",
+    photo_unavailable: "its photo can't be shown on the site (rejected, or not a web image). Pick another photo",
+    over_limit: 'five slides come before it in the order',
+  };
+  const sld = {
+    slides: null, stores: {}, chainTz: 'America/New_York', max: 5, err: null, filter: 'open',
+    sel: null, form: null, msg: null, busy: false, editing: false,
+    pick: { store: 'BL4', type: 'retail' }, photos: {}, photosErr: {},   // the picker's photos, by "store:type"
+    seq: 0, wired: false,
+  };
+  // A new page's escaper is quote-safe from its first line (tasks/lessons.md): stored text goes into value="…".
+  const sldEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const sldTzOf = store => (store && sld.stores[store] && sld.stores[store].timezone) || sld.chainTz;
+  const sldZone = tz => ({ 'America/New_York': 'Eastern', 'America/Detroit': 'Eastern', 'America/Indiana/Indianapolis': 'Eastern',
+    'America/Chicago': 'Central' })[tz] || tz;
+  const sldWhen = (iso, tz) => iso ? new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const sldWall = (iso, tz) => { if (!iso) return ''; const p = bpParts(Date.parse(iso), tz); return `${p.date}T${p.time}`; };
+  const sldWhere = store => store ? `${bpStoreName(store)} only` : 'Every store';
+  const sldWho = s => String(s.approvedBy || s.createdBy || '').split('@')[0];
+  const sldOpenPhase = p => p === 'draft' || p === 'scheduled' || p === 'live';
+  const sldFind = id => (sld.slides || []).find(s => s.id === id) || null;
+  const sldChip = phase => { const c = SLD_PHASE[phase] || [phase, 'sld-c-draft']; return `<span class="sld-chip ${c[1]}">${sldEsc(c[0])}</span>`; };
+  const sldPhotoSrc = (id, thumb) => `${WORKER_BASE}?action=photo&id=${id}${thumb ? '&size=thumb' : ''}`;
+
+  function sldErr(j, r) {
+    switch (j && j.code) {
+      case 'UNCLASSIFIED_ACTION': return "Home Slides isn't switched on: the server half of this update is missing.";
+      case 'NOT_MIGRATED':        return "Home Slides isn't set up on the server yet: its database change (migration-096) hasn't run.";
+      case 'REVIEWER_ONLY':       return 'Only a Bargain Lane admin can work on home slides.';
+      case 'NO_BUSINESS_ACCESS':  return "Your account can't work on Bargain Lane.";
+      case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
+    }
+    if (r.status === 401) return 'Your session has expired. Sign in again.';
+    if (r.ok) return "The server's answer was cut off.";
+    return (j && j.error) || `The server answered ${r.status}.`;
+  }
+  // One worker call. Never throws: { j } when the worker said ok, else { err, code, status }.
+  async function sldApi(action, query, body) {
+    const url = `${WORKER_BASE}?action=${action}` + (query ? '&' + new URLSearchParams(query) : '');
+    let r;
+    try {
+      r = await fetch(url, body ? { method: 'POST', credentials: 'include', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'include', cache: 'no-store' });
+    } catch (e) {
+      return { err: "Couldn't reach the server.", code: null, status: 0 };
+    }
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && j.ok) return { j };
+    return { err: sldErr(j, r), code: (j && j.code) || null, status: r.status };
+  }
+  // Every answer carries the whole list.
+  function sldTake(j) {
+    sld.slides = j.slides || []; sld.stores = j.stores || {};
+    sld.chainTz = j.chainTimezone || 'America/New_York'; sld.max = j.maxOnSite || 5;
+  }
+
+  function initHomeSlides() {
+    const page = el('page-home-slides');
+    if (!sld.wired && page) { sld.wired = true; sldWire(page); }
+    sldLoad();
+  }
+  window.initHomeSlides = initHomeSlides;
+  async function sldLoad() {
+    const seq = ++sld.seq;
+    Object.assign(sld, { slides: null, err: null, sel: null, form: null, msg: null, editing: false, photos: {}, photosErr: {} });
+    sldRender();
+    const r = await sldApi('site-slides');
+    if (seq !== sld.seq) return;
+    if (r.err) sld.err = r.err; else sldTake(r.j);
+    sldRender();
+  }
+  async function sldReload() {
+    const seq = sld.seq, r = await sldApi('site-slides');
+    if (seq !== sld.seq) return;
+    if (r.err) sld.err = r.err; else { sld.err = null; sldTake(r.j); }
+    sldRender();
+  }
+  function sldRender() { sldRenderList(); sldRenderDetail(); }
+
+  // ── The list ──
+  function sldRenderList() {
+    const box = el('sld-list'); if (!box) return;
+    const seg = [['open', 'Open'], ['all', 'All']].map(([v, l]) =>
+      `<button type="button" class="sld-seg${sld.filter === v ? ' on' : ''}" data-filter="${v}" aria-pressed="${sld.filter === v}">${l}</button>`).join('');
+    let status = 'Loading…', body;
+    if (sld.err) {
+      status = "Couldn't load the slides.";
+      body = `<div class="sld-err">${sldEsc(sld.err)} <button type="button" class="sld-btn" data-act="retry">Retry</button></div>`;
+    } else if (!sld.slides) {
+      body = '<div class="sld-skrow skel"></div><div class="sld-skrow skel"></div><div class="sld-skrow skel"></div>';
+    } else {
+      const n = ph => sld.slides.filter(s => s.phase === ph).length;
+      const on = sld.slides.filter(s => s.onSite).length, drafts = n('draft');
+      status = `${on} on the site now (at most ${sld.max}) · ${n('scheduled')} scheduled · ${drafts} draft${drafts === 1 ? '' : 's'}. `
+        + 'The site shows them in this order. Times are Eastern, or the store\'s own time for a one-store slide.';
+      // Open = still in play. Ended and pulled slides are history, under All.
+      const rows = sld.filter === 'all' ? sld.slides : sld.slides.filter(s => sldOpenPhase(s.phase));
+      const order = sld.slides.filter(s => sldOpenPhase(s.phase)).map(s => s.id);   // what the arrows reorder
+      const move = s => {
+        const i = order.indexOf(s.id);
+        if (i < 0) return '<span class="sld-dimc">—</span>';
+        const h = sldEsc(s.headline);
+        return `<span class="sld-move"><button type="button" class="sld-btn sld-btn-sm" data-move="up" data-id="${s.id}" aria-label="Move ${h} up"${i === 0 ? ' disabled' : ''}>↑</button>`
+          + `<button type="button" class="sld-btn sld-btn-sm" data-move="down" data-id="${s.id}" aria-label="Move ${h} down"${i === order.length - 1 ? ' disabled' : ''}>↓</button></span>`;
+      };
+      body = !rows.length
+        ? `<div class="sld-empty">No slides ${sld.filter === 'all' ? 'yet' : 'in play'}. With none on the site, the home page shows its own hero alone. Start one with New slide.</div>`
+        : '<div class="sld-tblwrap"><table class="sld-tbl"><thead><tr><th class="k">Headline</th><th>Where</th><th>Status</th>'
+          + '<th>On the site</th><th>Order</th><th>By</th></tr></thead><tbody>'
+          + rows.map(s => {
+            const tz = s.timezone || sldTzOf(s.store);
+            const chips = sldChip(s.phase) + (s.phase === 'live' && !s.onSite ? '<span class="sld-chip sld-c-wait">Not showing</span>' : '');
+            return `<tr data-id="${s.id}"${sld.sel === s.id ? ' class="on"' : ''}><td class="k"><button type="button" class="sld-open" title="${sldEsc(s.headline)}">${sldEsc(s.headline)}</button></td>`
+              + `<td>${sldEsc(sldWhere(s.store))}</td><td><span class="sld-chips">${chips}</span></td>`
+              + `<td>${sldEsc(sldWhen(s.startsAt, tz))} → ${sldEsc(sldWhen(s.endsAt, tz))}</td>`
+              + `<td>${move(s)}</td><td class="sld-dimc">${sldEsc(sldWho(s))}</td></tr>`;
+          }).join('')
+          + '</tbody></table></div>';
+    }
+    const legend = Object.values(SLD_PHASE).map(([l, c, d]) => `<div class="sld-lgr"><span class="sld-chip ${c}">${l}</span><span>${sldEsc(d)}</span></div>`).join('')
+      + '<div class="sld-lgr"><span class="sld-chip sld-c-wait">Not showing</span><span>Inside its window, but the site isn\'t getting it. Open it to see why.</span></div>';
+    box.innerHTML = `<div class="sld-bar"><span class="sld-lbl">Slides</span><span>${seg}</span><span class="sld-grow"></span>`
+      + `<button type="button" class="sld-btn sld-btn-pri" data-act="new"${sld.slides ? '' : ' disabled'}>New slide</button></div>`
+      + `<p class="sld-status" role="status">${sldEsc(status)}</p>${body}<div class="sld-legend">${legend}</div>`;
+  }
+
+  // ── One slide ──
+  function sldFormOf(s) {
+    const tz = s.timezone || sldTzOf(s.store);
+    return { headline: s.headline || '', line: s.line || '', price: s.price || '', buttonLabel: s.buttonLabel || '', buttonUrl: s.buttonUrl || '',
+      store: s.store || '', photoId: s.photoId || null, startsAt: sldWall(s.startsAt, tz), endsAt: sldWall(s.endsAt, tz) };
+  }
+  function sldOpen(id) {
+    const s = sldFind(id); if (!s) return;
+    sld.sel = id; sld.msg = null; sld.editing = s.status === 'draft'; sld.form = sldFormOf(s);
+    sldPickFor(s);
+    sldRenderList(); sldRenderDetail();
+    el('sld-detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  // The picker opens on the slide's photo: its store, and its type when the picker offers it.
+  function sldPickFor(s) {
+    const store = s.photoStore || s.store;
+    if (store && spStores().includes(store)) sld.pick.store = store;
+    if (s.photoType === 'retail' || s.photoType === 'bins') sld.pick.type = s.photoType;
+  }
+  function sldNew() {
+    // From the next whole hour, Eastern, for a week.
+    const p = bpParts(Date.now() + 3600e3, sld.chainTz);
+    sld.sel = 'new'; sld.editing = true; sld.msg = null;
+    sld.form = { headline: '', line: '', price: '', buttonLabel: '', buttonUrl: '', store: '', photoId: null,
+      startsAt: `${p.date}T${p.time.slice(0, 2)}:00`, endsAt: `${bpAddDays(p.date, 7)}T21:00` };
+    sldRenderList(); sldRenderDetail();
+    el('sld-detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function sldClose() { sld.sel = null; sld.form = null; sld.msg = null; sld.editing = false; sldRenderList(); sldRenderDetail(); }
+  function sldSay(text, tone) {
+    sld.msg = text ? [text, tone || ''] : null;
+    const m = document.querySelector('#sld-detail .sld-msg');
+    if (m) { m.textContent = text || ''; m.className = 'sld-msg' + (tone ? ' sld-msg-' + tone : ''); }
+  }
+  // What the saved slide holds, in the form's terms: an edit that changes nothing is not dirty.
+  function sldDirty(s) {
+    if (!s) return true;
+    const a = sld.form, b = sldFormOf(s);
+    return Object.keys(b).some(k => String(a[k] == null ? '' : a[k]).trim() !== String(b[k] == null ? '' : b[k]).trim());
+  }
+  // The hero card: what the home page will show, from the form being edited or the saved slide.
+  function sldCardHtml(f) {
+    const img = f.photoId ? `<img class="sld-card-img" src="${sldPhotoSrc(f.photoId)}" alt="">` : '<div class="sld-card-none">No photo picked yet</div>';
+    const head = f.headline.trim() || 'Headline';
+    return `<div class="sld-card">${img}<div class="sld-card-body">`
+      + (f.store ? `<span class="sld-card-where">At ${sldEsc(bpStoreName(f.store))}</span>` : '')
+      + `<div class="sld-card-h">${sldEsc(head)}</div>`
+      + (f.line.trim() ? `<p class="sld-card-line">${sldEsc(f.line.trim())}</p>` : '')
+      + (f.price.trim() ? `<span class="sld-card-price">${sldEsc(f.price.trim())}</span>` : '')
+      + (f.buttonLabel.trim() && f.buttonUrl.trim() ? `<span class="sld-card-btn">${sldEsc(f.buttonLabel.trim())}</span>` : '')
+      + '</div></div>'
+      + `<p class="sld-card-note">How it reads after the home page's own first slide. The website draws the final layout; it isn't live yet.</p>`;
+  }
+  function sldStoreNote(store) {
+    if (!store) return '';
+    const st = sld.stores[store];
+    return st && st.public ? '' : `<p class="sld-note sld-note-warn">${sldEsc(bpStoreName(store))}'s page on the new site is switched off, so this slide won't show until it is switched on (Bin Preview › Store page settings).</p>`;
+  }
+  function sldPhotosHtml() {
+    const k = `${sld.pick.store}:${sld.pick.type}`, photos = sld.photos[k], err = sld.photosErr[k];
+    const what = `${bpStoreName(sld.pick.store)} ${sld.pick.type === 'bins' ? 'bin' : 'retail'} photos`;
+    if (err) return `<p class="sld-msg sld-msg-bad">Couldn't load ${sldEsc(what)}: ${sldEsc(err)}</p>`;
+    if (!photos) return '<p class="sld-dim">Loading photos…</p>';
+    const picked = sld.form && sld.form.photoId, ids = photos.map(p => p.id);
+    // The picked photo shows first even when it is from another store, type or page of photos.
+    const list = picked && !ids.includes(picked) ? [picked, ...ids] : ids;
+    if (!list.length) return `<p class="sld-dim">No ${sldEsc(what)} yet. Photos come from Submit Photos and Bin Preview.</p>`;
+    return '<div class="sld-grid">' + list.map(id => {
+      const on = id === picked;
+      return `<button type="button" class="sld-pick${on ? ' on' : ''}" data-photo="${id}" aria-pressed="${on}" aria-label="Photo ${id}${on ? ', picked' : ''}">`
+        + `<img src="${sldPhotoSrc(id, true)}" alt="" loading="lazy">${on ? '<span class="sld-tick">✓</span>' : ''}</button>`;
+    }).join('') + '</div>';
+  }
+  // #sld-photos is this function's alone: a picker load never redraws what is being typed.
+  function sldRenderPhotos() {
+    const box = el('sld-photos'); if (!box || !sld.form) return;
+    box.innerHTML = sldPhotosHtml();
+    const k = `${sld.pick.store}:${sld.pick.type}`;
+    if (!(k in sld.photos) && !sld.photosErr[k]) sldLoadPhotos();
+  }
+  async function sldLoadPhotos() {
+    const { store, type } = sld.pick, k = `${store}:${type}`, seq = sld.seq;
+    sld.photos[k] = null;
+    // The Bin Preview picker's list: one store's photos of one type, rejected ones left out, id and time only.
+    const r = await sldApi('bin-preview-photos', { store, type });
+    if (seq !== sld.seq) return;
+    if (r.err) { delete sld.photos[k]; sld.photosErr[k] = r.err; } else sld.photos[k] = r.j.photos || [];
+    if (`${sld.pick.store}:${sld.pick.type}` === k) sldRenderPhotos();
+  }
+  function sldFormHtml(s) {
+    const f = sld.form, tz = sldTzOf(f.store), zone = sldZone(tz);
+    const stores = spStores().map(c => `<option value="${c}"${f.store === c ? ' selected' : ''}>${sldEsc(bpStoreName(c))} (${c})</option>`).join('');
+    const pstores = spStores().map(c => `<option value="${c}"${sld.pick.store === c ? ' selected' : ''}>${sldEsc(bpStoreName(c))}</option>`).join('');
+    const types = [['retail', 'Retail'], ['bins', 'Bins']].map(([v, l]) =>
+      `<button type="button" class="sld-seg${sld.pick.type === v ? ' on' : ''}" data-ptype="${v}" aria-pressed="${sld.pick.type === v}">${l}</button>`).join('');
+    const live = s && s.status === 'approved' && (s.phase === 'live' || s.phase === 'scheduled');
+    return `<label class="sld-field">Headline (up to 40 characters)<input type="text" id="sld-headline" class="sld-in" maxlength="40" value="${sldEsc(f.headline)}"></label>`
+      + `<label class="sld-field">One short line (optional, up to 90)<input type="text" id="sld-line" class="sld-in" maxlength="90" value="${sldEsc(f.line)}"></label>`
+      + `<label class="sld-field">Our price (optional, shown as typed, like $1–$3)<input type="text" id="sld-price" class="sld-in" maxlength="20" value="${sldEsc(f.price)}"></label>`
+      + `<div class="sld-row"><label class="sld-field">Button label (optional)<input type="text" id="sld-blabel" class="sld-in" maxlength="24" value="${sldEsc(f.buttonLabel)}"></label>`
+      + `<label class="sld-field">Button link<input type="text" id="sld-burl" class="sld-in" maxlength="500" placeholder="/stores" value="${sldEsc(f.buttonUrl)}"></label></div>`
+      + '<p class="sld-dim">The button goes to a page of the new site (/stores, /stores/coliseum), or to bargainlane.com, Mylty (start.mylty.co) or BidFTA. Fill in both, or neither.</p>'
+      + `<label class="sld-field">Where it shows<select id="sld-store" class="sld-in"><option value=""${f.store ? '' : ' selected'}>Every store</option>${stores}</select></label>`
+      + sldStoreNote(f.store)
+      + `<div class="sld-field"><span>Photo · pick one</span><div class="sld-photobar"><select id="sld-pstore" class="sld-in" aria-label="Photos from">${pstores}</select>`
+      + `<span>${types}</span></div><div id="sld-photos"></div></div>`
+      + `<div class="sld-row"><label class="sld-field">Starts (${sldEsc(zone)} time)<input type="datetime-local" id="sld-start" class="sld-in" value="${sldEsc(f.startsAt)}"></label>`
+      + `<label class="sld-field">Ends (${sldEsc(zone)} time)<input type="datetime-local" id="sld-end" class="sld-in" value="${sldEsc(f.endsAt)}"></label></div>`
+      + `<p class="sld-dim">At most 62 days. ${f.store ? `Times are ${sldEsc(bpStoreName(f.store))}'s own (${sldEsc(zone)}).` : 'A slide for every store takes Eastern time.'}</p>`
+      + (live ? '<p class="sld-note sld-note-warn">Saving puts it back to draft: it leaves the site until it is approved again.</p>' : '')
+      + '<div class="sld-actions"><button type="button" class="sld-btn sld-btn-pri" data-act="save">Save draft</button>'
+      + (s && s.status === 'draft' ? '<button type="button" class="sld-btn" data-act="approve">Approve</button>' : '')
+      + (s && s.status === 'approved' ? '<button type="button" class="sld-btn" data-act="cancel-edit">Cancel</button>' : '') + '</div>';
+  }
+  function sldViewHtml(s) {
+    const tz = s.timezone || sldTzOf(s.store), from = sldEsc(sldWhen(s.startsAt, tz)), until = sldEsc(sldWhen(s.endsAt, tz)), zone = sldZone(tz);
+    const when = s.phase === 'live' ? `In its window from ${from} until ${until} (${zone} time).`
+      : s.phase === 'scheduled' ? `Shows on the site from ${from} until ${until} (${zone} time).`
+      : `Was set for ${from} until ${until} (${zone} time).`;
+    let html = '<div class="sld-review">'
+      + (s.phase === 'live' ? (s.onSite ? '<p class="sld-ink">On the home page now.</p>' : `<p class="sld-note sld-note-warn">Not on the site: ${sldEsc(SLD_OFF[s.offSite] || 'the site is not getting it')}.</p>`) : '')
+      + `<p>${when}</p><dl class="sld-kv"><dt>Headline</dt><dd>${sldEsc(s.headline)}</dd>`
+      + `<dt>Line</dt><dd>${s.line ? sldEsc(s.line) : '<span class="sld-dimc">—</span>'}</dd>`
+      + `<dt>Our price</dt><dd>${s.price ? sldEsc(s.price) : '<span class="sld-dimc">—</span>'}</dd>`
+      + `<dt>Button</dt><dd>${s.buttonLabel ? `${sldEsc(s.buttonLabel)} → ${sldEsc(s.buttonUrl)}` : '<span class="sld-dimc">—</span>'}</dd>`
+      + `<dt>Where</dt><dd>${sldEsc(sldWhere(s.store))}</dd></dl>`;
+    if (s.status === 'approved') {
+      html += '<div class="sld-actions"><button type="button" class="sld-btn" data-act="edit">Edit</button></div>';
+      if (s.phase !== 'expired') {
+        html += '<div class="sld-h">Take it down</div>'
+          + '<label class="sld-field">Reason for pulling (optional, kept in the log)<input type="text" id="sld-reason" class="sld-in" maxlength="500"></label>'
+          + '<div class="sld-actions"><button type="button" class="sld-btn sld-btn-bad" data-act="pull">Pull from site</button></div>';
+      }
+    }
+    return html + '</div>';
+  }
+  function sldRenderDetail() {
+    const box = el('sld-detail'); if (!box) return;
+    const s = sld.sel === 'new' ? null : sldFind(sld.sel);
+    if (sld.sel == null || (sld.sel !== 'new' && !s)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    const editing = !s || (sld.editing && s.status !== 'pulled');
+    let left = '';
+    if (s) {
+      const facts = [`Made by ${sldEsc(s.createdBy || 'unknown')}`];
+      if (s.approvedBy) facts.push(`approved by ${sldEsc(s.approvedBy)}`);
+      left += `<p class="sld-facts">${facts.join(' · ')}</p>`;
+      if (s.status === 'pulled') {
+        left += `<p class="sld-note sld-note-bad">Pulled${s.pulledBy ? ` by ${sldEsc(s.pulledBy)}` : ''}${s.pulledAt ? ` on ${sldEsc(sldWhen(s.pulledAt, s.timezone || sld.chainTz))}` : ''}`
+          + `${s.pullReason ? `: ${sldEsc(s.pullReason)}` : ''}. A pulled slide can't go back on the site: make a new one to show it again.</p>`;
+      }
+    }
+    left += editing ? sldFormHtml(s) : sldViewHtml(s);
+    left += `<p class="sld-msg${sld.msg && sld.msg[1] ? ' sld-msg-' + sld.msg[1] : ''}" role="status">${sld.msg ? sldEsc(sld.msg[0]) : ''}</p>`;
+    const title = s ? `Slide · ${sldEsc(s.headline)}` : 'New slide';
+    box.innerHTML = `<div class="sld-bar"><span class="sld-lbl">${title}</span>${s ? sldChip(s.phase) : ''}`
+      + `<span class="sld-grow"></span><button type="button" class="sld-btn" data-act="close">Close</button></div>`
+      + `<div class="sld-dbody"><div class="sld-dmain">${left}</div><div class="sld-cardwrap">${sldCardHtml(editing ? sld.form : sldFormOf(s))}</div></div>`;
+    if (editing) sldRenderPhotos();
+    if (sld.busy) box.querySelectorAll('button, input, select').forEach(x => { x.disabled = true; });
+  }
+  function sldRefreshCard() {
+    const w = document.querySelector('#sld-detail .sld-cardwrap');
+    if (w && sld.form) w.innerHTML = sldCardHtml(sld.form);
+  }
+
+  // Every write goes through here. A 409 STALE means someone else changed it first: say so,
+  // reload, and show the new version rather than retrying blind.
+  async function sldWrite(action, body, okText) {
+    if (sld.busy) return null;
+    sld.busy = true;
+    const seq = sld.seq;
+    document.querySelectorAll('#sld-detail button, #sld-detail input, #sld-detail select, #sld-list [data-move]').forEach(x => { x.disabled = true; });
+    const r = await sldApi(action, null, body);
+    sld.busy = false;
+    if (seq !== sld.seq) return null;
+    if (r.err) {
+      if (r.status === 409 && r.code === 'STALE') {
+        await uiAlert(r.err, { title: 'This slide changed' });
+        sld.editing = false; sld.msg = null;
+        await sldReload();
+        return null;
+      }
+      // Said in place, without a re-render, so nothing typed is lost.
+      document.querySelectorAll('#sld-detail button, #sld-detail input, #sld-detail select').forEach(x => { x.disabled = false; });
+      sldRenderList();
+      sldSay(r.err, 'bad');
+      return null;
+    }
+    sldTake(r.j);
+    sld.msg = okText ? [typeof okText === 'function' ? okText(r.j) : okText, 'good'] : null;
+    return r.j;
+  }
+  async function sldSave() {
+    const f = sld.form, s = sld.sel === 'new' ? null : sldFind(sld.sel);
+    if (!f.headline.trim()) return sldSay('Give it a headline.', 'bad');
+    if (!f.photoId) return sldSay('Pick a photo.', 'bad');
+    if (!f.startsAt || !f.endsAt) return sldSay('Give both a start and an end.', 'bad');
+    if (!f.buttonLabel.trim() !== !f.buttonUrl.trim()) return sldSay('A button needs both a label and a link, or neither.', 'bad');
+    if (s && s.status === 'approved' && (s.phase === 'live' || s.phase === 'scheduled')) {
+      const ok = await uiConfirm(`Saving takes "${s.headline}" off the home page until it is approved again. Save it as a draft?`,
+        { title: 'Back to draft?', okText: 'Save as draft', defaultCancel: true });
+      if (!ok) return;
+    }
+    const body = { headline: f.headline.trim(), line: f.line.trim() || null, price: f.price.trim() || null,
+      buttonLabel: f.buttonLabel.trim() || null, buttonUrl: f.buttonUrl.trim() || null, store: f.store || null,
+      photoId: f.photoId, startsAt: f.startsAt, endsAt: f.endsAt };
+    if (s) { body.id = s.id; body.revision = s.revision; }
+    const j = await sldWrite('site-slide-save', body, s && s.status === 'approved' ? 'Saved as a draft. Approve it to put it back on the site.' : 'Saved as a draft. Approve it to put it on the site.');
+    if (!j) return;
+    sld.sel = j.slide.id; sld.editing = true; sld.form = sldFormOf(j.slide);
+    sldRender();
+  }
+  async function sldApprove() {
+    const s = sldFind(sld.sel); if (!s) return;
+    if (sldDirty(s)) return sldSay('Save your changes first, then approve what was saved.', 'bad');
+    const j = await sldWrite('site-slide-approve', { id: s.id, revision: s.revision }, x => {
+      const a = x.slide, tz = a.timezone || sld.chainTz;
+      if (a.phase === 'scheduled') return `Approved. It shows from ${sldWhen(a.startsAt, tz)}.`;
+      if (a.phase === 'live') return a.onSite ? 'Approved. It is on the home page now.' : `Approved, but not on the site: ${SLD_OFF[a.offSite] || 'the site is not getting it'}.`;
+      return 'Approved, but its window is already over.';
+    });
+    if (!j) return;
+    sld.editing = false;
+    sldRender();
+  }
+  async function sldPull() {
+    const s = sldFind(sld.sel); if (!s) return;
+    const reason = (el('sld-reason') && el('sld-reason').value.trim()) || '';
+    const ok = await uiConfirm(`Take "${s.headline}" off the home page now? Its photo comes down with it. A pulled slide can't go back on the site: make a new one to show it again.`,
+      { title: 'Pull from the site?', okText: 'Pull from site', danger: true, defaultCancel: true });
+    if (!ok) return;
+    const j = await sldWrite('site-slide-pull', { id: s.id, ...(reason ? { reason } : {}) }, 'Pulled from the site.');
+    if (j) { sld.editing = false; sldRender(); }
+  }
+  // ↑ / ↓ swap a slide with its neighbour among the slides still in play, and send that whole order.
+  async function sldMove(id, dir) {
+    const order = (sld.slides || []).filter(s => sldOpenPhase(s.phase)).map(s => s.id);
+    const i = order.indexOf(id), j = i + (dir === 'up' ? -1 : 1);
+    if (i < 0 || j < 0 || j >= order.length || sld.busy) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    sld.busy = true;
+    const seq = sld.seq;
+    document.querySelectorAll('#sld-list [data-move]').forEach(x => { x.disabled = true; });
+    const r = await sldApi('site-slide-order', null, { ids: order });
+    sld.busy = false;
+    if (seq !== sld.seq) return;
+    if (r.err) { await uiAlert(r.err, { title: "Couldn't change the order" }); return sldReload(); }
+    sldTake(r.j);
+    sldRenderList();
+    // The list was redrawn: keep the keyboard on the slide that moved.
+    const b = document.querySelector(`#sld-list [data-move="${dir}"][data-id="${id}"]:not(:disabled)`)
+      || document.querySelector(`#sld-list [data-move][data-id="${id}"]:not(:disabled)`);
+    if (b) b.focus();
+  }
+
+  // One set of listeners for the whole page: every render target is replaced wholesale.
+  function sldWire(page) {
+    page.addEventListener('click', e => {
+      const t = e.target;
+      const f = t.closest('[data-filter]');
+      if (f) { sld.filter = f.dataset.filter; return sldRenderList(); }
+      const mv = t.closest('[data-move]');
+      if (mv) { if (!mv.disabled) sldMove(+mv.dataset.id, mv.dataset.move); return; }
+      const pick = t.closest('.sld-pick');
+      if (pick && sld.form) {
+        const id = +pick.dataset.photo;
+        sld.form.photoId = sld.form.photoId === id ? null : id;
+        sld.msg = null; sldRenderPhotos(); sldRefreshCard();
+        const again = document.querySelector(`#sld-photos [data-photo="${id}"]`); if (again) again.focus();
+        return;
+      }
+      const pt = t.closest('[data-ptype]');
+      if (pt && sld.form) {
+        sld.pick.type = pt.dataset.ptype;
+        document.querySelectorAll('#sld-detail [data-ptype]').forEach(x => { const on = x.dataset.ptype === sld.pick.type; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+        return sldRenderPhotos();
+      }
+      const a = t.closest('[data-act]');
+      if (a && !a.disabled) {
+        switch (a.dataset.act) {
+          case 'new': return sldNew();
+          case 'close': return sldClose();
+          case 'retry': return sldLoad();
+          case 'save': return sldSave();
+          case 'approve': return sldApprove();
+          case 'pull': return sldPull();
+          case 'edit': { const s = sldFind(sld.sel); if (!s) return; sld.editing = true; sld.msg = null; sld.form = sldFormOf(s); sldPickFor(s); return sldRenderDetail(); }
+          case 'cancel-edit': sld.editing = false; sld.msg = null; return sldRenderDetail();
+        }
+        return;
+      }
+      const tr = t.closest('#sld-list tr[data-id]');
+      if (tr) sldOpen(+tr.dataset.id);
+    });
+    const FIELDS = { 'sld-headline': 'headline', 'sld-line': 'line', 'sld-price': 'price', 'sld-blabel': 'buttonLabel', 'sld-burl': 'buttonUrl',
+      'sld-start': 'startsAt', 'sld-end': 'endsAt' };
+    page.addEventListener('input', e => {
+      const k = FIELDS[e.target.id];
+      if (k && sld.form) { sld.form[k] = e.target.value; sldRefreshCard(); }
+    });
+    page.addEventListener('change', e => {
+      const t = e.target;
+      const k = FIELDS[t.id];
+      if (k && sld.form) { sld.form[k] = t.value; return sldRefreshCard(); }
+      // A one-store slide's times are that store's: redraw so the labels name the zone.
+      if (t.id === 'sld-store' && sld.form) { sld.form.store = t.value; if (t.value) sld.pick.store = t.value; return sldRenderDetail(); }
+      if (t.id === 'sld-pstore') { sld.pick.store = t.value; return sldRenderPhotos(); }
     });
   }
 
@@ -40171,6 +40799,7 @@
     'nav-flow-calendar': 'bl',
     'nav-content': 'bl',
     'nav-bin-preview': 'bl',
+    'nav-home-slides': 'bl',
     'nav-submit-photos': 'bl',
     'nav-merch-group': 'bl',
     'nav-merch': 'bl',
@@ -40732,6 +41361,9 @@
     // Bin Preview: admins, superusers and managers of a pilot store (bpCanOpen, the same rule the
     // router asks).
     el('nav-bin-preview').classList.toggle('hidden', !bpCanOpen(user));
+    // Home Slides (slice 4b): reviewers make and approve them. The worker's isSiteReviewer also needs an admin's
+    // Bargain Lane grant to be admin; the client can't see grants, so that refusal is said on the page.
+    el('nav-home-slides').classList.toggle('hidden', !isAdmin);
     el('nav-submit-photos').classList.remove('hidden');              // Submit Photos: all users
     // Flow Calendar admin editor: only admins/superusers see the Edit toggle.
     fcCanEdit = isAdmin;
