@@ -1,3 +1,18 @@
+# Site: Rewards page (Loyalzoo / Mylty) (2026-12-01) — site branch `rewards-page`
+
+**Ask:** Brian: "add our Loyalzoo to the website" (Loyalzoo's sign-up + QR instructions). Decisions: Merchant ID 23410; a
+Rewards page; QR on the site + a print file; terms from his Loyalzoo screenshot; "1 point per $1 spent"; "New Customers
+get 10% off".
+
+- [x] site 59870d0: `/rewards`: "Join free →" (start.mylty.co/?id=23410, Loyalzoo's sign-up link) + "Already a member?
+      Sign in" (/login?id=23410); "Free to join. Earn 1 point for every $1 you spend…"; "New members get 10% off, one
+      time."; five tiers $50→$1, $100→$2.50, $250→$7.50, $500→$20, $1,000→$50 off the next purchase; QR (computers only).
+      Home card, store cards and footer now go to /rewards. All facts in `src/rewards.js`. QR made by `qrcode` 1.5.4
+      (exact devDependency, build-time only; no outside service); print SVG + 2400 px PNG in
+      ~/Desktop/bargainlane-art/Rewards QR/. Both decode (Chrome BarcodeDetector) to exactly the sign-up link.
+      npm test 157/0 (16 fail on main), browser 533/0 (worst contrast 5.05:1)
+- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+
 # Site home page: no "Our stores" (2026-12-01) — site #13
 
 **Ask:** Brian: "On the home page remove the 'Our Stores' section. Keep that as a button up top".
