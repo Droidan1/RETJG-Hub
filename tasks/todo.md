@@ -1,3 +1,17 @@
+# Hub sidebar: a Website group (2026-12-01) — branch `claude/website-nav`
+
+**Ask:** Brian: "create a new sidebar option for 'Website' then move the pages inside Marketing for the website in to the
+Website sidebar".
+
+- [x] 2c7a42f: "Website" group right after Marketing (globe icon, Marketing's look and behaviour), holding Bin Preview then
+      Home Slides; everything else stays in Marketing (Submit Photos is every store's photo intake). Same page keys, links,
+      gates; header hidden when neither page is visible; Bargain Lane only; phone Menu gets a Website section; cache v333.
+      browser-website-nav 90/0 (27 fail on main); browser-mobile-menu 189/0; bin-preview 221/0; site-slides 242/0;
+      sidebar-scroll 18/0; npm test 13,817 all passed. Lowest contrast 4.8:1 (the existing nav ink; Marketing's header same)
+- [ ] Brian: OK to push + open the PR; merge → live (Pages); then live `/` + `/sw.js` 3/3
+- found: `scripts/browser-submit-photo-targets.mjs` fails 1 check on main too ("Submit tab in their phone bar" for an
+  associate), stale since #414 moved associates' Submit Photos to the Menu; not in npm test; left alone
+
 # First live slides + photos shown whole (2026-12-01) — site branch `slide-photo-whole`
 
 **Ask:** Brian: "I approved a slide in Home Slides, check it on the site" → "Yes, fix it" (phones cropped the photo).
