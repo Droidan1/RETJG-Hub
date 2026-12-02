@@ -1,3 +1,16 @@
+# Launch slice L2 (part): Bargain Bins + Gift Cards (2026-12-02) — site branch `bins-gift-pages`
+
+**Ask:** Brian: "Build the Bargain Bins and Gift Cards pages". Brian: tickets are sold online (native ticket sales = its own
+session/plan); "8:45 is all stores".
+
+- [x] site a851ed1 + padding fix: `/bargain-bins` (WordPress words, no bin prices in them; this week's LIVE ladder from the
+      store feeds, same rules and cache as home; "vary by store" / no-feed fallbacks; `BIN_TICKETS_URL` slot, null, shows
+      "Get Friday tickets →" once set) and `/gift-cards` (word for word; dead "#" button → /stores). 301s from
+      /bargain-bins/, /gift-card-program(/); footer + home "How the bins work" link them; only the Weekly flyer still links
+      bargainlane.com. npm test 187/0 (13 fail on main); browser 770/0 with the fallback AND the real font
+- [ ] Brian: approve the text changes; send the current ticket page address (for BIN_TICKETS_URL) if wanted now
+- [ ] then push + open the site PR; merge → guarded deploy → live check
+
 # Launch slice L1: FAQs, Return Policy, About, Terms, Privacy (2026-12-01) — site branch `info-pages`
 
 **Ask:** Brian: "write the launch plan and start on the pages and redirects. Only work on these pages: FAQs, Return Policy,
