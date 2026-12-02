@@ -1,3 +1,12 @@
+# Launch L2: last redirects + robots.txt + sitemap (2026-12-02) — site branch `redirects-robots`
+
+**Ask:** Brian: "Build the redirects and the robots file".
+
+- [x] site: 301s /locations → /stores, /customer-loyalty-program → /rewards, /indy-landing-page → /stores/indy-east,
+      /thank-you → /, /auction → the Whatnot shop; live robots.txt (allow all + sitemap); /sitemap.xml (14 pages, each
+      tested 200). Preview robots unchanged. Only /weekly-flyer/ unhandled. npm test 190/0 (3 fail on main), browser 770/0
+- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+
 # Launch slice L2 (part): Bargain Bins + Gift Cards (2026-12-02) — site branch `bins-gift-pages`
 
 **Ask:** Brian: "Build the Bargain Bins and Gift Cards pages". Brian: tickets are sold online (native ticket sales = its own
