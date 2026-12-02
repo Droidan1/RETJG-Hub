@@ -11,7 +11,12 @@ session/plan); "8:45 is all stores".
 - [x] Brian approved the text changes ("Approve, push it"); BIN_TICKETS_URL stays null (ticket plan: Hub branch
       `claude/bin-tickets-plan` 4462215; today's tickets are free TicketLeap spots)
 - [x] pushed; site PR #18 open
-- [ ] Brian: merge #18 → guarded deploy (25ce7b9) → live check
+- [x] #18 merged (35f9c27, tree = reviewed 25ce7b9), deployed 26d1fbaa via the guarded command; bundle byte-identical 3/3;
+      15 old-address redirects 301 (GET + HEAD) and land 3/3; the 4 still-unhandled old URLs (locations, loyalty, auction,
+      flyer) 404; all 7 info pages in a browser 3/3 at phone + desktop, light + dark: the bins page shows the live
+      Fri $12 / $9 … Wed $0.50 ladder, the gift page's /stores button, contrast ≥ 5.05:1, links ≥ 44px
+- [ ] next (launch plan L2 rest): 301s for /locations/, /customer-loyalty-program/, /auction/, /indy-landing-page/,
+      /thank-you/; Weekly Flyer (Brian); sitemap.xml + robots.txt
 
 # Launch slice L1: FAQs, Return Policy, About, Terms, Privacy (2026-12-01) — site branch `info-pages`
 
