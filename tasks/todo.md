@@ -8,8 +8,10 @@ session/plan); "8:45 is all stores".
       "Get Friday tickets →" once set) and `/gift-cards` (word for word; dead "#" button → /stores). 301s from
       /bargain-bins/, /gift-card-program(/); footer + home "How the bins work" link them; only the Weekly flyer still links
       bargainlane.com. npm test 187/0 (13 fail on main); browser 770/0 with the fallback AND the real font
-- [ ] Brian: approve the text changes; send the current ticket page address (for BIN_TICKETS_URL) if wanted now
-- [ ] then push + open the site PR; merge → guarded deploy → live check
+- [x] Brian approved the text changes ("Approve, push it"); BIN_TICKETS_URL stays null (ticket plan: Hub branch
+      `claude/bin-tickets-plan` 4462215; today's tickets are free TicketLeap spots)
+- [x] pushed; site PR #18 open
+- [ ] Brian: merge #18 → guarded deploy (25ce7b9) → live check
 
 # Launch slice L1: FAQs, Return Policy, About, Terms, Privacy (2026-12-01) — site branch `info-pages`
 
