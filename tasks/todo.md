@@ -1,3 +1,19 @@
+# Friday bin tickets on bargainlane.com: plan (2026-12-02) — Hub branch `claude/bin-tickets-plan`
+
+**Ask:** Brian: "Tickets are sold online (I want to add this feature on here)." Plan only, as its own project; the
+bins page (site branch `bins-gift-pages`) is another session's and untouched. Plan: docs/plans/bin-tickets.md.
+
+- [x] Found today's seller: TicketLeap (organizer `bargain-lane-6`), free "Morning Line" spots since Sept 2025 ($5 in
+      Feb–July 2025), numbered places in line via seats.io, Coliseum only lately, sales Thu 00:00 → Fri 08:30, sold out
+      weekly; late after 8:45 = forfeit. Not sold at the register (no POS "ticket" items or sales at the 4 stores).
+      TicketLeap's listings link to www.bargainlane.com/bins, a 404 today.
+- [x] Payment options read from public docs (Stripe Checkout, Clover Hosted Checkout, ticket sellers); nothing called
+- [x] Plan written: T0 link TicketLeap + `/bins` 301 (bins slice); T1–T5 free reservations (Hub owns data, email,
+      check-in; site owns /tickets, /t/<token>); paid tickets only on Brian's word (§8: Stripe if so)
+- [ ] Brian's decisions (plan §9): build vs link only; which stores; auto line numbers; spots per Friday and max per
+      reservation; how the door checks today; 30-day data deletion; email confirmation; free vs paid
+- [ ] push the branch (on Brian's OK); then T1
+
 # browser-inventory-delete: dismiss the passkey prompt (2026-12-09) — branch `claude/inventory-delete-passkey`
 
 **Ask:** Brian: fix the 9 failures (on main too). Cause, measured: this Mac's Chrome reports a platform authenticator
