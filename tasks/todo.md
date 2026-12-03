@@ -19,9 +19,13 @@ the hourly sync's 7-day window picks them up (no catch-up write).
 - [x] Fresh-eyes review: nothing corrupts data going forward. Fixed: a token rejected from the start left Money back
       "waiting" for good (now its run's error shows); migration-099's rollback note said nothing about the hazard
       (once the second account has synced, a rollback makes the original token 404 the second's rows)
-- [ ] Commit, push, PR (Brian's go)
-- [ ] Brian: deploy worker → migration-099 (prod only: staging has no Whatnot tables) → `wrangler secret put
-      WHATNOT_API_TOKEN_2`; then verify the next hourly run's `accounts.second` in last_run
+- [x] PR #435 merged (d90a102; its worker.js = 77fa29f's)
+- [x] LIVE: worker 87ef8a9d (Brian, from 77fa29f) byte-identical to the branch build on 3 passes, 100%; migration-099
+      on prod (both `account` columns read back); WHATNOT_API_TOKEN_2 set (version 530c0c15, same code, 100%)
+- [x] First two-account run (manual POST whatnot-sync from Brian's signed-in Chrome, his ask): both accounts complete,
+      no error; the second stored its shows and whole order history, requested its first financial report; two
+      BL1 store-days rewritten, from its morning shows (filed BL1 by the 3:30 PM rule). Its items fill in over the
+      next runs (items/shipments only; sales totals already whole)
 
 # Website tracking: Cloudflare Web Analytics only (2026-12-03) — site PR #23
 
