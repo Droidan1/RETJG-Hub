@@ -1,3 +1,18 @@
+# Site batch B: edge caching (2026-12-03) — site branch `edge-cache`
+
+**Ask:** Brian: "Yes, start batch B" (from the code review).
+
+- [x] site e198b18: Workers Caching via the gateway pattern: the default entrypoint (cache off) does host mode + redirects +
+      robots/sitemap and forwards pages, query stripped, to a cached `Pages` entrypoint with `{mode}` in ctx.props (docs:
+      the cache key does NOT include the host, so the mode must be in props); pages say `must-revalidate` (docs: without it
+      Cloudflare serves stale on Worker error indefinitely); no retry on a Hub 503; `public/_headers` gives brand art and
+      icons a day. wrangler ≥ 4.107 for per-entrypoint exports (ours 4.170). Hub calls per view: 0 on a hit; a burst of N
+      home views ≈ 5 reads/min. npm test 216/0 (24 fail on main), browser 855/0, dry run OK
+- [ ] Brian: decide the browser gap (one visitor per upper-tier fill can keep a page up to ~60 s past a price change in
+      their own browser; fix = browsers max-age=0, edge lifetime via Cloudflare-CDN-Cache-Control)
+- [ ] then push + open the site PR; merge → guarded deploy → live: two curls HIT, ?fbclid=x HIT, workers.dev still preview
+- note: with caching on, all site requests (static files too) are billed Workers requests (docs); check the account's plan
+
 # Site batch A: launch-safety fixes from the code review (2026-12-03) — site branch `launch-safety`
 
 **Ask:** Brian: "Do a code review looking for security issues, performance, and any improvements" → 3 independent reviews
