@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 // worker.js is `export default {...}` but package.json says commonjs, so Node
@@ -214,18 +215,25 @@ export function makeEnv(repo = '.') {
       // returned null from get() no matter what had been put, so no test could ever
       // assert that a photo was actually stored — the one thing worth asserting about
       // an upload. Objects behave enough like R2's for the worker: body, arrayBuffer,
-      // text, and httpMetadata carried through.
+      // text, and httpMetadata carried through. etag / httpEtag as R2 gives them for a
+      // single-part object (the MD5 of the bytes; httpEtag quoted), and head() answers
+      // the metadata with no body, as R2's does (2026-12-03, image ETags).
       MEDIA: (() => {
         const store = new Map();
-        const obj = (v) => ({
-          key: v.key, size: v.bytes.length, httpMetadata: v.httpMetadata || {},
+        const meta = (v) => {
+          const etag = crypto.createHash('md5').update(v.bytes).digest('hex');
+          return { key: v.key, size: v.bytes.length, httpMetadata: v.httpMetadata || {}, etag, httpEtag: `"${etag}"` };
+        };
+        // defineProperties, not assign: body stays a getter, a fresh stream on each read.
+        const obj = (v) => Object.defineProperties(meta(v), Object.getOwnPropertyDescriptors({
           get body() { return new Blob([v.bytes]).stream(); },
           arrayBuffer: async () => v.bytes.buffer.slice(v.bytes.byteOffset, v.bytes.byteOffset + v.bytes.byteLength),
           text: async () => new TextDecoder().decode(v.bytes),
-        });
+        }));
         return {
           _store: store,
           get: async (k) => (store.has(k) ? obj(store.get(k)) : null),
+          head: async (k) => (store.has(k) ? meta(store.get(k)) : null),
           put: async (k, body, opts = {}) => {
             const bytes = body instanceof Uint8Array ? body
               : body instanceof ArrayBuffer ? new Uint8Array(body)

@@ -9421,7 +9421,7 @@ function sitePriceAt(tiers, hm) {
 }
 
 // ── The public feed ──────────────────────────────────────────────────────────
-async function servePublicSite(request, env, url) {
+async function servePublicSite(request, env, url, ctx) {
   const base = { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" };
   // A 404 is not cached: a preview that starts a second later must not stay hidden for a minute.
   const notFound = () => new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { ...base, "Cache-Control": "no-store" } });
@@ -9433,9 +9433,9 @@ async function servePublicSite(request, env, url) {
     // Slice 4b: the home page's hero slides and their approval-checked images (migration-096).
     if (url.pathname === "/public/v1/slides") return await servePublicSlides(request, env, url, base);
     const slideImg = url.pathname.match(SITE_SLIDE_IMG_PATH);
-    if (slideImg) return await servePublicSlideImage(request, env, slideImg, notFound);
+    if (slideImg) return await servePublicSlideImage(request, env, slideImg, notFound, ctx);
     const img = url.pathname.match(SITE_IMG_PATH);
-    if (img) return await servePublicPreviewImage(request, env, img, notFound);
+    if (img) return await servePublicPreviewImage(request, env, img, notFound, ctx);
     const m = url.pathname.match(SITE_STORE_PATH);
     if (!m) return notFound();
     const store = m[1];
@@ -9521,32 +9521,91 @@ async function servePublicSite(request, env, url) {
   }
 }
 
-async function servePublicPreviewImage(request, env, m, notFound) {
+async function servePublicPreviewImage(request, env, m, notFound, ctx) {
   const [, previewId, photoId, ext] = m;
-  const p = await env.DB.prepare("SELECT store, kind, status, photo_ids, starts_at, ends_at FROM bin_previews WHERE id = ?").bind(Number(previewId)).first();
+  // 🔑 One D1 round trip, not three (review batch C, 2026-12-03): the preview, its store's settings and
+  // the photo, by primary key each. Every check below is the one the three queries made.
+  const r = await env.DB.prepare(
+    `SELECT p.store, p.kind, p.status, p.photo_ids, p.starts_at, p.ends_at, s.public AS store_public,
+            ph.store AS photo_store, ph.r2_key, ph.content_type, ph.photo_type, ph.status AS photo_status
+       FROM bin_previews p
+       LEFT JOIN store_settings s ON s.store = p.store
+       LEFT JOIN marketing_photos ph ON ph.id = ?
+      WHERE p.id = ?`
+  ).bind(Number(photoId), Number(previewId)).first();
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
-  if (!p || p.status !== "approved" || !(p.starts_at <= nowIso && nowIso < p.ends_at)) return notFound();
-  if (!siteIds(p.photo_ids).includes(Number(photoId))) return notFound();
-  const settings = await siteSettings(env, p.store);
-  if (!settings || !settings.public) return notFound();
-  const row = await env.DB.prepare("SELECT store, r2_key, content_type, photo_type, status FROM marketing_photos WHERE id = ?").bind(Number(photoId)).first();
-  if (!row || row.store !== p.store || row.photo_type !== siteKind(p) || row.status === "rejected") return notFound();
-  const key = String(row.r2_key);
-  if (!key.startsWith(`marketing/${p.store}/`) || !key.endsWith(`.${ext}`)) return notFound();
-  const ct = String(row.content_type || "").toLowerCase();
+  if (!r || r.status !== "approved" || !(r.starts_at <= nowIso && nowIso < r.ends_at)) return notFound();
+  if (!siteIds(r.photo_ids).includes(Number(photoId))) return notFound();
+  if (r.store_public !== 1) return notFound();                       // no settings row, or the page is off
+  if (r.r2_key == null || r.photo_store !== r.store || r.photo_type !== siteKind(r) || r.photo_status === "rejected") return notFound();
+  const key = String(r.r2_key);
+  if (!key.startsWith(`marketing/${r.store}/`) || !key.endsWith(`.${ext}`)) return notFound();
+  const ct = String(r.content_type || "").toLowerCase();
   if (!SAFE_IMAGE_TYPE.test(ct)) return notFound();
-  const obj = await (request.method === "HEAD" && env.MEDIA.head ? env.MEDIA.head(key) : env.MEDIA.get(key)).catch(() => null);
-  if (!obj) return notFound();
+  return siteServeImage(request, env, ctx, key, ct, siteMaxAge(now, [Date.parse(r.ends_at)]), notFound);
+}
+
+// The bytes of one approval-checked image (the preview and slide routes), once its route's check has
+// passed. 🛑 Called only AFTER that check: nothing here decides whether a photo may be shown.
+//  - ETag is R2's httpEtag; a matching If-None-Match is a 304 with no body, so a returning browser
+//    stops re-downloading the photo every minute.
+//  - The bytes are kept in the Workers Cache API (caches.default, this colo only) for the same
+//    ≤ 60 s the response says, keyed by the exact path, so a hit costs no R2 read. Because the check
+//    runs first on every request, a pulled or ended photo is a 404 even while a copy is cached.
+//  - 🛑 The Cache API only, inside these two routes. Never Workers Caching ([cache]) for this worker:
+//    the reporting reads (morning-briefing, afternoon-briefing, store-history) say `public, max-age`
+//    and are gated only by X-API-Key, so a shared cache would hand them to callers without the key.
+async function siteServeImage(request, env, ctx, key, ct, maxAge, notFound) {
+  const head = request.method === "HEAD";
+  const u = new URL(request.url);
+  const cacheKey = new Request(u.origin + u.pathname, { method: "GET" });
+  const cache = typeof caches !== "undefined" && caches && caches.default ? caches.default : null;
+  let etag = null, size = null, body = null;
+  const hit = cache ? await cache.match(cacheKey).catch(() => null) : null;
+  if (hit && hit.status === 200) {
+    etag = hit.headers.get("ETag");
+    size = hit.headers.get("Content-Length");
+    body = hit.body;
+  } else {
+    const obj = await (head && env.MEDIA.head ? env.MEDIA.head(key) : env.MEDIA.get(key)).catch(() => null);
+    if (!obj) return notFound();
+    etag = obj.httpEtag || null;
+    size = obj.size != null ? String(obj.size) : null;
+    body = head ? null : (obj.body || null);
+    if (cache && body && maxAge > 0) {
+      // Teed: one copy into the cache, one to this answer.
+      const [mine, kept] = body.tee();
+      body = mine;
+      const stored = new Response(kept, { headers: {
+        "Content-Type": ct, "Cache-Control": `public, max-age=${maxAge}`,
+        ...(etag ? { ETag: etag } : {}), ...(size != null ? { "Content-Length": size } : {}),
+      } });
+      const put = cache.put(cacheKey, stored).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put); else await put;
+    }
+  }
   const headers = {
     "Content-Type": ct,
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Access-Control-Allow-Origin": "*",
-    "Cache-Control": `public, max-age=${siteMaxAge(now, [Date.parse(p.ends_at)])}`,
+    "Cache-Control": `public, max-age=${maxAge}`,
   };
-  if (obj.size != null) headers["Content-Length"] = String(obj.size);
-  return new Response(request.method === "HEAD" ? null : obj.body, { headers });
+  if (etag) headers.ETag = etag;
+  if (etag && siteEtagMatches(request.headers.get("If-None-Match"), etag)) {
+    if (body && typeof body.cancel === "function") body.cancel().catch(() => {});
+    return new Response(null, { status: 304, headers });
+  }
+  if (size != null) headers["Content-Length"] = size;
+  if (head && body && typeof body.cancel === "function") body.cancel().catch(() => {});
+  return new Response(head ? null : body, { headers });
+}
+// If-None-Match against an ETag, by the weak comparison RFC 9110 asks of it: W/ is ignored.
+function siteEtagMatches(header, etag) {
+  if (!header || !etag) return false;
+  const bare = (t) => String(t).trim().replace(/^W\//, "");
+  return header.split(",").some(t => t.trim() === "*" || bare(t) === bare(etag));
 }
 
 // ── Audit + social drafts ────────────────────────────────────────────────────
@@ -10409,33 +10468,30 @@ async function servePublicSlides(request, env, url, base) {
 
 // /public/v1/img/slide/<slideId>/<photoId>.<ext>: the slide is checked again on every request, so a
 // pull, an expiry or a store page switched off stops the photo too.
-async function servePublicSlideImage(request, env, m, notFound) {
+async function servePublicSlideImage(request, env, m, notFound, ctx) {
   const [, slideId, photoId, ext] = m;
-  const s = await env.DB.prepare("SELECT store, status, photo_id, starts_at, ends_at FROM site_slides WHERE id = ?").bind(Number(slideId)).first();
+  // 🔑 One D1 round trip, not three (review batch C, 2026-12-03): the slide, its store's settings and its
+  // photo, by primary key each. Every check below is the one the three queries made.
+  const s = await env.DB.prepare(
+    `SELECT sl.store, sl.status, sl.photo_id, sl.starts_at, sl.ends_at, ss.public AS store_public,
+            ph.store AS photo_store, ph.r2_key, ph.content_type, ph.photo_type, ph.status AS photo_status
+       FROM site_slides sl
+       LEFT JOIN store_settings ss ON ss.store = sl.store
+       LEFT JOIN marketing_photos ph ON ph.id = sl.photo_id
+      WHERE sl.id = ?`
+  ).bind(Number(slideId)).first();
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   if (!s || s.status !== "approved" || !(s.starts_at <= nowIso && nowIso < s.ends_at)) return notFound();
   if (s.photo_id !== Number(photoId)) return notFound();
-  if (s.store) {
-    const settings = await siteSettings(env, s.store);
-    if (!settings || !settings.public) return notFound();
-  }
+  if (s.store && s.store_public !== 1) return notFound();             // a one-store slide: its page must be on
   // Re-checked here too: a photo whose type changes to team after approval stops at once.
-  const row = await env.DB.prepare("SELECT store, r2_key, content_type, photo_type, status FROM marketing_photos WHERE id = ?").bind(s.photo_id).first();
+  const row = s.r2_key == null ? null
+    : { store: s.photo_store, r2_key: s.r2_key, content_type: s.content_type, photo_type: s.photo_type, status: s.photo_status };
   if (siteSlidePhotoExt(row) !== ext) return notFound();
   const key = String(row.r2_key);
   const ct = String(row.content_type || "").toLowerCase();
-  const obj = await (request.method === "HEAD" && env.MEDIA.head ? env.MEDIA.head(key) : env.MEDIA.get(key)).catch(() => null);
-  if (!obj) return notFound();
-  const headers = {
-    "Content-Type": ct,
-    "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'; sandbox",
-    "Access-Control-Allow-Origin": "*",
-    "Cache-Control": `public, max-age=${siteMaxAge(now, [Date.parse(s.ends_at)])}`,
-  };
-  if (obj.size != null) headers["Content-Length"] = String(obj.size);
-  return new Response(request.method === "HEAD" ? null : obj.body, { headers });
+  return siteServeImage(request, env, ctx, key, ct, siteMaxAge(now, [Date.parse(s.ends_at)]), notFound);
 }
 
 // One slide for the Hub page. scheduled / live / expired are worked out here, never stored.
@@ -21498,7 +21554,7 @@ export default {
     // …and finished store videos at /v/, with Range support (servePublicVideo).
     if (url.pathname.startsWith("/v/")) return servePublicVideo(request, env, url);
     // …and the website's store feed + its approval-checked preview images (servePublicSite).
-    if (url.pathname.startsWith("/public/v1/")) return servePublicSite(request, env, url);
+    if (url.pathname.startsWith("/public/v1/")) return servePublicSite(request, env, url, ctx);
 
     // ── Reporting API (external, static-key auth) ─────────────────
     // A small family of read-only endpoints for the external Chief of Staff
@@ -23073,7 +23129,11 @@ export default {
     // goes to R2 (MEDIA); metadata to marketing_photos. X-Snapshot-Secret allowed
     // for tooling/verification.
     if (request.method === "POST" && url.searchParams.get("action") === "photo-upload") {
-      if (!currentUser && !isAdminSecret) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsJson });
+      // 🛑 A signed-in person only (review batch C, 2026-12-03). The X-Snapshot-Secret bypass arrives with
+      // no user, and that secret was public in git history: with it alone anyone could fill any store's
+      // library (its weekly auto-drafts, the Bin Preview and Home Slides pickers) and get a permanent /p/
+      // link back. No machine caller uploads photos. (No session and no secret was already a 401 above.)
+      if (!currentUser) return new Response(JSON.stringify({ error: "Forbidden", code: "SESSION_ONLY" }), { status: 403, headers: corsJson });
       if (!env.DB || !env.MEDIA) return new Response(JSON.stringify({ error: "Storage not configured" }), { status: 500, headers: corsJson });
       try {
         const form = await request.formData();
@@ -23705,6 +23765,11 @@ export default {
     // Delete submitted photos (admin). POST ?action=photo-delete { ids:[..] } (or { id }).
     // Removes the R2 objects + rows; refuses any photo queued in a scheduled/publishing post.
     if (request.method === "POST" && url.searchParams.get("action") === "photo-delete") {
+      // 🛑 A signed-in person only (review batch C, 2026-12-03): the public X-Snapshot-Secret could delete
+      // any photo, live ones included. Checked here, not in requireInventoryAccess, whose other callers may
+      // still rely on the secret. A secret request carries no user, so past this line isAdminSecret is false
+      // and requireInventoryAccess applies canAccessInventory exactly as before.
+      if (!currentUser) return new Response(JSON.stringify({ error: "Forbidden", code: "SESSION_ONLY" }), { status: 403, headers: corsJson });
       const denied = requireInventoryAccess(currentUser, isAdminSecret, corsJson);
       if (denied) return denied;
       if (!env.DB || !env.MEDIA) return new Response(JSON.stringify({ error: "Storage not configured" }), { status: 500, headers: corsJson });
