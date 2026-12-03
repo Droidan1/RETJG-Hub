@@ -724,6 +724,34 @@ A form someone fills in on a phone, one number per row, with the three cell stat
   and below `lg` it sits `78px + env(safe-area-inset-bottom)` up, clear of the floating bottom bar.
 - Changes are counts and are **never coloured**: more pallets is neither ahead nor behind.
 
+**Photo grid + lightbox variant (Backroom Inventory photos, `#page-backroom`, 2026-12-03)**
+
+Photos that belong to a form, taken on a phone and looked at later:
+
+- **A camera column** beside the note button, with a count badge (accent fill, `#06210f` label).
+  On a phone it is the row's second control, a 40px button beside the stepper, not a text link.
+  It exists only for someone who may add a photo; anyone else sees the grid alone.
+- **The grid sits inside the form's panel, above its sticky footer**, so Submit stays last. Tiles
+  are 4:3, `minmax(132px, 1fr)` (two columns on a phone), then a dashed "Take photo" tile, then one
+  `inkDim` hint line. The head says "Optional · 3 photos" or "At least one needed" (amber while none).
+- 🔑 **A label ON a photo is a fixed dark chip** (`rgba(10,15,26,.86)` under `#e7ecf3`, 11px/600) in
+  every theme, because the photo, not the theme, is its ground. The tile behind the image is fixed
+  dark too (`#2f3136`), so a slow thumbnail never flashes white. The × is a 40px tap target drawing
+  a 30px dark disc.
+- **An upload's tile says where it is**: Waiting / Preparing / Uploading on the same dark chip; a
+  failure says "Not uploaded", offers Retry only when nothing refused it (network, 5xx), and the
+  worker's own sentence is printed under the grid in the bad-text colour.
+- **The lightbox is fixed dark in every theme** (`#05070c`, buttons `#1a2030` with white labels,
+  secondary text `#aeb6c4`, Delete `#f87171`), like Inventory Receiver's viewer: a photograph judged
+  against a light surround reads differently. It sits at z-70, under uiConfirm, so "Delete this
+  photo?" lands on top. Category · store, then who · when; Previous / Next; Close; and, only where
+  the photo can be changed, a category select and Delete (which asks first, and says there is no undo).
+- **Read-only lists** (the Log's week, All stores › Photos) open the same lightbox without the edit
+  controls. All stores puts each store's photos in a strip that scrolls sideways on its own.
+- 🛑 **Decode memory**: a tile never paints an original. Shrink to the upload size first, make the
+  320px thumbnail from THAT copy, and paint the thumbnail; each `URL.createObjectURL` belongs to one
+  entry and is revoked exactly once, when its tile goes (android-pwa-scroll-and-photo-upload).
+
 **Token literals for `<style>` blocks**
 
 

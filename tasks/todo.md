@@ -1,3 +1,29 @@
+# Backroom Inventory, Phase 2: pallet photos (2026-12-03) — branch `claude/backroom-photos`
+
+**Ask:** Brian: "Do this task here: Backroom Inventory Phase 2: pallet photos". Decisions on record (plan §Decisions):
+photos optional with a Setup switch, kept 8 weeks, served only through a gated action, executives read-only.
+
+- [x] Phase 2 API contract in docs/plans/backroom-inventory.md; migration-098 (backroom_photos, additive, re-runnable)
+- [x] worker: backroom-photos / -photo / -photo-upload / -photo-update / -photo-delete / -settings; photos in count,
+      log, all stores, categories; PHOTO_REQUIRED at submit; 30 per count held in the INSERT; bytes must match their
+      type; nightly purge of photos past 56 days by row keys only, only under backroom/ (MEDIA is shared)
+- [x] scripts/test-backroom-photos.mjs drives worker.fetch + the real nightly scheduled(); test-backroom now runs on
+      097 + 098 (123)
+- [x] Fresh-eyes review of the worker: retention batched to ONE R2 delete + ONE update (03:55 subrequest cap), lean
+      base64 decode with caps BEFORE atob (isolate memory), no orphaned image when the thumbnail put fails, the
+      switch refused before migration-098, one-call delete, integer category ids, refused rows marked, no photo
+      demanded for a week past 8 weeks, partial index for retention, same-second ordering by rowid. 96 pass; 20 hand
+      mutations, each fails it except one equivalent (strict id match already refuses `true`)
+- [x] page (subagent): camera column + 40px phone camera, photo grid with upload states (Waiting / Preparing / Uploading /
+      Not uploaded + Retry), lightbox (re-tag, Delete via uiConfirm), Log photos row + gallery, All stores › Photos and
+      tile counts, Setup Optional / Required switch; 1280px upload + 320px thumbnail via psShrink, one object URL per
+      upload revoked once; sw.js v335; DESIGN.md §4.8 photo grid + lightbox note
+- [x] count answer carries `photosReady` (cameras off from the start before migration-098) and all stores `photosGone`
+- [x] npm test 14,212 assertions / 153 suites pass; browser-backroom 272/0 in real Chrome (light / dark / pure black,
+      390 + 1280; the new photosReady check fails without its fix)
+- [ ] commit + PR on Brian's say-so
+- [ ] Blocked on Brian after merge: migration-098 staging → prod, then the worker deploy
+
 # Hub batch C: photo actions + photo caching (2026-12-03) — branch `claude/photo-hardening`
 
 **Ask:** Brian: "Yes, start batch C" (from the code review).
@@ -42,7 +68,10 @@ reminders and a page-reminder admin tool; pallet photos. Preview approved in two
 - [x] npm test 13,962 assertions / 151 suites pass; browser-backroom 168/0 in real Chrome (light 5.08, dark 4.54,
       pure black 5.73 lowest contrast), mobile-menu + inventory-nav lists updated
 - [x] PR #431 opened (Brian: "Yes, open the PR"), rebased on main 4de36f3; merge is Brian's click
-- [ ] Blocked on Brian after merge: migration-097 on staging then prod; worker deploy (inert until the page calls it)
+- [x] Staging: migration-097 applied by Brian (27 categories, 5 tables); worker bc7b0e8e; `staging` fast-forwarded to
+      586d8d7 (branch previews cannot sign in: not in the CORS allowlist); count/log/all/categories 200 in Brian's Chrome
+- [x] #431 merged (9689bcc). Prod worker 20db5ab0 (deployed from main with #432) already carried it, so no second deploy;
+      migration-097 applied to prod by Brian (27 / 5 / settings row); live page 503 NOT_MIGRATED → 200 ×3, no console errors
 
 # Site batch B: edge caching (2026-12-03) — site branch `edge-cache`
 

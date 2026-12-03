@@ -4274,10 +4274,10 @@
 
     </div><!-- end #page-inventory-receiver -->
 
-    <!-- ══ Backroom Inventory (Phase 1, 2026-12-03) ══════════════════════════
-         Each store counts the pallets in its backroom once a week, by category. Plan and API
-         contract: docs/plans/backroom-inventory.md. Approved look: docs/backroom-inventory-preview.html
-         (its photo and reminder parts are Phases 2 and 3, and are not here).
+    <!-- ══ Backroom Inventory (Phase 1, 2026-12-03; pallet photos, Phase 2) ══════
+         Each store counts the pallets in its backroom once a week, by category, with optional
+         photos. Plan and API contract: docs/plans/backroom-inventory.md. Approved look:
+         docs/backroom-inventory-preview.html (its reminder parts are Phase 3, and are not here).
 
          Built to DESIGN.md §4.8: a panel owns its bar, table and legend; the count form has the
          three cell states. Colour is stated for BOTH themes on the PAGE through --bk-* variables —
@@ -4454,6 +4454,87 @@
         #page-backroom .bk-tot-v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1;color:var(--bk-ink)}
         #page-backroom .bk-tot-d{font-size:13px;color:var(--bk-dim);font-variant-numeric:tabular-nums}
 
+        /* Photos (Phase 2, 2026-12-03): DESIGN.md §4.8 "Photo grid + lightbox". A camera column beside
+           the note button, the grid inside the count panel above its sticky footer, the Log's and All
+           stores' read-only grids, and the lightbox.
+           🔑 A label ON a photo is a fixed dark chip, in every theme: the photo, not the theme, is its
+           ground. The tile behind an image is fixed dark too, so a slow thumbnail never flashes white. */
+        #page-backroom .bk-cnt-ph .bk-cnt-head,#page-backroom .bk-cnt-ph .bk-cr{grid-template-columns:minmax(0,1fr) 90px 156px 66px 40px 40px}
+        #page-backroom .bk-nbtn{position:relative}
+        #page-backroom .bk-nbtn:disabled{opacity:.45;cursor:not-allowed}
+        #page-backroom .bk-nbtn .bk-n{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:999px;padding:0 4px;
+          background:var(--bk-fill);color:var(--bk-onFill);font-size:11px;font-weight:600;display:grid;place-content:center;line-height:1}
+        #page-backroom .bk-ph-sec{padding:14px 18px 16px;border-top:1px solid var(--bk-hair);background:var(--bk-panel);color:var(--bk-ink)}
+        #page-backroom .bk-ph-head{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:10px}
+        #page-backroom .bk-ph-head .bk-lbl.need{color:var(--bk-warn);font-weight:600}
+        #page-backroom .bk-ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+        #page-backroom .bk-ph-cell{position:relative;min-width:0}
+        #page-backroom .bk-ph{position:relative;display:block;width:100%;aspect-ratio:4/3;padding:0;border-radius:10px;overflow:hidden;
+          border:1px solid var(--bk-hair);background:#2f3136;color:#e7ecf3;cursor:pointer;font-family:inherit}
+        #page-backroom .bk-ph img{width:100%;height:100%;display:block;object-fit:cover}
+        #page-backroom .bk-ph:focus-visible,#page-backroom .bk-ph-add:focus-visible{outline:2px solid var(--bk-brand);outline-offset:2px}
+        #page-backroom .bk-ph.up{cursor:default}
+        #page-backroom .bk-ptag{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);background:rgba(10,15,26,.86);color:#e7ecf3;
+          font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
+        #page-backroom .bk-ph.err .bk-ptag{display:none}
+        /* The tap target is 40px (§9); the dark disc drawn inside it is 30. */
+        #page-backroom .bk-px{position:absolute;top:0;right:0;width:40px;height:40px;border:0;background:transparent;padding:0;cursor:pointer;
+          display:grid;place-content:center;font-family:inherit}
+        #page-backroom .bk-px span{width:30px;height:30px;border-radius:999px;background:rgba(10,15,26,.86);color:#ffffff;font-size:17px;
+          font-weight:600;line-height:1;display:grid;place-content:center}
+        #page-backroom .bk-px:focus-visible span{outline:2px solid #ffffff;outline-offset:1px}
+        #page-backroom .bk-ph-st{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:6px}
+        #page-backroom .bk-ph-stc{background:rgba(10,15,26,.86);color:#e7ecf3;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;
+          max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        #page-backroom .bk-ph-retry{height:40px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.24);background:#1a2030;
+          color:#ffffff;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+        #page-backroom .bk-ph-add{border:1px dashed var(--bk-border);border-radius:10px;aspect-ratio:4/3;width:100%;background:transparent;
+          color:var(--bk-brand);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+          font-family:inherit;font-size:13px;font-weight:600;padding:0}
+        #page-backroom .bk-ph-add svg{width:24px;height:24px}
+        #page-backroom .bk-ph-add:hover{background:var(--bk-brandWash)}
+        #page-backroom .bk-ph-hint{font-size:12px;color:var(--bk-dim);margin-top:10px;line-height:1.5}
+        #page-backroom .bk-ph-none{font-size:13px;color:var(--bk-dim);padding:4px 0}
+        #page-backroom .bk-ph-err{font-size:13px;color:var(--bk-badText);line-height:1.5;margin-bottom:10px}
+        #page-backroom .bk-ph-sec .bk-strip{margin-bottom:10px}
+        #page-backroom .bk-gal{padding:10px 18px 16px;background:var(--bk-panel)}
+        #page-backroom .bk-gal .bk-status{padding:0 0 10px}
+        #page-backroom .bk-dt .bk-link{display:inline-flex;align-items:center;min-height:40px;padding:0 2px}
+        /* All stores › Photos: one row per store, its photos in a strip that scrolls sideways on its own. */
+        #page-backroom .bk-ps-row{display:flex;gap:14px;padding:14px 18px;border-bottom:1px solid var(--bk-hair);align-items:flex-start;background:var(--bk-panel)}
+        #page-backroom .bk-ps-row:last-child{border-bottom:0}
+        #page-backroom .bk-ps-name{width:150px;flex-shrink:0;min-width:0}
+        #page-backroom .bk-ps-name .bk-st-name{font-size:16px;display:block}
+        #page-backroom .bk-ps-name .bk-st-m{margin-top:2px}
+        #page-backroom .bk-ps-strip{display:flex;gap:8px;overflow-x:auto;flex:1;min-width:0;padding-bottom:2px;align-items:flex-start}
+        #page-backroom .bk-ps-strip .bk-ph-cell{width:136px;flex-shrink:0}
+        #page-backroom .bk-ps-strip .bk-ph-err{margin:0}
+        /* Setup › Photos */
+        #page-backroom .bk-ph-set{padding:14px 18px 16px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;background:var(--bk-panel)}
+        #page-backroom .bk-ph-setd{font-size:13px;color:var(--bk-dim);line-height:1.5;max-width:560px}
+        /* The lightbox: fixed dark in every theme, as Inventory Receiver's viewer is — a photograph judged
+           against a light surround reads differently. z-70: over the sticky header and the phone's bar,
+           under uiConfirm's overlay, so "Delete this photo?" lands on top of it. */
+        #page-backroom .bk-lb{position:fixed;inset:0;z-index:70;background:#05070c;color:#e7ecf3;display:flex;flex-direction:column;gap:12px;
+          padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);color-scheme:dark}
+        #page-backroom .bk-lb-top,#page-backroom .bk-lb-bar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+        #page-backroom .bk-lb-cap{font-size:14px;font-weight:600;color:#e7ecf3;min-width:0;flex:1 1 200px;overflow-wrap:anywhere}
+        #page-backroom .bk-lb-cap span{display:block;font-size:12px;font-weight:400;color:#aeb6c4}
+        #page-backroom .bk-lb-n{font-size:12px;color:#aeb6c4;font-variant-numeric:tabular-nums}
+        #page-backroom .bk-lb-img{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+        #page-backroom .bk-lb-img img{max-width:100%;max-height:100%;border-radius:10px;display:block;object-fit:contain;color:#e7ecf3}
+        #page-backroom .bk-lb-btn{height:40px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.24);background:#1a2030;
+          color:#ffffff;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
+        #page-backroom .bk-lb-btn:disabled{opacity:.4;cursor:not-allowed}
+        #page-backroom .bk-lb-btn:focus-visible,#page-backroom .bk-lb-sel:focus-visible{outline:2px solid #ffffff;outline-offset:2px}
+        #page-backroom .bk-lb-del{color:#f87171;border-color:rgba(239,68,68,.55)}
+        #page-backroom .bk-lb-edit{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap;min-width:0}
+        #page-backroom .bk-lb-edit label{display:flex;align-items:center;gap:8px;font-size:13px;color:#aeb6c4;min-width:0}
+        #page-backroom .bk-lb-sel{height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.24);background:#1a2030;color:#ffffff;
+          padding:0 10px;font-family:inherit;font-size:14px;min-width:0;max-width:100%;color-scheme:dark}
+        #page-backroom .bk-lb-sel option,#page-backroom .bk-lb-sel optgroup{background:#1a2030;color:#ffffff}
+        #page-backroom .bk-lb-err{font-size:13px;color:#f87171;flex-basis:100%}
+
         /* Tiles (§4.3 neutral chrome) and the store status tiles */
         #page-backroom .bk-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
         #page-backroom .bk-tile{border-radius:10px;border:1px solid var(--bk-hair);background:var(--bk-panel);color:var(--bk-ink);padding:12px 14px;min-width:0}
@@ -4551,6 +4632,16 @@
           #page-backroom .bk-st{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px}
           #page-backroom .bk-st-top{width:100%;flex-direction:row;justify-content:space-between;align-items:center}
           #page-backroom .bk-dt .bk-stick{min-width:128px;max-width:160px}
+          /* Photos on a phone: the camera is the row's second control, at full tap size (§9), not a link. */
+          #page-backroom .bk-cnt-ph .bk-cr{grid-template-columns:minmax(0,1fr) auto 40px}
+          #page-backroom .bk-cr .bk-nbtn.bk-cam{display:grid;width:40px;height:40px}
+          #page-backroom .bk-cnt-ph .bk-cr.grp .bk-sub{grid-column:2 / 4}
+          #page-backroom .bk-ph-sec,#page-backroom .bk-gal,#page-backroom .bk-ph-set{padding-left:12px;padding-right:12px}
+          #page-backroom .bk-ph-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+          #page-backroom .bk-ps-row{flex-direction:column;gap:8px;padding:12px}
+          #page-backroom .bk-ps-name{width:auto}
+          #page-backroom .bk-ps-strip{width:100%}
+          #page-backroom .bk-lb-sel{font-size:16px}
         }
       </style>
 
@@ -4581,6 +4672,10 @@
         <div id="bk-pane-all" role="tabpanel" aria-labelledby="bk-tab-all" hidden></div>
         <div id="bk-pane-setup" role="tabpanel" aria-labelledby="bk-tab-setup" hidden></div>
       </div>
+      <!-- Photos (Phase 2): the one file input, outside every pane (trap 7), and the lightbox, which
+           bkDrawLb owns whole. Inside the page so it hides with it, as Inventory Receiver's viewer does. -->
+      <input type="file" id="bk-photo-file" accept="image/*" multiple hidden>
+      <div id="bk-lb" class="bk-lb" role="dialog" aria-modal="true" aria-label="Photo" hidden></div>
     </div><!-- end #page-backroom -->
 
     <!-- ══ Mark Out of Stock ══════════════════════════════════════════════
@@ -34478,7 +34573,8 @@
   // ═══════════════════════════════════════════════════════════════
   // Each store counts its backroom pallets once a week, by category. The plan and the API
   // contract are docs/plans/backroom-inventory.md; the approved look is
-  // docs/backroom-inventory-preview.html, without its photos and reminders (Phases 2 and 3).
+  // docs/backroom-inventory-preview.html, without its reminders (Phase 3). Pallet photos are
+  // Phase 2, further down under "Photos".
   //
   // 🔑 The worker owns every rule: the window (closed / open / late / locked), who may write, and
   // that a blank saves as 0. The page reads `state`, `canEdit` and `editReason` and never works
@@ -34488,7 +34584,7 @@
   const BK_ET = 'America/New_York';
   const bkState = {
     tab: null, store: '',
-    seq: { count: 0, log: 0, all: 0, weeks: 0, setup: 0 },
+    seq: { count: 0, log: 0, all: 0, weeks: 0, setup: 0, gal: 0, allph: 0 },
     // This week: the last backroom-count answer, and the form drawn from it.
     count: null, countErr: null, form: null, submitting: false, submitErr: null, flash: '',
     // The last window seen (due + opensAt). One schedule covers every store, so Setup reads the
@@ -34500,6 +34596,13 @@
     all: null, allErr: null, allDue: '', allView: 'cat', allWeeks: null, allWeeksErr: null,
     // Setup: the saved list, the draft over it, and the last save's outcome.
     cats: null, catsErr: null, ed: null, edMsg: null,
+    // Photos (Phase 2). `ups` are this phone's uploads, each tied to its store and due date and
+    // kept across a store switch, so a photo taken at one store never lands on another. photosOff:
+    // a photo action answered NOT_MIGRATED, so the photo sections say so and the count carries on.
+    ups: [], photosOff: false, phMsg: null, lb: null,
+    gal: null, galErr: null, galDue: '',           // Log › Photos: one week's photos
+    allPh: null,                                   // All stores › Photos: { due, by: { store: {photos, gone, err} } }
+    phReqSaving: false, phReqMsg: null,            // Setup › Photos
   };
 
   // Quote-safe from the first template (lessons: "Fixing the escape at the source…"):
@@ -34567,7 +34670,9 @@
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok) { const e = new Error(bkErr(j, r)); e.code = j && j.code; e.status = r.status; throw e; }
+    // `said` is the worker's own sentence, kept beside the page's wording: a photo action's
+    // NOT_MIGRATED is about migration-098, not the migration-097 bkErr words for every other action.
+    if (!r.ok || !j.ok) { const e = new Error(bkErr(j, r)); e.code = j && j.code; e.status = r.status; e.said = (j && j.error) || ''; throw e; }
     return j;
   }
 
@@ -34576,6 +34681,7 @@
     cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
     note: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
     pallet: '<rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/>',
+    cam: '<path d="M14.5 4h-5L8 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4l-1.5-2Z"/><circle cx="12" cy="13" r="3.5"/>',
   };
   const bkSvg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BK_IC[k]}</svg>`;
   const bkStrip = (tone, ico, html) => `<div class="bk-strip${tone ? ' ' + tone : ''}" role="status"><span class="bk-ico" aria-hidden="true">${ico}</span><div class="bk-grow">${html}</div></div>`;
@@ -34630,9 +34736,13 @@
     const nav = el('bk-tabs');
     for (const t of tabs) nav.appendChild(el('bk-tab-' + t));
     for (const t of BK_TABS) el('bk-tab-' + t).hidden = !tabs.includes(t);
-    // A fresh visit reads fresh numbers. The Setup draft is kept: it is an admin's unsaved work.
+    // A fresh visit reads fresh numbers. The Setup draft is kept: it is an admin's unsaved work, and
+    // so are uploads still on their way (bkState.ups), which finish whether or not anyone watches.
     Object.assign(bkState, { count: null, countErr: null, log: null, logErr: null, all: null, allErr: null,
-      allWeeks: null, allWeeksErr: null, cats: null, catsErr: null, submitErr: null, flash: '' });
+      allWeeks: null, allWeeksErr: null, cats: null, catsErr: null, submitErr: null, flash: '',
+      photosOff: false, phMsg: null, gal: null, galErr: null, galDue: '', allPh: null, phReqMsg: null });
+    bkCloseLb(false);
+    bkUpsGc();
     bkSetTab(tabs.includes(bkState.tab) ? bkState.tab : tabs[0]);
   }
   window.initBackroom = initBackroom;
@@ -34671,7 +34781,9 @@
   function bkStoreChange(store) {
     if (!bkStores().includes(store)) return;
     bkState.store = store;
-    Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, submitErr: null, flash: '' });
+    Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, submitErr: null, flash: '',
+      phMsg: null, gal: null, galErr: null, galDue: '' });
+    bkUpsGc();
     el('bk-store').value = store;
     bkSyncBadges();
     bkShowTab(bkState.tab);
@@ -34682,7 +34794,9 @@
   function bkOpenLog(store) {
     if (bkStores().includes(store) && store !== bkState.store) {
       bkState.store = store;
-      Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, submitErr: null, flash: '' });
+      Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, submitErr: null, flash: '',
+        phMsg: null, gal: null, galErr: null, galDue: '' });
+      bkUpsGc();
     }
     bkSetTab('log');
   }
@@ -34713,6 +34827,10 @@
       if (seq !== bkState.seq.count) return;
       bkState.count = j;
       bkState.win = { due: j.due, opensAt: j.opensAt };
+      // The worker says up front whether migration-098 has run, so the camera never shows on a count
+      // that cannot take a photo. Older workers omit it: then the first photo action still decides.
+      if (j.photosReady === false) bkState.photosOff = true;
+      else if (j.photosReady === true) bkState.photosOff = false;
       bkState.form = bkFormFrom(j);
     } catch (e) {
       if (seq !== bkState.seq.count) return;
@@ -34820,21 +34938,24 @@
     if (ro && why && j.state !== 'locked') strips.push(bkStrip('info', 'i', `<b>Read only.</b> ${bkEsc(why)}`));
 
     const lastOf = id => last && last.counts && last.counts[id] != null ? Number(last.counts[id]) : null;
+    // The camera column exists only for someone who may add a photo; anyone else sees the grid alone.
+    const cam = !ro && bkPhotosOn(j);
     const rows = bkRows(cats).map(r => r.type === 'grp'
-      ? bkGrpRow(r, lastOf) + r.kids.map(c => bkCatRow(c, true, lastOf, ro)).join('')
-      : bkCatRow(r.cat, false, lastOf, ro)).join('');
+      ? bkGrpRow(r, lastOf, cam) + r.kids.map(c => bkCatRow(c, true, lastOf, ro, cam)).join('')
+      : bkCatRow(r.cat, false, lastOf, ro, cam)).join('');
     const btn = ro ? '' : sub
       ? `<button type="button" class="bk-btn bk-primary" data-bk-act="submit">Save changes</button>`
       : `<button type="button" class="bk-btn bk-primary" data-bk-act="submit">${j.state === 'late' ? 'Submit late count' : 'Submit count'}</button>`;
     pane.innerHTML = strips.join('') + `
-      <div class="bk-panel bk-cnt-panel">
+      <div class="bk-panel bk-cnt-panel${cam ? ' bk-cnt-ph' : ''}">
         <div class="bk-bar"><span class="bk-ttl">Backroom count · ${bkEsc(label)}</span>
           <span class="bk-right"><span class="bk-lbl">Counting for ${bkEsc(dueDay)}</span></span></div>
         <div class="bk-status">${ro ? `Pallets of each category counted for ${bkEsc(dueDay)}.`
           : 'Pallets of each category in the backroom right now. Leave a category blank if there are none.'}
           ${last ? `The last count (${bkEsc(bkDayShort(last.due))}) is beside each one for reference.` : 'There is no earlier count to compare with.'}</div>
-        <div class="bk-cnt-head" aria-hidden="true"><span>Category</span><span class="bk-num">Last count</span><span class="bk-mid">This count</span><span class="bk-num">Change</span><span></span></div>
+        <div class="bk-cnt-head" aria-hidden="true"><span>Category</span><span class="bk-num">Last count</span><span class="bk-mid">This count</span><span class="bk-num">Change</span><span></span>${cam ? '<span></span>' : ''}</div>
         <div class="bk-cnt">${rows}</div>
+        ${Array.isArray(j.photos) ? '<div class="bk-ph-sec" data-bk-photos></div>' : ''}
         <div class="bk-foot">
           <div><div class="bk-tot-lbl">Total pallets</div><div class="bk-tot-v" data-bk-tot>0</div></div>
           <div class="bk-tot-d" data-bk-totd></div>
@@ -34848,18 +34969,19 @@
         </div>
       </div>`;
     bkSyncForm();
+    bkRenderPhotos();
   }
 
-  function bkGrpRow(g, lastOf) {
+  function bkGrpRow(g, lastOf, cam) {
     const lastAll = g.kids.every(c => lastOf(String(c.id)) != null);
     const last = lastAll ? g.kids.reduce((a, c) => a + lastOf(String(c.id)), 0) : null;
     const ids = g.kids.map(c => String(c.id)).join(',');
     return `<div class="bk-cr grp" data-bk-grp="${bkEsc(ids)}" data-bk-glast="${last == null ? '' : last}">
       <span class="bk-nm">${bkEsc(g.name)}<span class="bk-meta" data-bk-gmeta></span></span>
       <span class="bk-last bk-num">${last == null ? '—' : last}</span><span class="bk-sub" data-bk-gsub>—</span>
-      <span class="bk-chg bk-num" data-bk-gchg></span><span class="bk-fill"></span></div>`;
+      <span class="bk-chg bk-num" data-bk-gchg></span><span class="bk-fill"></span>${cam ? '<span class="bk-fill"></span>' : ''}</div>`;
   }
-  function bkCatRow(c, kid, lastOf, ro) {
+  function bkCatRow(c, kid, lastOf, ro, cam) {
     const id = String(c.id), f = bkState.form, last = lastOf(id), name = c.name;
     const note = f.notes[id] || '', open = f.open.has(id) || !!note.trim();
     const dis = ro ? ' disabled' : '';
@@ -34869,6 +34991,7 @@
       <span class="bk-stp" data-bk-stp><button type="button" data-bk-step="-1" aria-label="One fewer ${bkEsc(name)}"${dis}>−</button><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${bkEsc(f.vals[id])}" placeholder="—" aria-label="${bkEsc(name)} pallets" data-bk-in="${bkEsc(id)}"${dis}><button type="button" data-bk-step="1" aria-label="One more ${bkEsc(name)}"${dis}>+</button></span>
       <span class="bk-chg bk-num" data-bk-chg></span>
       ${ro && !note ? '<span class="bk-fill"></span>' : `<button type="button" class="bk-nbtn${note ? ' has' : ''}" data-bk-note="${bkEsc(id)}" aria-label="Note for ${bkEsc(name)}" title="${note ? 'Note' : 'Add a note'}">${bkSvg('note')}</button>`}
+      ${cam ? `<button type="button" class="bk-nbtn bk-cam" data-bk-photo="${bkEsc(id)}" aria-label="Take a photo of ${bkEsc(name)}" title="Take a photo">${bkSvg('cam')}<span class="bk-n" data-bk-camn hidden></span></button>` : ''}
     </div>${open ? `<div class="bk-note-row"><label for="bk-n-${bkEsc(id)}">Note</label><input type="text" id="bk-n-${bkEsc(id)}" class="bk-inp" maxlength="200" value="${bkEsc(note)}" placeholder="Anything the office should know" data-bk-notein="${bkEsc(id)}"${dis}></div>` : ''}`;
   }
 
@@ -34902,9 +35025,10 @@
     const tot = ids.reduce((a, id) => a + num(id), 0);
     const lastTot = j.last ? Number(j.last.total) : null;
     pane.querySelector('[data-bk-tot]').textContent = tot;
-    pane.querySelector('[data-bk-totd]').textContent = (entered === N || f.server)
+    pane.querySelector('[data-bk-totd]').textContent = ((entered === N || f.server)
       ? (lastTot == null ? 'No earlier count to compare with' : `${bkFmtD(tot - lastTot)} vs the last count (${lastTot})`)
-      : `${entered} of ${N} entered${lastTot == null ? '' : ` · the last count was ${lastTot}`}`;
+      : `${entered} of ${N} entered${lastTot == null ? '' : ` · the last count was ${lastTot}`}`)
+      + (bkPhotosOn(j) ? ' · ' + bkPlural(j.photos.length, 'photo') : '');
     const en = pane.querySelector('[data-bk-entered]');
     if (en) en.textContent = `${entered} of ${N} entered so far, saved on this phone as you go.`;
     const dirty = bkDirty(), dn = pane.querySelector('[data-bk-dirtynote]');
@@ -34938,7 +35062,22 @@
     const total = ids.reduce((a, id) => a + (f.vals[id] === '' ? 0 : Number(f.vals[id])), 0);
     const blank = ids.filter(id => f.vals[id] === '').length;
     const again = !!f.server, label = j.storeLabel || bkLabel(j.store);
-    const ok = await uiConfirm(`${bkPlural(total, 'pallet')} for ${bkDayLong(j.due)}.`
+    // Photos: how many go with it, and the Setup rule. The worker refuses a count without one when
+    // they are required (409 PHOTO_REQUIRED); saying so here first saves a refused round trip.
+    const phOn = bkPhotosOn(j), nPh = phOn ? j.photos.length : 0;
+    const pend = phOn ? bkUpsFor(j).filter(u => u.status !== 'error').length : 0;
+    // Not for a week past the 8-week window (more than 56 days old), as the worker: its photo would
+    // be deleted that night.
+    const inWindow = (bkYmdMs(bkTodayEt()) - bkYmdMs(j.due)) / 864e5 <= 56;
+    if (phOn && j.photoRequired && !nPh && inWindow) {
+      await uiAlert(pend
+        ? `${pend === 1 ? 'A photo is' : `${pend} photos are`} still uploading. Submit once ${pend === 1 ? 'it is' : 'they are'} in.`
+        : "Setup says every count needs at least one photo. Take one of the backroom, or use a category's camera button, then submit.",
+        { title: 'Add a photo first' });
+      return;
+    }
+    const ok = await uiConfirm(`${bkPlural(total, 'pallet')} for ${bkDayLong(j.due)}${phOn ? `, with ${bkPlural(nPh, 'photo')}` : ''}.`
+      + (pend ? ` ${pend} more ${pend === 1 ? 'is' : 'are'} still uploading and will be kept with it.` : '')
       + (blank ? ` ${blank} ${blank === 1 ? 'category is' : 'categories are'} blank and will be saved as 0.` : '')
       + (j.state === 'late' && !again ? ' It will show as Late in the log.' : ''),
       { title: `${again ? 'Save changes to' : 'Submit'} ${label}'s backroom count?`, okText: again ? 'Save' : 'Submit' });
@@ -35031,17 +35170,30 @@
       : `<tr><td class="bk-stick">${bkEsc(r.cat.name)}</td>${weeks.map(w => td(cell(w, String(r.cat.id)))).join('')}${chg(w => cell(w, String(r.cat.id)))}</tr>`).join('');
     const byRow = `<tr><td class="bk-stick">Counted by</td>${weeks.map(w => w.by ? `<td class="bk-c2 bk-nc">${bkWhoHtml(w.by, w.role)}</td>` : '<td class="bk-nc">—</td>').join('')}<td class="bk-edge"></td></tr>`;
     const foot = `<tr><td class="bk-stick">Total pallets</td>${weeks.map(w => w.counts ? `<td>${w.total}</td>` : '<td class="bk-nc">no count</td>').join('')}${chg(w => w.total)}</tr>`;
+    // Photos (Phase 2): a week's live photo count opens them below; after 8 weeks they are deleted
+    // and the count stays. A worker without photos sends no `photos` key, and the row is left out.
+    const hasPh = weeks.some(w => w.photos !== undefined);
+    const phRow = !hasPh ? '' : `<tr><td class="bk-stick">Photos</td>${weeks.map(w => w.photosGone ? '<td class="bk-nc">deleted</td>'
+      : w.photos > 0 ? `<td><button type="button" class="bk-link" data-bk-logph="${bkEsc(w.due)}" aria-label="See the ${bkPlural(w.photos, 'photo')} from ${bkEsc(bkDayLong(w.due))}">${w.photos} ›</button></td>`
+      : `<td class="bk-nc">${w.counts ? 'none' : '—'}</td>`).join('')}<td class="bk-edge"></td></tr>`;
+    const galWeeks = bkGalWeeks(j), gw = bkGalPick(j);
+    const gal = !hasPh ? '' : `<div class="bk-panel" data-bk-galp>
+      <div class="bk-bar"><span class="bk-ttl">Photos</span>${galWeeks.length ? `<span class="bk-right"><label class="bk-ctl"><span class="bk-lbl">Count</span>
+        <select class="bk-sel" data-bk-galdue aria-label="Photos for the count due">${galWeeks.map(w => `<option value="${bkEsc(w.due)}"${gw && w.due === gw.due ? ' selected' : ''}>${bkEsc(bkDayShort(w.due))} · ${w.photosGone ? 'deleted' : bkPlural(w.photos || 0, 'photo')}</option>`).join('')}</select></label></span>` : ''}</div>
+      <div class="bk-gal" data-bk-gal></div></div>`;
     pane.innerHTML = tiles + `<div class="bk-panel">
       <div class="bk-bar"><span class="bk-ttl">Week by week · ${bkEsc(label)}</span><span class="bk-right">${seg}</span></div>
       <div class="bk-status">Newest first. A week with no count says <b>no count</b>; it's never shown as 0. Change compares the two newest counts.</div>
       <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Category</th>${head}<th scope="col" class="bk-edge">Change</th></tr></thead>
-        <tbody>${body}${byRow}</tbody><tfoot>${foot}</tfoot></table></div>
+        <tbody>${body}${phRow}${byRow}</tbody><tfoot>${foot}</tfoot></table></div>
       <div class="bk-legend">
         <span class="bk-lg"><span class="bk-chip late">Late</span>submitted after the deadline</span>
         <span class="bk-lg"><span class="bk-chip missed">Missed</span>never submitted</span>
         <span class="bk-lg"><span class="bk-sw set"></span>Shaded rows add up the categories under them</span>
         <span class="bk-lg">— the category wasn't on the list that week</span>
-      </div></div>`;
+        ${hasPh ? '<span class="bk-lg">Photos are kept 8 weeks, then deleted; the counts are kept for good</span>' : ''}
+      </div></div>` + gal;
+    if (hasPh) bkRenderGal();
   }
 
   // ── All stores ────────────────────────────────────────────────────────
@@ -35053,6 +35205,7 @@
       bkNeed(j, /^\d{4}-\d{2}-\d{2}$/.test(j.due) && Array.isArray(j.dues) && Array.isArray(j.stores) && Array.isArray(j.categories) && j.dueAt);
       if (seq !== bkState.seq.all) return;
       bkState.all = j;
+      bkState.allPh = null;   // its photo counts are new, so the strips are read again
     } catch (e) {
       if (seq !== bkState.seq.all) return;
       bkState.all = null; bkState.allErr = e;
@@ -35088,17 +35241,26 @@
     const line = isNow && (j.state === 'open' || j.state === 'closed')
       ? `<b>${n} of ${S} ${S === 1 ? 'store has' : 'stores have'} counted.</b> Due ${bkEtYmd(j.dueAt) === bkTodayEt() ? 'today' : bkEsc(bkDayLong(j.due))} at ${bkEsc(bkEtTime(j.dueAt))} Eastern.`
       : `<b>${n} of ${S} ${S === 1 ? 'store' : 'stores'} counted</b> for ${bkEsc(bkDayLong(j.due))}${lateN ? `, ${lateN} late` : ''}.`;
+    // Photos (Phase 2): each store's live photo count for this due date. A worker without photos
+    // sends no `photos` key, and then there is no count on the tiles and no Photos view.
+    const phOk = stores.some(s => s.photos !== undefined);
+    const view = bkState.allView === 'photos' && !phOk ? 'cat' : bkState.allView;
     const tiles = stores.map(s => {
       const t = s.counts ? s.total : null, p = s.prevCounts ? s.prevTotal : null;
       const body = t == null
         ? `<div class="bk-st-v none">${s.status === 'due' ? (j.state === 'late' ? 'Overdue' : `Due ${bkEsc(bkDow(j.due))} · ${bkEsc(bkEtTime(j.dueAt))}`) : s.status === 'none' ? 'Not started' : 'No count'}</div>`
         : `<div class="bk-st-v">${t}<span class="bk-st-m">${p == null ? '' : t === p ? 'same as last' : bkFmtD(t - p) + ' vs last'}</span></div>
            <div class="bk-st-m">${bkEsc(s.by || '')}${s.role === 'associate' ? ' (associate)' : ''}${s.at ? ' · ' + bkEsc(bkWhen(s.at)) : ''}</div>`;
+      const ph = s.photos !== undefined && (t != null || s.photos > 0) ? `<div class="bk-st-m">${bkPlural(Number(s.photos) || 0, 'photo')}</div>` : '';
       return `<button type="button" class="bk-st" data-bk-store="${bkEsc(s.store)}" aria-label="Open ${bkEsc(s.label)}'s log">
-        <span class="bk-st-top"><span class="bk-st-name">${bkEsc(s.label)}</span>${bkChip(s.status, j.state)}</span>${body}</button>`;
+        <span class="bk-st-top"><span class="bk-st-name">${bkEsc(s.label)}</span>${bkChip(s.status, j.state)}</span>${body}${ph}</button>`;
     }).join('');
     let title, inner;
-    if (bkState.allView === 'weeks') {
+    if (view === 'photos') {
+      title = 'Every store, photos';
+      inner = `<div class="bk-status">The photos taken with each store's count for ${bkEsc(bkDayLong(j.due))}. Tap one to see it full size.</div>
+        <div data-bk-allph style="margin-top:6px"></div>`;
+    } else if (view === 'weeks') {
       title = 'Every store, week by week';
       const w = bkState.allWeeks;
       if (bkState.allWeeksErr) inner = `<div style="padding:12px 18px 0">${bkFailHtml('the weeks', bkState.allWeeksErr, 'weeks')}</div>`;
@@ -35142,7 +35304,7 @@
     pane.innerHTML = `<div class="bk-panel">
         <div class="bk-bar"><label class="bk-ctl"><span class="bk-lbl">Count due</span><select class="bk-sel" data-bk-alldue aria-label="Count due">${opts}</select></label>
           <span class="bk-ctl"><span class="bk-lbl">View</span><span class="bk-seg" role="group" aria-label="View">
-            <button type="button" data-bk-view="cat" aria-pressed="${bkState.allView === 'cat'}">By category</button><button type="button" data-bk-view="weeks" aria-pressed="${bkState.allView === 'weeks'}">By week</button></span></span></div>
+            <button type="button" data-bk-view="cat" aria-pressed="${view === 'cat'}">By category</button><button type="button" data-bk-view="weeks" aria-pressed="${view === 'weeks'}">By week</button>${phOk ? `<button type="button" data-bk-view="photos" aria-pressed="${view === 'photos'}">Photos</button>` : ''}</span></span></div>
         <div class="bk-status pb">${line}</div>
       </div>
       <div class="bk-stores">${tiles || '<div class="bk-status">No open store is on your account.</div>'}</div>
@@ -35152,6 +35314,7 @@
           <span class="bk-lg"><span class="bk-chip missed">Missed</span>never submitted</span><span class="bk-lg"><span class="bk-chip">Not yet</span>still open</span>
           <span class="bk-lg">Tap a store to open its log</span>
         </div></div>`;
+    if (view === 'photos') bkRenderAllPh();
   }
 
   // ── Setup (admins and superusers; the worker refuses anyone else's POST) ──
@@ -35248,7 +35411,46 @@
           <button type="button" class="bk-btn bk-primary" data-bk-ed="save"${dirty && !ed.saving ? '' : ' disabled'}>${ed.saving ? 'Saving…' : 'Save categories'}</button></div>`}
         <div class="bk-legend"><span class="bk-lg"><span class="bk-sw edit"></span>Added or put back, not saved yet</span><span class="bk-lg"><span class="bk-sw rm"></span>Removing, not saved yet</span>
           <span class="bk-lg">${fromChip}saved, and starts with the count due ${bkEsc(bkMonDay(ed.eff))}</span><span class="bk-lg">A group goes when its last category does.</span></div>
-      </div>`;
+      </div>` + bkPhotoSetupHtml(ro);
+  }
+
+  // Setup › Photos: Optional or Required, for every store at once, from the next submit on.
+  // Only admins and superusers reach Setup, and the worker checks again (backroom-settings).
+  // A worker without photos sends no photoRequired, and the panel is left out.
+  function bkPhotoSetupHtml(ro) {
+    const pr = bkState.cats && bkState.cats.photoRequired;
+    if (typeof pr !== 'boolean') return '';
+    const m = bkState.phReqMsg, dis = bkState.phReqSaving ? ' disabled' : '';
+    return (m ? bkStrip(m.ok ? '' : m.info ? 'info' : 'bad', m.ok ? '✓' : m.info ? 'i' : '!', m.html) : '') + `
+      <div class="bk-panel"><div class="bk-bar"><span class="bk-ttl">Photos</span><span class="bk-lbl">Every store, from the next submit</span></div>
+        <div class="bk-ph-set">${ro ? '' : `<span class="bk-seg" role="group" aria-label="Photos on a count">
+          <button type="button" data-bk-phreq="0" aria-pressed="${!pr}"${dis}>Optional</button><button type="button" data-bk-phreq="1" aria-pressed="${pr}"${dis}>Required</button></span>`}
+          <span class="bk-ph-setd">${bkState.phReqSaving ? 'Saving…' : pr ? "A count can't be submitted without at least one photo." : 'Managers can add photos, but a count can be submitted without any.'}
+            Photos are kept 8 weeks, then deleted; the counts are kept for good.</span></div></div>`;
+  }
+  async function bkSetPhotoReq(want) {
+    const c = bkState.cats;
+    if (!c || !bkIsAdmin() || bkState.phReqSaving || typeof c.photoRequired !== 'boolean' || c.photoRequired === want) return;
+    bkState.phReqSaving = true; bkState.phReqMsg = null;
+    bkRenderSetup();
+    try {
+      const j = await bkCall({ action: 'backroom-settings' }, { photoRequired: want });
+      bkNeed(j, typeof j.photoRequired === 'boolean');
+      if (bkState.cats) bkState.cats.photoRequired = j.photoRequired;
+      if (bkState.count) bkState.count.photoRequired = j.photoRequired;
+      bkState.phReqMsg = { ok: true, html: `<b>Saved.</b> ${j.photoRequired
+        ? 'Every store now needs at least one photo before a count can be submitted.'
+        : 'Photos are optional again: a count can be submitted without any.'}` };
+    } catch (e) {
+      // 🔑 Turning it on before migration-098 is refused (503 NOT_MIGRATED): it would refuse every
+      // submit. The switch stays where the server has it, and the worker's own sentence is shown.
+      if (e.code === 'NOT_MIGRATED') bkState.photosOff = true;
+      bkState.phReqMsg = e.code === 'NOT_MIGRATED'
+        ? { html: `<b>Not saved.</b> ${bkEsc(e.said || "Photos aren't set up yet")}. <span class="bk-dim">Photos stay optional until their database change (migration-098) has run on the server. Counting works as usual.</span>` }
+        : { html: `<b>Not saved.</b> ${bkEsc(e.message || e)}` };
+    }
+    bkState.phReqSaving = false;
+    if (bkState.tab === 'setup') bkRenderSetup();
   }
 
   function bkEdAdd() {
@@ -35285,6 +35487,7 @@
     try {
       const j = await bkCall({ action: 'backroom-categories' }, body);
       bkNeed(j, /^\d{4}-\d{2}-\d{2}$/.test(j.effectiveFrom) && Array.isArray(j.categories));
+      if (j.photoRequired === undefined && bkState.cats) j.photoRequired = bkState.cats.photoRequired;
       bkState.cats = j; bkState.ed = bkEdFrom(j);
       bkState.edMsg = { ok: true, html: `<b>Saved.</b> ${bkEsc(bkEdSummary(c))}. They apply from the count due ${bkEsc(bkDayLong(j.effectiveFrom))}.` };
     } catch (e) {
@@ -35292,6 +35495,375 @@
       bkState.edMsg = { ok: false, html: `<b>Not saved.</b> ${bkEsc(e.message || e)} <span class="bk-dim">Your changes are still here.</span>` };
     }
     if (bkState.tab === 'setup') bkRenderSetup();
+  }
+
+  // ── Photos (Phase 2, 2026-12-03) ──────────────────────────────────────
+  // A photo belongs to one store's count for one due date (the one This week shows), tagged to a
+  // category or to the whole backroom. The worker decides who may add, re-tag or delete one — the
+  // count's own write rule — and says so as canEdit; the page offers the camera only then.
+  // Photos are served only through ?action=backroom-photo (an <img> on api.*, whose session cookie
+  // rides along); never a public link.
+  //
+  // 🛑 DECODE MEMORY (android-pwa-scroll-and-photo-upload): a tile never paints an original.
+  // psShrink makes the 1280px upload, and the 320px thumbnail is shrunk from THAT 1280px copy, so
+  // the original is decoded once. A tile shows the 320px copy; an uploaded one the worker's
+  // thumbnail. Each URL.createObjectURL belongs to ONE upload entry and is revoked exactly once,
+  // by bkUpDrop, when that entry (its tile) goes. Nothing else mints one.
+  const BK_NO_CAT = 'Whole backroom';
+  let bkUpKey = 0, bkUpBusy = false;
+
+  const bkPhotosOn = j => !!j && Array.isArray(j.photos) && !bkState.photosOff;
+  // The worker sends `?action=backroom-photo&id=…`; anything that is not its own address is not drawn.
+  const bkPhSrc = u => { const s = String(u || ''); return s.startsWith('?') ? WORKER_BASE + s : s.startsWith(WORKER_BASE) ? s : ''; };
+  function bkCatName(cats, id) {
+    if (id == null) return BK_NO_CAT;
+    const c = (cats || []).find(x => String(x.id) === String(id));
+    return c ? c.name : 'A removed category';
+  }
+  const bkPhWho = p => `${p.by || 'someone'}${p.role === 'associate' ? ' (associate)' : ''}${p.at ? ' · ' + bkWhen(p.at) : ''}`;
+  const bkUpsFor = j => j ? bkState.ups.filter(u => u.store === j.store && u.due === j.due) : [];
+  const bkNoPhotosHtml = () => bkStrip('info', 'i', "<b>Photos aren't set up yet.</b> <span class=\"bk-dim\">Their database change (migration-098) hasn't run on the server. The count itself works as usual.</span>");
+  function bkB64Blob(b64) {
+    const bin = atob(b64), a = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    return new Blob([a], { type: 'image/jpeg' });
+  }
+  // The ONLY place an upload entry leaves the list, and so the only place its URL is revoked.
+  function bkUpDrop(u) {
+    const i = bkState.ups.indexOf(u);
+    if (i >= 0) bkState.ups.splice(i, 1);
+    if (u.url) { URL.revokeObjectURL(u.url); u.url = null; }
+  }
+  // A failed upload shows until it is dismissed or its count is left; then it is let go. One still
+  // waiting or on its way finishes wherever the person has gone.
+  function bkUpsGc() {
+    const j = bkState.count;
+    for (const u of bkState.ups.slice()) if (u.status === 'error' && !(j && u.store === j.store && u.due === j.due)) bkUpDrop(u);
+  }
+  // Repaint only when This week is on screen; an upload for another store or week finishes silently.
+  function bkPhotosRepaint() { if (bkState.tab === 'count') bkRenderPhotos(); }
+
+  // A saved photo's tile. `src` says which list the lightbox walks: this week's (count), the Log's
+  // week (gal), or one store's in All stores (all).
+  function bkTileHtml(p, cats, src, store, label, canDel) {
+    const name = bkCatName(cats, p.categoryId), thumb = bkPhSrc(p.thumbUrl);
+    return `<div class="bk-ph-cell"><button type="button" class="bk-ph" data-bk-lb="${bkEsc(p.id)}" data-bk-lbsrc="${src}" data-bk-lbstore="${bkEsc(store)}" aria-label="Open photo: ${bkEsc(name)}${label ? ', ' + bkEsc(label) : ''}">${thumb ? `<img src="${bkEsc(thumb)}" alt="" loading="lazy" decoding="async">` : ''}<span class="bk-ptag">${bkEsc(name)}</span></button>`
+      + (canDel ? `<button type="button" class="bk-px" data-bk-phdel="${bkEsc(p.id)}" aria-label="Delete this photo of ${bkEsc(name)}"><span aria-hidden="true">×</span></button>` : '') + '</div>';
+  }
+  function bkUpTileHtml(u, cats) {
+    const name = bkCatName(cats, u.cat), err = u.status === 'error';
+    const st = err ? 'Not uploaded' : { queued: 'Waiting…', preparing: 'Preparing…', uploading: 'Uploading…' }[u.status] || '';
+    return `<div class="bk-ph-cell"><div class="bk-ph up${err ? ' err' : ''}" data-bk-up="${u.key}">${u.url ? `<img src="${bkEsc(u.url)}" alt="">` : ''}
+        <span class="bk-ph-st"><span class="bk-ph-stc" role="status">${st}<span class="sr-only"> · ${bkEsc(name)}</span></span>${err && u.retry ? `<button type="button" class="bk-ph-retry" data-bk-upretry="${u.key}">Retry</button>` : ''}</span>
+        <span class="bk-ptag">${bkEsc(name)}</span></div>`
+      + (err || u.status === 'queued' ? `<button type="button" class="bk-px" data-bk-updrop="${u.key}" aria-label="Remove this photo of ${bkEsc(name)}, which has not been uploaded"><span aria-hidden="true">×</span></button>` : '') + '</div>';
+  }
+
+  // This week › Photos. Its own render target inside the count panel ([data-bk-photos]), so an
+  // upload landing repaints the grid and never the form: a stepper keeps its focus.
+  function bkRenderPhotos() {
+    const box = el('bk-pane-count').querySelector('[data-bk-photos]'), j = bkState.count;
+    if (!box || !j || !Array.isArray(j.photos)) return;
+    if (bkState.photosOff) { box.innerHTML = `<div class="bk-ph-head"><span class="bk-ttl">Photos</span></div>${bkNoPhotosHtml()}`; bkSyncCams(); return; }
+    const photos = j.photos, ups = bkUpsFor(j), edit = !!j.canEdit, n = photos.length;
+    const lim = Number(j.photoLimit) || 30, room = lim - n - ups.filter(u => u.status !== 'error').length;
+    const label = j.storeLabel || bkLabel(j.store), need = !!j.photoRequired && !n;
+    const errs = [...new Set(ups.filter(u => u.status === 'error').map(u => u.err))];
+    const m = bkState.phMsg && bkState.phMsg.store === j.store && bkState.phMsg.due === j.due ? bkState.phMsg : null;
+    const tiles = photos.map(p => bkTileHtml(p, j.categories, 'count', j.store, '', edit)).join('')
+      + ups.map(u => bkUpTileHtml(u, j.categories)).join('')
+      + (edit && room > 0 ? `<button type="button" class="bk-ph-add" data-bk-photo="">${bkSvg('cam')}Take photo</button>` : '');
+    box.innerHTML = `<div class="bk-ph-head"><span class="bk-ttl">Photos</span><span class="bk-lbl${need ? ' need' : ''}">${j.photoRequired ? 'At least one needed' : 'Optional'} · ${bkPlural(n, 'photo')}</span></div>`
+      + (m ? `<div class="bk-ph-err" role="alert">${m.html}</div>` : '')
+      + (errs.length ? `<div class="bk-ph-err" role="alert">${errs.map(e => `<b>Not uploaded.</b> ${bkEsc(e)}`).join('<br>')}</div>` : '')
+      + (tiles ? `<div class="bk-ph-grid">${tiles}</div>` : `<div class="bk-ph-none">No photos were taken with this count.</div>`)
+      + (!edit ? '' : `<div class="bk-ph-hint">${room > 0
+        ? `Use a category's camera button to tag a photo to it, or take one of the whole backroom here. Tap a photo to see it, change its category or delete it. They're kept 8 weeks.`
+        : `${bkEsc(label)}'s count has ${lim} photos, the most it can hold. Delete one to add another.`}</div>`);
+    bkSyncCams();
+    bkSyncForm();
+  }
+  // Each category's camera button: how many photos it has, and off once the count is full.
+  function bkSyncCams() {
+    const pane = el('bk-pane-count'), j = bkState.count;
+    if (!j) return;
+    const photos = Array.isArray(j.photos) ? j.photos : [], ups = bkUpsFor(j).filter(u => u.status !== 'error');
+    const full = photos.length + ups.length >= (Number(j.photoLimit) || 30);
+    for (const b of pane.querySelectorAll('.bk-cam[data-bk-photo]')) {
+      const id = b.dataset.bkPhoto;
+      const k = photos.filter(p => String(p.categoryId) === id).length + ups.filter(u => String(u.cat) === id).length;
+      const n = b.querySelector('[data-bk-camn]');
+      n.textContent = k || ''; n.hidden = !k;
+      b.classList.toggle('has', k > 0);
+      b.disabled = full || bkState.photosOff;
+    }
+  }
+
+  // ── Taking a photo: pick → shrink here → upload, one at a time ──
+  function bkPickPhoto(cat) {
+    const j = bkState.count, inp = el('bk-photo-file');
+    if (!j || !j.canEdit || !bkPhotosOn(j)) return;
+    // The store and due date travel WITH the pick: a store switched while the camera is open must
+    // not send these photos to the store switched to.
+    inp.dataset.cat = cat; inp.dataset.store = j.store; inp.dataset.due = j.due;
+    syncCameraCapture(inp);
+    inp.click();
+  }
+  function bkPhotoFiles(inp) {
+    const files = Array.from(inp.files || []), { cat, store, due } = inp.dataset;
+    inp.value = '';                       // the same file can be picked again
+    const j = bkState.count;
+    if (!files.length || !j || j.store !== store || j.due !== due || !j.canEdit) return;
+    const lim = Number(j.photoLimit) || 30;
+    const room = Math.max(0, lim - j.photos.length - bkUpsFor(j).filter(u => u.status !== 'error').length);
+    const take = files.slice(0, room);
+    bkState.phMsg = files.length > take.length
+      ? { store, due, html: `<b>${bkPlural(files.length - take.length, 'photo')} left out.</b> A count holds ${lim} at most.` } : null;
+    for (const file of take) {
+      bkState.ups.push({ key: 'u' + (++bkUpKey), store, due, cat: cat === '' || cat == null ? null : Number(cat), file,
+        status: 'queued', url: null, img64: null, thumb64: null, err: '', retry: false });
+    }
+    bkRenderPhotos();
+    bkPump();
+  }
+  // One upload at a time: decoding several originals at once is what pressed phones for memory.
+  async function bkPump() {
+    if (bkUpBusy) return;
+    bkUpBusy = true;
+    try {
+      let u;
+      while ((u = bkState.ups.find(x => x.status === 'queued'))) await bkUploadOne(u);
+    } finally { bkUpBusy = false; }
+  }
+  async function bkUploadOne(u) {
+    try {
+      if (!u.img64) {
+        u.status = 'preparing'; bkPhotosRepaint();
+        let img64;
+        try { img64 = await psShrink(u.file, 1280, 0.82); }
+        catch (e) { const x = new Error(`That file couldn't be opened as a photo (${(e && e.message) || e}).`); x.noRetry = true; throw x; }
+        const thumb64 = await psShrink(bkB64Blob(img64), 320, 0.72);
+        u.img64 = img64; u.thumb64 = thumb64; u.file = null;   // the original is let go once shrunk
+        if (!bkState.ups.includes(u)) return;
+        u.url = URL.createObjectURL(bkB64Blob(thumb64));
+      }
+      u.status = 'uploading'; bkPhotosRepaint();
+      const r = await bkCall({ action: 'backroom-photo-upload' }, { store: u.store, due: u.due, categoryId: u.cat,
+        image_b64: u.img64, media_type: 'image/jpeg', thumb_b64: u.thumb64 });
+      bkNeed(r, r.photo && r.photo.id != null);
+      bkUpDrop(u);
+      const j = bkState.count;
+      if (j && j.store === u.store && j.due === u.due && Array.isArray(j.photos) && !j.photos.some(p => String(p.id) === String(r.photo.id))) j.photos.push(r.photo);
+    } catch (e) {
+      if (!bkState.ups.includes(u)) return;
+      if (e.code === 'NOT_MIGRATED') {
+        // Nothing can be uploaded until the migration runs: every waiting photo goes, said once.
+        bkState.photosOff = true;
+        for (const x of bkState.ups.slice()) bkUpDrop(x);
+      } else {
+        u.status = 'error'; u.err = (e && e.message) || String(e);
+        // Worth trying again only when nothing refused it: the network, or the server falling over.
+        u.retry = !e.noRetry && (!e.status || e.status >= 500);
+      }
+    }
+    bkPhotosRepaint();
+  }
+
+  async function bkDelPhoto(id) {
+    const j = bkState.count;
+    if (!j || !j.canEdit || !Array.isArray(j.photos)) return;
+    const p = j.photos.find(x => String(x.id) === String(id));
+    if (!p) return;
+    const name = bkCatName(j.categories, p.categoryId), label = j.storeLabel || bkLabel(j.store);
+    const ok = await uiConfirm(`The photo of ${name} comes off ${label}'s count for ${bkDayLong(j.due)}. This can't be undone.`,
+      { title: 'Delete this photo?', okText: 'Delete', danger: true, defaultCancel: true });
+    if (!ok || bkState.count !== j || !j.photos.includes(p)) return;
+    const lb = bkState.lb;
+    if (lb) { lb.busy = true; lb.err = ''; bkDrawLb(); }
+    try {
+      await bkCall({ action: 'backroom-photo-delete' }, { id: p.id });
+    } catch (e) {
+      // Already gone (someone else deleted it) is the outcome asked for.
+      if (e.status !== 404) {
+        if (e.code === 'NOT_MIGRATED') bkState.photosOff = true;
+        bkState.phMsg = { store: j.store, due: j.due, html: `<b>Not deleted.</b> ${bkEsc(e.message || e)}` };
+        if (bkState.lb === lb && lb) { lb.busy = false; lb.err = `Not deleted. ${e.message || e}`; bkDrawLb(); }
+        bkPhotosRepaint();
+        return;
+      }
+    }
+    const i = j.photos.indexOf(p);
+    if (i >= 0) j.photos.splice(i, 1);
+    bkState.phMsg = null;
+    if (bkState.lb && bkState.lb.src === 'count') bkCloseLb(false);
+    bkPhotosRepaint();
+  }
+
+  async function bkRetag(id, val) {
+    const lb = bkState.lb, j = bkState.count;
+    if (!lb || lb.src !== 'count' || !j || !j.canEdit || !Array.isArray(j.photos)) return;
+    const p = j.photos.find(x => String(x.id) === String(id));
+    if (!p) return;
+    const categoryId = val === '' ? null : Number(val);
+    if (String(categoryId) === String(p.categoryId)) return;
+    lb.busy = true; lb.err = ''; bkDrawLb();
+    try {
+      const r = await bkCall({ action: 'backroom-photo-update' }, { id: p.id, categoryId });
+      bkNeed(r, r.photo && r.photo.id != null);
+      const i = j.photos.indexOf(p);
+      if (i >= 0) j.photos[i] = r.photo;
+    } catch (e) {
+      if (e.code === 'NOT_MIGRATED') bkState.photosOff = true;
+      lb.err = `Not changed. ${e.message || e}`;
+    }
+    lb.busy = false;
+    if (bkState.lb === lb) bkDrawLb();
+    bkPhotosRepaint();
+  }
+
+  // ── The lightbox (#bk-lb, which bkDrawLb owns whole) ──
+  // It walks the list it was opened from, read live each time, so a delete or re-tag shows at once.
+  // Only This week's is editable; the Log and All stores are for looking.
+  function bkLbCtx(lb) {
+    if (lb.src === 'count') {
+      const j = bkState.count;
+      return j && Array.isArray(j.photos) && { list: j.photos, cats: j.categories, label: j.storeLabel || bkLabel(j.store), edit: !!j.canEdit && bkPhotosOn(j) };
+    }
+    if (lb.src === 'gal') {
+      const g = bkState.gal, l = bkState.log;
+      return g && Array.isArray(g.photos) && { list: g.photos, cats: l ? l.categories : [], label: l ? (l.storeLabel || bkLabel(l.store)) : bkLabel(g.store), edit: false };
+    }
+    if (lb.src === 'all') {
+      const a = bkState.allPh, x = a && a.by[lb.store], all = bkState.all;
+      const s = all && (all.stores || []).find(y => y.store === lb.store);
+      return x && Array.isArray(x.photos) && { list: x.photos, cats: all ? all.categories : [], label: s ? s.label : bkLabel(lb.store), edit: false };
+    }
+    return null;
+  }
+  function bkOpenLb(src, store, id) {
+    bkState.lb = { src, store, id: String(id), busy: false, err: '' };
+    bkDrawLb();
+    const c = el('bk-lb').querySelector('[data-bk-lbx="close"]');
+    if (c) c.focus();
+  }
+  function bkCloseLb(refocus = true) {
+    const lb = bkState.lb, box = el('bk-lb');
+    bkState.lb = null;
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+    if (refocus && lb) { const t = el('page-backroom').querySelector(`[data-bk-lb="${CSS.escape(lb.id)}"]`); if (t) t.focus(); }
+  }
+  function bkLbStep(d) {
+    const lb = bkState.lb, c = lb && bkLbCtx(lb);
+    if (!c || lb.busy) return;
+    const i = c.list.findIndex(p => String(p.id) === lb.id) + d;
+    if (i < 0 || i >= c.list.length) return;
+    lb.id = String(c.list[i].id); lb.err = '';
+    bkDrawLb();
+  }
+  function bkDrawLb() {
+    const box = el('bk-lb'), lb = bkState.lb;
+    if (!lb) { box.hidden = true; box.innerHTML = ''; return; }
+    const c = bkLbCtx(lb), i = c ? c.list.findIndex(p => String(p.id) === lb.id) : -1;
+    if (i < 0) { bkCloseLb(false); return; }
+    const p = c.list[i], name = bkCatName(c.cats, p.categoryId), dis = lb.busy ? ' disabled' : '';
+    // The re-tag list: Whole backroom, then the count's categories in their groups.
+    let opts = '';
+    if (c.edit) {
+      const o = x => `<option value="${bkEsc(x.id)}"${String(x.id) === String(p.categoryId) ? ' selected' : ''}>${bkEsc(x.name)}</option>`;
+      opts = `<option value=""${p.categoryId == null ? ' selected' : ''}>${BK_NO_CAT}</option>` + bkRows(c.cats).map(r => r.type === 'grp'
+        ? `<optgroup label="${bkEsc(r.name)}">${r.kids.map(o).join('')}</optgroup>` : o(r.cat)).join('')
+        + (p.categoryId != null && !(c.cats || []).some(x => String(x.id) === String(p.categoryId)) ? `<option value="${bkEsc(p.categoryId)}" selected>${bkEsc(name)}</option>` : '');
+    }
+    const had = document.activeElement && box.contains(document.activeElement) ? (document.activeElement.dataset.bkLbx || (document.activeElement.matches('[data-bk-lbcat]') ? 'cat' : '')) : '';
+    box.innerHTML = `<div class="bk-lb-top"><div class="bk-lb-cap">${bkEsc(name)} · ${bkEsc(c.label)}<span>${bkEsc(bkPhWho(p))}</span></div>
+        <span class="bk-lb-n">${i + 1} of ${c.list.length}</span><button type="button" class="bk-lb-btn" data-bk-lbx="close">Close</button></div>
+      <div class="bk-lb-img"><img src="${bkEsc(bkPhSrc(p.url))}" alt="${bkEsc(name)} photo, ${bkEsc(c.label)}" decoding="async"></div>
+      <div class="bk-lb-bar"><button type="button" class="bk-lb-btn" data-bk-lbx="prev"${i && !lb.busy ? '' : ' disabled'}>‹ Previous</button><button type="button" class="bk-lb-btn" data-bk-lbx="next"${i < c.list.length - 1 && !lb.busy ? '' : ' disabled'}>Next ›</button>
+        ${c.edit ? `<span class="bk-lb-edit"><label>Category <select class="bk-lb-sel" data-bk-lbcat="${bkEsc(p.id)}"${dis}>${opts}</select></label>
+          <button type="button" class="bk-lb-btn bk-lb-del" data-bk-lbx="del"${dis}>Delete</button></span>` : ''}
+        ${lb.err ? `<div class="bk-lb-err" role="alert">${bkEsc(lb.err)}</div>` : ''}</div>`;
+    box.hidden = false;
+    // Drawn again under a finger (Next, a re-tag): focus goes back to the control that had it.
+    const back = had === 'cat' ? box.querySelector('[data-bk-lbcat]') : had ? box.querySelector(`[data-bk-lbx="${had}"]`) : null;
+    if (back && !back.disabled) back.focus(); else if (had) { const cl = box.querySelector('[data-bk-lbx="close"]'); if (cl) cl.focus(); }
+  }
+
+  // ── Log › Photos: one counted week's photos, read when that week is picked ──
+  const bkGalWeeks = j => (j.weeks || []).filter(w => w.counts || w.photos > 0 || w.photosGone);
+  function bkGalPick(j) { const ws = bkGalWeeks(j); return ws.find(w => w.due === bkState.galDue) || ws[0] || null; }
+  async function bkLoadGal(store, due) {
+    const seq = ++bkState.seq.gal;
+    bkState.galErr = null;
+    bkState.gal = { store, due, photos: null, gone: false };
+    try {
+      const j = await bkCall({ action: 'backroom-photos', store, due });
+      bkNeed(j, Array.isArray(j.photos));
+      if (seq !== bkState.seq.gal) return;
+      bkState.gal = { store, due, photos: j.photos, gone: !!j.gone };
+    } catch (e) {
+      if (seq !== bkState.seq.gal) return;
+      if (e.code === 'NOT_MIGRATED') bkState.photosOff = true;
+      bkState.galErr = e;
+    }
+    if (bkState.tab === 'log') bkRenderGal();
+  }
+  function bkRenderGal() {
+    const box = el('bk-pane-log').querySelector('[data-bk-gal]'), j = bkState.log;
+    if (!box || !j) return;
+    const w = bkGalPick(j), day = w ? bkDayLong(w.due) : '';
+    let html;
+    if (!w) html = '<div class="bk-ph-none">No counts yet, so no photos either.</div>';
+    else if (bkState.photosOff) html = bkNoPhotosHtml();
+    else if (w.photosGone) html = `<div class="bk-ph-none">Photos are deleted after 8 weeks. The count for ${bkEsc(day)} itself is kept.</div>`;
+    else if (!(w.photos > 0)) html = `<div class="bk-ph-none">No photos were taken with the count for ${bkEsc(day)}.</div>`;
+    else {
+      const stale = !bkState.gal || bkState.gal.store !== j.store || bkState.gal.due !== w.due;
+      if (stale) bkLoadGal(j.store, w.due);
+      const g = bkState.gal;
+      if (bkState.galErr) html = bkFailHtml('the photos', bkState.galErr, 'gal');
+      else if (!g.photos) html = '<div class="bk-ph-none">Loading…</div>';
+      else if (g.gone) html = `<div class="bk-ph-none">Photos are deleted after 8 weeks. The count for ${bkEsc(day)} itself is kept.</div>`;
+      else if (!g.photos.length) html = `<div class="bk-ph-none">No photos were taken with the count for ${bkEsc(day)}.</div>`;
+      else html = `<div class="bk-status">${bkPlural(g.photos.length, 'photo')} with the count for ${bkEsc(day)}${w.by ? `, counted by ${bkEsc(w.by)}` : ''}. Tap one to see it full size.</div>
+        <div class="bk-ph-grid">${g.photos.map(p => bkTileHtml(p, j.categories, 'gal', j.store, '', false)).join('')}</div>`;
+    }
+    box.innerHTML = html;
+  }
+
+  // ── All stores › Photos: each store's photos for the picked due date, in a strip ──
+  function bkLoadAllPh(j) {
+    const seq = ++bkState.seq.allph, due = j.due, by = {};
+    bkState.allPh = { due, by };
+    for (const s of j.stores || []) {
+      if (!(s.photos > 0)) continue;
+      by[s.store] = { photos: null, gone: false, err: null };
+      bkCall({ action: 'backroom-photos', store: s.store, due })
+        .then(r => bkNeed(r, Array.isArray(r.photos)))
+        .then(r => { if (seq === bkState.seq.allph) by[s.store] = { photos: r.photos, gone: !!r.gone, err: null }; },
+              e => { if (seq !== bkState.seq.allph) return; if (e.code === 'NOT_MIGRATED') bkState.photosOff = true; by[s.store] = { photos: null, gone: false, err: e }; })
+        .then(() => { if (seq === bkState.seq.allph && bkState.tab === 'all') bkRenderAllPh(); });
+    }
+  }
+  function bkRenderAllPh() {
+    const box = el('bk-pane-all').querySelector('[data-bk-allph]'), j = bkState.all;
+    if (!box || !j) return;
+    if (bkState.photosOff) { box.innerHTML = `<div style="padding:0 18px 4px">${bkNoPhotosHtml()}</div>`; return; }
+    if (!bkState.allPh || bkState.allPh.due !== j.due) bkLoadAllPh(j);
+    const by = bkState.allPh.by;
+    // Retention is by due date (more than 56 days before today, Eastern), so a week that old has none.
+    const gone = (bkYmdMs(bkTodayEt()) - bkYmdMs(j.due)) / 864e5 > 56;
+    box.innerHTML = (j.stores || []).map(s => {
+      const n = Number(s.photos) || 0, x = by[s.store];
+      const sub = n ? `${bkPlural(n, 'photo')}${s.at ? ' · ' + bkWhen(s.at) : ''}` : s.counts ? (gone ? 'Photos deleted after 8 weeks' : 'No photos') : 'No count yet';
+      let strip;
+      if (!n) strip = `<span class="bk-ph-none">${s.counts ? (gone ? 'Photos are deleted after 8 weeks; the count is kept.' : 'Counted without photos.') : 'Nothing yet.'}</span>`;
+      else if (x && x.err) strip = `<span class="bk-ph-err">Couldn't load them. ${bkEsc(x.err.message || x.err)} <button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-retry="allph">Retry</button></span>`;
+      else if (!x || !x.photos) strip = '<span class="bk-ph-none">Loading…</span>';
+      else if (x.gone || !x.photos.length) strip = `<span class="bk-ph-none">${x.gone ? 'Photos are deleted after 8 weeks; the count is kept.' : 'No photos.'}</span>`;
+      else strip = x.photos.map(p => bkTileHtml(p, j.categories, 'all', s.store, s.label, false)).join('');
+      return `<div class="bk-ps-row"><div class="bk-ps-name"><span class="bk-st-name">${bkEsc(s.label)}</span><div class="bk-st-m">${bkEsc(sub)}</div></div>
+        <div class="bk-ps-strip">${strip}</div></div>`;
+    }).join('') || '<div class="bk-status pb">No open store is on your account.</div>';
   }
 
   // ── Events: one listener per pane, bound once; the panes are re-rendered, never replaced ──
@@ -35308,8 +35880,33 @@
         else if (w === 'all') { bkState.allErr = null; bkRenderAll(); bkLoadAll(); }
         else if (w === 'weeks') { bkState.allWeeksErr = null; bkRenderAll(); bkLoadWeeks(); }
         else if (w === 'setup') { bkState.catsErr = null; bkRenderSetup(); bkLoadSetup(); }
+        else if (w === 'gal') { bkState.galErr = null; bkState.gal = null; bkRenderGal(); }
+        else if (w === 'allph') { bkState.allPh = null; bkRenderAllPh(); }
         return;
       }
+      // Photos: the lightbox first, since it sits over everything else on the page.
+      if ((b = on('[data-bk-lbx]'))) {
+        const a = b.dataset.bkLbx;
+        if (a === 'close') bkCloseLb();
+        else if (a === 'prev' || a === 'next') bkLbStep(a === 'prev' ? -1 : 1);
+        else if (a === 'del' && bkState.lb) bkDelPhoto(bkState.lb.id);
+        return;
+      }
+      if ((b = on('[data-bk-photo]'))) { if (!b.disabled) bkPickPhoto(b.dataset.bkPhoto); return; }
+      if ((b = on('[data-bk-phdel]'))) { bkDelPhoto(b.dataset.bkPhdel); return; }
+      if ((b = on('[data-bk-lb]'))) { bkOpenLb(b.dataset.bkLbsrc, b.dataset.bkLbstore, b.dataset.bkLb); return; }
+      if ((b = on('[data-bk-updrop]'))) { const u = bkState.ups.find(x => x.key === b.dataset.bkUpdrop); if (u && u.status !== 'preparing' && u.status !== 'uploading') { bkUpDrop(u); bkRenderPhotos(); } return; }
+      if ((b = on('[data-bk-upretry]'))) { const u = bkState.ups.find(x => x.key === b.dataset.bkUpretry); if (u && u.status === 'error') { u.status = 'queued'; u.err = ''; bkRenderPhotos(); bkPump(); } return; }
+      if ((b = on('[data-bk-logph]'))) {
+        bkState.galDue = b.dataset.bkLogph;
+        const s = el('bk-pane-log').querySelector('[data-bk-galdue]');
+        if (s) s.value = bkState.galDue;
+        bkRenderGal();
+        const p = el('bk-pane-log').querySelector('[data-bk-galp]');
+        if (p) p.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+      if ((b = on('[data-bk-phreq]'))) { if (!b.disabled) bkSetPhotoReq(b.dataset.bkPhreq === '1'); return; }
       if ((b = on('[data-bk-go]'))) { bkSetTab(b.dataset.bkGo); return; }
       // This week
       if ((b = on('[data-bk-step]'))) { const row = b.closest('[data-bk-row]'); if (row && !b.disabled) bkStep(row.dataset.bkRow, Number(b.dataset.bkStep)); return; }
@@ -35377,6 +35974,9 @@
     });
     page.addEventListener('change', e => {
       const t = e.target;
+      if (t.id === 'bk-photo-file') { bkPhotoFiles(t); return; }
+      if (t.matches('[data-bk-lbcat]')) { bkRetag(t.dataset.bkLbcat, t.value); return; }
+      if (t.matches('[data-bk-galdue]')) { bkState.galDue = t.value; bkRenderGal(); return; }
       if (t.matches('[data-bk-alldue]')) { bkState.allDue = t.value; bkState.all = null; bkRenderAll(); bkLoadAll(); return; }
       if (t.matches('[data-bk-edgrp]')) { const f = el('bk-pane-setup').querySelector('[data-bk-ednewf]'); if (f) f.hidden = t.value !== '__new'; }
     });
@@ -35384,6 +35984,15 @@
       const t = e.target;
       if (e.key === 'Enter' && t.matches('[data-bk-in]')) { e.preventDefault(); t.blur(); }
       if (e.key === 'Enter' && (t.matches('[data-bk-edname]') || t.matches('[data-bk-ednewgrp]'))) { e.preventDefault(); bkEdAdd(); }
+    });
+    // The lightbox's keys. 🔑 A uiConfirm over it ("Delete this photo?") answers its own Escape:
+    // this listener is bound first, sees the dialog, and leaves the photo open beneath it.
+    // Left with the lightbox open (a back gesture), it hides with the page; its keys must not follow.
+    document.addEventListener('keydown', e => {
+      if (!bkState.lb || el('bk-lb').hidden || el('page-backroom').classList.contains('hidden')) return;
+      if ([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(d => d.style.zIndex === '99999')) return;
+      if (e.key === 'Escape') { e.preventDefault(); bkCloseLb(); }
+      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.matches('select,input')) { e.preventDefault(); bkLbStep(e.key === 'ArrowLeft' ? -1 : 1); }
     });
   })();
 

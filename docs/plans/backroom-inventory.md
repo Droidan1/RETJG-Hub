@@ -111,7 +111,7 @@ functions. It covers:
 `scripts/test-associate.mjs` already pins `GRANTABLE_PAGES` against `ACTION_PAGE`. The new
 `scripts/browser-backroom.mjs` covers both themes, computed contrast, phone width, and a second render.
 
-### Phase 2: pallet photos (migration-098)
+### Phase 2: pallet photos (migration-098) — building 2026-12-03, branch `claude/backroom-photos`
 
 - `backroom_photos (id TEXT PK, store, due_date, category_id NULL, r2_key, content_type, taken_by, taken_at,
   deleted_at NULL)`.
@@ -235,3 +235,38 @@ X-Snapshot-Secret header is refused (403 `NEEDS_USER`). A first submission that 
 | `backroom-categories` | POST | admin, superuser | `{add:[{name, group\|null}], retire:[id], restore:[id]}` → same as GET. Changes stamp `effectiveFrom`, the next due date whose count has not opened. Names are 1–40 characters and unique among those in use, case-insensitively. Groups are ≤ 30 characters. Retiring one that was added for `effectiveFrom` and never used deletes it. `restore` undoes a retire still waiting for `effectiveFrom`. |
 
 Phase 1 has no photos and no reminders. The page's Setup tab is **Categories** only; `photo_required` and its switch come in Phase 2.
+
+## Phase 2 — API contract (fixed 2026-12-03)
+
+migration-098 adds `backroom_photos`. A **photo** in any answer is
+`{id, categoryId|null, by, role, at, url, thumbUrl}`. `url`/`thumbUrl` are query strings for the worker
+(`?action=backroom-photo&id=…[&thumb=1]`); the page prefixes `WORKER_BASE` and loads them as `<img>` (the
+session cookie rides along: api.* and www.* are the same site). `categoryId: null` = "Whole backroom".
+
+**Who may change a photo** is who may change that count (the Phase 1 write rule, same codes): managers and
+associates with edit while it is `open`, or `late` and not yet submitted; admins and superusers any opened
+week; never an executive; never before the first counted week (`BEFORE_START`). Adding, re-tagging or
+deleting a photo does not touch the submission.
+
+| Action | Method | Who | Body / query → 200 |
+|---|---|---|---|
+| `backroom-count` | GET | (Phase 1) | adds `photos:[photo]` (live ones, oldest first), `photoRequired`, `photoLimit` (30), `photosReady` (false until migration-098) |
+| `backroom-photo-upload` | POST | edit + store + the write rule | `{store, due, categoryId\|null, image_b64, media_type, thumb_b64}` → `{ok, photo}`. `media_type` image/jpeg, image/png or image/webp; image ≤ 8 MB of base64, thumbnail ≤ 512 KB (JPEG). 400 `BAD_PHOTO` / `UNKNOWN_CATEGORY`, 409 `TOO_MANY_PHOTOS` at 30 per count, plus the write rule's codes. |
+| `backroom-photo` | GET | view + store | `id`, optional `thumb=1` → the image bytes (`Cache-Control: private`). 404 if deleted or unknown. |
+| `backroom-photo-update` | POST | edit + the write rule | `{id, categoryId\|null}` → `{ok, photo}` |
+| `backroom-photo-delete` | POST | edit + the write rule | `{id}` → `{ok}`. Deletes both R2 objects and marks the row deleted; there is no undo. |
+| `backroom-photos` | GET | view + store | `store`, `due` → `{ok, store, due, photos:[photo], gone}`; `gone` is true when the week is past the 8-week window and its photos were (or will tonight be) deleted. |
+| `backroom-log` | GET | (Phase 1) | each week adds `photos` (live count) and `photosGone`. |
+| `backroom-all` | GET | (Phase 1) | due view: each store adds `photos` (live count) and `photosGone`. |
+| `backroom-categories` | GET | (Phase 1) | adds `photoRequired`. |
+| `backroom-settings` | POST | admin, superuser | `{photoRequired: bool}` → `{ok, photoRequired}`. Applies at once. Turning it on before migration-098 is 503 `NOT_MIGRATED` (it would refuse every submit). |
+| `backroom-submit` | POST | (Phase 1) | 409 `PHOTO_REQUIRED` when the setting is on and the count has no live photo — not for a week past the 8-week window, whose photo would be deleted that night. |
+
+Without migration-098 the photo actions answer 503 `NOT_MIGRATED` and every other answer carries
+`photos: []` / `photos: 0`, so the worker can deploy first.
+
+**Retention** (nightly, 03:55 UTC): photos whose due date is more than 56 days before today (Eastern) lose
+their two R2 objects, then their row is marked `deleted_by = 'retention'`. Up to 500 a night, in ONE R2 call and
+ONE update (the 03:55 run is near its subrequest cap); an R2 failure marks nothing and reports an error (job
+alert), so the batch is retried the next night. A row whose key is outside `backroom/` is never deleted from R2
+but is marked `retention-refused`, so it cannot block the queue. A photo 7 weeks 6 days old survives.

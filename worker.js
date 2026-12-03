@@ -5828,6 +5828,13 @@ const ACTION_BUSINESS = new Map([
   ["backroom-log", "bl"],
   ["backroom-all", "bl"],
   ["backroom-categories", "bl"],
+  // Phase 2 (photos) and Setup's photo switch.
+  ["backroom-photos", "bl"],
+  ["backroom-photo", "bl"],
+  ["backroom-photo-upload", "bl"],
+  ["backroom-photo-update", "bl"],
+  ["backroom-photo-delete", "bl"],
+  ["backroom-settings", "bl"],
   // Inventory Receiver. A different operation from Bin Dump — see the route block —
   // but the same business: Bargain Lane's own dock.
   ["truck-approvers", "bl"],
@@ -11185,13 +11192,98 @@ async function backroomFirstDue(env) {
   const r = await env.DB.prepare("SELECT MIN(due_date) AS d FROM backroom_submissions").first();
   return (r && r.d) || null;
 }
-async function backroomCategoriesPayload(env, now, s, user) {
+async function backroomCategoriesPayload(env, now, s, user, photoRequired) {
   const eff = backroomNextUnopenedDue(now, s);
   const { results } = await env.DB.prepare(
     `SELECT id, name, group_name, sort, added_from_due, retired_from_due FROM backroom_categories
       WHERE retired_from_due IS NULL OR retired_from_due >= ? ORDER BY sort, id`).bind(eff).all();
   return { ok: true, effectiveFrom: eff, effectiveOpensAt: new Date(backroomWindow(eff, s).opensAt).toISOString(),
-    canEdit: backroomIsAdmin(user), categories: (results || []).map(backroomCatOut) };
+    canEdit: backroomIsAdmin(user), photoRequired: !!photoRequired, categories: (results || []).map(backroomCatOut) };
+}
+
+// ── Backroom Inventory, Phase 2: pallet photos ───────────────────────────────
+// docs/plans/backroom-inventory.md, "Phase 2 — API contract". migration-098's backroom_photos is the only
+// index of the images, which live in R2 under backroom/<store>/<due>/<uuid>.<ext> (+ thumbKeyOf for the
+// 320px copy) and are served only through ?action=backroom-photo — gated, never a public link.
+const BACKROOM_PHOTO_LIMIT = 30;                       // per store per count
+const BACKROOM_PHOTO_KEEP_DAYS = 56;                   // 8 weeks (Brian, 2026-12-03)
+const BACKROOM_PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const BACKROOM_PHOTO_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// The first due date whose photos are still kept: anything before it is past the 8-week window.
+const backroomPhotoCutoff = (now) => addDaysYmd(backroomEtYmd(now), -BACKROOM_PHOTO_KEEP_DAYS);
+const backroomPhotoOut = (r) => ({
+  id: r.id, categoryId: r.category_id == null ? null : r.category_id, by: r.taken_label, role: r.taken_role, at: r.taken_at,
+  url: `?action=backroom-photo&id=${r.id}`, thumbUrl: `?action=backroom-photo&id=${r.id}&thumb=1`,
+});
+// The bytes must BE the type they claim. Every photo is served back with its declared type and
+// nosniff, so this is belt and braces against anything but an image landing in the bucket.
+function backroomImageMatches(bytes, type) {
+  const b = (i) => bytes[i];
+  if (type === "image/jpeg") return bytes.length > 3 && b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff;
+  if (type === "image/png") return bytes.length > 8 && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47;
+  if (type === "image/webp") return bytes.length > 12 && String.fromCharCode(b(0), b(1), b(2), b(3)) === "RIFF"
+    && String.fromCharCode(b(8), b(9), b(10), b(11)) === "WEBP";
+  return false;
+}
+// Capped BEFORE decoding, and decoded with a loop into one preallocated array: Uint8Array.from(atob(s), fn)
+// peaks at ~70–95 MB for an 8 MB string (review, 2026-12-03), and an isolate has 128 MB shared by every
+// request on it. This peaks at the binary string plus the bytes.
+function backroomB64(v, maxChars) {
+  const s = String(v || "");
+  if (!s || s.length > maxChars) return null;
+  let bin;
+  try { bin = atob(s); } catch (_) { return null; }
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Nightly (the 03:55 UTC run): photos of counts more than 8 weeks old lose their two R2 objects, then
+// their row is marked deleted. 🛑 BY THE KEYS IN THE ROWS ONLY — never by listing backroom/ — and only
+// keys under backroom/, because MEDIA is shared with Marketing: a stray or corrupted row can never reach
+// another feature's file. An R2 failure leaves the row for the next night and raises the job's alert.
+async function purgeBackroomPhotos(env, now) {
+  if (!env.DB || !env.MEDIA) return { skipped: "not configured" };
+  const cutoff = backroomPhotoCutoff(now);
+  let rows;
+  try {
+    ({ results: rows } = await env.DB.prepare(
+      `SELECT id, r2_key FROM backroom_photos WHERE deleted_at IS NULL AND due_date < ?
+        ORDER BY due_date, id LIMIT 500`).bind(cutoff).all());
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return { skipped: "not migrated" };
+    throw e;
+  }
+  const at = new Date(now).toISOString();
+  // 🔑 TWO subrequests a night, not three per photo: this runs inside the 03:55 invocation, the one
+  // nearest the per-invocation subrequest cap, and the snapshot rollup after it needs its share. R2
+  // takes up to 1,000 keys per delete, and 500 rows are at most 1,000 keys.
+  const good = (rows || []).filter(r => String(r.r2_key || "").startsWith("backroom/"));
+  const bad = (rows || []).filter(r => !String(r.r2_key || "").startsWith("backroom/"));
+  let deleted = 0, failed = 0;
+  if (good.length) {
+    try {
+      await env.MEDIA.delete(good.flatMap(r => [r.r2_key, thumbKeyOf(r.r2_key)]));
+      await env.DB.prepare(`UPDATE backroom_photos SET deleted_at = ?, deleted_by = 'retention'
+                             WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`)
+        .bind(at, JSON.stringify(good.map(r => r.id))).run();
+      deleted = good.length;
+    } catch (e) {
+      failed = good.length;   // nothing marked: the whole batch is tried again tomorrow
+      console.error("backroom-photo-retention:", (e && e.message) || e);
+    }
+  }
+  // A row pointing outside backroom/ is never deleted from R2, but it is marked, so a handful of
+  // corrupt rows cannot fill the 500 every night and stop everything behind them.
+  if (bad.length) {
+    await env.DB.prepare(`UPDATE backroom_photos SET deleted_at = ?, deleted_by = 'retention-refused'
+                           WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`)
+      .bind(at, JSON.stringify(bad.map(r => r.id))).run();
+  }
+  const refused = bad.length;
+  const outcome = { cutoff, deleted, failed, refused };
+  if (failed || refused) outcome.error = `${failed} photo(s) could not be deleted, ${refused} refused (key outside backroom/)`;
+  return outcome;
 }
 
 // Each branch tests url.searchParams.get("action") as every other handler does: scripts/test-associate.mjs
@@ -11217,6 +11309,35 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     raw = row ? JSON.parse(row.json) : {};
   } catch (_) { raw = {}; }
   const s = backroomSettingsFrom(raw);
+  const photoRequired = !!raw && raw.photo_required === true;
+  // migration-098 may not have run yet: then photo reads are empty and photo actions say so.
+  let photosOk = null;
+  const photosReady = async () => {
+    if (photosOk !== null) return photosOk;
+    try { await env.DB.prepare("SELECT 1 FROM backroom_photos LIMIT 1").first(); photosOk = true; }
+    catch (e) { if (/no such table/i.test(String(e && e.message))) photosOk = false; else throw e; }
+    return photosOk;
+  };
+  const photosNotMigrated = () => out({ error: "Photos aren't set up yet", code: "NOT_MIGRATED" }, 503);
+  const livePhotos = async (store, due) => !(await photosReady()) ? [] : ((await env.DB.prepare(
+    "SELECT * FROM backroom_photos WHERE store = ? AND due_date = ? AND deleted_at IS NULL ORDER BY taken_at, rowid")   // rowid: a burst in one second stays in upload order
+    .bind(store, due).all()).results || []);
+  const REFUSE = {
+    read_only: [403, "READ_ONLY", "You can see this count but not change it"],
+    closed: [409, "NOT_OPEN", "This count hasn't opened yet"],
+    locked: [409, "LOCKED", "This count closed when the next one opened. An admin can still change it."],
+    submitted_late_admin_only: [409, "SUBMITTED_LATE_ADMIN_ONLY", "This count was submitted and the deadline has passed. An admin can still change it."],
+  };
+  const refuse = (why) => out({ error: REFUSE[why][2], code: REFUSE[why][1] }, REFUSE[why][0]);
+  // Who may change a count's photos is who may change the count: the same window, the same start.
+  const countWriteDenied = async (store, due) => {
+    const firstDue = await backroomFirstDue(env), up = backroomUpcomingDue(now, s);
+    if (firstDue ? due < firstDue : due !== up) {
+      return out({ error: `Backroom Inventory starts with the count due ${firstDue || up}; an earlier week can't be entered`, code: "BEFORE_START" }, 409);
+    }
+    const why = backroomWriteDenied(currentUser, isAdminSecret, backroomState(backroomWindow(due, s), now), !!(await subFor(store, due)));
+    return why ? refuse(why) : null;
+  };
   const method = request.method;
   const subFor = (store, due) => env.DB.prepare(
     "SELECT * FROM backroom_submissions WHERE store = ? AND due_date = ?").bind(store, due).first();
@@ -11269,6 +11390,8 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       nextOpensAt: new Date(w.nextOpensAt).toISOString(),
       categories: cats.map(c => ({ id: c.id, name: c.name, group: c.group_name || null })),
       counts, notes, submission: backroomSubOut(sub), last, canEdit: !editReason, editReason: editReason || null,
+      photos: (await livePhotos(store, due)).map(backroomPhotoOut), photoRequired, photoLimit: BACKROOM_PHOTO_LIMIT,
+      photosReady: await photosReady(),
     });
   }
 
@@ -11297,14 +11420,12 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     }
     const existing = await subFor(store, due);
     const why = backroomWriteDenied(currentUser, isAdminSecret, state, !!existing);
-    if (why) {
-      const refusal = {
-        read_only: [403, "READ_ONLY", "You can see this count but not change it"],
-        closed: [409, "NOT_OPEN", "This count hasn't opened yet"],
-        locked: [409, "LOCKED", "This count closed when the next one opened. An admin can still change it."],
-        submitted_late_admin_only: [409, "SUBMITTED_LATE_ADMIN_ONLY", "This count was submitted and the deadline has passed. An admin can still change it."],
-      }[why];
-      return out({ error: refusal[2], code: refusal[1] }, refusal[0]);
+    if (why) return refuse(why);
+    // Setup's switch (Brian, 2026-12-03: optional for now). Checked here, not only on the page.
+    // Not before migration-098 (no photo could exist), and not for a week past the 8-week window (its
+    // photo would be deleted tonight).
+    if (photoRequired && due >= backroomPhotoCutoff(now) && (await photosReady()) && !(await livePhotos(store, due)).length) {
+      return out({ error: "Add at least one photo of the backroom before submitting", code: "PHOTO_REQUIRED" }, 409);
     }
     const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
     if ((body.counts != null && !isMap(body.counts)) || (body.notes != null && !isMap(body.notes))) {
@@ -11404,12 +11525,18 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       if (!byDue.has(r.due_date)) byDue.set(r.due_date, {});
       byDue.get(r.due_date)[r.category_id] = r.pallets;
     }
+    const photoN = new Map((await photosReady()) ? ((await env.DB.prepare(
+      `SELECT due_date, COUNT(*) AS n FROM backroom_photos WHERE store = ? AND deleted_at IS NULL
+        AND due_date IN (SELECT value FROM json_each(?)) GROUP BY due_date`).bind(store, list).all()).results || [])
+      .map(r => [r.due_date, r.n]) : []);
+    const cutoff = backroomPhotoCutoff(now);
     const weeks = dues.map(d => {
       const sub = subs.get(d), c = sub ? (byDue.get(d) || {}) : null;
       return {
         due: d, status: backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue),
         by: sub ? sub.submitted_label : null, role: sub ? sub.submitted_role : null, at: sub ? sub.submitted_at : null,
         total: c ? Object.values(c).reduce((a, b) => a + b, 0) : null, counts: c,
+        photos: photoN.get(d) || 0, photosGone: d < cutoff,
       };
     });
     return out({ ...base, weeks, categories: cats.map(backroomCatOut) });
@@ -11473,6 +11600,10 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       cells.get(k)[r.category_id] = r.pallets;
     }
     const sum = (c) => (c ? Object.values(c).reduce((a, b) => a + b, 0) : null);
+    const photoN = new Map((await photosReady()) ? ((await env.DB.prepare(
+      `SELECT store, COUNT(*) AS n FROM backroom_photos WHERE due_date = ? AND deleted_at IS NULL
+        AND store IN (SELECT value FROM json_each(?)) GROUP BY store`).bind(due, storeList).all()).results || [])
+      .map(r => [r.store, r.n]) : []);
     return out({
       ok: true, due, prevDue, state: backroomState(w, now), dueAt: new Date(w.dueAt).toISOString(), dues: recent(9),
       categories: cats.map(backroomCatOut),
@@ -11483,7 +11614,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
           store: st, label: STORE_LABELS[st] || st,
           status: backroomWeekStatus(sub, backroomState(w, now), due, firstDue),
           by: sub ? sub.submitted_label : null, role: sub ? sub.submitted_role : null, at: sub ? sub.submitted_at : null,
-          total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc,
+          total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc, photos: photoN.get(st) || 0, photosGone: due < backroomPhotoCutoff(now),
         };
       }),
     });
@@ -11493,7 +11624,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
   if (url.searchParams.get("action") === "backroom-categories" && method === "GET") {
     const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
     if (denied) return denied;
-    return out(await backroomCategoriesPayload(env, now, s, currentUser));
+    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired));
   }
   if (url.searchParams.get("action") === "backroom-categories" && method === "POST") {
     if (!backroomIsAdmin(currentUser)) {
@@ -11552,7 +11683,159 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       active.push({ name, group_name: group || null, sort });
     }
     if (stmts.length) await env.DB.batch(stmts);
-    return out(await backroomCategoriesPayload(env, now, s, currentUser));
+    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired));
+  }
+
+  // ── Setup: whether a count needs a photo ──
+  if (url.searchParams.get("action") === "backroom-settings" && method === "POST") {
+    if (!backroomIsAdmin(currentUser)) return out({ error: "Only admins and superusers change this", code: "ADMIN_ONLY" }, 403);
+    const body = await readBody();
+    if (!body || typeof body.photoRequired !== "boolean") return out({ error: "photoRequired is true or false", code: "BAD_BODY" }, 400);
+    // Requiring a photo before photos can be taken would refuse every submit.
+    if (body.photoRequired && !(await photosReady())) return photosNotMigrated();
+    // json_set, in one statement: the due day, time and opening ride along unchanged, and two admins
+    // at once cannot overwrite each other's whole settings.
+    const res = await env.DB.prepare(
+      `UPDATE page_settings SET json = json_set(json, '$.photo_required', json(?)), updated_by = ?, updated_at = ?
+        WHERE page = 'backroom'`).bind(body.photoRequired ? "true" : "false", currentUser.email || currentUser.id, new Date(now).toISOString()).run();
+    if (!res.meta || !res.meta.changes) return out({ error: "Backroom Inventory's settings row is missing (migration-097)", code: "NOT_MIGRATED" }, 503);
+    return out({ ok: true, photoRequired: body.photoRequired });
+  }
+
+  // ── Photos: one count's list ──
+  if (url.searchParams.get("action") === "backroom-photos" && method === "GET") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
+    if (denied) return denied;
+    const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
+    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    if (guard) return guard;
+    const due = String(url.searchParams.get("due") || "").trim();
+    if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    if (!(await photosReady())) return photosNotMigrated();
+    return out({ ok: true, store, due, photos: (await livePhotos(store, due)).map(backroomPhotoOut), gone: due < backroomPhotoCutoff(now) });
+  }
+
+  // ── Photos: the image itself, to whoever may see that store's count ──
+  if (url.searchParams.get("action") === "backroom-photo" && method === "GET") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
+    if (denied) return denied;
+    if (!(await photosReady())) return photosNotMigrated();
+    if (!env.MEDIA) return out({ error: "Photo storage isn't configured", code: "NO_STORAGE" }, 500);
+    const id = String(url.searchParams.get("id") || "");
+    if (!BACKROOM_PHOTO_ID.test(id)) return out({ error: "Not a photo id", code: "BAD_ID" }, 400);
+    const row = await env.DB.prepare("SELECT store, r2_key, content_type, deleted_at FROM backroom_photos WHERE id = ?").bind(id).first();
+    if (!row || row.deleted_at) return out({ error: "No such photo", code: "NOT_FOUND" }, 404);
+    const guard = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    if (guard) return guard;
+    const thumb = url.searchParams.get("thumb") === "1";
+    const obj = await env.MEDIA.get(thumb ? thumbKeyOf(row.r2_key) : row.r2_key);
+    if (!obj) return out({ error: "No such photo", code: "NOT_FOUND" }, 404);
+    const h = new Headers(corsJson);
+    h.set("Content-Type", thumb ? "image/jpeg" : row.content_type);
+    h.set("Cache-Control", "private, max-age=3600");
+    h.set("X-Content-Type-Options", "nosniff");
+    return new Response(obj.body, { headers: h });
+  }
+
+  // ── Photos: add one to a count ──
+  if (url.searchParams.get("action") === "backroom-photo-upload" && method === "POST") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "edit", corsJson);
+    if (denied) return denied;
+    if (currentUser.role === "executive") return refuse("read_only");
+    if (!(await photosReady())) return photosNotMigrated();
+    if (!env.MEDIA) return out({ error: "Photo storage isn't configured", code: "NO_STORAGE" }, 500);
+    const body = await readBody();
+    if (!body || typeof body !== "object") return out({ error: "Send the photo as JSON", code: "BAD_BODY" }, 400);
+    const store = String(body.store || "").trim().toUpperCase();
+    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { closedMsg: "there is no backroom to photograph" });
+    if (guard) return guard;
+    const due = String(body.due || "").trim();
+    if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    const blocked = await countWriteDenied(store, due);
+    if (blocked) return blocked;
+    const categoryId = body.categoryId == null ? null : body.categoryId;
+    if (categoryId !== null && (!Number.isInteger(categoryId) || !(await backroomCategoriesFor(env, due, due)).some(c => c.id === categoryId))) {
+      return out({ error: "That category isn't on this week's list", code: "UNKNOWN_CATEGORY" }, 400);
+    }
+    const type = String(body.media_type || "");
+    const ext = BACKROOM_PHOTO_TYPES[type];
+    // 8,000,000 base64 characters is 6 MB; 700,000 is a 512 KB thumbnail. Both checked before decoding.
+    const bytes = ext ? backroomB64(body.image_b64, 8_000_000) : null, tbytes = ext ? backroomB64(body.thumb_b64, 700_000) : null;
+    if (!bytes || !tbytes || !backroomImageMatches(bytes, type) || !backroomImageMatches(tbytes, "image/jpeg") || tbytes.length > 512 * 1024) {
+      return out({ error: "Send a JPEG, PNG or WebP photo under 6 MB, with a JPEG thumbnail under 512 KB", code: "BAD_PHOTO" }, 400);
+    }
+    // A full count is refused before anything is uploaded; the INSERT below still decides a race.
+    if ((await livePhotos(store, due)).length >= BACKROOM_PHOTO_LIMIT) {
+      return out({ error: `A count holds at most ${BACKROOM_PHOTO_LIMIT} photos`, code: "TOO_MANY_PHOTOS" }, 409);
+    }
+    const id = crypto.randomUUID(), key = `backroom/${store}/${due}/${id}.${ext}`, at = new Date(now).toISOString();
+    const label = currentUser.name || currentUser.email || currentUser.id;
+    const role = currentUser.is_associate ? "associate" : currentUser.role;
+    // 🔑 The cap is in the INSERT, so two uploads at once cannot both take the 30th place. Both puts
+    // and the INSERT share one cleanup: any failure — the thumbnail's put included — removes both
+    // objects, because nightly retention deletes by row and would never find an object without one.
+    const objKeys = [key, thumbKeyOf(key)];
+    let res;
+    try {
+      await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
+      await env.MEDIA.put(objKeys[1], tbytes, { httpMetadata: { contentType: "image/jpeg" } });
+      res = await env.DB.prepare(
+        `INSERT INTO backroom_photos (id, store, due_date, category_id, r2_key, content_type, bytes, taken_by, taken_label, taken_role, taken_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM backroom_photos WHERE store = ? AND due_date = ? AND deleted_at IS NULL) < ?`)
+        .bind(id, store, due, categoryId, key, type, bytes.length, currentUser.id, label, role, at, store, due, BACKROOM_PHOTO_LIMIT).run();
+    } catch (e) {
+      await env.MEDIA.delete(objKeys).catch(() => {});
+      throw e;
+    }
+    if (!res.meta || !res.meta.changes) {
+      await env.MEDIA.delete(objKeys).catch(() => {});
+      return out({ error: `A count holds at most ${BACKROOM_PHOTO_LIMIT} photos`, code: "TOO_MANY_PHOTOS" }, 409);
+    }
+    const row = await env.DB.prepare("SELECT * FROM backroom_photos WHERE id = ?").bind(id).first();
+    return out({ ok: true, photo: backroomPhotoOut(row) });
+  }
+
+  // ── Photos: re-tag or delete one (two handlers, one body: scripts/test-associate.mjs reads each
+  // action's requirePage from the text after its own `=== "action"` test) ──
+  const photoChange = async (deleting) => {
+    if (currentUser.role === "executive") return refuse("read_only");
+    if (!(await photosReady())) return photosNotMigrated();
+    const body = await readBody();
+    const id = String((body && body.id) || "");
+    if (!BACKROOM_PHOTO_ID.test(id)) return out({ error: "Not a photo id", code: "BAD_ID" }, 400);
+    const row = await env.DB.prepare("SELECT * FROM backroom_photos WHERE id = ?").bind(id).first();
+    if (!row || row.deleted_at) return out({ error: "No such photo", code: "NOT_FOUND" }, 404);
+    const guard = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { closedMsg: "there is no backroom to photograph" });
+    if (guard) return guard;
+    const blocked = await countWriteDenied(row.store, row.due_date);
+    if (blocked) return blocked;
+    if (deleting) {
+      if (!env.MEDIA) return out({ error: "Photo storage isn't configured", code: "NO_STORAGE" }, 500);
+      // The objects first: a failure leaves the row live and the photo still shown, never a row that
+      // says deleted over a file that is still there.
+      await env.MEDIA.delete([row.r2_key, thumbKeyOf(row.r2_key)]);   // one call: both go, or neither
+      await env.DB.prepare("UPDATE backroom_photos SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL")
+        .bind(new Date(now).toISOString(), currentUser.name || currentUser.email || currentUser.id, id).run();
+      return out({ ok: true });
+    }
+    const categoryId = body.categoryId == null ? null : body.categoryId;
+    if (categoryId !== null && (!Number.isInteger(categoryId) || !(await backroomCategoriesFor(env, row.due_date, row.due_date)).some(c => c.id === categoryId))) {
+      return out({ error: "That category isn't on this week's list", code: "UNKNOWN_CATEGORY" }, 400);
+    }
+    const upd = await env.DB.prepare("UPDATE backroom_photos SET category_id = ? WHERE id = ? AND deleted_at IS NULL").bind(categoryId, id).run();
+    if (!upd.meta || !upd.meta.changes) return out({ error: "No such photo", code: "NOT_FOUND" }, 404);
+    return out({ ok: true, photo: backroomPhotoOut({ ...row, category_id: categoryId }) });
+  };
+  if (url.searchParams.get("action") === "backroom-photo-update" && method === "POST") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "edit", corsJson);
+    if (denied) return denied;
+    return photoChange(false);
+  }
+  if (url.searchParams.get("action") === "backroom-photo-delete" && method === "POST") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "edit", corsJson);
+    if (denied) return denied;
+    return photoChange(true);
   }
 
   return out({ error: "Unknown action", code: "UNKNOWN_ACTION" }, 404);
@@ -18530,6 +18813,13 @@ const ACTION_PAGE = new Map([
   ["backroom-log",        ["backroom", "view"]],
   ["backroom-categories", ["backroom", "view"]],
   ["backroom-submit",     ["backroom", "edit"]],
+  // Photos: seeing them is the page at view, adding / re-tagging / deleting at edit. backroom-settings
+  // is absent on purpose: admins and superusers only, never an associate.
+  ["backroom-photos",       ["backroom", "view"]],
+  ["backroom-photo",        ["backroom", "view"]],
+  ["backroom-photo-upload", ["backroom", "edit"]],
+  ["backroom-photo-update", ["backroom", "edit"]],
+  ["backroom-photo-delete", ["backroom", "edit"]],
   ["bin-dump-list",   ["bin-dump", "view"]],
   ["bin-dump-photo",  ["bin-dump", "view"]],
   ["bin-dump-scan",   ["bin-dump", "edit"]],
@@ -36625,6 +36915,8 @@ export default {
       console.log(JSON.stringify({ cron_unhandled: event.cron }));
       return;
     }
+    // Backroom photos past 8 weeks (Brian, 2026-12-03). Its own waitUntil: nothing below depends on it.
+    ctx.waitUntil(superviseCronJob(env, "backroom-photo-retention", purgeBackroomPhotos(env, Date.now())));
     const { dateStr: todayStr, startOfDay } = getETToday();
 
     const results = {};

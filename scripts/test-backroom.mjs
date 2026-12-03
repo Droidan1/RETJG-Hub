@@ -27,11 +27,13 @@ blockNetwork();
 const worker = await loadWorker(repo);
 const SRC = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
 const MIGRATION = fs.readFileSync(path.join(repo, 'migration-097.sql'), 'utf8');
+// The full schema: Phase 2's photo table too (scripts/test-backroom-photos.mjs covers 097 without 098).
+const MIGRATION_098 = fs.readFileSync(path.join(repo, 'migration-098.sql'), 'utf8');
 
 const ASSOC = 'u-assoc', ASSOC_V = 'u-assoc-view';
 function env0({ migrate = true } = {}) {
   const { db, env } = makeEnv(repo);
-  if (migrate) { db.exec(MIGRATION); applyMigrationAlters(db, repo); }
+  if (migrate) { db.exec(MIGRATION); db.exec(MIGRATION_098); applyMigrationAlters(db, repo); }
   db.prepare("UPDATE sessions SET expires_at = '2099-01-01T00:00:00.000Z'").run();
   const user = (id, email, role, units, extra = {}) => {
     db.prepare(`INSERT INTO users (id, email, role, stores, status, created_at, name, pin_hash, pages) VALUES (?,?,?,?,?,?,?,?,?)`)

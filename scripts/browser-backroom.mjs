@@ -20,7 +20,12 @@
 //   5. submit, the "changed since submitted" state, and a refusal read back to the person;
 //   6. the SECOND render (trap 8): tabs, stores, weeks and views switched back and forth;
 //   7. who sees what: an executive has no Submit and no Setup, an associate This week + Log;
-//   8. loading, failed + Retry, and the not-set-up-yet answer.
+//   8. loading, failed + Retry, and the not-set-up-yet answer;
+//   9. photos (Phase 2): the grid and the camera column, an upload fed a generated photo (shrunk to
+//      1280px with a 320px thumbnail made from that copy), its uploading state, a refusal read back,
+//      Retry, every object URL revoked exactly once, the lightbox (open / next / re-tag / delete with
+//      a confirm), the Log's gallery, All stores › Photos, Setup's Optional / Required switch, the
+//      required-photo Submit, executives and view-only grants read-only, and NOT_MIGRATED.
 //
 // BK_SHOTS=<dir> also saves a full-page screenshot of every tab, theme and width there.
 //
@@ -40,6 +45,25 @@ try {
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+
+// A real photo-sized PNG, made here, so the upload path decodes and shrinks something a phone could
+// send (2400 × 1800, wider than the 1280 the page shrinks to). Sample pixels, nobody's backroom.
+function makePng(w, h) {
+  const crcT = [...Array(256).keys()].map(n => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3;
+    raw[o] = (x * 255 / w) | 0; raw[o + 1] = (y * 255 / h) | 0; raw[o + 2] = ((x >> 6) + (y >> 6)) % 2 ? 160 : 60; } }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PHOTO = { name: 'backroom.png', mimeType: 'image/png', buffer: makePng(2400, 1800) };
+// What the gated photo action serves in this harness: a drawn stand-in, its size by the query.
+const photoSvg = thumb => { const [w, h] = thumb ? [320, 240] : [1280, 960];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 240 180"><rect width="240" height="180" fill="#9aa3ad"/><rect y="118" width="240" height="62" fill="#2f3136"/><rect x="30" y="70" width="80" height="60" fill="#c8a165"/><rect x="130" y="80" width="70" height="50" fill="#d9d4c7"/></svg>`; };
 
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -97,6 +121,41 @@ function pageMocks({ who, theme, opts }) {
   };
   if (opts.submitted) for (const st of ['BL1', 'BL4']) M.subs[st] = { submission: { by: 'jordan@example.com', role: 'manager', at: '2026-12-07T16:40:00.000Z', late: false, editedBy: null, editedAt: null },
     counts: fullCounts(st, DUE), notes: { 8: 'Three are gaylords' } };
+
+  // ── Photos (Phase 2), in the contract's shapes ──
+  // photoNotMigrated: every photo action answers 503 and every other answer carries photos: [] / 0.
+  Object.assign(M, { ph: {}, phNext: 1, photoReq: !!opts.photoReq, photoLimit: opts.photoLimit || 30,
+    phNotMigrated: !!opts.phNotMigrated, uploadFail: null, upDelay: 0, settingsFail: null,
+    // readyFlag: the count says photosReady up front (the current worker); without it, an older worker.
+    readyFlag: !!opts.readyFlag });
+  const daysOld = due => (Date.parse(DUE + 'T12:00:00Z') - Date.parse(due + 'T12:00:00Z')) / 864e5;
+  const goneFor = due => daysOld(due) > 56;
+  const mkPhoto = (id, categoryId, by, role, at) => ({ id: String(id), categoryId, by, role, at,
+    url: `?action=backroom-photo&id=${id}`, thumbUrl: `?action=backroom-photo&id=${id}&thumb=1` });
+  // A count's live photos, seeded on first sight when opts.photos asks for them.
+  const phList = (store, due) => {
+    const k = store + '|' + due;
+    if (!M.ph[k]) {
+      let seed = [];
+      if (opts.photos && !goneFor(due)) {
+        if (due === DUE && store === 'BL4') seed = [[4, 'Kitchen first'], [null, 'whole'], [10, 'the quoted one']];
+        else if (due === DUE && store === 'BL1') seed = [[6, 'a'], [null, 'b']];
+        else if (due === PREV) seed = [[1, 'a'], [8, 'b']];
+        else if (due !== DUE && sample(store, due, 0) % 2) seed = [[null, 'a']];
+      }
+      M.ph[k] = seed.map(([c]) => mkPhoto('s' + (M.phNext++), c, 'casey@example.com', 'manager', addDays(due, -1) + 'T18:30:00.000Z'));
+    }
+    return M.ph[k];
+  };
+  const phAllLists = () => Object.values(M.ph);
+  // The upload is recorded without its megabytes: lengths, and the JPEG's own width × height.
+  const jpegDims = b64 => { try { const s = atob(b64); for (let i = 2; i < s.length - 9; i++) {
+    if (s.charCodeAt(i) === 0xff && [0xc0, 0xc1, 0xc2].includes(s.charCodeAt(i + 1))) return [(s.charCodeAt(i + 7) << 8) + s.charCodeAt(i + 8), (s.charCodeAt(i + 5) << 8) + s.charCodeAt(i + 6)]; } } catch (e) {} return null; };
+  // Every object URL the page mints, and how often each is revoked (decode-memory rule).
+  const mint = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+  M.urls = {};
+  URL.createObjectURL = o => { const u = mint(o); M.urls[u] = 0; return u; };
+  URL.revokeObjectURL = u => { if (u in M.urls) M.urls[u]++; return revoke(u); };
   const J = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { 'content-type': 'application/json' } });
   const role = who.role, admin = role === 'admin' || role === 'superuser';
   const level = (who.pages || {}).backroom;
@@ -115,6 +174,9 @@ function pageMocks({ who, theme, opts }) {
     if (!s.startsWith(API)) return real(u, o);
     const url = new URL(s), action = url.searchParams.get('action'), q = k => url.searchParams.get(k);
     let body = null; try { body = o.body ? JSON.parse(o.body) : null; } catch (e) {}
+    if (action === 'backroom-photo-upload' && body) body = { ...body, image_b64: undefined, thumb_b64: undefined,
+      imgLen: (body.image_b64 || '').length, thumbLen: (body.thumb_b64 || '').length,
+      imgDims: jpegDims(body.image_b64 || ''), thumbDims: jpegDims(body.thumb_b64 || '') };
     M.calls.push({ action, url: s, body, method: o.method || 'GET' });
     if (action === 'auth-me') return J(M.who);
     if (!String(action).startsWith('backroom-')) return J({ ok: false, error: 'not in this harness' }, 404);
@@ -123,6 +185,46 @@ function pageMocks({ who, theme, opts }) {
     if (M.failCount > 0) { M.failCount--; return J({ error: 'D1 is having a moment' }, 500); }
     if (opts.bare) return J({ ok: true });   // a 200 with nothing in it
     const mine = admin ? Object.keys(LABEL) : (who.stores || []);
+    const livePh = (store, due) => M.phNotMigrated || goneFor(due) ? [] : phList(store, due);
+    if (action === 'backroom-settings') {
+      if (!admin) return J({ error: 'Only admins and superusers change this', code: 'ADMIN_ONLY' }, 403);
+      if (M.settingsFail) { const f = M.settingsFail; M.settingsFail = null; return J({ error: f.error, code: f.code }, f.status); }
+      if (body.photoRequired && M.phNotMigrated) return J({ error: "Photos aren't set up yet", code: 'NOT_MIGRATED' }, 503);
+      M.photoReq = !!body.photoRequired;
+      return J({ ok: true, photoRequired: M.photoReq });
+    }
+    if (['backroom-photo-upload', 'backroom-photo-update', 'backroom-photo-delete', 'backroom-photos'].includes(action)) {
+      if (M.phNotMigrated) return J({ error: "Photos aren't set up yet", code: 'NOT_MIGRATED' }, 503);
+      if (action === 'backroom-photos') {
+        const store = q('store'), due = q('due');
+        if (!mine.includes(store)) return J({ error: 'Forbidden for this store', code: 'NO_STORE_ACCESS' }, 403);
+        return J({ ok: true, store, due, photos: livePh(store, due), gone: goneFor(due) });
+      }
+      if (role === 'executive') return J({ error: 'Executives can see counts but not change them', code: 'READ_ONLY' }, 403);
+      const okCat = c => c === null || (typeof c === 'number' && CATS.some(x => x.id === c));
+      if (action === 'backroom-photo-upload') {
+        if (M.upDelay) await new Promise(r => setTimeout(r, M.upDelay));
+        if (M.uploadFail) { const f = M.uploadFail; M.uploadFail = null; return J({ error: f.error, code: f.code }, f.status); }
+        if (!mine.includes(body.store)) return J({ error: 'Forbidden for this store', code: 'NO_STORE_ACCESS' }, 403);
+        if (!okCat(body.categoryId)) return J({ error: 'That category is not on this count', code: 'UNKNOWN_CATEGORY' }, 400);
+        if (!body.imgLen || !body.thumbLen || body.thumbLen > 700000 || body.media_type !== 'image/jpeg') return J({ error: 'That photo could not be read', code: 'BAD_PHOTO' }, 400);
+        const list = phList(body.store, body.due);
+        if (list.length >= M.photoLimit) return J({ error: `A count holds at most ${M.photoLimit} photos`, code: 'TOO_MANY_PHOTOS' }, 409);
+        const ph = mkPhoto('n' + (M.phNext++), body.categoryId, who.associate ? who.name : who.email, who.associate ? 'associate' : role, '2026-12-07T19:05:00.000Z');
+        list.push(ph);
+        return J({ ok: true, photo: ph });
+      }
+      let l = null, i = -1;
+      for (const x of phAllLists()) { const k = x.findIndex(ph => ph.id === String(body.id)); if (k >= 0) { l = x; i = k; break; } }
+      if (!l) return J({ error: 'No such photo', code: 'NOT_FOUND' }, 404);
+      if (action === 'backroom-photo-update') {
+        if (!okCat(body.categoryId)) return J({ error: 'That category is not on this count', code: 'UNKNOWN_CATEGORY' }, 400);
+        l[i] = { ...l[i], categoryId: body.categoryId };
+        return J({ ok: true, photo: l[i] });
+      }
+      l.splice(i, 1);
+      return J({ ok: true });
+    }
     if (action === 'backroom-count') {
       const store = q('store');
       if (!mine.includes(store)) return J({ error: 'Forbidden for this store', code: 'NO_STORE_ACCESS' }, 403);
@@ -132,11 +234,14 @@ function pageMocks({ who, theme, opts }) {
         opensAt: '2026-12-06T05:00:00.000Z', dueAt: '2026-12-08T04:59:59.999Z', nextOpensAt: '2026-12-13T05:00:00.000Z',
         categories: CATS, counts: sub ? sub.counts : null, notes: sub ? sub.notes : {}, submission: sub ? sub.submission : null,
         last: { due: PREV, counts: fullCounts(store, PREV, true), total: sum(fullCounts(store, PREV, true)) },
-        canEdit: !why, editReason: why });
+        canEdit: !why, editReason: why,
+        photos: livePh(store, DUE).slice(), photoRequired: M.phNotMigrated ? false : M.photoReq, photoLimit: M.photoLimit,
+        ...(M.readyFlag ? { photosReady: !M.phNotMigrated } : {}) });
     }
     if (action === 'backroom-submit') {
       if (role === 'executive') return J({ error: 'Executives can see counts but not change them', code: 'READ_ONLY' }, 403);
       if (M.submitFail) { const f = M.submitFail; M.submitFail = null; if (f.then) f.then(); return J({ error: f.error, code: f.code }, f.status); }
+      if (M.photoReq && !goneFor(body.due) && !livePh(body.store, body.due).length) return J({ error: 'Add at least one photo of the backroom before submitting', code: 'PHOTO_REQUIRED' }, 409);
       const counts = {};
       for (const c of CATS) { const v = body.counts[String(c.id)]; counts[String(c.id)] = v == null ? 0 : v; }
       const prev = M.subs[body.store];
@@ -157,7 +262,8 @@ function pageMocks({ who, theme, opts }) {
         return { due, status: i === 5 ? 'late' : 'ok', by: i === 4 ? 'Taylor S' : 'jordan@example.com', role: i === 4 ? 'associate' : 'manager',
           at: addDays(due, -1) + 'T20:15:00.000Z', total: sum(c), counts: c };
       });
-      return J({ ok: true, store, storeLabel: LABEL[store], upcoming: DUE, weeks,
+      return J({ ok: true, store, storeLabel: LABEL[store], upcoming: DUE,
+        weeks: weeks.map(w => ({ ...w, photos: livePh(store, w.due).length, photosGone: goneFor(w.due) })),
         categories: CATS.map(c => ({ ...c, addedFrom: c.id === 11 ? '2026-11-23' : '2000-01-01', retiredFrom: null })) });
     }
     if (action === 'backroom-all') {
@@ -184,7 +290,7 @@ function pageMocks({ who, theme, opts }) {
           if (!cur && st === 'BL2') { status = 'missed'; c = null; }
           if (!cur && st === 'BL16' && due === dues[8]) { status = 'none'; c = null; }
           const pc = fullCounts(st, prevDue);
-          return { store: st, label: LABEL[st], status, by: c ? 'casey@example.com' : null, role: c ? 'manager' : null,
+          return { store: st, label: LABEL[st], status, photos: livePh(st, due).length, by: c ? 'casey@example.com' : null, role: c ? 'manager' : null,
             at: c ? addDays(due, -1) + 'T21:05:00.000Z' : null, total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc };
         }) });
     }
@@ -197,7 +303,7 @@ function pageMocks({ who, theme, opts }) {
         let next = 100;
         for (const a of body.add || []) M.cats.push({ id: next++, name: a.name, group: a.group, addedFrom: eff, retiredFrom: null });
       }
-      return J({ ok: true, effectiveFrom: eff, canEdit: admin, categories: M.cats.filter(c => !c.retiredFrom || c.retiredFrom >= eff) });
+      return J({ ok: true, effectiveFrom: eff, canEdit: admin, photoRequired: M.photoReq, categories: M.cats.filter(c => !c.retiredFrom || c.retiredFrom >= eff) });
     }
     return J({ error: 'Unknown action', code: 'UNKNOWN_ACTION' }, 404);
   };
@@ -229,6 +335,12 @@ async function open({ who = MANAGER, theme = 'light', vp = PHONE, opts = {}, ctx
   page.on('pageerror', e => errs.push(String(e)));
   // 🛑 Everything that is not this server is refused, so nothing reaches a real worker.
   await page.route(u => !u.href.startsWith(`http://127.0.0.1:${PORT}`), r => r.abort());
+  // …except the gated photo action, answered with a drawn stand-in (registered later, so it runs first).
+  const imgs = [];
+  await page.route(u => u.href.startsWith('https://api.retjghub.com/?action=backroom-photo&'), r => {
+    imgs.push(r.request().url());
+    return r.fulfill({ status: 200, contentType: 'image/svg+xml', headers: { 'cache-control': 'private' }, body: photoSvg(/[?&]thumb=1(&|$)/.test(r.request().url())) });
+  });
   await page.clock.setFixedTime(new Date('2026-12-07T19:00:00.000Z'));
   await page.addInitScript(pageMocks, { who, theme, opts });
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
@@ -241,7 +353,7 @@ async function open({ who = MANAGER, theme = 'light', vp = PHONE, opts = {}, ctx
   const got = await page.evaluate(() => (document.documentElement.classList.contains('dark') ? 'dark' : 'light')
     + (document.documentElement.classList.contains('oled') ? '+oled' : ''));
   check(got === { light: 'light', dark: 'dark', oled: 'dark+oled' }[theme], `[${theme}] the app is ACTUALLY in ${theme} (${got})`);
-  return { ctx, page, errs };
+  return { ctx, page, errs, imgs };
 }
 // Past the 150ms colour transitions (lessons: getComputedStyle mid-transition reads the old colour).
 const settle = page => page.waitForTimeout(450);
@@ -261,8 +373,8 @@ async function answer(page, yes) {
 
 // Every visible text node in the page: its painted colour against the ground composited under it
 // from <html> down. A wash painted as a gradient over a colour (.bk-strip) counts as a layer.
-async function contrast(page, label) {
-  const rows = await page.evaluate(() => {
+async function contrast(page, label, rootSel = '#page-backroom', min = 11) {
+  const rows = await page.evaluate(rootSel => {
     const rgba = s => { const m = String(s).match(/[\d.]+/g) || []; return [+m[0], +m[1], +m[2], m[3] == null ? 1 : +m[3]]; };
     const over = (t, b) => [0, 1, 2].map(i => t[i] * t[3] + b[i] * (1 - t[3])).concat(1);
     const lum = c => { const f = c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
@@ -279,7 +391,7 @@ async function contrast(page, label) {
       return g;
     };
     const out = [], seen = new Set();
-    const root = document.getElementById('page-backroom');
+    const root = document.querySelector(rootSel);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let t; (t = walker.nextNode());) {
       if (!t.textContent.trim()) continue;
@@ -301,17 +413,31 @@ async function contrast(page, label) {
       out.push({ t: 'placeholder ' + inp.placeholder, cls: 'input', r: ratio(fg, g) });
     }
     return out;
-  });
+  }, rootSel);
   const worst = rows.reduce((a, x) => (!a || x.r < a.r ? x : a), null);
   const bad = rows.filter(x => x.r < 4.5);
-  check(rows.length > 10 && !bad.length, `${label}: ${rows.length} texts ≥ 4.5:1${bad.length ? ' — FAILING ' + JSON.stringify(bad.slice(0, 4)) : ''}`);
+  check(rows.length >= min && !bad.length, `${label}: ${rows.length} texts ≥ 4.5:1${bad.length ? ' — FAILING ' + JSON.stringify(bad.slice(0, 4)) : ''}`);
   if (worst) measured.push(`${label.padEnd(36)} lowest ${worst.r.toFixed(2)}:1 (${worst.t})`);
 }
+// The camera opens a file chooser; the generated photo is handed to it, as a person would pick one.
+async function pickPhoto(page, sel) {
+  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click(sel)]);
+  await fc.setFiles([PHOTO]);
+}
+const waitUploads = page => page.waitForFunction(() => !document.querySelector('#bk-pane-count .bk-ph.up:not(.err)'), null, { timeout: 15000 });
+const lbState = page => page.evaluate(() => { const b = document.getElementById('bk-lb');
+  if (b.hidden) return null;
+  const r = b.getBoundingClientRect(), img = b.querySelector('.bk-lb-img img');
+  return { cap: b.querySelector('.bk-lb-cap').textContent.replace(/\s+/g, ' ').trim(), n: b.querySelector('.bk-lb-n').textContent, src: img && img.getAttribute('src'),
+    cover: r.left === 0 && r.top === 0 && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight,
+    sel: !!b.querySelector('[data-bk-lbcat]'), del: !!b.querySelector('[data-bk-lbx="del"]'),
+    prevOff: b.querySelector('[data-bk-lbx="prev"]').disabled, nextOff: b.querySelector('[data-bk-lbx="next"]').disabled }; });
+const tags = (page, sel) => page.evaluate(s => [...document.querySelectorAll(s + ' .bk-ph[data-bk-lb] .bk-ptag')].map(t => t.textContent), sel);
 async function noSideways(page, label) {
   const o = await page.evaluate(() => {
     const se = document.scrollingElement, ms = document.getElementById('main-scroll');
     const wide = [...document.querySelectorAll('#page-backroom *')].filter(n => {
-      if (n.closest('.bk-tscroll,.bk-tabs,[hidden]')) return false;
+      if (n.closest('.bk-tscroll,.bk-tabs,.bk-ps-strip,[hidden]')) return false;   // each scrolls sideways on its own
       const r = n.getBoundingClientRect(); return r.width && r.right > innerWidth + 1;
     }).slice(0, 3).map(n => n.className || n.tagName);
     return { doc: se.scrollWidth - se.clientWidth, ms: ms ? ms.scrollWidth - ms.clientWidth : 0, wide };
@@ -323,8 +449,13 @@ async function noSideways(page, label) {
 for (const theme of ['light', 'dark', 'oled']) for (const vp of [PHONE, DESK]) {
   const w = vp.width;
   await section(`1. paint [${theme} ${w}]`, async () => {
-    const { page, errs } = await open({ who: ADMIN, theme, vp, opts: { submitted: true } });
+    const { page, errs } = await open({ who: ADMIN, theme, vp, opts: { submitted: true, photos: true } });
     await page.waitForSelector('#bk-pane-count .bk-cnt');
+    await page.waitForSelector('#bk-pane-count .bk-ph img');
+    // A refused upload's tile and sentence are on screen for the measure too.
+    await page.evaluate(() => { window.__bk.uploadFail = { status: 409, code: 'LOCKED', error: 'This count closed when the next one opened' }; });
+    await pickPhoto(page, '#bk-pane-count .bk-ph-add');
+    await page.waitForSelector('#bk-pane-count .bk-ph.up.err', { timeout: 10000 });
     // The hard cells: an amber (changed) one with its placeholder, a note open, the strip.
     const id = await page.evaluate(() => Object.entries(window.__bk.subs.BL1.counts).find(([, v]) => v > 0)[0]);
     await page.fill(`#bk-pane-count [data-bk-in="${id}"]`, '');
@@ -335,6 +466,13 @@ for (const theme of ['light', 'dark', 'oled']) for (const vp of [PHONE, DESK]) {
     await contrast(page, `[${theme} ${w}] This week`);
     if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-${w}-count.png`), fullPage: true });
     if (vp === PHONE) await noSideways(page, `[${theme}] This week`);
+    // The lightbox: fixed dark in every theme, its edit controls on.
+    await page.click('#bk-pane-count .bk-ph[data-bk-lb]');
+    await page.waitForSelector('#bk-lb:not([hidden]) [data-bk-lbcat]');
+    await settle(page);
+    await contrast(page, `[${theme} ${w}] lightbox`, '#bk-lb', 7);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-${w}-lightbox.png`) });
+    await page.click('#bk-lb [data-bk-lbx="close"]');
     for (const t of ['log', 'all', 'setup']) {
       await tab(page, t);
       await page.waitForSelector(`#bk-pane-${t} .bk-panel .bk-bar`);
@@ -355,6 +493,12 @@ for (const theme of ['light', 'dark', 'oled']) for (const vp of [PHONE, DESK]) {
     await page.waitForSelector('#bk-pane-all table .bk-chip.missed');
     await contrast(page, `[${theme} ${w}] all › by week`);
     if (vp === PHONE) await noSideways(page, `[${theme}] all › by week`);
+    await page.click('[data-bk-view="photos"]');
+    await page.waitForSelector('#bk-pane-all .bk-ps-row .bk-ph img');
+    await settle(page);
+    await contrast(page, `[${theme} ${w}] all › photos`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-${w}-all-photos.png`), fullPage: true });
+    if (vp === PHONE) await noSideways(page, `[${theme}] all › photos`);
     // The tab strip lives on the app bar (a Tailwind ground), measured too.
     const tabs = await page.evaluate(() => {
       const rgba = s => { const m = String(s).match(/[\d.]+/g) || []; return [+m[0], +m[1], +m[2], m[3] == null ? 1 : +m[3]]; };
@@ -418,7 +562,7 @@ await section('2-4. count form (manager, phone)', async () => {
   // Submit: the sheet says the total and the blanks.
   await page.click('[data-bk-act="submit"]');
   const sheet = await answer(page, true);
-  check(/50 pallets for Monday, Dec 7\. 7 categories are blank and will be saved as 0\./.test(sheet || ''), `the Submit sheet states the total and the blanks (${(sheet || '').slice(0, 140)})`);
+  check(/50 pallets for Monday, Dec 7, with 0 photos\. 7 categories are blank and will be saved as 0\./.test(sheet || ''), `the Submit sheet states the total and the blanks (${(sheet || '').slice(0, 140)})`);
   await page.waitForFunction(() => /Submitted by/.test(document.querySelector('#bk-pane-count .bk-strip')?.textContent || ''), null, { timeout: 5000 });
   const sent = (await calls(page, 'backroom-submit')).pop();
   check(sent && sent.body.store === 'BL4' && sent.body.due === '2026-12-07' && sent.body.counts['5'] === 42 && !('4' in sent.body.counts)
@@ -602,7 +746,7 @@ await section('7. executive (read-only)', async () => {
   await page.evaluate(() => window.bkSetTab('count')); await settle(page);
   await page.evaluate(() => window.bkSetTab('setup')); await settle(page);
   const none = await page.evaluate(() => ({ submit: !!document.querySelector('[data-bk-act="submit"]'), setup: !document.getElementById('bk-pane-setup').hidden,
-    count: !document.getElementById('bk-pane-count').hidden, inputs: document.querySelectorAll('#page-backroom input:not([disabled])').length }));
+    count: !document.getElementById('bk-pane-count').hidden, inputs: document.querySelectorAll('#page-backroom input:not([disabled]):not(#bk-photo-file)').length }));
   check(!none.submit && !none.setup && !none.count && none.inputs === 0, `🛑 no Submit, no Setup, no count form, even asked for directly (${JSON.stringify(none)})`);
   check(!(await calls(page, 'backroom-count')).length && !(await calls(page, 'backroom-categories')).length, '...and it never asks for them');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
@@ -638,6 +782,311 @@ await section('8. quotes', async () => {
   await tab(page, 'log'); await page.waitForSelector('#bk-pane-log table');
   check(await page.evaluate(() => !document.querySelector('[data-pwned]')), '...in the Log too');
   await ctx.close();
+});
+
+// ── 9. Photos (Phase 2) ──────────────────────────────────────────────────
+await section('9a. photos: grid, upload, refusal, retry, object URLs (manager, phone)', async () => {
+  const { page, errs } = await open({ who: MANAGER, opts: { photos: true } });
+  await page.waitForSelector('#bk-pane-count .bk-ph-sec .bk-ph img');
+  const head = () => text(page, '#bk-pane-count .bk-ph-head');
+  check(/^Photos ?Optional · 3 photos$/.test(await head()), `the photos head says "Optional · 3 photos" (${await head()})`);
+  const srcs = await page.evaluate(() => [...document.querySelectorAll('#bk-pane-count .bk-ph[data-bk-lb] img')].map(i => i.getAttribute('src')));
+  check(srcs.length === 3 && srcs.every(s => /^https:\/\/api\.retjghub\.com\/\?action=backroom-photo&id=\w+&thumb=1$/.test(s)),
+    `🛑 tiles paint the gated 320px thumbnail, never the full photo (${srcs[0]})`);
+  check(JSON.stringify(await tags(page, '#bk-pane-count')) === JSON.stringify(['Kitchen', 'Whole backroom', 'x" data-pwned="1']) && await page.evaluate(() => !document.querySelector('[data-pwned]')),
+    `each tile is tagged with its category, quotes and all, and no attribute is injected (${JSON.stringify(await tags(page, '#bk-pane-count'))})`);
+  const cam = await page.evaluate(() => { const b = document.querySelector('#bk-pane-count .bk-cam[data-bk-photo="4"]'), r = b.getBoundingClientRect();
+    return { w: r.width, h: r.height, n: b.querySelector('.bk-n').textContent, shown: getComputedStyle(b).display !== 'none', note: getComputedStyle(document.querySelector('#bk-pane-count [data-bk-row="4"] .bk-nbtn:not(.bk-cam)')).display }; });
+  check(cam.shown && cam.w >= 40 && cam.h >= 40 && cam.n === '1' && cam.note === 'none',
+    `on a phone the camera is the row's 40px second control, badged with its count; the note button steps aside (${JSON.stringify(cam)})`);
+  check(/· 3 photos$/.test(await text(page, '[data-bk-totd]')), 'the footer counts the photos too');
+  // An upload, held up: its tile says so and paints the 320px copy made on the phone.
+  await page.evaluate(() => { window.__bk.upDelay = 1500; });
+  await pickPhoto(page, '#bk-pane-count .bk-cam[data-bk-photo="5"]');
+  await page.waitForFunction(() => /Uploading…/.test(document.querySelector('#bk-pane-count .bk-ph.up')?.textContent || ''), null, { timeout: 10000 });
+  await page.waitForFunction(() => { const i = document.querySelector('#bk-pane-count .bk-ph.up img'); return i && i.complete && i.naturalWidth > 0; });
+  const upImg = await page.evaluate(() => { const i = document.querySelector('#bk-pane-count .bk-ph.up img'); return i && { blob: i.src.startsWith('blob:'), w: i.naturalWidth, h: i.naturalHeight }; });
+  check(upImg && upImg.blob && Math.max(upImg.w, upImg.h) === 320, `🛑 an uploading tile paints the 320px thumbnail, never the 2400px original (${JSON.stringify(upImg)})`);
+  check(await page.evaluate(() => document.querySelector('#bk-pane-count .bk-cam[data-bk-photo="5"] .bk-n').textContent) === '1', "…and the category's camera counts it already");
+  await waitUploads(page);
+  const up = (await calls(page, 'backroom-photo-upload')).pop().body;
+  check(up.store === 'BL4' && up.due === '2026-12-07' && up.categoryId === 5 && up.media_type === 'image/jpeg'
+    && up.imgDims && Math.max(...up.imgDims) === 1280 && up.thumbDims && Math.max(...up.thumbDims) === 320 && up.thumbLen < 700000,
+    `the POST: store, due, a NUMBER categoryId, a 1280px JPEG and a 320px one (${JSON.stringify(up)})`);
+  check(/Optional · 4 photos/.test(await head()) && (await tags(page, '#bk-pane-count')).includes('Soft Home / Bedding'), 'it lands as a tile with its tag');
+  check(await page.evaluate(() => /thumb=1$/.test([...document.querySelectorAll('#bk-pane-count .bk-ph[data-bk-lb] img')].pop().getAttribute('src'))), "…drawn from the worker's thumbnail once it is in");
+  // A refusal: the worker's sentence under the grid, no Retry (nothing would change), × lets it go.
+  await page.evaluate(() => { window.__bk.upDelay = 0; window.__bk.uploadFail = { status: 409, code: 'TOO_MANY_PHOTOS', error: 'A count holds at most 30 photos' }; });
+  await pickPhoto(page, '#bk-pane-count .bk-ph-add');
+  await page.waitForSelector('#bk-pane-count .bk-ph.up.err', { timeout: 10000 });
+  check(/Not uploaded\. A count holds at most 30 photos/.test(await text(page, '#bk-pane-count .bk-ph-err')) && !(await page.$('[data-bk-upretry]'))
+    && /Not uploaded/.test(await text(page, '#bk-pane-count .bk-ph.up.err')), "a refused upload: the tile says Not uploaded, the worker's sentence is under the grid, no Retry");
+  await noSideways(page, 'This week with photos and a failed one');
+  await page.click('[data-bk-updrop]');
+  check(!(await page.$('#bk-pane-count .bk-ph.up')) && !(await page.$('#bk-pane-count .bk-ph-err')), '× lets the failed one go');
+  // A server fault: Retry sends the same shrunk photo again.
+  await page.evaluate(() => { window.__bk.uploadFail = { status: 500, code: 'D1', error: 'D1 is having a moment' }; });
+  await pickPhoto(page, '#bk-pane-count .bk-ph-add');
+  await page.waitForSelector('[data-bk-upretry]', { timeout: 10000 });
+  await page.click('[data-bk-upretry]');
+  await waitUploads(page);
+  const last = (await calls(page, 'backroom-photo-upload')).pop().body;
+  check(/Optional · 5 photos/.test(await head()) && last.categoryId === null && Math.max(...last.imgDims) === 1280, `a 500 offers Retry, and Retry lands it as "Whole backroom" (${await head()})`);
+  const urls = await page.evaluate(() => Object.values(window.__bk.urls));
+  check(urls.length >= 9 && urls.every(n => n === 1), `🛑 every object URL minted was revoked exactly once (${urls.length} minted: ${JSON.stringify(urls)})`);
+  // Second render: away to the Log and back.
+  await tab(page, 'log'); await page.waitForSelector('#bk-pane-log table');
+  await tab(page, 'count'); await page.waitForSelector('#bk-pane-count .bk-ph img');
+  check(/Optional · 5 photos/.test(await head()) && (await tags(page, '#bk-pane-count')).length === 5, 'Log and back: the five photos are still there (second render)');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('9b. lightbox: open, next, re-tag, delete with a confirm (manager, desktop)', async () => {
+  const { page, errs, imgs } = await open({ who: MANAGER, vp: DESK, opts: { photos: true } });
+  await page.waitForSelector('#bk-pane-count .bk-ph[data-bk-lb] img');
+  const cam = await page.evaluate(() => { const r = document.querySelector('#bk-pane-count .bk-cam[data-bk-photo="4"]').getBoundingClientRect(),
+    n = document.querySelector('#bk-pane-count [data-bk-row="4"] .bk-nbtn:not(.bk-cam)').getBoundingClientRect(); return { right: Math.round(r.left - n.right), top: Math.round(r.top - n.top) }; });
+  check(cam.right >= 0 && cam.right <= 14 && Math.abs(cam.top) <= 2, `on a desktop the camera is its own column, next to the note button (${JSON.stringify(cam)})`);
+  await page.click('#bk-pane-count .bk-ph[data-bk-lb]');
+  await page.waitForSelector('#bk-lb:not([hidden]) .bk-lb-img img');
+  let lb = await lbState(page);
+  check(lb && /^Kitchen · Dupont/.test(lb.cap) && /casey@example\.com · Sun, Dec 6 · 1:30 PM/.test(lb.cap) && lb.n === '1 of 3',
+    `the lightbox: category · store, then who · when, and where it is (${JSON.stringify(lb)})`);
+  check(/^https:\/\/api\.retjghub\.com\/\?action=backroom-photo&id=\w+$/.test(lb.src), `…the full photo, through the gated action (${lb.src})`);
+  check(lb.cover && lb.prevOff && !lb.nextOff && lb.sel && lb.del, 'it covers the screen; Previous is off on the first; the category and Delete are offered');
+  check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.bkLbx) === 'close', 'focus starts on Close');
+  await page.click('#bk-lb [data-bk-lbx="next"]');
+  lb = await lbState(page);
+  check(/^Whole backroom · Dupont/.test(lb.cap) && lb.n === '2 of 3', `Next (${lb.n}: ${lb.cap.slice(0, 30)})`);
+  await page.keyboard.press('ArrowRight');
+  lb = await lbState(page);
+  check(lb.n === '3 of 3' && lb.nextOff && /^x" data-pwned="1 · Dupont/.test(lb.cap), 'the arrow key steps too, and Next is off on the last');
+  await page.keyboard.press('ArrowLeft');
+  // Re-tag the whole-backroom photo to Kitchen.
+  await page.selectOption('#bk-lb [data-bk-lbcat]', '4');
+  await page.waitForFunction(() => window.__bk.calls.some(c => c.action === 'backroom-photo-update'));
+  await settle(page);
+  const upd = (await calls(page, 'backroom-photo-update')).pop().body;
+  lb = await lbState(page);
+  check(upd && upd.categoryId === 4 && typeof upd.id === 'string' && /^Kitchen · Dupont/.test(lb.cap) && lb.n === '2 of 3',
+    `re-tag posts {id, categoryId: 4} as a number, and the caption follows (${JSON.stringify(upd)})`);
+  check(JSON.stringify(await tags(page, '#bk-pane-count')) === JSON.stringify(['Kitchen', 'Kitchen', 'x" data-pwned="1'])
+    && await page.evaluate(() => document.querySelector('#bk-pane-count .bk-cam[data-bk-photo="4"] .bk-n').textContent) === '2',
+    'the grid behind it and the camera badge follow too');
+  // Delete: Cancel sends nothing; Escape on the confirm leaves the photo open; Delete deletes.
+  await page.click('#bk-lb [data-bk-lbx="del"]');
+  const sheet = await answer(page, false);
+  check(/Delete this photo\?/.test(sheet || '') && /The photo of Kitchen comes off Dupont's count for Monday, Dec 7\. This can't be undone\./.test(sheet || ''),
+    `Delete asks first, naming the photo and the count, and says there is no undo (${(sheet || '').slice(0, 120)})`);
+  check(!(await calls(page, 'backroom-photo-delete')).length && (await lbState(page)).n === '2 of 3', 'Cancel sends nothing and leaves the photo open');
+  await page.click('#bk-lb [data-bk-lbx="del"]');
+  await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(x => x.style.zIndex === '99999'));
+  await page.keyboard.press('Escape'); await settle(page);
+  check(!(await dialogText(page)) && (await lbState(page)) && !(await calls(page, 'backroom-photo-delete')).length, "🔑 Escape answers the confirm, not the lightbox under it");
+  await page.click('#bk-lb [data-bk-lbx="del"]');
+  await answer(page, true);
+  await page.waitForFunction(() => document.getElementById('bk-lb').hidden);
+  const del = (await calls(page, 'backroom-photo-delete')).pop();
+  check(del && del.method === 'POST' && del.body && typeof del.body.id === 'string' && (await tags(page, '#bk-pane-count')).length === 2
+    && /Optional · 2 photos/.test(await text(page, '#bk-pane-count .bk-ph-head')), 'Delete posts the id, closes the photo, and the grid has two');
+  // Escape closes; focus goes back to the tile that opened it.
+  await page.click('#bk-pane-count .bk-ph[data-bk-lb]');
+  await page.waitForSelector('#bk-lb:not([hidden])');
+  await page.keyboard.press('Escape');
+  check(await page.evaluate(() => document.getElementById('bk-lb').hidden && document.activeElement && document.activeElement.matches('.bk-ph[data-bk-lb]')), 'Escape closes it, and focus returns to its tile');
+  // Left with it open (a back gesture): it hides with the page, and its keys stay behind.
+  await page.click('#bk-pane-count .bk-ph[data-bk-lb]');
+  await page.waitForSelector('#bk-lb:not([hidden])');
+  await page.evaluate(() => window.navigateToPage('dashboard')); await settle(page);
+  const away = await page.evaluate(() => { const e = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e); return { prevented: e.defaultPrevented, shown: document.getElementById('bk-lb').getBoundingClientRect().width > 0 }; });
+  check(!away.prevented && !away.shown, `🛑 on another page the lightbox is not on screen and does not take the arrow keys (${JSON.stringify(away)})`);
+  await page.evaluate(() => window.navigateToPage('backroom'));
+  await page.waitForSelector('#bk-pane-count .bk-ph[data-bk-lb] img');
+  check(await page.evaluate(() => document.getElementById('bk-lb').hidden), '…and coming back, it is closed');
+  // The tile's × asks first too.
+  await page.click('#bk-pane-count [data-bk-phdel]');
+  check(/Delete this photo\?/.test(await answer(page, true) || ''), "the tile's × asks first too");
+  await page.waitForFunction(() => document.querySelectorAll('#bk-pane-count .bk-ph[data-bk-lb]').length === 1);
+  check(imgs.every(u => /thumb=1$/.test(u) || !/thumb/.test(u)) && imgs.some(u => !/thumb=1/.test(u)), 'only the lightbox asks for a full-size photo');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('9c. Log gallery and All stores › Photos, with second renders (admin, phone)', async () => {
+  const { page, errs } = await open({ who: ADMIN, opts: { photos: true, submitted: true } });
+  await tab(page, 'log'); await page.waitForSelector('#bk-pane-log table');
+  const phRow = await page.evaluate(() => { const r = [...document.querySelectorAll('#bk-pane-log tbody tr')].find(x => x.cells[0].textContent === 'Photos');
+    return r ? [...r.cells].slice(1, -1).map(c => c.textContent.trim()) : null; });
+  check(phRow && phRow[0] === '2 ›' && phRow[1] === '2 ›' && /^(—|\d+ ›)$/.test(phRow[3]), `the Log has a Photos row: counts that open them, — for a week with no count and none (${JSON.stringify(phRow)})`);
+  await page.waitForSelector('#bk-pane-log [data-bk-gal] .bk-ph img');
+  check((await calls(page, 'backroom-photos')).pop().url.includes('store=BL1&due=2026-12-07') && (await tags(page, '#bk-pane-log [data-bk-gal]')).length === 2
+    && !(await page.$('#bk-pane-log [data-bk-phdel]')), 'the gallery opens on the newest count: its photos, read-only');
+  await page.click('#bk-pane-log [data-bk-logph="2026-11-30"]');
+  await page.waitForFunction(() => /due=2026-11-30/.test(window.__bk.calls.filter(c => c.action === 'backroom-photos').pop().url));
+  await page.waitForSelector('#bk-pane-log [data-bk-gal] .bk-ph img');
+  check(await page.inputValue('#bk-pane-log [data-bk-galdue]') === '2026-11-30' && /with the count for Monday, Nov 30/.test(await text(page, '#bk-pane-log [data-bk-gal]')),
+    "a week's link opens that week's photos, and the picker follows");
+  await page.click('#bk-pane-log [data-bk-gal] .bk-ph');
+  await page.waitForSelector('#bk-lb:not([hidden])');
+  let lb = await lbState(page);
+  check(lb && !lb.sel && !lb.del && /· Coliseum/.test(lb.cap), `from the Log the lightbox is for looking: no category, no Delete (${lb && lb.cap})`);
+  await page.click('#bk-lb [data-bk-lbx="close"]');
+  await page.click('[data-bk-weeks="13"]'); await page.waitForFunction(() => document.querySelectorAll('#bk-pane-log thead th').length === 15);
+  check(/deleted/.test(await page.evaluate(() => [...document.querySelectorAll('#bk-pane-log tbody tr')].find(x => x.cells[0].textContent === 'Photos').textContent)),
+    'past 8 weeks the Photos row says deleted');
+  const goneDue = await page.evaluate(() => [...document.querySelectorAll('#bk-pane-log [data-bk-galdue] option')].find(o => /deleted/.test(o.textContent)).value);
+  await page.selectOption('#bk-pane-log [data-bk-galdue]', goneDue);
+  check(/Photos are deleted after 8 weeks\. The count for .* itself is kept\./.test(await text(page, '#bk-pane-log [data-bk-gal]')), 'a week past 8 says its photos were deleted and the count is kept');
+  await page.click('[data-bk-weeks="8"]'); await page.waitForFunction(() => document.querySelectorAll('#bk-pane-log thead th').length === 10);
+  await page.click('[data-bk-weeks="13"]'); await page.waitForFunction(() => document.querySelectorAll('#bk-pane-log thead th').length === 15);
+  check(await page.inputValue('#bk-pane-log [data-bk-galdue]') === goneDue, '8 weeks and back to 13: the picked week is still picked (second render)');
+  await noSideways(page, 'Log with its gallery');
+  // All stores › Photos.
+  await tab(page, 'all'); await page.waitForSelector('#bk-pane-all .bk-st');
+  check(/3 photos/.test(await text(page, '#bk-pane-all .bk-st[data-bk-store="BL4"]')) && !/photo/.test(await text(page, '#bk-pane-all .bk-st[data-bk-store="BL2"]')),
+    'a store tile says how many photos came with its count; one with no count and none says nothing');
+  const before = (await calls(page, 'backroom-photos')).length;
+  await page.click('[data-bk-view="photos"]');
+  await page.waitForSelector('#bk-pane-all .bk-ps-row .bk-ph img');
+  await page.waitForFunction(() => !/Loading…/.test(document.querySelector('#bk-pane-all [data-bk-allph]').textContent));
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#bk-pane-all .bk-ps-row')].map(r => ({ n: r.querySelector('.bk-st-name').textContent,
+    k: r.querySelectorAll('.bk-ph').length, t: r.querySelector('.bk-ps-strip').textContent.trim() })));
+  check(rows.length === 5 && rows.find(r => r.n === 'Dupont').k === 3 && rows.find(r => r.n === 'Coliseum').k === 2
+    && rows.find(r => r.n === 'South Bend').t === 'Nothing yet.' && rows.find(r => r.n === 'Battle Creek').t === 'Counted without photos.',
+    `every store a row: its photos in a strip, or why there are none (${JSON.stringify(rows)})`);
+  const asked = (await calls(page, 'backroom-photos')).slice(before).map(c => new URL(c.url).searchParams.get('store')).sort();
+  check(JSON.stringify(asked) === JSON.stringify(['BL1', 'BL4']), `only the stores with photos are asked for theirs (${JSON.stringify(asked)})`);
+  await noSideways(page, 'All stores › Photos');
+  await page.click('#bk-pane-all .bk-ps-row .bk-ph');
+  await page.waitForSelector('#bk-lb:not([hidden])');
+  lb = await lbState(page);
+  check(lb && !lb.sel && !lb.del && /· Coliseum/.test(lb.cap) && lb.n === '1 of 2', `All stores' lightbox is read-only, captioned with the store (${lb && lb.cap})`);
+  await page.click('#bk-lb [data-bk-lbx="close"]');
+  // Second render: a past week, a different view and back.
+  await page.selectOption('#bk-pane-all [data-bk-alldue]', '2026-11-30');
+  await page.waitForFunction(() => /Monday, Nov 30/.test(document.querySelector('#bk-pane-all .bk-panel:last-child .bk-status')?.textContent || ''));
+  await page.waitForFunction(() => document.querySelectorAll('#bk-pane-all .bk-ps-row .bk-ph').length >= 6, null, { timeout: 5000 });
+  check(true, 'a past due date reads its own photos');
+  await page.click('[data-bk-view="cat"]'); await page.waitForSelector('#bk-pane-all thead th.bk-edge');
+  await page.click('[data-bk-view="photos"]'); await page.waitForSelector('#bk-pane-all .bk-ps-row .bk-ph img');
+  check(await page.getAttribute('[data-bk-view="photos"]', 'aria-pressed') === 'true', 'by category and back to Photos (second render)');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('9d. Setup › Photos and a required photo (admin, desktop)', async () => {
+  const { page, errs } = await open({ who: ADMIN, vp: DESK });
+  await tab(page, 'setup'); await page.waitForSelector('#bk-pane-setup [data-bk-phreq]');
+  check(await page.getAttribute('[data-bk-phreq="0"]', 'aria-pressed') === 'true', 'Setup has a Photos switch, on Optional');
+  await page.click('[data-bk-phreq="1"]');
+  await page.waitForFunction(() => /Saved\./.test(document.querySelector('#bk-pane-setup .bk-strip')?.textContent || ''));
+  check(JSON.stringify((await calls(page, 'backroom-settings')).pop().body) === '{"photoRequired":true}' && await page.getAttribute('[data-bk-phreq="1"]', 'aria-pressed') === 'true',
+    'Required posts {photoRequired: true} and the switch says so');
+  await tab(page, 'count'); await page.waitForSelector('#bk-pane-count .bk-ph-head');
+  check(/At least one needed · 0 photos/.test(await text(page, '#bk-pane-count .bk-ph-head')) && !!(await page.$('#bk-pane-count .bk-ph-head .bk-lbl.need')),
+    'This week now says a photo is needed');
+  await page.click('#bk-pane-count [data-bk-row="1"] [data-bk-step="1"]');
+  await page.click('[data-bk-act="submit"]');
+  const alert = await answer(page, true);
+  check(/Add a photo first/.test(alert || '') && !(await calls(page, 'backroom-submit')).length, `with none, Submit explains instead of sending (${(alert || '').slice(0, 90)})`);
+  // The worker refuses on its own too (a page that missed the switch): its sentence, read back.
+  await tab(page, 'setup'); await page.click('[data-bk-phreq="0"]');
+  await page.waitForFunction(() => /optional again/.test(document.querySelector('#bk-pane-setup .bk-strip')?.textContent || ''));
+  await page.evaluate(() => { window.__bk.photoReq = true; });
+  await tab(page, 'count');
+  await page.click('[data-bk-act="submit"]'); await answer(page, true);
+  await page.waitForSelector('#bk-pane-count .bk-strip.bad');
+  check(/Not sent\. Add at least one photo of the backroom before submitting/.test(await text(page, '#bk-pane-count .bk-strip.bad')), "409 PHOTO_REQUIRED reads the worker's sentence back");
+  // With a photo, it goes.
+  await pickPhoto(page, '#bk-pane-count .bk-ph-add'); await waitUploads(page);
+  await page.click('[data-bk-act="submit"]');
+  check(/, with 1 photo\./.test(await answer(page, true) || ''), 'the Submit sheet says how many photos go with it');
+  await page.waitForFunction(() => /Submitted by/.test(document.querySelector('#bk-pane-count .bk-strip')?.textContent || ''), null, { timeout: 5000 });
+  check(true, '…and it is sent');
+  // Turning it on before migration-098: the worker's own sentence, and the switch stays Optional.
+  await page.evaluate(() => { window.__bk.photoReq = false; window.__bk.phNotMigrated = true; });
+  await tab(page, 'setup');
+  await page.evaluate(() => window.bkLoadSetup()); await settle(page);
+  await page.click('[data-bk-phreq="1"]');
+  await page.waitForFunction(() => /Not saved\./.test(document.querySelector('#bk-pane-setup .bk-strip')?.textContent || ''));
+  check(/Not saved\. Photos aren't set up yet\./.test(await text(page, '#bk-pane-setup .bk-strip')) && await page.getAttribute('[data-bk-phreq="0"]', 'aria-pressed') === 'true',
+    `503 NOT_MIGRATED on the switch: the worker's sentence, and it stays Optional (${await text(page, '#bk-pane-setup .bk-strip')})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('9e. read-only, and photos not set up', async () => {
+  // An executive: All stores › Photos and the Log's gallery, nothing to change them with.
+  let { ctx, page, errs } = await open({ who: EXEC, vp: DESK, opts: { photos: true, submitted: true } });
+  await page.waitForSelector('#bk-pane-all .bk-st');
+  await page.click('[data-bk-view="photos"]'); await page.waitForSelector('#bk-pane-all .bk-ps-row .bk-ph img');
+  await page.click('#bk-pane-all .bk-ps-row .bk-ph');
+  let lb = await lbState(page);
+  check(lb && !lb.sel && !lb.del, 'an executive opens a photo, with no category and no Delete');
+  await page.click('#bk-lb [data-bk-lbx="close"]');
+  await tab(page, 'log'); await page.waitForSelector('#bk-pane-log [data-bk-gal] .bk-ph img');
+  check(await page.evaluate(() => !document.querySelector('#page-backroom [data-bk-photo],#page-backroom [data-bk-phdel],#page-backroom .bk-cam')),
+    '🛑 an executive is offered no camera and no ×, anywhere');
+  check(!(await calls(page, 'backroom-photo-upload')).length && !errs.length, `…and sends nothing (${errs.slice(0, 1)})`);
+  await ctx.close();
+  // A view-only grant on This week: the grid, and nothing to change it with.
+  ({ ctx, page, errs } = await open({ who: { ...ASSOC, pages: { backroom: 'view' } }, opts: { photos: true } }));
+  await page.waitForSelector('#bk-pane-count .bk-ph img');
+  const ro = await page.evaluate(() => ({ tiles: document.querySelectorAll('#bk-pane-count .bk-ph[data-bk-lb]').length,
+    cam: !!document.querySelector('#bk-pane-count .bk-cam'), add: !!document.querySelector('#bk-pane-count .bk-ph-add'), del: !!document.querySelector('#bk-pane-count [data-bk-phdel]'),
+    hint: !!document.querySelector('#bk-pane-count .bk-ph-hint') }));
+  check(ro.tiles === 3 && !ro.cam && !ro.add && !ro.del && !ro.hint, `view-only: three photos to look at, no camera, no Take photo, no × (${JSON.stringify(ro)})`);
+  await page.click('#bk-pane-count .bk-ph[data-bk-lb]');
+  lb = await lbState(page);
+  check(lb && !lb.sel && !lb.del, '…and the lightbox has no category or Delete');
+  await page.click('#bk-lb [data-bk-lbx="close"]');
+  await noSideways(page, 'This week, view-only with photos');
+  await ctx.close();
+  // migration-098 not run: the first upload finds out, the section says so, and the count still goes.
+  ({ ctx, page, errs } = await open({ who: MANAGER, opts: { phNotMigrated: true } }));
+  await page.waitForSelector('#bk-pane-count .bk-ph-head');
+  check(/Optional · 0 photos/.test(await text(page, '#bk-pane-count .bk-ph-head')), 'without migration-098 the count carries photos: [] and reads "0 photos"');
+  await pickPhoto(page, '#bk-pane-count .bk-cam[data-bk-photo="3"]');
+  await page.waitForFunction(() => /Photos aren't set up yet/.test(document.querySelector('#bk-pane-count [data-bk-photos]')?.textContent || ''), null, { timeout: 10000 });
+  check(/migration-098/.test(await text(page, '#bk-pane-count [data-bk-photos]')) && !(await page.$('#bk-pane-count .bk-ph.up'))
+    && await page.evaluate(() => [...document.querySelectorAll('#bk-pane-count .bk-cam')].every(b => b.disabled)),
+    "503 NOT_MIGRATED: the section says photos aren't set up yet, the waiting photo goes, the cameras switch off");
+  await page.click('#bk-pane-count [data-bk-row="1"] [data-bk-step="1"]');
+  await page.click('[data-bk-act="submit"]'); await answer(page, true);
+  await page.waitForFunction(() => /Submitted by/.test(document.querySelector('#bk-pane-count .bk-strip')?.textContent || ''), null, { timeout: 5000 });
+  check(true, '…and the count itself still submits');
+  await ctx.close();
+  // The current worker says photosReady: false up front, so the camera is never offered at all.
+  ({ ctx, page, errs } = await open({ who: MANAGER, opts: { phNotMigrated: true, readyFlag: true } }));
+  await page.waitForSelector('#bk-pane-count .bk-ph-head');
+  check(await page.evaluate(() => [...document.querySelectorAll('#bk-pane-count .bk-cam')].every(b => b.disabled))
+    && !(await page.$('#bk-pane-count .bk-ph-add:not([disabled])')),
+    'photosReady: false from the count: every camera is off before anyone tries an upload');
+  const urls = await page.evaluate(() => Object.values(window.__bk.urls));
+  check(urls.every(n => n === 1), `every object URL revoked exactly once (${JSON.stringify(urls)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+});
+
+await section('9f. an upload lands on its own store, whatever is on screen (admin)', async () => {
+  const { page, errs } = await open({ who: ADMIN, vp: DESK, opts: { photos: true } });
+  await page.waitForSelector('#bk-pane-count .bk-ph img');
+  check(/Backroom count · Coliseum/.test(await text(page, '#bk-pane-count .bk-ttl')), 'an admin starts on Coliseum');
+  await page.evaluate(() => { window.__bk.upDelay = 1500; });
+  await pickPhoto(page, '#bk-pane-count .bk-ph-add');
+  await page.waitForSelector('#bk-pane-count .bk-ph.up');
+  await page.selectOption('#bk-store', 'BL4');
+  await page.waitForFunction(() => /Dupont/.test(document.querySelector('#bk-pane-count .bk-ttl')?.textContent || ''));
+  await page.waitForSelector('#bk-pane-count .bk-ph img');
+  check(!(await page.$('#bk-pane-count .bk-ph.up')) && (await tags(page, '#bk-pane-count')).length === 3, "Dupont's count does not show Coliseum's upload");
+  await page.waitForFunction(() => window.__bk.ph['BL1|2026-12-07'] && window.__bk.ph['BL1|2026-12-07'].length === 3, null, { timeout: 15000 });
+  const up = (await calls(page, 'backroom-photo-upload')).pop().body;
+  check(up.store === 'BL1' && up.due === '2026-12-07', `it was sent to Coliseum, where it was taken (${up.store})`);
+  check((await tags(page, '#bk-pane-count')).length === 3, '…and Dupont still has its own three');
+  await page.selectOption('#bk-store', 'BL1');
+  await page.waitForFunction(() => document.querySelectorAll('#bk-pane-count .bk-ph[data-bk-lb]').length === 3, null, { timeout: 5000 });
+  check(true, 'back on Coliseum: three photos, the new one with them');
+  const urls = await page.evaluate(() => Object.values(window.__bk.urls));
+  check(urls.length && urls.every(n => n === 1), `every object URL revoked exactly once (${JSON.stringify(urls)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 });
 
 await b.close();
