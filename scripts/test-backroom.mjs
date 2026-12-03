@@ -252,8 +252,8 @@ at('2026-12-13T15:00:00.000Z');
 
   const rec = recordStatements(env);
   r = await call(env, 'u-admin', 'backroom-all', { query: '&due=2026-12-07' });
-  eq(r.json.stores.map(x => x.store), ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'], 'an admin sees every open store; Holland is closed and left out');
-  eq(Object.fromEntries(r.json.stores.map(x => [x.store, x.status])), { BL1: 'ok', BL2: 'missed', BL4: 'ok', BL14: 'late', BL16: 'missed' },
+  eq(r.json.stores.map(x => x.store), ['BL1', 'BL2', 'BL4', 'BL14', 'BL16', 'FW2'], 'an admin sees every open store, then the FW2 warehouse; Holland is closed and left out');
+  eq(Object.fromEntries(r.json.stores.map(x => [x.store, x.status])), { BL1: 'ok', BL2: 'missed', BL4: 'ok', BL14: 'late', BL16: 'missed', FW2: 'missed' },
     'on time, late, and missed once the next count opened');
   eq([r.json.stores[0].total, r.json.stores[2].total, r.json.stores[1].total, r.json.stores[1].counts], [9, 23, null, null], 'totals, and nothing invented for a store that did not count');
   eq([r.json.prevDue, r.json.stores[0].prevTotal], ['2026-11-30', null], 'the week before Backroom Inventory started has no total, not 0');

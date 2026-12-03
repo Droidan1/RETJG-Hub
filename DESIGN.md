@@ -752,6 +752,12 @@ Photos that belong to a form, taken on a phone and looked at later:
   320px thumbnail from THAT copy, and paint the thumbnail; each `URL.createObjectURL` belongs to one
   entry and is revoked exactly once, when its tile goes (android-pwa-scroll-and-photo-upload).
 
+**Switch list variant (Backroom Inventory, Setup › Locations, 2026-12-03)**: one row per location with its
+name, one `inkDim` line saying what its state means ("Off from the count due Mon, Dec 7"), and a real
+`<button role="switch">` at the right, 52 × 44 around a 40 × 24 track (off `inkDim`, on brand text: both ≥ 3:1
+on the panel). Off asks first through `uiConfirm`; the row redraws from the server's answer, every switch is
+disabled while one saves, and a refusal is printed under its row in the bad-text colour. The legend shows both.
+
 **Token literals for `<style>` blocks**
 
 

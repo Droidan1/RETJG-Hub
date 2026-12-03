@@ -4512,6 +4512,30 @@
         /* Setup › Photos */
         #page-backroom .bk-ph-set{padding:14px 18px 16px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;background:var(--bk-panel)}
         #page-backroom .bk-ph-setd{font-size:13px;color:var(--bk-dim);line-height:1.5;max-width:560px}
+        /* Setup › Locations (Phase 3a): one row per location, its status line, and a switch. The switch is a
+           real button (role="switch"), 52 × 44 so a thumb finds it; the track it draws is 40 × 24. Off is
+           inkDim and on is the brand text colour, so both tracks clear 3:1 on the panel in every theme. */
+        #page-backroom .bk-loc{display:flex;align-items:center;gap:4px 14px;min-height:56px;padding:6px 18px;border-bottom:1px solid var(--bk-hair);
+          background:var(--bk-panel);color:var(--bk-ink);flex-wrap:wrap}
+        #page-backroom .bk-loc-nm{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
+        #page-backroom .bk-loc-l{font-size:14px;font-weight:600;color:var(--bk-ink)}
+        #page-backroom .bk-loc-s{font-size:12px;color:var(--bk-dim);line-height:1.45}
+        #page-backroom .bk-loc-err{flex-basis:100%;font-size:13px;color:var(--bk-badText);line-height:1.5;padding-bottom:4px}
+        #page-backroom .bk-loc-err b{font-weight:600}
+        #page-backroom .bk-loc + .bk-legend{border-top:0}
+        #page-backroom .bk-tg{width:52px;height:44px;border:0;background:transparent;padding:0;cursor:pointer;display:grid;place-content:center;
+          flex-shrink:0;margin-left:auto;font-family:inherit}
+        #page-backroom .bk-tg-tr{position:relative;display:block;width:40px;height:24px;border-radius:999px;background:var(--bk-dim);transition:background-color .15s}
+        #page-backroom .bk-tg-tr::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--bk-panel);transition:transform .15s}
+        #page-backroom .bk-tg[aria-checked="true"] .bk-tg-tr,#page-backroom .bk-tg-tr.on{background:var(--bk-brand)}
+        #page-backroom .bk-tg[aria-checked="true"] .bk-tg-tr::after,#page-backroom .bk-tg-tr.on::after{transform:translateX(16px)}
+        #page-backroom .bk-tg:focus{outline:none}
+        #page-backroom .bk-tg:focus-visible .bk-tg-tr{outline:2px solid var(--bk-brand);outline-offset:3px}
+        #page-backroom .bk-tg:disabled{opacity:.45;cursor:not-allowed}
+        #page-backroom .bk-legend .bk-tg-tr{width:30px;height:18px;flex-shrink:0}
+        #page-backroom .bk-legend .bk-tg-tr::after{top:2px;left:2px;width:14px;height:14px}
+        #page-backroom .bk-legend .bk-tg-tr.on::after{transform:translateX(12px)}
+        @media (prefers-reduced-motion:reduce){#page-backroom .bk-tg-tr,#page-backroom .bk-tg-tr::after{transition:none}}
         /* The lightbox: fixed dark in every theme, as Inventory Receiver's viewer is — a photograph judged
            against a light surround reads differently. z-70: over the sticky header and the phone's bar,
            under uiConfirm's overlay, so "Delete this photo?" lands on top of it. */
@@ -4636,7 +4660,7 @@
           #page-backroom .bk-cnt-ph .bk-cr{grid-template-columns:minmax(0,1fr) auto 40px}
           #page-backroom .bk-cr .bk-nbtn.bk-cam{display:grid;width:40px;height:40px}
           #page-backroom .bk-cnt-ph .bk-cr.grp .bk-sub{grid-column:2 / 4}
-          #page-backroom .bk-ph-sec,#page-backroom .bk-gal,#page-backroom .bk-ph-set{padding-left:12px;padding-right:12px}
+          #page-backroom .bk-ph-sec,#page-backroom .bk-gal,#page-backroom .bk-ph-set,#page-backroom .bk-loc{padding-left:12px;padding-right:12px}
           #page-backroom .bk-ph-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
           #page-backroom .bk-ps-row{flex-direction:column;gap:8px;padding:12px}
           #page-backroom .bk-ps-name{width:auto}
@@ -34604,6 +34628,7 @@
     gal: null, galErr: null, galDue: '',           // Log › Photos: one week's photos
     allPh: null,                                   // All stores › Photos: { due, by: { store: {photos, gone, err} } }
     phReqSaving: false, phReqMsg: null,            // Setup › Photos
+    locSaving: '', locErr: null,                   // Setup › Locations: the one being switched, the last refusal
   };
 
   // Quote-safe from the first template (lessons: "Fixing the escape at the source…"):
@@ -34611,7 +34636,11 @@
   const bkEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const bkPlural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
   const bkFmtD = d => d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '0';
-  const bkLabel = s => BD_LABELS[s] || s;
+  // Backroom-only locations, the worker's BACKROOM_LOCATIONS (Phase 3a): FW2 is the warehouse. It is
+  // not a store, so no other page lists it; here it comes after the stores, for admins and superusers
+  // and for an executive who holds every open store. Managers and associates never see it.
+  const BK_LOCATIONS = { FW2: 'FW2' };
+  const bkLabel = s => BD_LABELS[s] || BK_LOCATIONS[s] || s;
 
   // Due dates are calendar days (YYYY-MM-DD, Eastern); everything with a time is an ISO instant.
   const bkYmdMs = ymd => Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10));
@@ -34638,10 +34667,13 @@
   // store; anyone else holds the list auth-me sent. The worker checks every request anyway.
   function bkStores() {
     if (!currentUser) return [];
-    if (bkIsAdmin()) return BD_ALL_STORES.slice();
+    const extra = Object.keys(BK_LOCATIONS);
+    if (bkIsAdmin()) return BD_ALL_STORES.concat(extra);
     const s = currentUser.stores;
     const held = Array.isArray(s) ? s : (() => { try { return JSON.parse(s || '[]'); } catch (e) { return []; } })();
-    return BD_ALL_STORES.filter(x => held.includes(x));
+    const mine = BD_ALL_STORES.filter(x => held.includes(x));
+    // The worker's backroomSeesWarehouse: an executive scoped to some stores does not see the warehouse.
+    return currentUser.role === 'executive' && mine.length === BD_ALL_STORES.length ? mine.concat(extra) : mine;
   }
 
   // 🔑 j.code is the useful half of a refusal (lessons: "A new surface does not inherit…"). The
@@ -34718,10 +34750,15 @@
       case 'late':   return '<span class="bk-chip late">Late</span>';
       case 'missed': return '<span class="bk-chip missed">Missed</span>';
       case 'due':    return state === 'late' ? '<span class="bk-chip over">Overdue</span>' : '<span class="bk-chip">Not yet</span>';
+      // Switched off in Setup: not expected, so neutral, never a warning.
+      case 'off':    return '<span class="bk-chip">Off</span>';
       // Before Backroom Inventory started: nothing was asked for, so it is neither Missed nor 0.
       default:       return '<span class="bk-chip">Not started</span>';
     }
   }
+  // Whether a week counts against a location in an "N of M": not before it started ('none'), and not
+  // while it was switched off ('off'). Neither was asked for, so neither is missing.
+  const bkExpected = x => !!x && x.status !== 'none' && x.status !== 'off';
   function bkWhoHtml(by, role) {
     const r = role === 'associate' ? 'associate' : (role === 'admin' || role === 'superuser') ? role : '';
     return `<span class="bk-who" title="${bkEsc(by)}">${bkEsc(by)}</span>${r ? `<span class="bk-dl">${r}</span>` : ''}`;
@@ -34741,7 +34778,7 @@
     // so are uploads still on their way (bkState.ups), which finish whether or not anyone watches.
     Object.assign(bkState, { count: null, countErr: null, log: null, logErr: null, all: null, allErr: null,
       allWeeks: null, allWeeksErr: null, cats: null, catsErr: null, submitErr: null, flash: '',
-      photosOff: false, phMsg: null, gal: null, galErr: null, galDue: '', allPh: null, phReqMsg: null });
+      photosOff: false, phMsg: null, gal: null, galErr: null, galDue: '', allPh: null, phReqMsg: null, locErr: null });
     bkCloseLb(false);
     bkUpsGc();
     bkSetTab(tabs.includes(bkState.tab) ? bkState.tab : tabs[0]);
@@ -34805,7 +34842,8 @@
   function bkSyncBadges() {
     const c = bkState.count, b = el('bk-tab-count-n');
     let txt = '', cls = '';
-    if (c && c.store === bkState.store && !c.submission) {
+    // A location switched off owes nothing, so its tab says nothing is due.
+    if (c && c.store === bkState.store && !c.submission && !c.off) {
       if (c.state === 'closed') txt = 'Opens ' + bkDow(bkEtYmd(c.opensAt));
       else if (c.state === 'open') { txt = bkEtYmd(c.dueAt) === bkTodayEt() ? 'Due today' : 'Due ' + bkDow(c.due); cls = 'due'; }
       else if (c.state === 'late') { txt = 'Overdue'; cls = 'late'; }
@@ -34813,7 +34851,7 @@
     b.textContent = txt; b.className = 'bk-tab-n' + (cls ? ' ' + cls : ''); b.hidden = !txt;
     const a = bkState.all, n = el('bk-tab-all-n');
     const cur = a && Array.isArray(a.stores) && Array.isArray(a.dues) && a.due === a.dues[0];
-    n.textContent = cur ? `${a.stores.filter(s => s.counts).length} of ${a.stores.length}` : '';
+    n.textContent = cur ? `${a.stores.filter(s => s.counts).length} of ${a.stores.filter(bkExpected).length}` : '';
     n.hidden = !cur;
   }
 
@@ -34900,7 +34938,8 @@
     const label = j.storeLabel || bkLabel(j.store), dueDay = bkDayLong(j.due), dueTime = bkEtTime(j.dueAt);
     const last = j.last || null;
 
-    if (j.state === 'closed') {
+    // A location switched off shows its read-only form under the "Switched off" strip, whatever the window.
+    if (j.state === 'closed' && !j.off) {
       pane.innerHTML = bkStrip('info', 'i', `<b>Opens ${bkEsc(bkDayLong(bkEtYmd(j.opensAt)))}.</b> This week's count is due ${bkEsc(dueDay)} by ${bkEsc(dueTime)}.`)
         + `<div class="bk-panel"><div class="bk-empty"><div class="bk-empty-g">${bkSvg('cal')}</div><div class="bk-et">Not open yet</div>
           <div class="bk-ed">${bkEsc(label)}'s count opens ${bkEsc(bkDow(bkEtYmd(j.opensAt)))} at ${bkEsc(bkEtTime(j.opensAt))}.`
@@ -34914,6 +34953,8 @@
     const dueToday = bkEtYmd(j.dueAt) === bkTodayEt();
     const strips = [];
     if (bkState.submitErr) strips.push(bkStrip('bad', '!', `<b>Not sent.</b> ${bkEsc(bkState.submitErr.message || bkState.submitErr)} <span class="bk-dim">Your numbers are still here.</span>`));
+    // Switched off in Setup (Phase 3a): nothing is due, so none of the Due / Overdue / Missed strips below.
+    if (j.off) strips.push(bkStrip('info', 'i', `<b>Switched off.</b> ${bkEsc(label)} isn't counted while it's switched off. An admin can switch it back on in Setup.`));
     if (sub) {
       const by = `${bkEsc(sub.by || 'someone')}${sub.role === 'associate' ? ' (associate)' : ''}`;
       let t = `${bkState.flash ? `<b>${bkEsc(bkState.flash)}</b> ` : ''}<b>${sub.late ? 'Submitted late' : 'Submitted'} by ${by} on ${bkEsc(bkWhen(sub.at))}.</b>`;
@@ -34921,6 +34962,8 @@
       if (j.state === 'open' && !ro) t += ` It can be changed until ${bkEsc(dueTime)}${dueToday ? ' tonight' : ' ' + bkEsc(dueDay)}.`;
       t += ` <span class="bk-dim" data-bk-dirtynote hidden>Changes not saved yet.</span>`;
       strips.push(bkStrip('', '✓', t));
+    } else if (j.off) {
+      // Said above.
     } else if (j.state === 'open') {
       strips.push(bkStrip('info', 'i', `<b>Due ${dueToday ? 'today' : bkEsc(dueDay)} by ${bkEsc(dueTime)}.</b>`
         + (ro ? ' Nothing has been submitted yet.' : ` Count every pallet in the backroom and enter it under its category. <span class="bk-dim" data-bk-entered></span>`)
@@ -34935,7 +34978,8 @@
     const why = { read_only: 'Your account can see this count but not change it.',
       locked: 'It closed when the next count opened, so only an admin can change it now.',
       submitted_late_admin_only: 'It was submitted and its deadline has passed, so only an admin can change it now.',
-      closed: "It hasn't opened yet." }[j.editReason];
+      closed: "It hasn't opened yet.",
+      off: '' }[j.editReason];   // the "Switched off" strip already says why, so no second, "Read only" one
     if (ro && why && j.state !== 'locked') strips.push(bkStrip('info', 'i', `<b>Read only.</b> ${bkEsc(why)}`));
 
     const lastOf = id => last && last.counts && last.counts[id] != null ? Number(last.counts[id]) : null;
@@ -34950,8 +34994,9 @@
     pane.innerHTML = strips.join('') + `
       <div class="bk-panel bk-cnt-panel${cam ? ' bk-cnt-ph' : ''}">
         <div class="bk-bar"><span class="bk-ttl">Backroom count · ${bkEsc(label)}</span>
-          <span class="bk-right"><span class="bk-lbl">Counting for ${bkEsc(dueDay)}</span></span></div>
-        <div class="bk-status">${ro ? `Pallets of each category counted for ${bkEsc(dueDay)}.`
+          <span class="bk-right"><span class="bk-lbl">${j.off && !sub ? 'Off for' : 'Counting for'} ${bkEsc(dueDay)}</span></span></div>
+        <div class="bk-status">${j.off && !sub ? `Nothing is due for ${bkEsc(dueDay)} while it's switched off.`
+          : ro ? `Pallets of each category counted for ${bkEsc(dueDay)}.`
           : 'Pallets of each category in the backroom right now. Leave a category blank if there are none.'}
           ${last ? `The last count (${bkEsc(bkDayShort(last.due))}) is beside each one for reference.` : 'There is no earlier count to compare with.'}</div>
         <div class="bk-cnt-head" aria-hidden="true"><span>Category</span><span class="bk-num">Last count</span><span class="bk-mid">This count</span><span class="bk-num">Change</span><span></span>${cam ? '<span></span>' : ''}</div>
@@ -35146,7 +35191,7 @@
     const t0 = done[0], t1 = done[1];
     const avg = done.length ? Math.round(done.reduce((a, w) => a + (w.total || 0), 0) / done.length) : null;
     const count = s => weeks.filter(w => w.status === s).length;
-    const scored = weeks.filter(w => w.status !== 'none').length;
+    const scored = weeks.filter(bkExpected).length;
     const tiles = `<div class="bk-tiles">
       <div class="bk-tile"><div class="bk-tl">Latest count${t0 ? ' · ' + bkEsc(bkMonDay(t0.due)) : ''}</div><div class="bk-tv">${t0 ? t0.total : '—'}</div><div class="bk-tn">pallets</div></div>
       <div class="bk-tile"><div class="bk-tl">Count before${t1 ? ' · ' + bkEsc(bkMonDay(t1.due)) : ''}</div><div class="bk-tv">${t1 ? t1.total : '—'}</div><div class="bk-tn">${t0 && t1 ? bkFmtD(t0.total - t1.total) + ' since' : 'pallets'}</div></div>
@@ -35236,7 +35281,8 @@
     if (bkState.allErr) { pane.innerHTML = bkFailHtml('every store', bkState.allErr, 'all'); return; }
     const j = bkState.all;
     if (!j) { pane.innerHTML = bkLoadingHtml('All stores'); return; }
-    const stores = j.stores || [], S = stores.length, isNow = j.due === (j.dues || [])[0];
+    // S is the locations this count was asked of: FW2 before its first count is listed, not owed.
+    const stores = j.stores || [], S = stores.filter(bkExpected).length, isNow = j.due === (j.dues || [])[0];
     const n = stores.filter(s => s.counts).length, lateN = stores.filter(s => s.status === 'late').length;
     const opts = (j.dues || []).map((d, i) => `<option value="${bkEsc(d)}"${d === j.due ? ' selected' : ''}>${bkEsc(bkDayShort(d))}${i === 0 ? ' · this week' : ''}</option>`).join('');
     const line = isNow && (j.state === 'open' || j.state === 'closed')
@@ -35249,7 +35295,7 @@
     const tiles = stores.map(s => {
       const t = s.counts ? s.total : null, p = s.prevCounts ? s.prevTotal : null;
       const body = t == null
-        ? `<div class="bk-st-v none">${s.status === 'due' ? (j.state === 'late' ? 'Overdue' : `Due ${bkEsc(bkDow(j.due))} · ${bkEsc(bkEtTime(j.dueAt))}`) : s.status === 'none' ? 'Not started' : 'No count'}</div>`
+        ? `<div class="bk-st-v none">${s.status === 'due' ? (j.state === 'late' ? 'Overdue' : `Due ${bkEsc(bkDow(j.due))} · ${bkEsc(bkEtTime(j.dueAt))}`) : s.status === 'none' ? 'Not started' : s.status === 'off' ? 'Switched off' : 'No count'}</div>`
         : `<div class="bk-st-v">${t}<span class="bk-st-m">${p == null ? '' : t === p ? 'same as last' : bkFmtD(t - p) + ' vs last'}</span></div>
            <div class="bk-st-m">${bkEsc(s.by || '')}${s.role === 'associate' ? ' (associate)' : ''}${s.at ? ' · ' + bkEsc(bkWhen(s.at)) : ''}</div>`;
       const ph = s.photos !== undefined && (t != null || s.photos > 0) ? `<div class="bk-st-m">${bkPlural(Number(s.photos) || 0, 'photo')}</div>` : '';
@@ -35270,12 +35316,15 @@
         const dues = w.dues || [], ws = w.stores || [];
         const body = ws.map(s => `<tr><td class="bk-stick">${bkEsc(s.label)}</td>${dues.map(d => {
           const x = (s.weeks || []).find(y => y.due === d) || {};
-          if (x.total == null) return `<td class="bk-nc">${x.status === 'missed' ? '<span class="bk-chip missed">Missed</span>' : x.status === 'due' ? 'not yet' : '—'}</td>`;
+          // Off: switched off in Setup, so not expected. Muted text like "not yet", never a warning chip.
+          if (x.total == null) return `<td class="bk-nc">${x.status === 'missed' ? '<span class="bk-chip missed">Missed</span>' : x.status === 'due' ? 'not yet' : x.status === 'off' ? 'Off' : '—'}</td>`;
           return `<td>${x.total}${x.status === 'late' ? ' <span class="bk-chip late">Late</span>' : ''}</td>`;
         }).join('')}</tr>`).join('');
+        // "N of M stores": M leaves out a location that was off, or had not started, that week.
         const foot = `<tr><td class="bk-stick">All stores</td>${dues.map(d => {
-          const xs = ws.map(s => (s.weeks || []).find(y => y.due === d) || {}).filter(x => x.total != null);
-          return `<td class="bk-c2">${xs.reduce((a, x) => a + x.total, 0)}${xs.length < ws.length ? `<span class="bk-dl">${xs.length} of ${ws.length} stores</span>` : ''}</td>`;
+          const all = ws.map(s => (s.weeks || []).find(y => y.due === d) || {}), xs = all.filter(x => x.total != null);
+          const m = all.filter(x => x.total != null || bkExpected(x)).length;
+          return `<td class="bk-c2">${xs.reduce((a, x) => a + x.total, 0)}${xs.length < m ? `<span class="bk-dl">${xs.length} of ${m} stores</span>` : ''}</td>`;
         }).join('')}</tr>`;
         inner = `<div class="bk-status">Each store's total pallets per week, newest first. A week not every store has counted says how many it adds up.</div>
           <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Store</th>${dues.map((d, i) => `<th scope="col">${bkEsc(bkMonDay(d))}<span class="bk-d2">${i === 0 ? 'This week' : bkEsc(bkDow(d))}</span></th>`).join('')}</tr></thead>
@@ -35313,6 +35362,7 @@
         <div class="bk-legend">
           <span class="bk-lg"><span class="bk-chip ok">Counted</span>on time</span><span class="bk-lg"><span class="bk-chip late">Late</span>after the deadline</span>
           <span class="bk-lg"><span class="bk-chip missed">Missed</span>never submitted</span><span class="bk-lg"><span class="bk-chip">Not yet</span>still open</span>
+          <span class="bk-lg">Off: switched off in Setup that week, so not due and never Missed</span>
           <span class="bk-lg">Tap a store to open its log</span>
         </div></div>`;
     if (view === 'photos') bkRenderAllPh();
@@ -35412,7 +35462,62 @@
           <button type="button" class="bk-btn bk-primary" data-bk-ed="save"${dirty && !ed.saving ? '' : ' disabled'}>${ed.saving ? 'Saving…' : 'Save categories'}</button></div>`}
         <div class="bk-legend"><span class="bk-lg"><span class="bk-sw edit"></span>Added or put back, not saved yet</span><span class="bk-lg"><span class="bk-sw rm"></span>Removing, not saved yet</span>
           <span class="bk-lg">${fromChip}saved, and starts with the count due ${bkEsc(bkMonDay(ed.eff))}</span><span class="bk-lg">A group goes when its last category does.</span></div>
-      </div>` + bkPhotoSetupHtml(ro);
+      </div>` + bkPhotoSetupHtml(ro) + '<div data-bk-locs></div>';
+    bkRenderLocs();
+  }
+
+  // Setup › Locations (Phase 3a): switch a location's weekly count off (South Bend closing) or on.
+  // Its own render target inside Setup ([data-bk-locs], trap 7), so a switch never redraws the category
+  // draft or a half-typed name. Only admins and superusers get `locations`; without it, no panel.
+  function bkRenderLocs() {
+    const box = el('bk-pane-setup').querySelector('[data-bk-locs]'), c = bkState.cats;
+    if (!box) return;
+    const locs = c && Array.isArray(c.locations) ? c.locations : null;
+    if (!locs) { box.innerHTML = ''; return; }
+    const busy = !!bkState.locSaving, err = bkState.locErr;
+    const rows = locs.map(l => {
+      const st = bkState.locSaving === l.store ? 'Saving…'
+        : l.on ? 'Counted weekly' : l.offFrom ? `Off from the count due ${bkDayShort(l.offFrom)}` : 'Off';
+      return `<div class="bk-loc"><span class="bk-loc-nm"><span class="bk-loc-l" id="bk-loc-${bkEsc(l.store)}">${bkEsc(l.label || bkLabel(l.store))}</span>
+          <span class="bk-loc-s">${bkEsc(st)}</span></span>
+        <button type="button" class="bk-tg" role="switch" aria-checked="${!!l.on}" aria-labelledby="bk-loc-${bkEsc(l.store)}" data-bk-loc="${bkEsc(l.store)}"${busy ? ' disabled' : ''}><span class="bk-tg-tr" aria-hidden="true"></span></button>
+        ${err && err.store === l.store ? `<div class="bk-loc-err" role="alert"><b>Not changed.</b> ${bkEsc(err.msg)}</div>` : ''}</div>`;
+    }).join('');
+    box.innerHTML = `<div class="bk-panel"><div class="bk-bar"><span class="bk-ttl">Locations</span><span class="bk-lbl">Which locations count each week</span></div>
+      <div class="bk-status pb">A location switched off isn't due and never shows as Missed, from the next count it owes. Its past weeks stay in the log. Switched back on, it's due again from the upcoming count.</div>
+      ${rows}
+      <div class="bk-legend"><span class="bk-lg"><span class="bk-tg-tr on" aria-hidden="true"></span>On: counted every week</span>
+        <span class="bk-lg"><span class="bk-tg-tr" aria-hidden="true"></span>Off: not due, never Missed</span></div></div>`;
+  }
+  async function bkSetLocation(store, on) {
+    const c = bkState.cats, l = c && Array.isArray(c.locations) ? c.locations.find(x => x.store === store) : null;
+    if (!l || !bkIsAdmin() || bkState.locSaving || l.on === on) return;
+    if (!on) {
+      const ok = await uiConfirm("From its current count it won't be due or show as Missed. Its past weeks stay in the log.",
+        { title: `Stop counting ${l.label || bkLabel(store)}?`, okText: 'Switch off' });
+      if (!ok || bkState.cats !== c || bkState.locSaving) return;
+    }
+    bkState.locSaving = store; bkState.locErr = null;
+    bkRenderLocs();
+    try {
+      const j = await bkCall({ action: 'backroom-location' }, { store, on });
+      bkNeed(j, Array.isArray(j.locations));
+      if (bkState.cats) bkState.cats.locations = j.locations;
+      // Every view drawn under the old switch is stale (a This week that was due, All stores' lists), so
+      // each is read again when next shown. A typed count is safe: its draft is on the phone.
+      Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, all: null, allErr: null,
+        allWeeks: null, allWeeksErr: null, allPh: null });
+      bkSyncBadges();
+    } catch (e) {
+      // The switch stays where the server has it, and the reason is said beside it.
+      bkState.locErr = { store, msg: e.message || String(e) };
+    }
+    bkState.locSaving = '';
+    if (bkState.tab !== 'setup') return;
+    bkRenderLocs();
+    // The switch was redrawn under the person's finger (and disabled while it saved): give its focus back.
+    const btn = el('bk-pane-setup').querySelector(`[data-bk-loc="${CSS.escape(store)}"]`);
+    if (btn && (!document.activeElement || document.activeElement === document.body)) btn.focus({ preventScroll: true });
   }
 
   // Setup › Photos: Optional or Required, for every store at once, from the next submit on.
@@ -35908,6 +36013,7 @@
         return;
       }
       if ((b = on('[data-bk-phreq]'))) { if (!b.disabled) bkSetPhotoReq(b.dataset.bkPhreq === '1'); return; }
+      if ((b = on('[data-bk-loc]'))) { if (!b.disabled) bkSetLocation(b.dataset.bkLoc, b.getAttribute('aria-checked') !== 'true'); return; }
       if ((b = on('[data-bk-go]'))) { bkSetTab(b.dataset.bkGo); return; }
       // This week
       if ((b = on('[data-bk-step]'))) { const row = b.closest('[data-bk-row]'); if (row && !b.disabled) bkStep(row.dataset.bkRow, Number(b.dataset.bkStep)); return; }

@@ -25,7 +25,10 @@
 //      1280px with a 320px thumbnail made from that copy), its uploading state, a refusal read back,
 //      Retry, every object URL revoked exactly once, the lightbox (open / next / re-tag / delete with
 //      a confirm), the Log's gallery, All stores › Photos, Setup's Optional / Required switch, the
-//      required-photo Submit, executives and view-only grants read-only, and NOT_MIGRATED.
+//      required-photo Submit, executives and view-only grants read-only, and NOT_MIGRATED;
+//  10. locations (Phase 3a): FW2 in the Store box of those who may see it and nobody else's, Setup ›
+//      Locations (switch off behind a uiConfirm, on without one, disabled while saving, a refusal said
+//      beside the switch), a switched-off This week, "Off" in All stores › By week, FW2 in every view.
 //
 // BK_SHOTS=<dir> also saves a full-page screenshot of every tab, theme and width there.
 //
@@ -107,6 +110,10 @@ function pageMocks({ who, theme, opts }) {
   ];
   const LABEL = { BL1: 'Coliseum', BL2: 'South Bend', BL4: 'Dupont', BL14: 'Battle Creek', BL16: 'Indy East' };
   const DUE = '2026-12-07', PREV = '2026-11-30';
+  // Phase 3a: FW2, the warehouse, after the stores. Its first expected count is Dec 7; before it, a week
+  // with nothing entered is "none". `off` is the per-location switch: store → the due date it went off.
+  const STORES = Object.keys(LABEL), LOCS = STORES.concat('FW2'), FW2_FROM = '2026-12-07';
+  const labelOf = st => LABEL[st] || (st === 'FW2' ? 'FW2' : st);
   const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const sample = (store, due, id) => { let h = 7; for (const ch of store + due + id) h = (h * 31 + ch.charCodeAt(0)) % 997; return h % 9; };
   const fullCounts = (store, due, skip) => Object.fromEntries(CATS.filter(c => !(skip && c.id === 11)).map(c => [String(c.id), sample(store, due, c.id)]));
@@ -119,6 +126,9 @@ function pageMocks({ who, theme, opts }) {
       .concat([{ id: 12, name: 'Rugs', group: null, addedFrom: '2026-12-14', retiredFrom: null }])
       .map(c => c.id === 9 ? { ...c, retiredFrom: '2026-12-14' } : c),
   };
+  Object.assign(M, { off: { ...(opts.off || {}) }, locFail: null, locDelay: 0 });
+  const isOff = (st, due) => !!M.off[st] && due >= M.off[st];
+  const locations = () => LOCS.map(st => ({ store: st, label: labelOf(st), on: !M.off[st], offFrom: M.off[st] || null }));
   if (opts.submitted) for (const st of ['BL1', 'BL4']) M.subs[st] = { submission: { by: 'jordan@example.com', role: 'manager', at: '2026-12-07T16:40:00.000Z', late: false, editedBy: null, editedAt: null },
     counts: fullCounts(st, DUE), notes: { 8: 'Three are gaylords' } };
 
@@ -137,7 +147,7 @@ function pageMocks({ who, theme, opts }) {
     const k = store + '|' + due;
     if (!M.ph[k]) {
       let seed = [];
-      if (opts.photos && !goneFor(due)) {
+      if (opts.photos && !goneFor(due) && store !== 'FW2') {
         if (due === DUE && store === 'BL4') seed = [[4, 'Kitchen first'], [null, 'whole'], [10, 'the quoted one']];
         else if (due === DUE && store === 'BL1') seed = [[6, 'a'], [null, 'b']];
         else if (due === PREV) seed = [[1, 'a'], [8, 'b']];
@@ -184,7 +194,9 @@ function pageMocks({ who, theme, opts }) {
     if (M.notMigrated) return J({ error: "Backroom Inventory isn't set up yet", code: 'NOT_MIGRATED' }, 503);
     if (M.failCount > 0) { M.failCount--; return J({ error: 'D1 is having a moment' }, 500); }
     if (opts.bare) return J({ ok: true });   // a 200 with nothing in it
-    const mine = admin ? Object.keys(LABEL) : (who.stores || []);
+    // FW2 for admins and superusers, and for an executive who holds every open store (backroomSeesWarehouse).
+    const seesFW2 = admin || (role === 'executive' && STORES.every(st => (who.stores || []).includes(st)));
+    const mine = (admin ? STORES : (who.stores || [])).concat(seesFW2 ? ['FW2'] : []);
     const livePh = (store, due) => M.phNotMigrated || goneFor(due) ? [] : phList(store, due);
     if (action === 'backroom-settings') {
       if (!admin) return J({ error: 'Only admins and superusers change this', code: 'ADMIN_ONLY' }, 403);
@@ -225,15 +237,24 @@ function pageMocks({ who, theme, opts }) {
       l.splice(i, 1);
       return J({ ok: true });
     }
+    if (action === 'backroom-location') {
+      if (!admin) return J({ error: 'Only admins and superusers change this', code: 'ADMIN_ONLY' }, 403);
+      if (M.locDelay) await new Promise(r => setTimeout(r, M.locDelay));
+      if (M.locFail) { const f = M.locFail; M.locFail = null; return J({ error: f.error, code: f.code }, f.status); }
+      if (!body || typeof body.on !== 'boolean') return J({ error: 'on is true or false', code: 'BAD_BODY' }, 400);
+      if (!LOCS.includes(body.store)) return J({ error: 'Not a location this page counts', code: 'BAD_STORE' }, 400);
+      if (body.on) delete M.off[body.store]; else if (!M.off[body.store]) M.off[body.store] = DUE;   // from the current count
+      return J({ ok: true, locations: locations() });
+    }
     if (action === 'backroom-count') {
       const store = q('store');
       if (!mine.includes(store)) return J({ error: 'Forbidden for this store', code: 'NO_STORE_ACCESS' }, 403);
-      const sub = M.subs[store], state = M.state;
-      const why = canEditFor(state, sub);
-      return J({ ok: true, store, storeLabel: LABEL[store], due: DUE, state,
+      const sub = M.subs[store], state = M.state, off = isOff(store, DUE);
+      const why = off ? 'off' : canEditFor(state, sub);
+      return J({ ok: true, store, storeLabel: labelOf(store), due: DUE, state, off,
         opensAt: '2026-12-06T05:00:00.000Z', dueAt: '2026-12-08T04:59:59.999Z', nextOpensAt: '2026-12-13T05:00:00.000Z',
         categories: CATS, counts: sub ? sub.counts : null, notes: sub ? sub.notes : {}, submission: sub ? sub.submission : null,
-        last: { due: PREV, counts: fullCounts(store, PREV, true), total: sum(fullCounts(store, PREV, true)) },
+        last: store === 'FW2' ? null : { due: PREV, counts: fullCounts(store, PREV, true), total: sum(fullCounts(store, PREV, true)) },
         canEdit: !why, editReason: why,
         photos: livePh(store, DUE).slice(), photoRequired: M.phNotMigrated ? false : M.photoReq, photoLimit: M.photoLimit,
         ...(M.readyFlag ? { photosReady: !M.phNotMigrated } : {}) });
@@ -241,6 +262,7 @@ function pageMocks({ who, theme, opts }) {
     if (action === 'backroom-submit') {
       if (role === 'executive') return J({ error: 'Executives can see counts but not change them', code: 'READ_ONLY' }, 403);
       if (M.submitFail) { const f = M.submitFail; M.submitFail = null; if (f.then) f.then(); return J({ error: f.error, code: f.code }, f.status); }
+      if (isOff(body.store, body.due)) return J({ error: `Backroom Inventory is switched off for ${labelOf(body.store)} this week`, code: 'LOCATION_OFF' }, 409);
       if (M.photoReq && !goneFor(body.due) && !livePh(body.store, body.due).length) return J({ error: 'Add at least one photo of the backroom before submitting', code: 'PHOTO_REQUIRED' }, 409);
       const counts = {};
       for (const c of CATS) { const v = body.counts[String(c.id)]; counts[String(c.id)] = v == null ? 0 : v; }
@@ -253,44 +275,54 @@ function pageMocks({ who, theme, opts }) {
     }
     if (action === 'backroom-log') {
       const store = q('store'), n = Number(q('weeks')) === 13 ? 13 : 8;
+      if (!mine.includes(store)) return J({ error: 'Forbidden for this store', code: 'NO_STORE_ACCESS' }, 403);
       const end = M.subs[store] ? DUE : PREV;
       const weeks = [...Array(n).keys()].map(i => {
         const due = addDays(end, -7 * i);
         if (due === DUE) { const s = M.subs[store]; return { due, status: s.submission.late ? 'late' : 'ok', by: s.submission.by, role: s.submission.role, at: s.submission.at, total: sum(s.counts), counts: s.counts }; }
+        if (store === 'FW2' && due < FW2_FROM) return { due, status: 'none', by: null, role: null, at: null, total: null, counts: null };
         if (i === 3) return { due, status: 'missed', by: null, role: null, at: null, total: null, counts: null };
         const c = fullCounts(store, due, i >= 2);
         return { due, status: i === 5 ? 'late' : 'ok', by: i === 4 ? 'Taylor S' : 'jordan@example.com', role: i === 4 ? 'associate' : 'manager',
           at: addDays(due, -1) + 'T20:15:00.000Z', total: sum(c), counts: c };
       });
-      return J({ ok: true, store, storeLabel: LABEL[store], upcoming: DUE,
-        weeks: weeks.map(w => ({ ...w, photos: livePh(store, w.due).length, photosGone: goneFor(w.due) })),
+      // A week the location was switched off for is left out, as the worker does.
+      return J({ ok: true, store, storeLabel: labelOf(store), upcoming: DUE,
+        weeks: weeks.filter(w => !isOff(store, w.due)).map(w => ({ ...w, photos: livePh(store, w.due).length, photosGone: goneFor(w.due) })),
         categories: CATS.map(c => ({ ...c, addedFrom: c.id === 11 ? '2026-11-23' : '2000-01-01', retiredFrom: null })) });
     }
     if (action === 'backroom-all') {
       if (!(admin || role === 'executive')) return J({ error: 'All stores is for admins, superusers and executives', code: 'NOT_ALLOWED' }, 403);
-      const stores = Object.keys(LABEL).filter(st => mine.includes(st));
+      const stores = LOCS.filter(st => mine.includes(st));
       const dues = [...Array(9).keys()].map(i => addDays(DUE, -7 * i));
       if (q('view') === 'weeks') {
         const ds = dues.slice(0, Number(q('weeks')) || 8);
-        return J({ ok: true, view: 'weeks', dues: ds, stores: stores.map(st => ({ store: st, label: LABEL[st], weeks: ds.map((d, i) => {
+        const cell = (st, d, i) => {
           if (i === 0) return M.subs[st] || st === 'BL1' ? { due: d, status: 'ok', total: sum(M.subs[st] ? M.subs[st].counts : fullCounts(st, d)) } : { due: d, status: 'due', total: null };
+          if (st === 'FW2') return { due: d, status: 'none', total: null };
           if (st === 'BL2' && i === 2) return { due: d, status: 'missed', total: null };
           if (st === 'BL16' && i === 7) return { due: d, status: 'none', total: null };
           return { due: d, status: st === 'BL14' && i === 1 ? 'late' : 'ok', total: sum(fullCounts(st, d)) };
-        }) })) });
+        };
+        // A week switched off with nothing counted reads "off"; a location off for every week shown is left out.
+        const wk = st => ds.map((d, i) => { const x = cell(st, d, i); return x.total == null && isOff(st, d) ? { due: d, status: 'off', total: null } : x; });
+        return J({ ok: true, view: 'weeks', dues: ds, stores: stores.filter(st => wk(st).some(x => x.status !== 'off'))
+          .map(st => ({ store: st, label: labelOf(st), weeks: wk(st) })) });
       }
       const due = q('due') || DUE, prevDue = addDays(due, -7), cur = due === DUE;
       return J({ ok: true, due, prevDue, state: cur ? M.state : 'locked', dueAt: addDays(due, 1) + 'T04:59:59.999Z', dues,
         categories: M.cats.filter(c => c.addedFrom <= due).map(c => ({ ...c, retiredFrom: null })),
-        stores: stores.map(st => {
+        // A location switched off for this count is not expected, so it is not listed.
+        stores: stores.filter(st => !isOff(st, due)).map(st => {
           let status = 'ok', c = fullCounts(st, due);
           if (cur && st !== 'BL1' && st !== 'BL14' && !M.subs[st]) { status = 'due'; c = null; }
           if (cur && M.subs[st]) c = M.subs[st].counts;
           if (st === 'BL14') status = cur ? 'late' : 'ok';
           if (!cur && st === 'BL2') { status = 'missed'; c = null; }
           if (!cur && st === 'BL16' && due === dues[8]) { status = 'none'; c = null; }
-          const pc = fullCounts(st, prevDue);
-          return { store: st, label: LABEL[st], status, photos: livePh(st, due).length, by: c ? 'casey@example.com' : null, role: c ? 'manager' : null,
+          if (!cur && st === 'FW2') { status = 'none'; c = null; }   // before its first count, Dec 7
+          const pc = st === 'FW2' ? null : fullCounts(st, prevDue);
+          return { store: st, label: labelOf(st), status, photos: livePh(st, due).length, by: c ? 'casey@example.com' : null, role: c ? 'manager' : null,
             at: c ? addDays(due, -1) + 'T21:05:00.000Z' : null, total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc };
         }) });
     }
@@ -303,7 +335,8 @@ function pageMocks({ who, theme, opts }) {
         let next = 100;
         for (const a of body.add || []) M.cats.push({ id: next++, name: a.name, group: a.group, addedFrom: eff, retiredFrom: null });
       }
-      return J({ ok: true, effectiveFrom: eff, canEdit: admin, photoRequired: M.photoReq, categories: M.cats.filter(c => !c.retiredFrom || c.retiredFrom >= eff) });
+      return J({ ok: true, effectiveFrom: eff, canEdit: admin, photoRequired: M.photoReq, categories: M.cats.filter(c => !c.retiredFrom || c.retiredFrom >= eff),
+        ...(admin ? { locations: locations() } : {}) });
     }
     return J({ error: 'Unknown action', code: 'UNKNOWN_ACTION' }, 404);
   };
@@ -683,7 +716,8 @@ await section('6. second render (admin)', async () => {
   // All stores: a past week, the weeks view, back again; a tile opens that store's log.
   await tab(page, 'all'); await page.waitForSelector('#bk-pane-all .bk-st');
   check(!(await page.isVisible('#bk-acts')), 'All stores has no store picker');
-  check(/^\d of 5$/.test(await text(page, '#bk-tab-all-n') || ''), `the All stores tab counts this week's stores (${await text(page, '#bk-tab-all-n')})`);
+  // Five stores and FW2, whose first count is this one (Phase 3a).
+  check(/^\d of 6$/.test(await text(page, '#bk-tab-all-n') || ''), `the All stores tab counts this week's locations (${await text(page, '#bk-tab-all-n')})`);
   await page.selectOption('#bk-pane-all [data-bk-alldue]', '2026-11-30');
   await page.waitForFunction(() => /Monday, Nov 30/.test(document.querySelector('#bk-pane-all .bk-status')?.textContent || ''));
   check((await calls(page, 'backroom-all')).pop().url.includes('due=2026-11-30'), 'a past due date is asked for by date');
@@ -951,8 +985,9 @@ await section('9c. Log gallery and All stores › Photos, with second renders (a
   await page.waitForFunction(() => !/Loading…/.test(document.querySelector('#bk-pane-all [data-bk-allph]').textContent));
   const rows = await page.evaluate(() => [...document.querySelectorAll('#bk-pane-all .bk-ps-row')].map(r => ({ n: r.querySelector('.bk-st-name').textContent,
     k: r.querySelectorAll('.bk-ph').length, t: r.querySelector('.bk-ps-strip').textContent.trim() })));
-  check(rows.length === 5 && rows.find(r => r.n === 'Dupont').k === 3 && rows.find(r => r.n === 'Coliseum').k === 2
-    && rows.find(r => r.n === 'South Bend').t === 'Nothing yet.' && rows.find(r => r.n === 'Battle Creek').t === 'Counted without photos.',
+  check(rows.length === 6 && rows.find(r => r.n === 'Dupont').k === 3 && rows.find(r => r.n === 'Coliseum').k === 2
+    && rows.find(r => r.n === 'South Bend').t === 'Nothing yet.' && rows.find(r => r.n === 'Battle Creek').t === 'Counted without photos.'
+    && rows[5].n === 'FW2' && rows[5].t === 'Nothing yet.',
     `every store a row: its photos in a strip, or why there are none (${JSON.stringify(rows)})`);
   const asked = (await calls(page, 'backroom-photos')).slice(before).map(c => new URL(c.url).searchParams.get('store')).sort();
   check(JSON.stringify(asked) === JSON.stringify(['BL1', 'BL4']), `only the stores with photos are asked for theirs (${JSON.stringify(asked)})`);
@@ -1088,6 +1123,233 @@ await section('9f. an upload lands on its own store, whatever is on screen (admi
   check(urls.length && urls.every(n => n === 1), `every object URL revoked exactly once (${JSON.stringify(urls)})`);
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 });
+
+// ── 10. Locations (Phase 3a): FW2 and the per-location switch ─────────────
+const storeBox = page => page.evaluate(() => [...document.querySelectorAll('#bk-store option')].map(o => o.value + ':' + o.textContent));
+const locRows = page => page.evaluate(() => [...document.querySelectorAll('#bk-pane-setup .bk-loc')].map(r => ({
+  l: r.querySelector('.bk-loc-l').textContent, s: r.querySelector('.bk-loc-s').textContent,
+  on: r.querySelector('[data-bk-loc]').getAttribute('aria-checked'), dis: r.querySelector('[data-bk-loc]').disabled,
+  err: (r.querySelector('.bk-loc-err') || {}).textContent || '' })));
+const switched = (page, st, on) => page.waitForFunction(([s, v]) => document.querySelector(`[data-bk-loc="${s}"]`)?.getAttribute('aria-checked') === v, [st, String(on)], { timeout: 5000 });
+
+await section('10a. locations: who sees FW2', async () => {
+  let { ctx, page, errs } = await open({ who: ADMIN, vp: DESK });
+  await page.waitForSelector('#bk-pane-count .bk-cnt');
+  let o = await storeBox(page);
+  check(JSON.stringify(o) === JSON.stringify(['BL1:Coliseum', 'BL2:South Bend', 'BL4:Dupont', 'BL14:Battle Creek', 'BL16:Indy East', 'FW2:FW2']),
+    `an admin's Store box lists the five stores, then FW2 by its own name (${JSON.stringify(o)})`);
+  await page.selectOption('#bk-store', 'FW2');
+  await page.waitForFunction(() => /FW2/.test(document.querySelector('#bk-pane-count .bk-ttl')?.textContent || ''));
+  check(/Backroom count · FW2/.test(await text(page, '#bk-pane-count .bk-ttl')) && await page.isVisible('[data-bk-act="submit"]')
+    && /There is no earlier count to compare with/.test(await text(page, '#bk-pane-count .bk-status')),
+    "FW2's This week: its own form, Submit for an admin, nothing earlier to compare with");
+  check((await calls(page, 'backroom-count')).pop().url.includes('store=FW2'), '…asked for as store=FW2');
+  await tab(page, 'log'); await page.waitForSelector('#bk-pane-log table');
+  const heads = await page.evaluate(() => [...document.querySelectorAll('#bk-pane-log thead th .bk-d2')].map(x => x.textContent));
+  check(/Week by week · FW2/.test(await text(page, '#bk-pane-log .bk-ttl')) && heads.length === 8 && heads.every(h => h === 'Not started'),
+    `FW2's Log: the weeks before its first count read "Not started", never Missed (${JSON.stringify(heads)})`);
+  check(/0 of 0/.test(await text(page, '#bk-pane-log .bk-tiles')), 'and its On time tile scores none of them');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  // A manager with two stores (so the picker shows): those two, never FW2.
+  ({ ctx, page, errs } = await open({ who: { ...MANAGER, stores: ['BL1', 'BL4'] } }));
+  await page.waitForSelector('#bk-pane-count .bk-cnt');
+  o = await storeBox(page);
+  check(JSON.stringify(o) === JSON.stringify(['BL1:Coliseum', 'BL4:Dupont']), `🛑 a manager's Store box has their stores and no FW2 (${JSON.stringify(o)})`);
+  await ctx.close();
+  // An executive who holds every store sees FW2 in the Log's Store box; one who holds some does not.
+  ({ ctx, page, errs } = await open({ who: EXEC, vp: DESK }));
+  await page.waitForSelector('#bk-pane-all .bk-st');
+  await tab(page, 'log'); await page.waitForSelector('#bk-pane-log table');
+  o = await storeBox(page);
+  check(o.length === 6 && o[5] === 'FW2:FW2', `an executive who holds every store has FW2, last (${JSON.stringify(o)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: { ...EXEC, stores: ['BL1', 'BL2', 'BL4', 'BL14'] }, vp: DESK }));
+  await page.waitForSelector('#bk-pane-all .bk-st');
+  await tab(page, 'log'); await page.waitForSelector('#bk-pane-log table');
+  o = await storeBox(page);
+  check(o.length === 4 && !o.some(x => x.startsWith('FW2')), `🛑 an executive who holds some stores does not (${JSON.stringify(o)})`);
+  await ctx.close();
+});
+
+await section('10b. Setup › Locations: off behind a confirm, on without one, a refusal; then everywhere (admin, phone)', async () => {
+  const { page, errs } = await open({ who: ADMIN, opts: { submitted: true } });
+  // 🛑 Native confirm()/alert() freeze the installed PWA (pwa-safe-dialogs): any that opens is recorded.
+  const natives = [];
+  page.on('dialog', d => { natives.push(d.type()); d.dismiss().catch(() => {}); });
+  await tab(page, 'setup'); await page.waitForSelector('#bk-pane-setup [data-bk-loc]');
+  let rows = await locRows(page);
+  check(JSON.stringify(rows.map(r => r.l)) === JSON.stringify(['Coliseum', 'South Bend', 'Dupont', 'Battle Creek', 'Indy East', 'FW2'])
+    && rows.every(r => r.on === 'true' && r.s === 'Counted weekly'),
+    `Setup › Locations lists every location, each switched on and "Counted weekly" (${JSON.stringify(rows.map(r => r.l + ':' + r.s))})`);
+  check(/Locations/.test(await text(page, '[data-bk-locs] .bk-bar')) && /On: counted every week/.test(await text(page, '[data-bk-locs] .bk-legend'))
+    && /Off: not due, never Missed/.test(await text(page, '[data-bk-locs] .bk-legend')), 'its panel has a bar and a legend for both states');
+  // A real button, role="switch", named by its location, a thumb's size, on screen and the thing a tap lands on.
+  const sw = await page.evaluate(() => { const b = document.querySelector('[data-bk-loc="BL2"]'); b.scrollIntoView({ block: 'center' });
+    const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const nm = document.getElementById(b.getAttribute('aria-labelledby'));
+    return { tag: b.tagName, type: b.type, role: b.getAttribute('role'), name: nm && nm.textContent, w: r.width, h: r.height,
+      onScreen: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, hit: !!hit && b.contains(hit) }; });
+  check(sw.tag === 'BUTTON' && sw.type === 'button' && sw.role === 'switch' && sw.name === 'South Bend' && sw.w >= 44 && sw.h >= 44 && sw.onScreen && sw.hit,
+    `each switch is a real button, role="switch", named by its location, ≥ 44px and the thing a tap lands on (${JSON.stringify(sw)})`);
+  await page.focus('[data-bk-loc="BL1"]');
+  await page.keyboard.press('Tab');
+  const fv = await page.evaluate(() => { const a = document.activeElement, t = a && a.querySelector('.bk-tg-tr');
+    return { loc: a && a.dataset.bkLoc, fv: !!a && a.matches(':focus-visible'), ol: t ? getComputedStyle(t).outlineStyle : '' }; });
+  check(fv.loc === 'BL2' && fv.fv && fv.ol === 'solid', `Tab moves to the next switch and its focus ring shows (${JSON.stringify(fv)})`);
+  // Off asks first, in the app's own dialog; Cancel sends nothing.
+  await page.click('[data-bk-loc="BL2"]');
+  const no = await answer(page, false);
+  check(/Stop counting South Bend\?/.test(no || '') && /From its current count it won't be due or show as Missed\. Its past weeks stay in the log\./.test(no || '')
+    && /Switch off/.test(no || ''), `switching off asks first, in a uiConfirm (${(no || '').slice(0, 170)})`);
+  check(!(await calls(page, 'backroom-location')).length && (await locRows(page))[1].on === 'true', '…and Cancel sends nothing and leaves it on');
+  await page.click('[data-bk-loc="BL2"]');
+  await answer(page, true);
+  await switched(page, 'BL2', false);
+  let post = (await calls(page, 'backroom-location')).pop();
+  rows = await locRows(page);
+  check(post && post.method === 'POST' && JSON.stringify(post.body) === '{"store":"BL2","on":false}', `Switch off posts {store: 'BL2', on: false} (${JSON.stringify(post && post.body)})`);
+  check(rows[1].on === 'false' && rows[1].s === 'Off from the count due Mon, Dec 7' && rows.filter(r => r.on === 'true').length === 5,
+    `…and South Bend is drawn from the answer: Off, from the count due Mon, Dec 7 (${rows[1].s})`);
+  // On: no question, and every switch waits while it saves.
+  await page.evaluate(() => { window.__bk.locDelay = 800; });
+  await page.click('[data-bk-loc="BL2"]');
+  await page.waitForTimeout(200);
+  const mid = await locRows(page);
+  check(!(await dialogText(page)) && mid.every(r => r.dis) && mid[1].s === 'Saving…',
+    `switching on asks nothing, and every switch is disabled while it saves (${JSON.stringify(mid.map(r => r.dis))} · ${mid[1].s})`);
+  await switched(page, 'BL2', true);
+  post = (await calls(page, 'backroom-location')).pop();
+  rows = await locRows(page);
+  check(JSON.stringify(post.body) === '{"store":"BL2","on":true}' && rows[1].s === 'Counted weekly' && rows.every(r => !r.dis),
+    `…it posts {store: 'BL2', on: true}, and South Bend is counted weekly again (${JSON.stringify(post.body)})`);
+  check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.bkLoc) === 'BL2', 'the switch has its focus back after the redraw');
+  // A refusal: the worker's own sentence beside that switch, which stays where the server has it.
+  await page.evaluate(() => { window.__bk.locDelay = 0; window.__bk.locFail = { status: 403, code: 'ADMIN_ONLY', error: 'Only admins and superusers change this' }; });
+  await page.click('[data-bk-loc="FW2"]'); await answer(page, true);
+  await page.waitForSelector('[data-bk-locs] .bk-loc-err');
+  rows = await locRows(page);
+  check(rows[5].on === 'true' && rows[5].err === 'Not changed. Only admins and superusers change this' && rows.every(r => !r.dis) && rows.filter(r => r.err).length === 1,
+    `a refusal says the worker's sentence beside that switch, and it stays on (${rows[5].err})`);
+  // Off for real, then look at it everywhere.
+  await page.click('[data-bk-loc="BL2"]'); await answer(page, true);
+  await switched(page, 'BL2', false);
+  check(!(await page.$('[data-bk-locs] .bk-loc-err')), 'the next switch clears the old refusal');
+  await tab(page, 'count');
+  await page.selectOption('#bk-store', 'BL2');
+  await page.waitForFunction(() => /Switched off/.test(document.querySelector('#bk-pane-count .bk-strip')?.textContent || ''), null, { timeout: 5000 });
+  const cnt = await text(page, '#bk-pane-count');
+  check(/Switched off\. South Bend isn't counted while it's switched off\. An admin can switch it back on in Setup\./.test(cnt)
+    && !(await page.$('[data-bk-act="submit"]')) && !/Read only/.test(cnt) && !/Due today|Overdue/.test(cnt),
+    'This week for a location switched off: the strip, no Submit, no "Read only", nothing due');
+  check(await page.evaluate(() => [...document.querySelectorAll('#bk-pane-count [data-bk-in],#bk-pane-count [data-bk-step]')].every(i => i.disabled))
+    && !(await page.isVisible('#bk-tab-count-n')), '…the form is read-only and the tab says nothing is due');
+  // All stores › By week: Off is muted text, and a location off or not started is not counted against "N of M".
+  await tab(page, 'all'); await page.waitForSelector('#bk-pane-all .bk-st');
+  await page.click('[data-bk-view="weeks"]'); await page.waitForSelector('#bk-pane-all table .bk-chip.missed');
+  const wk = await page.evaluate(() => {
+    const rs = [...document.querySelectorAll('#bk-pane-all tbody tr')].map(r => ({ n: r.cells[0].textContent, c: [...r.cells].slice(1) }));
+    const off = (rs.find(r => r.n === 'South Bend') || { c: [] }).c[0], fw = rs.find(r => r.n === 'FW2');
+    const nyet = [...document.querySelectorAll('#bk-pane-all tbody td.bk-nc')].find(td => td.textContent === 'not yet');
+    return { off: off && off.textContent, chip: !!(off && off.querySelector('.bk-chip')), col: off && getComputedStyle(off).color,
+      dim: nyet && getComputedStyle(nyet).color, fw: fw && fw.c.map(td => td.textContent), last: rs.length && rs[rs.length - 1].n,
+      foot: [...document.querySelectorAll('#bk-pane-all tfoot td')].slice(1).map(td => td.textContent),
+      legend: document.querySelector('#bk-pane-all .bk-legend').textContent.replace(/\s+/g, ' ') };
+  });
+  check(wk.off === 'Off' && !wk.chip && wk.col && wk.col === wk.dim, `By week: South Bend's week switched off reads "Off", muted like "not yet", no chip (${JSON.stringify([wk.off, wk.chip, wk.col, wk.dim])})`);
+  check(/Off: switched off in Setup that week, so not due and never Missed/.test(wk.legend), 'the legend says what Off means');
+  check(wk.last === 'FW2' && wk.fw && wk.fw[0] === 'not yet' && wk.fw.slice(1).every(t => t === '—'), `FW2 has its own row, last: due this week, nothing before it started (${JSON.stringify(wk.fw)})`);
+  check(/2 of 5 stores$/.test(wk.foot[0]) && !/ of /.test(wk.foot[1]),
+    `"N of M" leaves out a location switched off or not started that week (${JSON.stringify(wk.foot.slice(0, 2))})`);
+  await page.click('[data-bk-view="cat"]'); await page.waitForSelector('#bk-pane-all thead th.bk-edge');
+  const cols = await page.evaluate(() => [...document.querySelectorAll('#bk-pane-all thead th.bk-edge')].map(th => th.firstChild.textContent));
+  check(cols.includes('FW2') && !cols.includes('South Bend'), `By category: FW2 has a column, South Bend (off for this count) none (${JSON.stringify(cols)})`);
+  // A week before FW2's first count: it reads Not started, and is not one of the locations owed.
+  await page.selectOption('#bk-pane-all [data-bk-alldue]', '2026-11-30');
+  await page.waitForFunction(() => /Monday, Nov 30/.test(document.querySelector('#bk-pane-all .bk-status')?.textContent || ''));
+  const past = { line: await text(page, '#bk-pane-all .bk-status'), fw: await text(page, '#bk-pane-all .bk-st[data-bk-store="FW2"]') };
+  check(/^4 of 5 stores counted for Monday, Nov 30/.test(past.line) && /Not started/.test(past.fw) && !/Missed/.test(past.fw),
+    `before FW2's first count: "Not started", and left out of "N of M" (${past.line} | ${past.fw})`);
+  await page.click('[data-bk-view="photos"]'); await page.waitForSelector('#bk-pane-all .bk-ps-row');
+  check(await page.evaluate(() => [...document.querySelectorAll('#bk-pane-all .bk-ps-row .bk-st-name')].map(n => n.textContent).pop()) === 'FW2', 'Photos: FW2 has its row, last');
+  await page.click('#bk-pane-all .bk-st[data-bk-store="FW2"]');
+  await page.waitForFunction(() => /Week by week · FW2/.test(document.querySelector('#bk-pane-log .bk-ttl')?.textContent || ''), null, { timeout: 4000 });
+  check(await page.inputValue('#bk-store') === 'FW2', "FW2's tile opens its log, and the Store box follows");
+  check(!natives.length, `🛑 no native confirm or alert (${natives.join(',')})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('10c. a store switched off, as its manager (phone)', async () => {
+  let { ctx, page, errs } = await open({ who: { ...MANAGER, stores: ['BL2'] }, opts: { off: { BL2: '2026-12-07' } } });
+  await page.waitForSelector('#bk-pane-count .bk-cnt');
+  const t = await text(page, '#bk-pane-count');
+  check(/Switched off\. South Bend isn't counted while it's switched off\./.test(t) && !(await page.$('[data-bk-act="submit"]'))
+    && !/Read only|Due today|Counting for/.test(t) && /Off for Monday, Dec 7/.test(t) && !(await page.isVisible('#bk-tab-count-n')),
+    "its manager sees the Switched off strip, \"Off for\" the week, no Submit, no Read only, and the tab says nothing is due");
+  await noSideways(page, 'This week, switched off');
+  await ctx.close();
+  // Before the window opens it says the same, not "Opens Sunday".
+  ({ ctx, page, errs } = await open({ who: { ...MANAGER, stores: ['BL2'] }, opts: { off: { BL2: '2026-12-07' }, state: 'closed' } }));
+  await page.waitForSelector('#bk-pane-count .bk-strip');
+  check(/Switched off/.test(await text(page, '#bk-pane-count .bk-strip')) && !/Opens/.test(await text(page, '#bk-pane-count'))
+    && !(await page.isVisible('#bk-tab-count-n')), 'switched off before it opens: the same strip, not "Opens Sunday", and no badge');
+  await ctx.close();
+  // Switched off while a manager had the form open: the worker's 409 LOCATION_OFF sentence, numbers kept.
+  ({ ctx, page, errs } = await open({ who: MANAGER }));
+  await page.waitForSelector('#bk-pane-count .bk-cnt');
+  await page.click('#bk-pane-count [data-bk-row="1"] [data-bk-step="1"]');
+  await page.evaluate(() => { window.__bk.off.BL4 = '2026-12-07'; });
+  await page.click('[data-bk-act="submit"]'); await answer(page, true);
+  await page.waitForSelector('#bk-pane-count .bk-strip.bad');
+  check(/Not sent\. Backroom Inventory is switched off for Dupont this week/.test(await text(page, '#bk-pane-count .bk-strip.bad'))
+    && await page.inputValue('#bk-pane-count [data-bk-in="1"]') === '1', "409 LOCATION_OFF reads the worker's sentence back, and the numbers stay");
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+});
+
+for (const theme of ['light', 'dark', 'oled']) {
+  await section(`10d. paint: locations [${theme} 390]`, async () => {
+    const { page, errs } = await open({ who: ADMIN, theme, opts: { off: { BL2: '2026-12-07' }, submitted: true } });
+    await page.waitForSelector('#bk-pane-count .bk-cnt');
+    await page.selectOption('#bk-store', 'BL2');
+    await page.waitForFunction(() => /Switched off/.test(document.querySelector('#bk-pane-count .bk-strip')?.textContent || ''));
+    await settle(page);
+    await contrast(page, `[${theme} 390] This week, switched off`, '#bk-pane-count');
+    await noSideways(page, `[${theme}] This week, switched off`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-count-off.png`), fullPage: true });
+    await tab(page, 'setup'); await page.waitForSelector('#bk-pane-setup [data-bk-loc]');
+    await page.evaluate(() => { window.__bk.locFail = { status: 403, code: 'ADMIN_ONLY', error: 'Only admins and superusers change this' }; });
+    await page.click('[data-bk-loc="FW2"]'); await answer(page, true);
+    await page.waitForSelector('[data-bk-locs] .bk-loc-err'); await settle(page);
+    await contrast(page, `[${theme} 390] Setup › Locations`, '[data-bk-locs]');
+    await noSideways(page, `[${theme}] Setup › Locations`);
+    // The switch is not text, but it must still be seen: each track ≥ 3:1 on the panel (WCAG 1.4.11).
+    const tr = await page.evaluate(() => {
+      const rgba = s => { const m = String(s).match(/[\d.]+/g) || []; return [+m[0], +m[1], +m[2], m[3] == null ? 1 : +m[3]]; };
+      const lum = c => { const f = c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+      const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+      const panel = rgba(getComputedStyle(document.querySelector('[data-bk-locs] .bk-loc')).backgroundColor);
+      return ['BL1', 'BL2'].map(s => ratio(rgba(getComputedStyle(document.querySelector(`[data-bk-loc="${s}"] .bk-tg-tr`)).backgroundColor), panel));
+    });
+    check(tr.every(r => r >= 3), `[${theme}] an on and an off switch both stand ≥ 3:1 off the panel (${tr.map(r => r.toFixed(2))})`);
+    // DESIGN.md: nothing under 11px, nothing heavier than 600 — the panel and the Switched off strip.
+    const type = await page.evaluate(() => [...document.querySelectorAll('[data-bk-locs] *, #bk-pane-count .bk-strip *')]
+      .filter(n => [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()))
+      .map(n => ({ t: n.textContent.trim().slice(0, 24), fs: parseFloat(getComputedStyle(n).fontSize), fw: Number(getComputedStyle(n).fontWeight) }))
+      .filter(x => x.fs < 11 || x.fw > 600));
+    check(!type.length, `[${theme}] Locations' text is ≥ 11px and ≤ 600 weight (${JSON.stringify(type.slice(0, 3))})`);
+    measured.push(`${`[${theme} 390] switch tracks`.padEnd(36)} on ${tr[0].toFixed(2)}:1, off ${tr[1].toFixed(2)}:1`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-setup-locations.png`), fullPage: true });
+    await tab(page, 'all'); await page.waitForSelector('#bk-pane-all .bk-st');
+    await page.click('[data-bk-view="weeks"]'); await page.waitForSelector('#bk-pane-all table .bk-chip.missed');
+    await settle(page);
+    await contrast(page, `[${theme} 390] all › by week, with Off`, '#bk-pane-all');
+    await noSideways(page, `[${theme}] all › by week, with Off`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-all-weeks-off.png`), fullPage: true });
+    check(!errs.length, `[${theme}] no page errors (${errs.slice(0, 2).join(' | ')})`);
+  });
+}
 
 await b.close();
 srv.close();
