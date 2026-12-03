@@ -1,3 +1,17 @@
+# Website tracking: Cloudflare Web Analytics only (2026-12-03) — site PR #23
+
+**Ask:** Brian: "For tracking use Cloudflare Web Analytics only, no Google tag or Meta Pixel, and update the privacy page to match".
+
+- [x] Site 5a6360d (#23, merged 3a2834d): the beacon on live pages only, when CF_WEB_ANALYTICS_TOKEN is 32 hex; the CSP
+      opens exactly beacon.min.js and https://cloudflareinsights.com. Privacy page: the WordPress cookie text replaced
+      (no cookies or advertising trackers; Cloudflare Web Analytics as Cloudflare's docs describe it; Google Fonts named).
+      npm test 223/0 (5 mutations caught), browser-check 927/0; real Chrome in live mode: beacon loads, 0 CSP errors
+- [x] Live: site 069fdb21, byte-identical to main 3/3; preview privacy page has the new text; preview pages carry no
+      script and keep script-src 'none'
+- [ ] Brian: the Web Analytics site token (dashboard → Web Analytics → Add a site → bargainlane.com, manual setup); then
+      a one-line wrangler.toml change and a site deploy
+- Found: the site loads Google Fonts, so Google sees visitors' IP addresses; self-hosting the fonts would end that
+
 # Photo web sizes + site audit fixes (2026-12-03) — Hub branch `claude/photo-web-sizes`, site branch `a11y-fixes`
 
 **Ask:** Brian: "Yes, run the audit" → "Yes, fix all three". Plan: docs/plans/bargainlane-website.md, "Photo web sizes".

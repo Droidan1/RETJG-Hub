@@ -614,13 +614,13 @@ work on these pages: FAQs, Return Policy, About (inside-bargain-lane), Terms, Pr
     Rollback: point the A/CNAME back at the WordPress host, which stays as it is. Pick a quiet weekday.
 - **Decisions for Brian:**
   1. Weekly Flyer: keep (what is it, and who updates it?) or drop.
-  2. Tracking: Google tag + Meta Pixel (the Hub's Meta ad reporting may rely on the pixel) / privacy-friendly Cloudflare
-     analytics / none.
+  2. ~~Tracking~~ **Decided (Brian, 2026-12-03): Cloudflare Web Analytics only, no Google tag or Meta Pixel.** Site PR #23
+     (live 069fdb21): the beacon on bargainlane.com only, once its token is set; the privacy page says so.
   3. Email signup: Klaviyo, through a form the Worker posts (no script), or none.
   4. Printed QR codes: marketing lists what's printed and where each points, so L2's redirects cover them.
   5. Holiday hours (Dec 24, 25 and 31, Jan 1) at all four stores, in the Hub; phone numbers if wanted.
   6. The launch day.
-- Still owed from before: an accessibility and mobile audit of the finished site; launch approval.
+- ~~Accessibility and mobile audit~~ done 2026-12-03 (no blockers; three fixes live: site #22, Hub #434). Still owed: launch approval.
 - After launch: Sign Studio assets, AI captions, and MCP draft-only tools through the agent door.
 
 **Photo web sizes (from the accessibility and mobile audit, 2026-12-03).** Brian: "Yes, fix all three".
