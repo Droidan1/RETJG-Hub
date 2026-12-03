@@ -1,3 +1,18 @@
+# Hub batch C: photo actions + photo caching (2026-12-03) — branch `claude/photo-hardening`
+
+**Ask:** Brian: "Yes, start batch C" (from the code review).
+
+- [x] 51261a3: `photo-upload` and `photo-delete` refuse the X-Snapshot-Secret alone (403 SESSION_ONLY, nothing written or
+      deleted; checked at each action's entry, `requireInventoryAccess` and its other callers untouched; only the Hub page
+      and tests called them). Public image routes: one LEFT JOIN instead of 2–3 queries (every exposure condition kept),
+      R2 ETag + 304, Cache API copy ≤ 60 s AFTER the approval check (a hit saves the R2 read only). NO Workers Caching on the
+      Hub (X-API-Key financial reads are `public, max-age`). test-photo-hardening 142/0 (53 fail on main; mutations of the
+      check order caught); npm test 13,959/151 suites all passed
+- [ ] Brian: OK to push + open the PR; worker deploy from the reviewed commit (backward-compatible: the page uploads
+      signed in); then live: a slide image 200 then 304 with If-None-Match; secret-only upload refused (probe that dies
+      at validation)
+- still owed: rotate SNAPSHOT_SECRET (PLAN.md step C) — other actions behind requireInventoryAccess still take it
+
 # Site batch B: edge caching (2026-12-03) — site branch `edge-cache`
 
 **Ask:** Brian: "Yes, start batch B" (from the code review).
