@@ -1,3 +1,18 @@
+# Photo web sizes + site audit fixes (2026-12-03) — Hub branch `claude/photo-web-sizes`, site branch `a11y-fixes`
+
+**Ask:** Brian: "Yes, run the audit" → "Yes, fix all three". Plan: docs/plans/bargainlane-website.md, "Photo web sizes".
+
+- [x] Site 7d441a9: every footer link a 44 px target (they were 30, Terms and Privacy 17); bin-ladder day labels 14 px
+      (were 12). browser-check asserts both (failed before the fix); npm test 217/0, browser-check 903/0
+- [x] Hub 5b821ba: `?w=480|960` on both public image routes, made once with the Images binding and stored in R2,
+      approval check first; fallback to the original; photo-delete removes the copies (and the 320 px thumbnail).
+      test-photo-hardening 230/0 (9 fail on main; 8 mutations each caught); npm test 14,300/153 suites
+- [x] Site 8b150b7: Hub photos `src` ?w=960, `srcset` 480w/960w, `sizes` per layout. npm test 220/0 (3 fail before);
+      browser-check 927/0, asserting every loaded photo is a web copy
+- Note: this Hub deploy also carries #433's worker (Backroom photos); migration-098 is already on prod
+- [ ] Brian: OK to push + open both PRs; Hub worker deploy (adds the IMAGES binding), then the site deploy
+- [ ] Live: image bytes on a phone down ≥ 70% on the home and Dupont pages; a pulled photo still 404
+
 # Backroom Inventory, Phase 2: pallet photos (2026-12-03) — branch `claude/backroom-photos`
 
 **Ask:** Brian: "Do this task here: Backroom Inventory Phase 2: pallet photos". Decisions on record (plan §Decisions):

@@ -9563,10 +9563,20 @@ async function servePublicPreviewImage(request, env, m, notFound, ctx) {
 //  - 🛑 The Cache API only, inside these two routes. Never Workers Caching ([cache]) for this worker:
 //    the reporting reads (morning-briefing, afternoon-briefing, store-history) say `public, max-age`
 //    and are gated only by X-API-Key, so a shared cache would hand them to callers without the key.
+//  - `?w=480|960` (audit 2026-12-03): a WebP of that width, made ONCE with the Images binding and kept in R2
+//    next to the original (siteWebKey), then served exactly like it. Any other `w` is a 404. No binding, or a
+//    failed transformation, serves the original. A HEAD never makes a copy.
 async function siteServeImage(request, env, ctx, key, ct, maxAge, notFound) {
   const head = request.method === "HEAD";
   const u = new URL(request.url);
-  const cacheKey = new Request(u.origin + u.pathname, { method: "GET" });
+  const ws = u.searchParams.getAll("w");
+  let w = null;
+  if (ws.length) {
+    w = ws.length === 1 && /^[1-9][0-9]*$/.test(ws[0]) ? Number(ws[0]) : NaN;
+    if (!SITE_WEB_WIDTHS.includes(w)) return notFound();
+  }
+  // 🔑 Path AND width: the original and each web copy are separate entries.
+  const cacheKey = new Request(u.origin + u.pathname + (w ? `?w=${w}` : ""), { method: "GET" });
   const cache = typeof caches !== "undefined" && caches && caches.default ? caches.default : null;
   let etag = null, size = null, body = null;
   const hit = cache ? await cache.match(cacheKey).catch(() => null) : null;
@@ -9574,8 +9584,17 @@ async function siteServeImage(request, env, ctx, key, ct, maxAge, notFound) {
     etag = hit.headers.get("ETag");
     size = hit.headers.get("Content-Length");
     body = hit.body;
+    if (w) ct = hit.headers.get("Content-Type") || ct;   // a web copy, or the original after a failed transformation
   } else {
-    const obj = await (head && env.MEDIA.head ? env.MEDIA.head(key) : env.MEDIA.get(key)).catch(() => null);
+    const read = (k) => (head && env.MEDIA.head ? env.MEDIA.head(k) : env.MEDIA.get(k)).catch(() => null);
+    let obj = null;
+    if (w) {
+      const webKey = siteWebKey(key, w);
+      obj = await read(webKey);
+      if (!obj && !head && await siteMakeWebCopy(env, key, webKey, w)) obj = await read(webKey);
+      if (obj) ct = "image/webp";
+    }
+    if (!obj) obj = await read(key);
     if (!obj) return notFound();
     etag = obj.httpEtag || null;
     size = obj.size != null ? String(obj.size) : null;
@@ -9613,6 +9632,31 @@ function siteEtagMatches(header, etag) {
   if (!header || !etag) return false;
   const bare = (t) => String(t).trim().replace(/^W\//, "");
   return header.split(",").some(t => t.trim() === "*" || bare(t) === bare(etag));
+}
+
+// Web sizes of a public photo (accessibility and mobile audit, 2026-12-03): on a phone the site was downloading
+// 1.3–2.2 MB originals to show them 98–314 px wide. The site asks for one of these widths with `?w=`.
+const SITE_WEB_WIDTHS = [480, 960];
+function siteWebKey(key, w) { return String(key).replace(/\.[a-z0-9]+$/i, "") + `.w${w}.webp`; }
+// Every R2 object a photo owns: the original, its 320 px thumbnail and its web copies (photo-delete takes them all).
+function photoObjectKeys(key) { return [key, thumbKeyOf(key), ...SITE_WEB_WIDTHS.map(w => siteWebKey(key, w))]; }
+// Makes and stores the web copy; false (and the caller serves the original) on any failure: no binding, the free
+// plan's 5,000 unique transformations a month used up (9422), a legacy subscription (9432), a format it can't read.
+// Stored, a copy is never transformed again, so each published photo costs at most one transformation per width.
+async function siteMakeWebCopy(env, key, webKey, w) {
+  if (!env.IMAGES || typeof env.IMAGES.input !== "function") return false;
+  try {
+    const orig = await env.MEDIA.get(key);
+    if (!orig || !orig.body) return false;
+    const out = await env.IMAGES.input(orig.body).transform({ width: w, fit: "scale-down" }).output({ format: "image/webp", quality: 80 });
+    const bytes = await out.response().arrayBuffer();
+    if (!bytes || !bytes.byteLength) return false;
+    await env.MEDIA.put(webKey, bytes, { httpMetadata: { contentType: "image/webp" } });
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ site_web_copy_error: String((e && e.message) || e).slice(0, 200), w }));
+    return false;
+  }
 }
 
 // ── Audit + social drafts ────────────────────────────────────────────────────
@@ -24079,7 +24123,8 @@ export default {
           if (locked.has(id)) { skipped.push(id); continue; }
           const row = await env.DB.prepare("SELECT r2_key FROM marketing_photos WHERE id = ?").bind(id).first().catch(() => null);
           if (!row) continue;
-          if (row.r2_key) await env.MEDIA.delete(row.r2_key).catch(() => {});
+          // The original, its thumbnail and its web copies (audit 2026-12-03; the thumbnail was left behind before).
+          if (row.r2_key) await env.MEDIA.delete(photoObjectKeys(row.r2_key)).catch(() => {});
           const res = await env.DB.prepare("DELETE FROM marketing_photos WHERE id = ?").bind(id).run();
           if (res.meta && res.meta.changes) deleted++;
         }
