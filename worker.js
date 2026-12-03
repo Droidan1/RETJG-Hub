@@ -7830,7 +7830,7 @@ async function whatnotDailyReport(env, through) {
   // Tips: Whatnot's financial report, once it covers the whole Eastern day (05:00Z = midnight EST).
   let tips = null;
   if (await whatnotLedgerReady(env)) {
-    const st = JSON.parse((await whatnotState(env, "ledger")) || "{}");
+    const st = await whatnotLedgerStatus(env);   // every account's report must cover the day
     if (st.cursor && Date.parse(st.cursor) >= Date.parse(addDaysYmd(through, 1) + "T05:00:00Z")) {
       const r = await env.DB.prepare("SELECT ROUND(COALESCE(SUM(amount), 0), 2) AS t FROM whatnot_ledger WHERE type = 'TIP' AND completed_date = ?").bind(through).first();
       tips = r ? Number(r.t) : 0;
@@ -20605,6 +20605,19 @@ async function ecomOverview(env, date, units, rangeFrom = date) {
 // Webhooks need a developer app, not a token, so the Hub polls on the hourly cron.
 //
 // 🔒 No buyer data: the token has no read:customers scope and nothing here stores a buyer.
+//
+// Two accounts (Brian, 2026-12-03): the original (WHATNOT_API_TOKEN, "main") and a second one
+// (WHATNOT_API_TOKEN_2, "second"). Each is synced on its own, with its own call budget, watermarks and
+// financial report. Its shows are filed by the same start-time rule (whatnotStoreFor), so both accounts
+// add into the same store-day totals, and every show stays its own row. whatnot_shows.account and
+// whatnot_orders.account (migration-099) say whose a row is: a show, order or product can only be read
+// with its own seller's token (another seller's answers 404, which the show sweep would take for a
+// deleted show). NULL = "main" (every row from before). Until migration-099 is applied only "main" is
+// synced, exactly as before.
+const WHATNOT_ACCOUNTS = [
+  { key: "main", secret: "WHATNOT_API_TOKEN" },
+  { key: "second", secret: "WHATNOT_API_TOKEN_2" },
+];
 const WHATNOT_API = "https://api.whatnot.com/seller-api/rest/v2";
 const WHATNOT_PAGE = 50;                // the API's maximum page size
 const WHATNOT_MIN_GAP_MS = 120;         // ≤ ~8 calls a second, under the 10/s limit
@@ -20654,7 +20667,7 @@ function whatnotStoreFor(iso) {
 
 // Sequential, paced, budgeted calls. 429 → wait Retry-After (Whatnot sends it) and retry,
 // at most 3 times. 404 → null (a deleted listing, a show of another seller).
-function whatnotClient(env, { budget = WHATNOT_RUN_BUDGET } = {}) {
+function whatnotClient(env, { budget = WHATNOT_RUN_BUDGET, token = env.WHATNOT_API_TOKEN } = {}) {
   let calls = 0, nextAt = 0;
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   async function send(method, path, params = {}, body) {
@@ -20666,7 +20679,7 @@ function whatnotClient(env, { budget = WHATNOT_RUN_BUDGET } = {}) {
       if (wait > 0) await sleep(wait);
       calls++;
       nextAt = Date.now() + WHATNOT_MIN_GAP_MS;
-      const headers = { Authorization: `Bearer ${env.WHATNOT_API_TOKEN}`, Accept: "application/json" };
+      const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       const res = await fetch(url.toString(), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       if (res.status === 429 && attempt < 3) {
@@ -20708,6 +20721,41 @@ function whatnotSetState(env, key, value, at) {
     "INSERT INTO whatnot_sync (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
   ).bind(key, value, at);
 }
+// One account's whatnot_sync key: "main" keeps the keys it always had.
+const wnStateKey = (acc, key) => (acc.key === "main" ? key : `${key}:${acc.key}`);
+// migration-099 is applied: whatnot_shows and whatnot_orders have `account`.
+async function whatnotAccountCol(env) {
+  for (const t of ["whatnot_shows", "whatnot_orders"]) {
+    const cols = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results || [];
+    if (!cols.some(c => c.name === "account")) return false;
+  }
+  return true;
+}
+// " AND <col> is this account's", and its bind value. Empty before migration-099, when every row is main's.
+const wnAcc = (acc, col) => (acc.col ? { sql: ` AND COALESCE(${col}, 'main') = ?`, args: [acc.key] } : { sql: "", args: [] });
+// The accounts with a token that this database can tell apart.
+async function whatnotAccounts(env) {
+  const col = await whatnotAccountCol(env);
+  return WHATNOT_ACCOUNTS.filter(a => env[a.secret]).map(a => ({ key: a.key, token: env[a.secret], col, ready: a.key === "main" || col }));
+}
+// The financial report over every account synced: covered through the OLDEST account's cursor (null until
+// each has one), so a day reads as covered only once every account's report covers it.
+async function whatnotLedgerStatus(env) {
+  const accs = (await whatnotAccounts(env)).filter(a => a.ready);
+  const lastRun = JSON.parse((await whatnotState(env, "last_run")) || "null");
+  const states = [];
+  for (const a of accs.length ? accs : [{ key: "main" }]) {
+    const st = JSON.parse((await whatnotState(env, wnStateKey(a, "ledger"))) || "{}");
+    // An account whose sync stops before its report step (a rejected token) has no report state at all:
+    // its run's error says why, rather than Money back reading "waiting" for good.
+    const runError = lastRun && lastRun.accounts && lastRun.accounts[a.key] && lastRun.accounts[a.key].error;
+    if (!st.cursor && !st.error && runError) st.error = runError;
+    states.push(st);
+  }
+  const cursors = states.map(s => s.cursor || null);
+  return { cursor: cursors.every(Boolean) ? cursors.reduce((m, c) => (c < m ? c : m)) : null,
+           error: (states.find(s => s.error) || {}).error || null, run: (states.find(s => s.run) || {}).run || null };
+}
 
 // migration-087 adds ended_at and thumbnail_url to whatnot_shows for the Show calendar. Until it is
 // applied the sync writes without them and the calendar reads them as null, so the migration and
@@ -20717,43 +20765,46 @@ async function whatnotShowExtras(env) {
   return cols.some(c => c.name === "thumbnail_url");
 }
 
-function whatnotShowRow(env, s, at, extras) {
+function whatnotShowRow(env, s, at, extras, acc) {
   const { store, date } = whatnotStoreFor(s.scheduled_start_at);
   const thumb = s.thumbnail && /^https:\/\//.test(String(s.thumbnail.url || "")) ? String(s.thumbnail.url) : null;
+  const own = !!(acc && acc.col);
   // started_at/show_date/store are left alone once analytics has set them from the real start.
   return env.DB.prepare(
-    `INSERT INTO whatnot_shows (id, title, status, scheduled_start_at, show_date, store, updated_at, synced_at${extras ? ", ended_at, thumbnail_url" : ""})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?${extras ? ", ?, ?" : ""})
+    `INSERT INTO whatnot_shows (id, title, status, scheduled_start_at, show_date, store, updated_at, synced_at${extras ? ", ended_at, thumbnail_url" : ""}${own ? ", account" : ""})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?${extras ? ", ?, ?" : ""}${own ? ", ?" : ""})
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, status = excluded.status,
        scheduled_start_at = excluded.scheduled_start_at, updated_at = excluded.updated_at, synced_at = excluded.synced_at,
        show_date = CASE WHEN whatnot_shows.started_at IS NULL THEN excluded.show_date ELSE whatnot_shows.show_date END,
        store     = CASE WHEN whatnot_shows.started_at IS NULL THEN excluded.store     ELSE whatnot_shows.store END${extras ? `,
-       ended_at = excluded.ended_at, thumbnail_url = excluded.thumbnail_url` : ""}`
+       ended_at = excluded.ended_at, thumbnail_url = excluded.thumbnail_url` : ""}${own ? ", account = excluded.account" : ""}`
   ).bind(String(s.id), s.title ?? null, s.status ?? null, s.scheduled_start_at ?? null, date, store, s.updated_at ?? null, at,
-    ...(extras ? [wnIso(s.ended_at), thumb] : []));
+    ...(extras ? [wnIso(s.ended_at), thumb] : []), ...(own ? [acc.key] : []));
 }
 
-function whatnotOrderRow(env, o, at) {
+function whatnotOrderRow(env, o, at, acc) {
   const a = o.amounts || {};
   const et = whatnotEt(o.created_at);
+  const own = !!(acc && acc.col);
   // 🔒 o.buyer is deliberately not read.
   return env.DB.prepare(
     `INSERT INTO whatnot_orders (id, show_id, status, transaction_type, created_at, order_date, updated_at,
-                                 subtotal, shipping, tax, total, discount, currency, items_synced, synced_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                                 subtotal, shipping, tax, total, discount, currency, items_synced, synced_at${own ? ", account" : ""})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?${own ? ", ?" : ""})
      ON CONFLICT(id) DO UPDATE SET show_id = excluded.show_id, status = excluded.status,
        transaction_type = excluded.transaction_type, updated_at = excluded.updated_at,
        subtotal = excluded.subtotal, shipping = excluded.shipping, tax = excluded.tax, total = excluded.total,
-       discount = excluded.discount, currency = excluded.currency, synced_at = excluded.synced_at`
+       discount = excluded.discount, currency = excluded.currency, synced_at = excluded.synced_at${own ? ", account = excluded.account" : ""}`
   ).bind(String(o.id), o.show_id ?? null, o.status ?? null, o.transaction_type ?? null, wnIso(o.created_at) || at, et ? et.date : null,
     o.updated_at ?? null, wnMoney(a.subtotal), wnMoney(a.shipping), wnMoney(a.tax), wnMoney(a.total),
-    wnMoney(a.applied_discount && a.applied_discount.amount), (a.total && a.total.currency) || (a.subtotal && a.subtotal.currency) || null, at);
+    wnMoney(a.applied_discount && a.applied_discount.amount), (a.total && a.total.currency) || (a.subtotal && a.subtotal.currency) || null, at,
+    ...(own ? [acc.key] : []));
 }
 
 // Every show the Show calendar draws: scheduled (all of them), cancelled, live, then ended. The
 // cancelled and ended passes run newest first and stop at the first page the database already holds
 // unchanged, so after the first run this is four calls an hour.
-async function syncWhatnotShows(env, api, at, out) {
+async function syncWhatnotShows(env, api, at, out, acc) {
   const extras = await whatnotShowExtras(env);
   const seen = new Set();
   // Writes the shows that are new or changed (Whatnot moves updated_at on any change), or every one
@@ -20766,7 +20817,7 @@ async function syncWhatnotShows(env, api, at, out) {
     ).bind(...shows.map(s => String(s.id))).all();
     const have = new Map((known.results || []).map(r => [r.id, r.updated_at]));
     const fresh = all ? shows : shows.filter(s => have.get(String(s.id)) !== (s.updated_at ?? null) || !have.has(String(s.id)));
-    if (fresh.length) await env.DB.batch(fresh.map(s => whatnotShowRow(env, s, at, extras)));
+    if (fresh.length) await env.DB.batch(fresh.map(s => whatnotShowRow(env, s, at, extras, acc)));
     out.shows += fresh.length;
     return fresh.length;
   };
@@ -20779,7 +20830,8 @@ async function syncWhatnotShows(env, api, at, out) {
     }
   };
   // The whole schedule, every page: the calendar shows all of it, and the sweep below needs to know
-  // which stored scheduled shows Whatnot no longer lists.
+  // which stored scheduled shows Whatnot no longer lists. Only this account's: another seller's show is a
+  // 404 to this token, and would be kept as removed.
   let cursor = null, wholeSchedule = false;
   for (let page = 0; page < 10; page++) {
     const body = await api.get("/shows", { status: "scheduled", limit: WHATNOT_PAGE, cursor, reverse: false });
@@ -20798,7 +20850,8 @@ async function syncWhatnotShows(env, api, at, out) {
   // not read: deleted, or `stopped`. Asked for once each; a 404 is a deleted show, kept as 'removed',
   // which no reader shows. Only after the whole schedule was read, or a show on page 11 would go.
   if (wholeSchedule) {
-    const stale = ((await env.DB.prepare("SELECT id FROM whatnot_shows WHERE status IN ('scheduled', 'live')").all()).results || [])
+    const mine = wnAcc(acc, "account");
+    const stale = ((await env.DB.prepare(`SELECT id FROM whatnot_shows WHERE status IN ('scheduled', 'live')${mine.sql}`).bind(...mine.args).all()).results || [])
       .map(r => r.id).filter(id => !seen.has(id)).slice(0, 20);
     for (const id of stale) {
       const s = await api.get(`/shows/${encodeURIComponent(id)}`);
@@ -20809,18 +20862,19 @@ async function syncWhatnotShows(env, api, at, out) {
 }
 
 // Analytics until it is calculated (sales comes back non-null), newest show first.
-async function syncWhatnotAnalytics(env, api, at, out) {
+async function syncWhatnotAnalytics(env, api, at, out, acc) {
+  const mine = wnAcc(acc, "s.account");
   const { results } = await env.DB.prepare(
     // 🔑 GENERATED is not final: Whatnot keeps revising a show's figures for hours after it ends
     // (2026-10-30: one show read $311 an hour after ending and $1,112 later; another $367 → $804,
     // which is what the recap said). So a show is read again every run until a read lands at least
     // WHATNOT_SETTLE_HOURS after it started; only that read is treated as final.
     `SELECT s.id FROM whatnot_shows s LEFT JOIN whatnot_show_analytics a ON a.show_id = s.id
-      WHERE s.status = 'ended' AND (a.show_id IS NULL
+      WHERE s.status = 'ended'${mine.sql} AND (a.show_id IS NULL
          OR (a.sales IS NULL AND COALESCE(a.calculation_status, '') <> 'WILL_NOT_BE_CALCULATED')
          OR (a.sales IS NOT NULL AND a.fetched_at < ${WHATNOT_SETTLED_AT}))
       ORDER BY COALESCE(s.started_at, s.scheduled_start_at) DESC LIMIT 40`
-  ).all();
+  ).bind(...mine.args).all();
   for (const { id } of results || []) {
     const a = await api.get(`/analytics/shows/${encodeURIComponent(id)}`);
     if (!a) continue;
@@ -20848,19 +20902,20 @@ async function syncWhatnotAnalytics(env, api, at, out) {
 // Orders. HEAD: newest first, down to 3 days before the newest already stored (so status
 // changes land). The first run reads one page and hands the past to the BACKFILL, which reads
 // oldest first, a slice per run, until it reaches where the head started.
-async function syncWhatnotOrders(env, api, at, out) {
-  const newest = (await env.DB.prepare("SELECT MAX(created_at) AS t FROM whatnot_orders").first())?.t || null;
+async function syncWhatnotOrders(env, api, at, out, acc) {
+  const mine = wnAcc(acc, "account");
+  const newest = (await env.DB.prepare(`SELECT MAX(created_at) AS t FROM whatnot_orders WHERE 1${mine.sql}`).bind(...mine.args).first())?.t || null;
   const stopBefore = newest ? new Date(Date.parse(newest) - WHATNOT_ORDER_OVERLAP_MS).toISOString() : null;
   let cursor = null;
   for (let page = 0; page < 40; page++) {
     const body = await api.get("/orders", { limit: WHATNOT_PAGE, cursor, reverse: true });
     const orders = (body && body.data) || [];
-    if (orders.length) await env.DB.batch(orders.map(o => whatnotOrderRow(env, o, at)));
+    if (orders.length) await env.DB.batch(orders.map(o => whatnotOrderRow(env, o, at, acc)));
     out.orders += orders.length;
     if (!newest) {
       // First run: the backfill takes everything older than this page.
       const oldest = (orders.length && wnIso(orders[orders.length - 1].created_at)) || at;
-      await whatnotSetState(env, "orders_backfill", JSON.stringify({ cursor: null, until: oldest }), at).run();
+      await whatnotSetState(env, wnStateKey(acc, "orders_backfill"), JSON.stringify({ cursor: null, until: oldest }), at).run();
       break;
     }
     const oldestHere = orders.length ? wnIso(orders[orders.length - 1].created_at) : null;
@@ -20869,8 +20924,9 @@ async function syncWhatnotOrders(env, api, at, out) {
   }
 }
 
-async function syncWhatnotBackfill(env, api, at, out, maxPages = 10) {
-  const raw = await whatnotState(env, "orders_backfill");
+async function syncWhatnotBackfill(env, api, at, out, acc, maxPages = 10) {
+  const key = wnStateKey(acc, "orders_backfill");
+  const raw = await whatnotState(env, key);
   if (!raw) return;
   const bf = JSON.parse(raw);
   if (bf.done) return;
@@ -20882,19 +20938,19 @@ async function syncWhatnotBackfill(env, api, at, out, maxPages = 10) {
       // An expired cursor (422): start the backfill over from the oldest order. Every write
       // is an upsert, so re-reading costs calls, never data.
       if (e instanceof WhatnotHttpError && e.status === 422 && bf.cursor) {
-        await whatnotSetState(env, "orders_backfill", JSON.stringify({ cursor: null, until: bf.until, restarted: at }), at).run();
+        await whatnotSetState(env, key, JSON.stringify({ cursor: null, until: bf.until, restarted: at }), at).run();
         out.backfill = "restarted";
         return;
       }
       throw e;
     }
     const orders = ((body && body.data) || []).filter(o => !bf.until || (wnIso(o.created_at) || "") < bf.until);
-    if (orders.length) await env.DB.batch(orders.map(o => whatnotOrderRow(env, o, at)));
+    if (orders.length) await env.DB.batch(orders.map(o => whatnotOrderRow(env, o, at, acc)));
     out.orders += orders.length;
     const reached = !body || !body.next_cursor || orders.length < ((body && body.data) || []).length;
     bf.cursor = reached ? null : body.next_cursor;
     if (reached) bf.done = at;
-    await whatnotSetState(env, "orders_backfill", JSON.stringify(bf), at).run();
+    await whatnotSetState(env, key, JSON.stringify(bf), at).run();
     if (reached) break;
   }
   out.backfill = bf.done ? "done" : "in progress";
@@ -20909,19 +20965,20 @@ async function whatnotItemShipments(env) {
   return cols.some(c => c.name === "shipment_id");
 }
 
-async function syncWhatnotItems(env, api, at, out) {
+async function syncWhatnotItems(env, api, at, out, acc) {
   const ship = await whatnotItemShipments(env);
+  const mine = wnAcc(acc, "account"), mineO = wnAcc(acc, "o.account");
   const { results } = await env.DB.prepare(
-    "SELECT id, show_id FROM whatnot_orders WHERE items_synced = 0 ORDER BY created_at DESC LIMIT 300"
-  ).all();
+    `SELECT id, show_id FROM whatnot_orders WHERE items_synced = 0${mine.sql} ORDER BY created_at DESC LIMIT 300`
+  ).bind(...mine.args).all();
   // Items read before migration-088 have no shipment_id: those of orders from WHATNOT_API_FROM on are
   // read again, 100 a run, newest first, so the daily shipments count fills in.
   const again = ship ? ((await env.DB.prepare(
     `SELECT o.id, o.show_id FROM whatnot_orders o
-      WHERE o.items_synced = 1 AND o.order_date >= ?
+      WHERE o.items_synced = 1 AND o.order_date >= ?${mineO.sql}
         AND EXISTS (SELECT 1 FROM whatnot_order_items i WHERE i.order_id = o.id AND i.shipment_id IS NULL)
       ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(WHATNOT_API_FROM).all()).results || []) : [];
+  ).bind(WHATNOT_API_FROM, ...mineO.args).all()).results || []) : [];
   for (const o of [...(results || []), ...again]) {
     const items = [];
     let cursor = null;
@@ -20947,11 +21004,14 @@ async function syncWhatnotItems(env, api, at, out) {
 
 // One read per product an item names, for its Whatnot category. A 404 (deleted listing) is
 // remembered as found = 0 and not asked again.
-async function syncWhatnotProducts(env, api, at, out) {
+async function syncWhatnotProducts(env, api, at, out, acc) {
+  // A product is read with the token of the account whose order named it (another seller's is a 404,
+  // remembered as found = 0 for good).
+  const mine = wnAcc(acc, "o.account");
   const { results } = await env.DB.prepare(
-    `SELECT DISTINCT i.product_id AS id FROM whatnot_order_items i
-      WHERE i.product_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM whatnot_products p WHERE p.id = i.product_id) LIMIT 200`
-  ).all();
+    `SELECT DISTINCT i.product_id AS id FROM whatnot_order_items i${acc.col ? " JOIN whatnot_orders o ON o.id = i.order_id" : ""}
+      WHERE i.product_id IS NOT NULL${mine.sql} AND NOT EXISTS (SELECT 1 FROM whatnot_products p WHERE p.id = i.product_id) LIMIT 200`
+  ).bind(...mine.args).all();
   for (const { id } of results || []) {
     const p = await api.get(`/products/${encodeURIComponent(id)}`);
     await env.DB.prepare(
@@ -20995,11 +21055,11 @@ const wnUtc = (v) => {
 
 // The file behind report_url. 🔒 The token goes to Whatnot's own hosts only: a file on a storage
 // host is a pre-signed URL and must never be handed the seller's token.
-async function whatnotReportText(env, reportUrl) {
+async function whatnotReportText(env, reportUrl, token = env.WHATNOT_API_TOKEN) {
   const u = new URL(reportUrl, WHATNOT_API);
   if (u.protocol !== "https:") throw new Error("report file is not on https");
   const whatnotHost = u.hostname === "whatnot.com" || u.hostname.endsWith(".whatnot.com");
-  const res = await fetch(u.toString(), whatnotHost ? { headers: { Authorization: `Bearer ${env.WHATNOT_API_TOKEN}` } } : {});
+  const res = await fetch(u.toString(), whatnotHost ? { headers: { Authorization: `Bearer ${token}` } } : {});
   if (!res.ok) throw new Error(`report download → ${res.status}`);
   let bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) {   // gzip the HTTP layer did not already undo
@@ -21031,11 +21091,12 @@ function whatnotLedgerRows(text) {
   return { rows: out, skipped };
 }
 
-async function syncWhatnotLedger(env, api, at, out) {
+async function syncWhatnotLedger(env, api, at, out, acc) {
   if (!(await whatnotLedgerReady(env))) { out.ledger = { status: "skipped", reason: "migration-086 not applied" }; return; }
-  const raw = await whatnotState(env, "ledger");
+  const key = wnStateKey(acc, "ledger");
+  const raw = await whatnotState(env, key);
   const st = raw ? JSON.parse(raw) : {};
-  const nowMs = Date.parse(at), save = () => whatnotSetState(env, "ledger", JSON.stringify(st), at).run();
+  const nowMs = Date.parse(at), save = () => whatnotSetState(env, key, JSON.stringify(st), at).run();
   const fail = async (error, backoff) => {
     Object.assign(st, { run: null, error, errorAt: at,
       retryAfter: backoff ? new Date(nowMs + WHATNOT_LEDGER_EVERY_HOURS * 3600e3).toISOString() : null });
@@ -21053,7 +21114,7 @@ async function syncWhatnotLedger(env, api, at, out) {
         out.ledger = { status: "waiting", since: st.run.requestedAt };
         return;
       }
-      const { rows, skipped } = whatnotLedgerRows(await whatnotReportText(env, r.report_url));
+      const { rows, skipped } = whatnotLedgerRows(await whatnotReportText(env, r.report_url, acc.token));
       for (let i = 0; i < rows.length; i += 50) {
         await env.DB.batch(rows.slice(i, i + 50).map(x => env.DB.prepare(
           `INSERT OR REPLACE INTO whatnot_ledger (id, type, completed_at, completed_date, amount, currency, order_id, show_id, synced_at)
@@ -21072,7 +21133,8 @@ async function syncWhatnotLedger(env, api, at, out) {
       if (hour - Date.parse(st.cursor) < WHATNOT_LEDGER_EVERY_HOURS * 3600e3) return;
       start = Date.parse(st.cursor) - WHATNOT_LEDGER_OVERLAP_DAYS * 864e5;
     } else {
-      const first = Date.parse((await env.DB.prepare("SELECT MIN(created_at) AS t FROM whatnot_orders").first())?.t || "");
+      const mine = wnAcc(acc, "account");
+      const first = Date.parse((await env.DB.prepare(`SELECT MIN(created_at) AS t FROM whatnot_orders WHERE 1${mine.sql}`).bind(...mine.args).first())?.t || "");
       start = Math.floor((Number.isFinite(first) ? first : hour - WHATNOT_LEDGER_WINDOW_DAYS * 864e5) / 864e5) * 864e5;
     }
     const window = { start: new Date(start).toISOString(), end: new Date(Math.min(start + WHATNOT_LEDGER_WINDOW_DAYS * 864e5, hour)).toISOString() };
@@ -21175,26 +21237,45 @@ async function syncWhatnotDaily(env, at, out) {
 }
 
 // The hourly run (and POST ?action=whatnot-sync). Each step is bounded; a run that hits the
-// call budget stops where it is and the next hour carries on.
+// call budget stops where it is and the next hour carries on. The accounts run in turn and SHARE the
+// one budget: the hourly cron's other jobs live under the same ~1,000-subrequest cap, so a second
+// account must not double Whatnot's share of it. The original account goes first; the second gets what
+// it leaves (nearly all of it once caught up). One account's error never stops the other. The counts
+// are both accounts' together; with a second account, `accounts` has each one's own.
 async function syncWhatnot(env, { now = new Date(), budget } = {}) {
-  if (!env.DB || !env.WHATNOT_API_TOKEN) return { skipped: "no DB or WHATNOT_API_TOKEN" };
+  if (!env.DB || !WHATNOT_ACCOUNTS.some(a => env[a.secret])) return { skipped: "no DB or WHATNOT_API_TOKEN" };
   if (!(await whatnotReady(env))) return { skipped: "migration-084 not applied" };
   const at = now.toISOString();
-  const api = whatnotClient(env, { budget });
-  const out = { shows: 0, analytics: 0, orders: 0, items: 0, products: 0, backfill: null, complete: true };
-  try {
-    await syncWhatnotShows(env, api, at, out);
-    await syncWhatnotAnalytics(env, api, at, out);
-    await syncWhatnotLedger(env, api, at, out);   // catches its own errors, so a 403 stops nothing else
-    await syncWhatnotOrders(env, api, at, out);
-    await syncWhatnotItems(env, api, at, out);
-    await syncWhatnotProducts(env, api, at, out);
-    await syncWhatnotBackfill(env, api, at, out);
-  } catch (e) {
-    if (e instanceof WhatnotBudgetError) out.complete = false;
-    else { out.complete = false; out.error = String((e && e.message) || e).slice(0, 300); }
+  const accs = await whatnotAccounts(env);
+  const out = { shows: 0, analytics: 0, orders: 0, items: 0, products: 0, backfill: null, complete: true, calls: 0 };
+  const accounts = {};
+  let left = budget ?? WHATNOT_RUN_BUDGET;
+  for (const acc of accs) {
+    if (!acc.ready) { accounts[acc.key] = { skipped: "migration-099 not applied" }; continue; }
+    const api = whatnotClient(env, { budget: Math.max(left, 0), token: acc.token });
+    const o = { shows: 0, analytics: 0, orders: 0, items: 0, products: 0, backfill: null, complete: true };
+    try {
+      await syncWhatnotShows(env, api, at, o, acc);
+      await syncWhatnotAnalytics(env, api, at, o, acc);
+      await syncWhatnotLedger(env, api, at, o, acc);   // catches its own errors, so a 403 stops nothing else
+      await syncWhatnotOrders(env, api, at, o, acc);
+      await syncWhatnotItems(env, api, at, o, acc);
+      await syncWhatnotProducts(env, api, at, o, acc);
+      await syncWhatnotBackfill(env, api, at, o, acc);
+    } catch (e) {
+      if (e instanceof WhatnotBudgetError) o.complete = false;
+      else { o.complete = false; o.error = String((e && e.message) || e).slice(0, 300); }
+    }
+    o.calls = api.calls;
+    left -= api.calls;
+    accounts[acc.key] = o;
+    for (const k of ["shows", "analytics", "orders", "items", "products", "calls"]) out[k] += o[k];
+    if (!o.complete) out.complete = false;
+    if (o.error) out.error = [out.error, acc.key === "main" ? o.error : `${acc.key} account: ${o.error}`].filter(Boolean).join("; ");
+    // The original account's backfill and report stay where they always were.
+    if (acc.key === "main") { out.backfill = o.backfill; if (o.ledger) out.ledger = o.ledger; }
   }
-  out.calls = api.calls;
+  if (accs.length > 1) out.accounts = accounts;
   // From the database alone, so it runs even when a step above stopped on the call budget.
   try { await syncWhatnotDaily(env, at, out); }
   catch (e) { out.dailyError = String((e && e.message) || e).slice(0, 200); }
@@ -35743,7 +35824,7 @@ export default {
       const wnReady = await whatnotReady(env), lastRun = wnReady ? await whatnotState(env, "last_run") : null;
       const sync = { connected: !!env.WHATNOT_API_TOKEN, lastRun: lastRun ? JSON.parse(lastRun) : null };
       const ledgerReady = wnReady && await whatnotLedgerReady(env);
-      const ledgerState = ledgerReady ? JSON.parse((await whatnotState(env, "ledger")) || "{}") : {};
+      const ledgerState = ledgerReady ? await whatnotLedgerStatus(env) : {};
       // through = the end of the newest report window ingested; error = why the last attempt failed.
       const ledgerSync = { ready: ledgerReady, through: ledgerState.cursor || null, error: ledgerState.error || null,
                            waitingSince: (ledgerState.run && ledgerState.run.requestedAt) || null };

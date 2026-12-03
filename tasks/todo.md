@@ -1,3 +1,28 @@
+# Second Whatnot account (2026-12-03) — branch `claude/whatnot-second-account`
+
+**Ask:** Brian: "We have another whatnot account so there is a new API key. We want to just add it to the current
+whatnot card ... and add the amount together, just separate the shows as we do today." Decided: its shows use the
+same start-time rule (before 3:30 PM Eastern = BL1, later = BL14); it has only run shows in the last few days, so
+the hourly sync's 7-day window picks them up (no catch-up write).
+
+- [x] migration-099: nullable `account` on whatnot_shows + whatnot_orders (NULL = the original). Needed because a
+      token reads only its own seller's rows: without it the second account's show sweep would get a 404 for every
+      original scheduled show and keep it as `removed`
+- [x] worker: WHATNOT_ACCOUNTS (WHATNOT_API_TOKEN "main", WHATNOT_API_TOKEN_2 "second"); each account syncs its own
+      shows, analytics, orders (own watermark + backfill), items, products and financial report (own state keys);
+      both share the hourly 400-call budget (the cron's subrequest cap); one account's error never stops the other;
+      store-day totals unchanged (they add every show). Money back / PDF tips count a day as covered only when every
+      account's report covers it. Before migration-099 only the original syncs, exactly as before
+- [x] scripts/test-whatnot-accounts.mjs (42): two stub sellers that 404 each other; fails on main, and on 6 hand
+      mutations (sweep filter, shared watermark, report token, tips from one report, separate budgets, rejected token)
+- [x] npm test 14,343 / 154 suites (before the review fixes); Whatnot + live-sales + exec-summary + MCP suites after
+- [x] Fresh-eyes review: nothing corrupts data going forward. Fixed: a token rejected from the start left Money back
+      "waiting" for good (now its run's error shows); migration-099's rollback note said nothing about the hazard
+      (once the second account has synced, a rollback makes the original token 404 the second's rows)
+- [ ] Commit, push, PR (Brian's go)
+- [ ] Brian: deploy worker → migration-099 (prod only: staging has no Whatnot tables) → `wrangler secret put
+      WHATNOT_API_TOKEN_2`; then verify the next hourly run's `accounts.second` in last_run
+
 # Website tracking: Cloudflare Web Analytics only (2026-12-03) — site PR #23
 
 **Ask:** Brian: "For tracking use Cloudflare Web Analytics only, no Google tag or Meta Pixel, and update the privacy page to match".
