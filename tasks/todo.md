@@ -21,8 +21,8 @@ photos optional with a Setup switch, kept 8 weeks, served only through a gated a
 - [x] count answer carries `photosReady` (cameras off from the start before migration-098) and all stores `photosGone`
 - [x] npm test 14,212 assertions / 153 suites pass; browser-backroom 272/0 in real Chrome (light / dark / pure black,
       390 + 1280; the new photosReady check fails without its fix)
-- [ ] commit + PR on Brian's say-so
-- [ ] Blocked on Brian after merge: migration-098 staging → prod, then the worker deploy
+- [x] PR #433 opened (Brian: "Yes, open the PR"), on main 127c079; merge is Brian's click
+- [ ] Blocked on Brian after merge: migration-098 staging → prod, then the prod worker deploy (nothing has carried it yet)
 
 # Hub batch C: photo actions + photo caching (2026-12-03) — branch `claude/photo-hardening`
 
