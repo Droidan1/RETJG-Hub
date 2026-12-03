@@ -1301,6 +1301,10 @@
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h12v9H1z"/><path d="M13 10h4.5l3.5 3.5V16H13z"/><circle cx="5.5" cy="18.5" r="1.9"/><circle cx="17" cy="18.5" r="1.9"/></svg></span>
               <span class="nav-label">Inventory Receiver</span>
             </div>
+            <div id="nav-backroom" class="nav-item nav-subitem" data-page="backroom" onclick="navigateToPage('backroom')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/></svg></span>
+              <span class="nav-label">Backroom Inventory</span>
+            </div>
             <div id="nav-mos" class="nav-item nav-subitem" data-page="mos" onclick="navigateToPage('mos')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 7.3 12 3 3.5 7.3v9.4L12 21l8.5-4.3z"/><line x1="4" y1="4" x2="20" y2="20"/></svg></span>
               <span class="nav-label">Mark Out of Stock</span>
@@ -1392,6 +1396,10 @@
       </button>
       <button id="bn-mos" data-tab="mos" aria-label="Mark Out of Stock" onclick="navigateToPage('mos')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
         <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 7.3 12 3 3.5 7.3v9.4L12 21l8.5-4.3z"/><line x1="4" y1="4" x2="20" y2="20"/></svg><span class="bn-lb">MOS</span>
+      </button>
+      <!-- Backroom Inventory for an associate granted it (2026-12-03), the same reason as Bin Dump. -->
+      <button id="bn-backroom" data-tab="backroom" aria-label="Backroom Inventory" onclick="navigateToPage('backroom')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
+        <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/></svg><span class="bn-lb">Backroom</span>
       </button>
       <!-- Price Scan for an associate granted it (2026-09-30) — the same reason as the two
            above. Managers do not get it back: it left their bar for the Menu on 2026-09-22. -->
@@ -4265,6 +4273,315 @@
       </div>
 
     </div><!-- end #page-inventory-receiver -->
+
+    <!-- ══ Backroom Inventory (Phase 1, 2026-12-03) ══════════════════════════
+         Each store counts the pallets in its backroom once a week, by category. Plan and API
+         contract: docs/plans/backroom-inventory.md. Approved look: docs/backroom-inventory-preview.html
+         (its photo and reminder parts are Phases 2 and 3, and are not here).
+
+         Built to DESIGN.md §4.8: a panel owns its bar, table and legend; the count form has the
+         three cell states. Colour is stated for BOTH themes on the PAGE through --bk-* variables —
+         light literals are the opl-* tokens, dark re-points through rgb(var(--op-*)) so pure black
+         and Halloween retint with it, as --dr-* do. Nothing here inherits a colour (trap 3), and
+         scripts/browser-backroom.mjs measures contrast from what the browser paints.
+
+         🔑 Each #bk-pane-* is a render target that holds ONLY what its render owns (trap 7): the
+         tabs and the store picker are static markup outside them. -->
+    <div id="page-backroom" class="hidden">
+      <style>
+        /* 🛑 [hidden] loses to an author `display`, so it is made to win once for the page. */
+        #page-backroom [hidden]{display:none !important}
+        #page-backroom{
+          --bk-panel:#ffffff;--bk-panelHi:#fafaf6;--bk-ink:#14110a;--bk-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
+          --bk-dimmer:#9c9484;                         /* opl-inkDimmer: rules and outlines ONLY, 3.01:1 as text */
+          --bk-hair:rgba(20,16,8,.10);--bk-border:rgba(20,16,8,.18);--bk-track:rgba(20,16,8,.05);--bk-tabn:rgba(20,16,8,.07);
+          --bk-brand:#166534;                          /* green-800: accent TEXT in light (accent-green is 2.28:1 on white) */
+          --bk-brandWash:rgba(34,197,94,.10);--bk-brandEdge:rgba(22,101,52,.30);
+          --bk-fill:rgb(var(--accent-green));--bk-onFill:#06210f;   /* a solid accent button: brand fill, dark label (7.48:1) */
+          --bk-good:#166534;--bk-goodWash:rgba(34,197,94,.10);--bk-goodEdge:rgba(22,101,52,.30);   /* op-good: semantic, never retints */
+          --bk-warn:#92400e;--bk-warnWash:rgba(245,158,11,.16);--bk-warnEdge:rgba(180,83,9,.45);  /* amber-800 on the amber wash */
+          --bk-bad:#c0392b;--bk-badText:#a93226;--bk-badWash:rgba(192,57,43,.10);--bk-badEdge:rgba(192,57,43,.40);
+          --bk-onBad:#ffffff;
+          --bk-blue:#1d4ed8;--bk-blueWash:rgba(59,130,246,.08);--bk-blueEdge:rgba(59,130,246,.40);--bk-onBlue:#ffffff;
+          color:var(--bk-ink);color-scheme:light}
+        .dark #page-backroom{
+          --bk-panel:rgb(var(--op-panel));--bk-panelHi:rgb(var(--op-panelHi));--bk-ink:rgb(var(--op-ink));--bk-dim:rgb(var(--op-inkDim));
+          --bk-dimmer:rgb(var(--op-inkDimmer));
+          --bk-hair:rgba(255,255,255,.09);--bk-border:rgba(255,255,255,.16);--bk-track:rgba(255,255,255,.04);--bk-tabn:rgba(255,255,255,.05);
+          --bk-brand:rgb(var(--accent-green));--bk-brandWash:rgb(var(--accent-green) / .10);--bk-brandEdge:rgb(var(--accent-green) / .30);
+          --bk-good:#22c55e;--bk-goodWash:rgba(34,197,94,.10);--bk-goodEdge:rgba(34,197,94,.30);
+          --bk-warn:#f59e0b;--bk-warnWash:rgba(245,158,11,.14);--bk-warnEdge:rgba(245,158,11,.45);
+          --bk-bad:#ef4444;--bk-badText:#f87171;--bk-badWash:rgba(239,68,68,.12);--bk-badEdge:rgba(239,68,68,.42);   /* red TEXT is #f87171 in dark (§4.8) */
+          --bk-onBad:#2a0606;
+          --bk-blue:#60a5fa;--bk-blueWash:rgba(96,165,250,.08);--bk-blueEdge:rgba(96,165,250,.38);--bk-onBlue:#04122e;
+          color-scheme:dark}
+
+        /* Header: store picker and tabs (Bin Dump's .bd-tab, in the sticky app bar). */
+        #page-backroom .bk-acts{display:flex;align-items:center;gap:8px;min-width:0}
+        #page-backroom .bk-lbl{font-size:12px;font-weight:500;color:var(--bk-dim);white-space:nowrap}
+        #page-backroom .bk-sel{height:36px;border-radius:8px;border:1px solid var(--bk-border);background:var(--bk-panel);
+          color:var(--bk-ink);padding:0 10px;font-size:14px;font-family:inherit;min-width:0;max-width:100%}
+        #page-backroom .bk-sel option{background:var(--bk-panel);color:var(--bk-ink)}
+        #page-backroom .bk-tabs{display:flex;gap:2px;margin:12px 0 -16px;overflow-x:auto;scrollbar-width:none}
+        #page-backroom .bk-tab{background:transparent;border:0;border-bottom:2px solid transparent;font-family:inherit;font-size:14px;
+          font-weight:600;padding:9px 14px;cursor:pointer;color:var(--bk-dim);white-space:nowrap;transition:color .15s,border-color .15s}
+        #page-backroom .bk-tab:hover{color:var(--bk-ink)}
+        #page-backroom .bk-tab[aria-selected="true"]{color:var(--bk-brand);border-bottom-color:var(--bk-brand)}
+        #page-backroom .bk-tab:focus-visible{outline:2px solid var(--bk-brand);outline-offset:-3px;border-radius:4px}
+        #page-backroom .bk-tab-n{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;margin-left:6px;
+          background:var(--bk-tabn);color:var(--bk-dim)}
+        #page-backroom .bk-tab-n.due{background:var(--bk-warnWash);color:var(--bk-warn)}
+        #page-backroom .bk-tab-n.late{background:var(--bk-badWash);color:var(--bk-badText)}
+
+        /* §4.8 panel anatomy */
+        #page-backroom .bk-panel{background:var(--bk-panel);border:1px solid var(--bk-hair);border-radius:14px;overflow:hidden;
+          color:var(--bk-ink);margin-bottom:14px;min-width:0}
+        /* clip, not hidden: `hidden` makes the panel a scroll container, and the sticky total would
+           stick inside a box that never scrolls. */
+        #page-backroom .bk-panel.bk-cnt-panel{overflow:clip;max-width:980px}
+        #page-backroom .bk-bar{background:var(--bk-panelHi);border-bottom:1px solid var(--bk-hair);padding:13px 18px;
+          display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
+        #page-backroom .bk-ttl{font-size:15px;font-weight:600;color:var(--bk-ink)}
+        #page-backroom .bk-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        #page-backroom .bk-ctl{display:inline-flex;align-items:center;gap:8px;min-width:0}
+        #page-backroom .bk-status{padding:10px 18px 0;font-size:13px;color:var(--bk-dim);line-height:1.55}
+        #page-backroom .bk-status.pb{padding-bottom:12px}
+        #page-backroom .bk-status b{color:var(--bk-ink);font-weight:600}
+        #page-backroom .bk-legend{border-top:1px solid var(--bk-hair);padding:11px 18px;display:flex;gap:8px 18px;flex-wrap:wrap;
+          font-size:12px;color:var(--bk-dim);background:var(--bk-panel)}
+        #page-backroom .bk-lg{display:inline-flex;align-items:center;gap:7px}
+        #page-backroom .bk-sw{width:22px;height:14px;border-radius:4px;border:1px solid var(--bk-border);flex-shrink:0;background:var(--bk-panel)}
+        #page-backroom .bk-sw.blank{border-style:dashed;background:transparent}
+        #page-backroom .bk-sw.set{background:var(--bk-panelHi)}
+        #page-backroom .bk-sw.edit{background:var(--bk-warnWash);border-color:var(--bk-warnEdge)}
+        #page-backroom .bk-sw.rm{position:relative}
+        #page-backroom .bk-sw.rm::after{content:"";position:absolute;left:3px;right:3px;top:50%;border-top:1px solid var(--bk-dim)}
+
+        /* Buttons */
+        #page-backroom .bk-btn{font-family:inherit;font-weight:600;border-radius:10px;cursor:pointer;border:1px solid transparent;white-space:nowrap;
+          display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s,border-color .15s,filter .15s}
+        #page-backroom .bk-btn:disabled{opacity:.45;cursor:not-allowed}
+        #page-backroom .bk-primary{background:var(--bk-fill);color:var(--bk-onFill);padding:10px 20px;font-size:14px;min-height:40px}
+        #page-backroom .bk-primary:hover:not(:disabled){filter:brightness(1.07)}
+        #page-backroom .bk-ghost{background:transparent;color:var(--bk-ink);border-color:var(--bk-border);padding:8px 14px;font-size:13px}
+        #page-backroom .bk-ghost:hover:not(:disabled){background:var(--bk-panelHi)}
+        #page-backroom .bk-btn-sm{padding:6px 11px;font-size:13px;border-radius:8px;min-height:34px}
+        #page-backroom .bk-danger{background:transparent;color:var(--bk-badText);border-color:var(--bk-badEdge);padding:6px 11px;font-size:13px;border-radius:8px;min-height:34px}
+        #page-backroom .bk-danger:hover:not(:disabled){background:var(--bk-badWash)}
+        #page-backroom .bk-link{background:none;border:0;color:var(--bk-brand);font-family:inherit;font-weight:600;font-size:13px;cursor:pointer;padding:0}
+        #page-backroom .bk-seg{display:inline-flex;border:1px solid var(--bk-border);border-radius:8px;overflow:hidden}
+        #page-backroom .bk-seg button{background:transparent;border:0;color:var(--bk-dim);cursor:pointer;font-family:inherit;font-size:13px;
+          font-weight:500;padding:6px 12px;min-height:32px}
+        #page-backroom .bk-seg button+button{border-left:1px solid var(--bk-border)}
+        #page-backroom .bk-seg button[aria-pressed="true"]{background:var(--bk-fill);color:var(--bk-onFill);font-weight:600}
+
+        /* Status strip: the app's own idiom (.bd-status), not a toast. The wash is painted OVER the
+           panel colour, so it reads the same on the page ground as inside a panel. */
+        #page-backroom .bk-strip{border-radius:10px;padding:11px 14px;font-size:13px;display:flex;align-items:flex-start;gap:10px;
+          line-height:1.55;margin-bottom:14px;border:1px solid var(--bk-goodEdge);color:var(--bk-ink);
+          background-color:var(--bk-panel);background-image:linear-gradient(var(--bk-goodWash),var(--bk-goodWash))}
+        #page-backroom .bk-strip .bk-ico{width:20px;height:20px;border-radius:50%;display:grid;place-content:center;font-size:12px;
+          font-weight:600;flex-shrink:0;background:#22c55e;color:#06210f}
+        #page-backroom .bk-strip.info{border-color:var(--bk-blueEdge);background-image:linear-gradient(var(--bk-blueWash),var(--bk-blueWash))}
+        #page-backroom .bk-strip.info .bk-ico{background:var(--bk-blue);color:var(--bk-onBlue)}
+        #page-backroom .bk-strip.bad{border-color:var(--bk-badEdge);background-image:linear-gradient(var(--bk-badWash),var(--bk-badWash))}
+        #page-backroom .bk-strip.bad .bk-ico{background:var(--bk-bad);color:var(--bk-onBad)}
+        #page-backroom .bk-strip .bk-grow{flex:1;min-width:0}
+        #page-backroom .bk-strip .bk-dim{color:var(--bk-dim)}
+        #page-backroom .bk-strip b{font-weight:600}
+        #page-backroom .bk-strip .bk-btn{margin-top:6px}
+
+        /* Status chips: sentence case, 12px / 600 */
+        #page-backroom .bk-chip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;
+          white-space:nowrap;border:1px solid var(--bk-border);color:var(--bk-dim);background:transparent}
+        #page-backroom .bk-chip.ok{border-color:var(--bk-goodEdge);background:var(--bk-goodWash);color:var(--bk-good)}
+        #page-backroom .bk-chip.late,#page-backroom .bk-chip.due{border-color:var(--bk-warnEdge);background:var(--bk-warnWash);color:var(--bk-warn)}
+        #page-backroom .bk-chip.missed,#page-backroom .bk-chip.over{border-color:var(--bk-badEdge);background:var(--bk-badWash);color:var(--bk-badText)}
+        #page-backroom .bk-chip.info{border-color:var(--bk-blueEdge);background:var(--bk-blueWash);color:var(--bk-blue)}
+
+        /* This week: the count form */
+        #page-backroom .bk-cnt-head,#page-backroom .bk-cr{display:grid;grid-template-columns:minmax(0,1fr) 90px 156px 66px 40px;
+          align-items:center;column-gap:10px;padding:0 18px}
+        #page-backroom .bk-cnt-head{height:34px;margin-top:10px;background:var(--bk-panelHi);border-top:1px solid var(--bk-hair);
+          border-bottom:1px solid var(--bk-hair);font-size:11px;font-weight:600;color:var(--bk-dim)}
+        #page-backroom .bk-num{text-align:right}
+        #page-backroom .bk-mid{text-align:center}
+        #page-backroom .bk-cr{min-height:52px;border-bottom:1px solid var(--bk-hair);font-variant-numeric:tabular-nums}
+        #page-backroom .bk-cr .bk-nm{font-size:14px;font-weight:500;color:var(--bk-ink);min-width:0;overflow-wrap:anywhere}
+        #page-backroom .bk-cr .bk-meta{display:none;font-size:12px;font-weight:400;color:var(--bk-dim);margin-top:1px}
+        #page-backroom .bk-cr .bk-meta .bk-link{font-size:12px;margin-left:6px}
+        #page-backroom .bk-cr.grp{min-height:40px;background:var(--bk-panelHi)}
+        #page-backroom .bk-cr.grp .bk-nm{font-weight:600}
+        #page-backroom .bk-cr .bk-sub{font-size:14px;font-weight:600;text-align:center;color:var(--bk-ink)}
+        #page-backroom .bk-cr.kid .bk-nm{padding-left:26px;position:relative}
+        #page-backroom .bk-cr.kid .bk-nm::before{content:"";position:absolute;left:8px;top:-17px;width:10px;height:27px;
+          border-left:1px solid var(--bk-dimmer);border-bottom:1px solid var(--bk-dimmer);border-bottom-left-radius:4px}
+        #page-backroom .bk-cr .bk-last,#page-backroom .bk-cr .bk-chg{font-size:13px;color:var(--bk-dim);text-align:right}
+        #page-backroom .bk-stp{display:inline-flex;align-items:center;border:1px solid var(--bk-border);border-radius:10px;overflow:hidden;
+          height:40px;justify-self:center;background:transparent}
+        #page-backroom .bk-stp button{width:40px;height:38px;border:0;background:transparent;color:var(--bk-ink);font-family:inherit;
+          font-size:19px;font-weight:500;cursor:pointer;line-height:1;padding:0}
+        #page-backroom .bk-stp button:hover:not(:disabled){background:var(--bk-track)}
+        #page-backroom .bk-stp button:disabled{opacity:.35;cursor:not-allowed}
+        /* type="text" is explicit in the markup (§4.8 trap 1); the disabled state keeps its colour,
+           because Safari otherwise fades a disabled input's text past reading. */
+        #page-backroom .bk-stp input{width:58px;height:38px;border:0;border-left:1px solid var(--bk-hair);border-right:1px solid var(--bk-hair);
+          border-radius:0;background:transparent;color:var(--bk-ink);-webkit-text-fill-color:var(--bk-ink);opacity:1;text-align:center;
+          font-family:inherit;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;padding:0}
+        #page-backroom .bk-stp input::placeholder{color:var(--bk-dim);-webkit-text-fill-color:var(--bk-dim);font-weight:400;opacity:1}
+        #page-backroom .bk-stp input:focus{outline:none;box-shadow:inset 0 0 0 2px var(--bk-brand)}
+        #page-backroom .bk-stp.blank{border-style:dashed}
+        #page-backroom .bk-stp.set{background:var(--bk-panelHi)}
+        #page-backroom .bk-stp.edit{background:var(--bk-warnWash);border-color:var(--bk-warnEdge)}
+        #page-backroom .bk-nbtn{width:36px;height:36px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--bk-dim);
+          cursor:pointer;justify-self:end;display:grid;place-content:center;padding:0}
+        #page-backroom .bk-nbtn:hover{border-color:var(--bk-border);color:var(--bk-ink)}
+        #page-backroom .bk-nbtn.has{color:var(--bk-brand);border-color:var(--bk-brandEdge);background:var(--bk-brandWash)}
+        #page-backroom .bk-nbtn svg{width:16px;height:16px}
+        #page-backroom .bk-note-row{padding:0 18px 12px 44px;border-bottom:1px solid var(--bk-hair);display:flex;flex-direction:column;gap:5px}
+        #page-backroom .bk-note-row label{font-size:12px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-inp{height:36px;border-radius:8px;border:1px solid var(--bk-border);background:var(--bk-panel);color:var(--bk-ink);
+          -webkit-text-fill-color:var(--bk-ink);opacity:1;padding:0 10px;font-family:inherit;font-size:14px;min-width:0}
+        #page-backroom .bk-inp::placeholder{color:var(--bk-dim);-webkit-text-fill-color:var(--bk-dim);opacity:1}
+        #page-backroom .bk-inp:focus,#page-backroom .bk-sel:focus{outline:none;box-shadow:0 0 0 2px var(--bk-brandEdge);border-color:var(--bk-brand)}
+        #page-backroom .bk-note-row .bk-inp{width:100%;max-width:520px}
+        /* The total and Submit stay in reach while the list scrolls. Above the phone's floating bar
+           (#bottom-nav, ~72px over the safe area) below lg, where that bar exists. */
+        #page-backroom .bk-foot{position:sticky;bottom:0;z-index:3;background:var(--bk-panel);border-top:1px solid var(--bk-hair);
+          padding:12px 18px;display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+        @media (max-width:1023px){#page-backroom .bk-foot{bottom:calc(78px + env(safe-area-inset-bottom))}}
+        #page-backroom .bk-tot-lbl{font-size:12px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-tot-v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1;color:var(--bk-ink)}
+        #page-backroom .bk-tot-d{font-size:13px;color:var(--bk-dim);font-variant-numeric:tabular-nums}
+
+        /* Tiles (§4.3 neutral chrome) and the store status tiles */
+        #page-backroom .bk-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+        #page-backroom .bk-tile{border-radius:10px;border:1px solid var(--bk-hair);background:var(--bk-panel);color:var(--bk-ink);padding:12px 14px;min-width:0}
+        #page-backroom .bk-tile .bk-tl{font-size:11px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-tile .bk-tv{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px;line-height:1.15;color:var(--bk-ink)}
+        #page-backroom .bk-tile .bk-tn{font-size:12px;color:var(--bk-dim);margin-top:2px;font-variant-numeric:tabular-nums}
+        #page-backroom .bk-stores{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:14px}
+        #page-backroom .bk-st{border-radius:12px;border:1px solid var(--bk-hair);background:var(--bk-panel);color:var(--bk-ink);padding:12px 14px;
+          display:flex;flex-direction:column;gap:6px;min-width:0;text-align:left;cursor:pointer;font-family:inherit;transition:border-color .15s}
+        #page-backroom .bk-st:hover{border-color:var(--bk-border)}
+        #page-backroom .bk-st-top{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;max-width:100%}
+        #page-backroom .bk-st-name{font-family:'Lilita One',cursive;font-size:17px;font-weight:400;color:var(--bk-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+        #page-backroom .bk-st-v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1;color:var(--bk-ink)}
+        #page-backroom .bk-st-v.none{font-size:14px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-st-v .bk-st-m{font-weight:500;margin-left:6px}
+        #page-backroom .bk-st-m{font-size:12px;color:var(--bk-dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+
+        /* Dense tables (§4.8): sticky header, sticky first column, pinned total row */
+        #page-backroom .bk-tscroll{overflow:auto;max-height:70vh;background:var(--bk-panel);margin-top:10px;border-top:1px solid var(--bk-hair)}
+        #page-backroom table.bk-dt{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;color:var(--bk-ink)}
+        #page-backroom .bk-dt th{height:46px;padding:0 10px;font-size:11px;font-weight:600;text-align:right;white-space:nowrap;background:var(--bk-panelHi);
+          color:var(--bk-dim);border-bottom:1px solid var(--bk-hair);position:sticky;top:0;z-index:3;vertical-align:middle}
+        #page-backroom .bk-dt th .bk-d2{display:block;font-weight:500;margin-top:2px}
+        #page-backroom .bk-dt td{height:42px;padding:0 10px;font-size:13px;border-bottom:1px solid var(--bk-hair);text-align:right;white-space:nowrap;
+          background:var(--bk-panel);color:var(--bk-ink)}
+        #page-backroom .bk-dt .bk-stick{position:sticky;left:0;background:var(--bk-panel);z-index:2;box-shadow:1px 0 0 var(--bk-hair);text-align:left;
+          min-width:180px;max-width:240px;white-space:normal}
+        #page-backroom .bk-dt th.bk-stick{background:var(--bk-panelHi);z-index:4}
+        #page-backroom .bk-dt tr.grp td{background:var(--bk-panelHi);font-weight:600}
+        #page-backroom .bk-dt tr.kid .bk-stick{padding-left:30px}
+        #page-backroom .bk-dt tr.kid .bk-stick span{position:relative}
+        #page-backroom .bk-dt tr.kid .bk-stick span::before{content:"";position:absolute;left:-18px;top:-14px;width:10px;height:22px;
+          border-left:1px solid var(--bk-dimmer);border-bottom:1px solid var(--bk-dimmer);border-bottom-left-radius:4px}
+        #page-backroom .bk-dt tfoot td{position:sticky;bottom:0;z-index:3;background:var(--bk-panelHi);font-weight:600;border-top:1px solid var(--bk-border);border-bottom:0;height:44px}
+        #page-backroom .bk-dt tfoot td.bk-stick{z-index:5}
+        #page-backroom .bk-dt td.bk-nc{color:var(--bk-dim);font-size:12px;font-weight:500}
+        #page-backroom .bk-dt td .bk-dl{display:block;font-size:11px;font-weight:500;color:var(--bk-dim);line-height:1.2;margin-top:1px}
+        #page-backroom .bk-dt td.bk-c2{line-height:1.25;padding-top:4px;padding-bottom:4px}
+        #page-backroom .bk-dt .bk-edge{border-left:1px solid var(--bk-hair)}
+        #page-backroom .bk-dt td.bk-chgc{color:var(--bk-dim)}
+        #page-backroom .bk-dt .bk-who{display:inline-block;max-width:140px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+        #page-backroom .bk-dt tbody tr:not(.grp):hover td{background:var(--bk-panelHi)}
+
+        /* Setup › categories (§4.8 cell states: added = amber draft, removing = struck draft) */
+        #page-backroom .bk-ed-row{display:flex;align-items:center;gap:6px 10px;min-height:46px;padding:4px 18px;border-bottom:1px solid var(--bk-hair);
+          font-size:14px;color:var(--bk-ink);flex-wrap:wrap;background:var(--bk-panel)}
+        #page-backroom .bk-ed-row.grp{background:var(--bk-panelHi);min-height:40px}
+        #page-backroom .bk-ed-row.grp .bk-ed-nm{font-weight:600}
+        #page-backroom .bk-ed-row.kid .bk-ed-nm{padding-left:26px;position:relative}
+        #page-backroom .bk-ed-row.kid .bk-ed-nm::before{content:"";position:absolute;left:8px;top:-17px;width:10px;height:27px;
+          border-left:1px solid var(--bk-dimmer);border-bottom:1px solid var(--bk-dimmer);border-bottom-left-radius:4px}
+        #page-backroom .bk-ed-row.new{background-image:linear-gradient(var(--bk-warnWash),var(--bk-warnWash))}
+        #page-backroom .bk-ed-row.rm .bk-ed-nm{text-decoration:line-through;color:var(--bk-dim)}
+        #page-backroom .bk-ed-row .bk-right{margin-left:auto}
+        #page-backroom .bk-ed-n{font-size:12px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-ed-add{padding:14px 18px;border-bottom:1px solid var(--bk-hair);background:var(--bk-panelHi);display:flex;gap:10px 12px;
+          flex-wrap:wrap;align-items:flex-end}
+        #page-backroom .bk-field{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1 1 180px}
+        #page-backroom .bk-field>span{font-size:12px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-field .bk-inp,#page-backroom .bk-field .bk-sel{width:100%}
+        #page-backroom .bk-ed-err{flex-basis:100%;font-size:13px;color:var(--bk-badText)}
+        #page-backroom .bk-foot-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end;padding:13px 18px;
+          border-top:1px solid var(--bk-hair);background:var(--bk-panel)}
+        #page-backroom .bk-foot-acts .bk-tot-d{margin-right:auto}
+
+        /* Empty, loading and failed states (DESIGN.md §6) */
+        #page-backroom .bk-empty{padding:34px 20px;text-align:center}
+        #page-backroom .bk-empty-g{width:52px;height:52px;margin:0 auto 12px;border-radius:15px;background:var(--bk-brandWash);border:1px solid var(--bk-brandEdge);
+          display:grid;place-content:center;color:var(--bk-brand)}
+        #page-backroom .bk-empty-g svg{width:26px;height:26px}
+        #page-backroom .bk-empty .bk-et{font-size:16px;font-weight:600;color:var(--bk-ink)}
+        #page-backroom .bk-empty .bk-ed{font-size:13px;color:var(--bk-dim);margin:6px auto 16px;max-width:380px;line-height:1.55}
+        #page-backroom .bk-empty .bk-ed b{color:var(--bk-ink);font-weight:600}
+        #page-backroom .bk-skrow{padding:14px 18px;border-top:1px solid var(--bk-hair)}
+
+        @media (max-width:640px){
+          #page-backroom .bk-bar,#page-backroom .bk-status,#page-backroom .bk-legend,#page-backroom .bk-ed-row,
+          #page-backroom .bk-ed-add,#page-backroom .bk-foot-acts,#page-backroom .bk-skrow{padding-left:12px;padding-right:12px}
+          /* 16px or iOS zooms the page when a field takes focus. */
+          #page-backroom .bk-sel,#page-backroom .bk-inp{font-size:16px}
+          #page-backroom .bk-cnt-head{display:none}
+          #page-backroom .bk-cr{grid-template-columns:minmax(0,1fr) auto;padding:6px 12px;column-gap:8px}
+          #page-backroom .bk-cr .bk-last,#page-backroom .bk-cr .bk-chg,#page-backroom .bk-cr .bk-nbtn,#page-backroom .bk-cr .bk-fill{display:none}
+          #page-backroom .bk-cr .bk-meta{display:block}
+          #page-backroom .bk-cr.grp .bk-sub{text-align:right;padding-right:4px}
+          #page-backroom .bk-cr.kid .bk-nm{padding-left:22px}
+          #page-backroom .bk-cr.kid .bk-nm::before{left:6px;top:-9px;height:19px}
+          #page-backroom .bk-note-row{padding:0 12px 12px 34px}
+          #page-backroom .bk-foot{padding:10px 12px}
+          #page-backroom .bk-foot .bk-right{margin-left:0;width:100%}
+          #page-backroom .bk-foot .bk-primary{flex:1;min-height:44px}
+          #page-backroom .bk-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+          #page-backroom .bk-tile .bk-tv{font-size:20px}
+          #page-backroom .bk-stores{grid-template-columns:1fr}
+          #page-backroom .bk-st{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px}
+          #page-backroom .bk-st-top{width:100%;flex-direction:row;justify-content:space-between;align-items:center}
+          #page-backroom .bk-dt .bk-stick{min-width:128px;max-width:160px}
+        }
+      </style>
+
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-7xl mx-auto flex items-end gap-3 flex-wrap">
+          <div class="flex-1 min-w-0">
+            <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Backroom Inventory</h1>
+            <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Pallets in the backroom, counted once a week</p>
+          </div>
+          <div id="bk-acts" class="bk-acts" hidden>
+            <label id="bk-store-lbl" class="bk-lbl" for="bk-store">Store</label>
+            <select id="bk-store" class="bk-sel" onchange="bkStoreChange(this.value)"></select>
+            <span id="bk-store-one" class="bk-chip"></span>
+          </div>
+        </div>
+        <div class="max-w-7xl mx-auto">
+          <nav id="bk-tabs" class="bk-tabs" role="tablist" aria-label="Backroom Inventory sections">
+            <button type="button" id="bk-tab-count" class="bk-tab" role="tab" aria-selected="false" aria-controls="bk-pane-count" onclick="bkSetTab('count')" hidden>This week<span id="bk-tab-count-n" class="bk-tab-n" hidden></span></button>
+            <button type="button" id="bk-tab-log" class="bk-tab" role="tab" aria-selected="false" aria-controls="bk-pane-log" onclick="bkSetTab('log')" hidden>Log</button>
+            <button type="button" id="bk-tab-all" class="bk-tab" role="tab" aria-selected="false" aria-controls="bk-pane-all" onclick="bkSetTab('all')" hidden>All stores<span id="bk-tab-all-n" class="bk-tab-n" hidden></span></button>
+            <button type="button" id="bk-tab-setup" class="bk-tab" role="tab" aria-selected="false" aria-controls="bk-pane-setup" onclick="bkSetTab('setup')" hidden>Setup</button>
+          </nav>
+        </div>
+      </div>
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-10">
+        <div id="bk-pane-count" role="tabpanel" aria-labelledby="bk-tab-count" hidden></div>
+        <div id="bk-pane-log" role="tabpanel" aria-labelledby="bk-tab-log" hidden></div>
+        <div id="bk-pane-all" role="tabpanel" aria-labelledby="bk-tab-all" hidden></div>
+        <div id="bk-pane-setup" role="tabpanel" aria-labelledby="bk-tab-setup" hidden></div>
+      </div>
+    </div><!-- end #page-backroom -->
 
     <!-- ══ Mark Out of Stock ══════════════════════════════════════════════
          Merchandise that left the floor without being sold. Follows DESIGN.md
@@ -14139,6 +14456,13 @@
       const allowed = ['superuser', 'admin', 'executive', 'district_manager', 'manager'];
       if (!allowed.includes(role) && pageLevel('inventory-receiver') < 1) return;
     }
+    // Backroom Inventory: same shape again, against its own grant. Who may WRITE is the worker's
+    // call (executives never), told back to the page as canEdit.
+    if (page === 'backroom') {
+      const role = currentUser && currentUser.role;
+      const allowed = ['superuser', 'admin', 'executive', 'district_manager', 'manager'];
+      if (!allowed.includes(role) && pageLevel('backroom') < 1) return;
+    }
     if (page === 'mos') {
       const role = currentUser && currentUser.role;
       const allowed = ['superuser', 'admin', 'executive', 'district_manager', 'manager'];
@@ -14298,6 +14622,9 @@
     }
     if (page === 'inventory-receiver') {
       if (typeof initInventoryReceiver === 'function') initInventoryReceiver();
+    }
+    if (page === 'backroom') {
+      if (typeof initBackroom === 'function') initBackroom();
     }
     if (page === 'mos') {
       if (typeof initMos === 'function') initMos();
@@ -34146,6 +34473,920 @@
   }
   window.initMos = initMos;
 
+  // ═══════════════════════════════════════════════════════════════
+  //  BACKROOM INVENTORY (Phase 1, 2026-12-03)
+  // ═══════════════════════════════════════════════════════════════
+  // Each store counts its backroom pallets once a week, by category. The plan and the API
+  // contract are docs/plans/backroom-inventory.md; the approved look is
+  // docs/backroom-inventory-preview.html, without its photos and reminders (Phases 2 and 3).
+  //
+  // 🔑 The worker owns every rule: the window (closed / open / late / locked), who may write, and
+  // that a blank saves as 0. The page reads `state`, `canEdit` and `editReason` and never works
+  // them out itself, so the two can never disagree about whether Submit should be offered.
+  // 🔑 Each #bk-pane-* is replaced whole by its render, and holds nothing else (§4.8 trap 7).
+  const BK_TABS = ['count', 'log', 'all', 'setup'];
+  const BK_ET = 'America/New_York';
+  const bkState = {
+    tab: null, store: '',
+    seq: { count: 0, log: 0, all: 0, weeks: 0, setup: 0 },
+    // This week: the last backroom-count answer, and the form drawn from it.
+    count: null, countErr: null, form: null, submitting: false, submitErr: null, flash: '',
+    // The last window seen (due + opensAt). One schedule covers every store, so Setup reads the
+    // gap between a due date and its opening off it, whichever store it came from.
+    win: null,
+    // Log
+    log: null, logErr: null, weeks: 8,
+    // All stores: one due date by category, or every store's totals by week.
+    all: null, allErr: null, allDue: '', allView: 'cat', allWeeks: null, allWeeksErr: null,
+    // Setup: the saved list, the draft over it, and the last save's outcome.
+    cats: null, catsErr: null, ed: null, edMsg: null,
+  };
+
+  // Quote-safe from the first template (lessons: "Fixing the escape at the source…"):
+  // escapeHtml leaves quotes alone, and these values also land inside attributes.
+  const bkEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const bkPlural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
+  const bkFmtD = d => d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '0';
+  const bkLabel = s => BD_LABELS[s] || s;
+
+  // Due dates are calendar days (YYYY-MM-DD, Eastern); everything with a time is an ISO instant.
+  const bkYmdMs = ymd => Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10));
+  const bkAddDays = (ymd, n) => new Date(bkYmdMs(ymd) + n * 864e5).toISOString().slice(0, 10);
+  const bkDate = (ymd, o) => new Date(bkYmdMs(ymd) + 12 * 36e5).toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
+  const bkDayLong = ymd => bkDate(ymd, { weekday: 'long', month: 'short', day: 'numeric' });   // Monday, Dec 7
+  const bkDayShort = ymd => bkDate(ymd, { weekday: 'short', month: 'short', day: 'numeric' }); // Mon, Dec 7
+  const bkMonDay = ymd => bkDate(ymd, { month: 'short', day: 'numeric' });                      // Dec 7
+  const bkDow = ymd => bkDate(ymd, { weekday: 'short' });                                         // Mon
+  const bkEtYmd = t => new Intl.DateTimeFormat('en-CA', { timeZone: BK_ET }).format(new Date(t));
+  const bkEtTime = t => new Date(t).toLocaleTimeString('en-US', { timeZone: BK_ET, hour: 'numeric', minute: '2-digit' });
+  const bkWhen = t => `${bkDayShort(bkEtYmd(t))} · ${bkEtTime(t)}`;
+  const bkTodayEt = () => bkEtYmd(Date.now());
+
+  function bkTabsFor(user) {
+    const role = (user || currentUser || {}).role;
+    if (role === 'admin' || role === 'superuser') return ['count', 'log', 'all', 'setup'];
+    if (role === 'executive') return ['all', 'log'];   // they see, they do not count
+    return ['count', 'log'];
+  }
+  const bkIsAdmin = () => !!currentUser && (currentUser.role === 'admin' || currentUser.role === 'superuser');
+
+  // The stores this account holds, the way Bin Dump reads them: an admin holds every open
+  // store; anyone else holds the list auth-me sent. The worker checks every request anyway.
+  function bkStores() {
+    if (!currentUser) return [];
+    if (bkIsAdmin()) return BD_ALL_STORES.slice();
+    const s = currentUser.stores;
+    const held = Array.isArray(s) ? s : (() => { try { return JSON.parse(s || '[]'); } catch (e) { return []; } })();
+    return BD_ALL_STORES.filter(x => held.includes(x));
+  }
+
+  // 🔑 j.code is the useful half of a refusal (lessons: "A new surface does not inherit…"). The
+  // backroom actions' own refusals (NOT_OPEN, LOCKED, ALREADY_SUBMITTED, DUPLICATE_NAME …) carry a
+  // sentence written for the person, and it is shown as sent; only the shared gates, whose `error`
+  // is generic ("Forbidden"), are worded here.
+  function bkErr(j, r) {
+    switch (j && j.code) {
+      case 'NOT_MIGRATED':        return "Backroom Inventory isn't set up yet: its database change (migration-097) hasn't run on the server.";
+      case 'UNCLASSIFIED_ACTION': return 'This dashboard is newer than the API — the worker half of the deploy is missing.';
+      case 'NEED_PAGE_VIEW':      return 'Your account has not been given this page. Ask an admin to add it.';
+      case 'NEED_PAGE_EDIT':      return 'Your account can see this count but not change it. Ask an admin for edit access.';
+      case 'NO_STORE_ACCESS':     return 'You are not assigned to that store.';
+      case 'NO_SESSION':          return 'Your session has expired — sign in again.';
+    }
+    return (j && j.error) || `HTTP ${r.status}`;
+  }
+  // A 200 that lacks what the page draws from is a fault, said as one, not a crash further down.
+  function bkNeed(j, ok) {
+    if (!ok) { const e = new Error("The server's answer was not in the shape this page expects. Reload, and if it persists the worker may be out of step."); e.code = 'BAD_SHAPE'; throw e; }
+    return j;
+  }
+  async function bkCall(params, body) {
+    const q = Object.entries(params).filter(([, v]) => v !== '' && v != null)
+      .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    const r = await fetch(`${WORKER_BASE}?${q}`, body === undefined ? { credentials: 'include' } : {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) { const e = new Error(bkErr(j, r)); e.code = j && j.code; e.status = r.status; throw e; }
+    return j;
+  }
+
+  // ── Shared pieces ─────────────────────────────────────────────────────
+  const BK_IC = {
+    cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    note: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+    pallet: '<rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/>',
+  };
+  const bkSvg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BK_IC[k]}</svg>`;
+  const bkStrip = (tone, ico, html) => `<div class="bk-strip${tone ? ' ' + tone : ''}" role="status"><span class="bk-ico" aria-hidden="true">${ico}</span><div class="bk-grow">${html}</div></div>`;
+  const bkLoadingHtml = what => `<div class="bk-panel"><div class="bk-bar"><span class="bk-ttl">${bkEsc(what)}</span></div>
+      <div class="bk-status pb">Loading…</div>${[60, 45, 70].map(w => `<div class="bk-skrow"><div class="skel" style="height:14px;width:${w}%;border-radius:6px"></div></div>`).join('')}</div>`;
+  // Failed, and the one failure that is not a fault: the database change has not run yet.
+  function bkFailHtml(what, err, retry) {
+    if (err && err.code === 'NOT_MIGRATED') {
+      return bkStrip('info', 'i', "<b>Backroom Inventory isn't set up yet.</b> <span class=\"bk-dim\">Its database change (migration-097) hasn't run on the server, so there is nothing to count or show. Nothing you do here is lost; try again once it has.</span>"
+        + `<br><button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-retry="${retry}">Try again</button>`);
+    }
+    return bkStrip('bad', '!', `<b>Couldn't load ${bkEsc(what)}.</b> <span class="bk-dim">${bkEsc((err && err.message) || err)}</span>`
+      + `<br><button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-retry="${retry}">Retry</button>`);
+  }
+  const bkNoStoreHtml = () => `<div class="bk-panel"><div class="bk-empty"><div class="bk-empty-g">${bkSvg('pallet')}</div>
+      <div class="bk-et">No store on your account</div><div class="bk-ed">No store is assigned to your account, so there is nothing to count. Ask an admin to add your store.</div></div></div>`;
+
+  // Categories in their list order, each group gathered where its first category stands.
+  function bkRows(categories) {
+    const out = [], groups = new Map();
+    for (const c of categories || []) {
+      if (c.group) {
+        const k = String(c.group).toLowerCase();
+        if (!groups.has(k)) { const g = { type: 'grp', name: c.group, kids: [] }; groups.set(k, g); out.push(g); }
+        groups.get(k).kids.push(c);
+      } else out.push({ type: 'cat', cat: c });
+    }
+    return out;
+  }
+  function bkChip(status, state) {
+    switch (status) {
+      case 'ok':     return '<span class="bk-chip ok">Counted</span>';
+      case 'late':   return '<span class="bk-chip late">Late</span>';
+      case 'missed': return '<span class="bk-chip missed">Missed</span>';
+      case 'due':    return state === 'late' ? '<span class="bk-chip over">Overdue</span>' : '<span class="bk-chip">Not yet</span>';
+      // Before Backroom Inventory started: nothing was asked for, so it is neither Missed nor 0.
+      default:       return '<span class="bk-chip">Not started</span>';
+    }
+  }
+  function bkWhoHtml(by, role) {
+    const r = role === 'associate' ? 'associate' : (role === 'admin' || role === 'superuser') ? role : '';
+    return `<span class="bk-who" title="${bkEsc(by)}">${bkEsc(by)}</span>${r ? `<span class="bk-dl">${r}</span>` : ''}`;
+  }
+
+  // ── Page + tabs + store ───────────────────────────────────────────────
+  function initBackroom() {
+    const tabs = bkTabsFor(), stores = bkStores();
+    if (!stores.includes(bkState.store)) bkState.store = stores[0] || '';
+    el('bk-store').innerHTML = stores.map(s => `<option value="${bkEsc(s)}">${bkEsc(bkLabel(s))}</option>`).join('');
+    el('bk-store').value = bkState.store;
+    // Tabs in this role's order; the rest hidden.
+    const nav = el('bk-tabs');
+    for (const t of tabs) nav.appendChild(el('bk-tab-' + t));
+    for (const t of BK_TABS) el('bk-tab-' + t).hidden = !tabs.includes(t);
+    // A fresh visit reads fresh numbers. The Setup draft is kept: it is an admin's unsaved work.
+    Object.assign(bkState, { count: null, countErr: null, log: null, logErr: null, all: null, allErr: null,
+      allWeeks: null, allWeeksErr: null, cats: null, catsErr: null, submitErr: null, flash: '' });
+    bkSetTab(tabs.includes(bkState.tab) ? bkState.tab : tabs[0]);
+  }
+  window.initBackroom = initBackroom;
+
+  function bkSetTab(tab) {
+    const tabs = bkTabsFor();
+    if (!tabs.includes(tab)) tab = tabs[0];
+    bkState.tab = tab;
+    for (const t of BK_TABS) {
+      el('bk-tab-' + t).setAttribute('aria-selected', String(t === tab));
+      el('bk-pane-' + t).hidden = t !== tab;
+    }
+    bkSyncPicker();
+    bkShowTab(tab);
+  }
+  window.bkSetTab = bkSetTab;
+
+  // Draw what is in hand at once, and fetch only what is not.
+  function bkShowTab(tab) {
+    if (tab === 'count') { bkRenderCount(); if (!bkState.count && !bkState.countErr) bkLoadCount(); }
+    if (tab === 'log') { bkRenderLog(); if (!bkState.log && !bkState.logErr) bkLoadLog(); }
+    if (tab === 'all') { bkRenderAll(); if (!bkState.all && !bkState.allErr) bkLoadAll(); else if (bkState.allView === 'weeks' && !bkState.allWeeks && !bkState.allWeeksErr) bkLoadWeeks(); }
+    if (tab === 'setup') { bkRenderSetup(); if (!bkState.cats && !bkState.catsErr) bkLoadSetup(); }
+  }
+
+  // The picker belongs to This week and Log; All stores and Setup are about every store.
+  function bkSyncPicker() {
+    const stores = bkStores(), onStore = bkState.tab === 'count' || bkState.tab === 'log';
+    el('bk-acts').hidden = !onStore || !stores.length;
+    el('bk-store').hidden = el('bk-store-lbl').hidden = stores.length < 2;
+    el('bk-store-one').hidden = stores.length !== 1;
+    el('bk-store-one').textContent = stores.length === 1 ? bkLabel(stores[0]) : '';
+    el('bk-store').value = bkState.store;
+  }
+
+  function bkStoreChange(store) {
+    if (!bkStores().includes(store)) return;
+    bkState.store = store;
+    Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, submitErr: null, flash: '' });
+    el('bk-store').value = store;
+    bkSyncBadges();
+    bkShowTab(bkState.tab);
+  }
+  window.bkStoreChange = bkStoreChange;
+
+  // An All stores tile opens that store's Log.
+  function bkOpenLog(store) {
+    if (bkStores().includes(store) && store !== bkState.store) {
+      bkState.store = store;
+      Object.assign(bkState, { count: null, countErr: null, form: null, log: null, logErr: null, submitErr: null, flash: '' });
+    }
+    bkSetTab('log');
+  }
+
+  function bkSyncBadges() {
+    const c = bkState.count, b = el('bk-tab-count-n');
+    let txt = '', cls = '';
+    if (c && c.store === bkState.store && !c.submission) {
+      if (c.state === 'closed') txt = 'Opens ' + bkDow(bkEtYmd(c.opensAt));
+      else if (c.state === 'open') { txt = bkEtYmd(c.dueAt) === bkTodayEt() ? 'Due today' : 'Due ' + bkDow(c.due); cls = 'due'; }
+      else if (c.state === 'late') { txt = 'Overdue'; cls = 'late'; }
+    }
+    b.textContent = txt; b.className = 'bk-tab-n' + (cls ? ' ' + cls : ''); b.hidden = !txt;
+    const a = bkState.all, n = el('bk-tab-all-n');
+    const cur = a && Array.isArray(a.stores) && Array.isArray(a.dues) && a.due === a.dues[0];
+    n.textContent = cur ? `${a.stores.filter(s => s.counts).length} of ${a.stores.length}` : '';
+    n.hidden = !cur;
+  }
+
+  // ── This week ─────────────────────────────────────────────────────────
+  async function bkLoadCount() {
+    const store = bkState.store, seq = ++bkState.seq.count;
+    if (!store) { bkRenderCount(); return; }
+    bkState.countErr = null;
+    try {
+      const j = await bkCall({ action: 'backroom-count', store });
+      bkNeed(j, /^\d{4}-\d{2}-\d{2}$/.test(j.due) && Array.isArray(j.categories) && j.opensAt && j.dueAt && j.nextOpensAt);
+      if (seq !== bkState.seq.count) return;
+      bkState.count = j;
+      bkState.win = { due: j.due, opensAt: j.opensAt };
+      bkState.form = bkFormFrom(j);
+    } catch (e) {
+      if (seq !== bkState.seq.count) return;
+      bkState.count = null; bkState.form = null; bkState.countErr = e;
+    }
+    if (bkState.tab === 'count') bkRenderCount();
+    bkSyncBadges();
+  }
+  window.bkLoadCount = bkLoadCount;
+
+  // The draft lives on this phone, per store and due date, until a submit lands.
+  const bkDraftKey = (store, due) => `bk-draft:${store}:${due}`;
+  function bkReadDraft(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+  function bkDropDraft(key) { try { localStorage.removeItem(key); } catch (e) { /* private mode */ } }
+  const bkClean = v => String(v == null ? '' : v).replace(/\D/g, '').slice(0, 3).replace(/^0+(?=\d)/, '');
+
+  function bkFormFrom(j) {
+    const key = bkDraftKey(j.store, j.due);
+    const server = j.counts ? { counts: j.counts, notes: j.notes || {} } : null;
+    const vals = {}, notes = {};
+    for (const c of j.categories || []) {
+      const id = String(c.id);
+      vals[id] = server && server.counts[id] != null ? String(server.counts[id]) : '';
+      notes[id] = (j.notes && j.notes[id]) || '';
+    }
+    // A draft only matters to someone who can still send it; for anyone else it is stale.
+    const d = bkReadDraft(key);
+    if (d && j.canEdit) {
+      for (const id of Object.keys(vals)) {
+        if (d.vals && id in d.vals) vals[id] = bkClean(d.vals[id]);
+        if (d.notes && id in d.notes) notes[id] = String(d.notes[id] || '').slice(0, 200);
+      }
+    } else if (d) bkDropDraft(key);
+    return { key, store: j.store, due: j.due, server, vals, notes,
+      open: new Set(Object.keys(notes).filter(id => notes[id])) };
+  }
+  function bkSaveDraft() {
+    const f = bkState.form;
+    if (!f) return;
+    const ids = Object.keys(f.vals);
+    const changed = f.server ? bkDirty() : ids.some(id => f.vals[id] !== '' || (f.notes[id] || '').trim());
+    try {
+      if (changed) localStorage.setItem(f.key, JSON.stringify({ v: 1, vals: f.vals, notes: f.notes }));
+      else localStorage.removeItem(f.key);
+    } catch (e) { /* storage full or private mode: the form still works, it just won't survive a reload */ }
+  }
+  // blank / set / edit — §4.8's three cell states. "edit" exists only once a count has been sent.
+  function bkCellState(id) {
+    const f = bkState.form, v = f.vals[id];
+    if (f.server && (v === '' ? 0 : Number(v)) !== Number(f.server.counts[id] ?? 0)) return 'edit';
+    return v === '' ? 'blank' : 'set';
+  }
+  function bkDirty() {
+    const f = bkState.form;
+    if (!f || !f.server) return false;
+    return Object.keys(f.vals).some(id => bkCellState(id) === 'edit'
+      || (f.notes[id] || '').trim() !== String(f.server.notes[id] || '').trim());
+  }
+
+  function bkRenderCount() {
+    const pane = el('bk-pane-count');
+    if (!bkStores().length) { pane.innerHTML = bkNoStoreHtml(); return; }
+    if (bkState.countErr) { pane.innerHTML = bkFailHtml("this week's count", bkState.countErr, 'count'); return; }
+    const j = bkState.count;
+    if (!j || !bkState.form) { pane.innerHTML = bkLoadingHtml('Backroom count'); return; }
+    const label = j.storeLabel || bkLabel(j.store), dueDay = bkDayLong(j.due), dueTime = bkEtTime(j.dueAt);
+    const last = j.last || null;
+
+    if (j.state === 'closed') {
+      pane.innerHTML = bkStrip('info', 'i', `<b>Opens ${bkEsc(bkDayLong(bkEtYmd(j.opensAt)))}.</b> This week's count is due ${bkEsc(dueDay)} by ${bkEsc(dueTime)}.`)
+        + `<div class="bk-panel"><div class="bk-empty"><div class="bk-empty-g">${bkSvg('cal')}</div><div class="bk-et">Not open yet</div>
+          <div class="bk-ed">${bkEsc(label)}'s count opens ${bkEsc(bkDow(bkEtYmd(j.opensAt)))} at ${bkEsc(bkEtTime(j.opensAt))}.`
+        + (last ? ` The last count, for ${bkEsc(bkDayLong(last.due))}, was <b>${bkPlural(last.total, 'pallet')}</b>.` : '')
+        + `</div><button type="button" class="bk-btn bk-ghost" data-bk-go="log">See the log</button></div></div>`;
+      return;
+    }
+
+    const f = bkState.form, sub = j.submission, ro = !j.canEdit;
+    const cats = j.categories || [];
+    const dueToday = bkEtYmd(j.dueAt) === bkTodayEt();
+    const strips = [];
+    if (bkState.submitErr) strips.push(bkStrip('bad', '!', `<b>Not sent.</b> ${bkEsc(bkState.submitErr.message || bkState.submitErr)} <span class="bk-dim">Your numbers are still here.</span>`));
+    if (sub) {
+      const by = `${bkEsc(sub.by || 'someone')}${sub.role === 'associate' ? ' (associate)' : ''}`;
+      let t = `${bkState.flash ? `<b>${bkEsc(bkState.flash)}</b> ` : ''}<b>${sub.late ? 'Submitted late' : 'Submitted'} by ${by} on ${bkEsc(bkWhen(sub.at))}.</b>`;
+      if (sub.editedAt) t += ` <span class="bk-dim">Last changed by ${bkEsc(sub.editedBy || 'someone')} on ${bkEsc(bkWhen(sub.editedAt))}.</span>`;
+      if (j.state === 'open' && !ro) t += ` It can be changed until ${bkEsc(dueTime)}${dueToday ? ' tonight' : ' ' + bkEsc(dueDay)}.`;
+      t += ` <span class="bk-dim" data-bk-dirtynote hidden>Changes not saved yet.</span>`;
+      strips.push(bkStrip('', '✓', t));
+    } else if (j.state === 'open') {
+      strips.push(bkStrip('info', 'i', `<b>Due ${dueToday ? 'today' : bkEsc(dueDay)} by ${bkEsc(dueTime)}.</b>`
+        + (ro ? ' Nothing has been submitted yet.' : ` Count every pallet in the backroom and enter it under its category. <span class="bk-dim" data-bk-entered></span>`)
+        + (bkIsAdmin() && !ro ? ` <span class="bk-dim">You're counting for ${bkEsc(label)}; the log will say an admin did.</span>` : '')));
+    } else if (j.state === 'late') {
+      strips.push(bkStrip('bad', '!', `<b>Overdue.</b> This count was due ${bkEsc(dueDay)} at ${bkEsc(dueTime)}.`
+        + (ro ? '' : ' Submit it now and it will show as <b>Late</b> in the log.')));
+    } else if (j.state === 'locked') {
+      strips.push(bkStrip('info', 'i', `<b>This count is closed.</b> It closed when the next count opened, ${bkEsc(bkDayLong(bkEtYmd(j.nextOpensAt)))}.`
+        + (sub ? '' : ' Nobody submitted it, so the log shows it as Missed.')));
+    }
+    const why = { read_only: 'Your account can see this count but not change it.',
+      locked: 'It closed when the next count opened, so only an admin can change it now.',
+      submitted_late_admin_only: 'It was submitted and its deadline has passed, so only an admin can change it now.',
+      closed: "It hasn't opened yet." }[j.editReason];
+    if (ro && why && j.state !== 'locked') strips.push(bkStrip('info', 'i', `<b>Read only.</b> ${bkEsc(why)}`));
+
+    const lastOf = id => last && last.counts && last.counts[id] != null ? Number(last.counts[id]) : null;
+    const rows = bkRows(cats).map(r => r.type === 'grp'
+      ? bkGrpRow(r, lastOf) + r.kids.map(c => bkCatRow(c, true, lastOf, ro)).join('')
+      : bkCatRow(r.cat, false, lastOf, ro)).join('');
+    const btn = ro ? '' : sub
+      ? `<button type="button" class="bk-btn bk-primary" data-bk-act="submit">Save changes</button>`
+      : `<button type="button" class="bk-btn bk-primary" data-bk-act="submit">${j.state === 'late' ? 'Submit late count' : 'Submit count'}</button>`;
+    pane.innerHTML = strips.join('') + `
+      <div class="bk-panel bk-cnt-panel">
+        <div class="bk-bar"><span class="bk-ttl">Backroom count · ${bkEsc(label)}</span>
+          <span class="bk-right"><span class="bk-lbl">Counting for ${bkEsc(dueDay)}</span></span></div>
+        <div class="bk-status">${ro ? `Pallets of each category counted for ${bkEsc(dueDay)}.`
+          : 'Pallets of each category in the backroom right now. Leave a category blank if there are none.'}
+          ${last ? `The last count (${bkEsc(bkDayShort(last.due))}) is beside each one for reference.` : 'There is no earlier count to compare with.'}</div>
+        <div class="bk-cnt-head" aria-hidden="true"><span>Category</span><span class="bk-num">Last count</span><span class="bk-mid">This count</span><span class="bk-num">Change</span><span></span></div>
+        <div class="bk-cnt">${rows}</div>
+        <div class="bk-foot">
+          <div><div class="bk-tot-lbl">Total pallets</div><div class="bk-tot-v" data-bk-tot>0</div></div>
+          <div class="bk-tot-d" data-bk-totd></div>
+          <div class="bk-right">${btn}</div>
+        </div>
+        <div class="bk-legend">
+          <span class="bk-lg"><span class="bk-sw blank"></span>Not entered yet (saved as 0)</span>
+          <span class="bk-lg"><span class="bk-sw set"></span>Entered</span>
+          <span class="bk-lg"><span class="bk-sw edit"></span>Changed since it was submitted</span>
+          <span class="bk-lg">Change is against the last count and is never coloured: more pallets isn't good or bad by itself.</span>
+        </div>
+      </div>`;
+    bkSyncForm();
+  }
+
+  function bkGrpRow(g, lastOf) {
+    const lastAll = g.kids.every(c => lastOf(String(c.id)) != null);
+    const last = lastAll ? g.kids.reduce((a, c) => a + lastOf(String(c.id)), 0) : null;
+    const ids = g.kids.map(c => String(c.id)).join(',');
+    return `<div class="bk-cr grp" data-bk-grp="${bkEsc(ids)}" data-bk-glast="${last == null ? '' : last}">
+      <span class="bk-nm">${bkEsc(g.name)}<span class="bk-meta" data-bk-gmeta></span></span>
+      <span class="bk-last bk-num">${last == null ? '—' : last}</span><span class="bk-sub" data-bk-gsub>—</span>
+      <span class="bk-chg bk-num" data-bk-gchg></span><span class="bk-fill"></span></div>`;
+  }
+  function bkCatRow(c, kid, lastOf, ro) {
+    const id = String(c.id), f = bkState.form, last = lastOf(id), name = c.name;
+    const note = f.notes[id] || '', open = f.open.has(id) || !!note.trim();
+    const dis = ro ? ' disabled' : '';
+    return `<div class="bk-cr${kid ? ' kid' : ''}" data-bk-row="${bkEsc(id)}" data-bk-last="${last == null ? '' : last}">
+      <span class="bk-nm">${bkEsc(name)}<span class="bk-meta"><span data-bk-meta>Last ${last == null ? '—' : last}</span>${ro && !note ? '' : `<button type="button" class="bk-link" data-bk-note="${bkEsc(id)}">${note ? 'Note' : 'Add note'}</button>`}</span></span>
+      <span class="bk-last bk-num">${last == null ? '—' : last}</span>
+      <span class="bk-stp" data-bk-stp><button type="button" data-bk-step="-1" aria-label="One fewer ${bkEsc(name)}"${dis}>−</button><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${bkEsc(f.vals[id])}" placeholder="—" aria-label="${bkEsc(name)} pallets" data-bk-in="${bkEsc(id)}"${dis}><button type="button" data-bk-step="1" aria-label="One more ${bkEsc(name)}"${dis}>+</button></span>
+      <span class="bk-chg bk-num" data-bk-chg></span>
+      ${ro && !note ? '<span class="bk-fill"></span>' : `<button type="button" class="bk-nbtn${note ? ' has' : ''}" data-bk-note="${bkEsc(id)}" aria-label="Note for ${bkEsc(name)}" title="${note ? 'Note' : 'Add a note'}">${bkSvg('note')}</button>`}
+    </div>${open ? `<div class="bk-note-row"><label for="bk-n-${bkEsc(id)}">Note</label><input type="text" id="bk-n-${bkEsc(id)}" class="bk-inp" maxlength="200" value="${bkEsc(note)}" placeholder="Anything the office should know" data-bk-notein="${bkEsc(id)}"${dis}></div>` : ''}`;
+  }
+
+  // Repaint the numbers in place, so typing never loses focus to a re-render.
+  function bkSyncForm() {
+    const pane = el('bk-pane-count'), f = bkState.form, j = bkState.count;
+    if (!f || !j || !pane.querySelector('.bk-cnt')) return;
+    const num = id => f.vals[id] === '' ? 0 : Number(f.vals[id]);
+    const ids = Object.keys(f.vals), N = ids.length;
+    const entered = ids.filter(id => f.vals[id] !== '').length;
+    for (const row of pane.querySelectorAll('[data-bk-row]')) {
+      const id = row.dataset.bkRow, v = f.vals[id], last = row.dataset.bkLast === '' ? null : Number(row.dataset.bkLast);
+      row.querySelector('[data-bk-stp]').className = 'bk-stp ' + bkCellState(id);
+      const d = v !== '' && last != null ? bkFmtD(Number(v) - last) : '';
+      row.querySelector('[data-bk-chg]').textContent = d;
+      row.querySelector('[data-bk-meta]').textContent = `Last ${last == null ? '—' : last}${d ? ' · ' + d : ''}`;
+      const nb = row.querySelector('.bk-nbtn');
+      if (nb) nb.classList.toggle('has', !!(f.notes[id] || '').trim());
+    }
+    // 🔑 A group's subtotal and change appear only once EVERY category under it is entered:
+    // half a group set against last week's whole one reads as a drop that never happened.
+    for (const g of pane.querySelectorAll('[data-bk-grp]')) {
+      const kids = g.dataset.bkGrp.split(','), n = kids.filter(id => f.vals[id] !== '').length, all = n === kids.length;
+      const last = g.dataset.bkGlast === '' ? null : Number(g.dataset.bkGlast);
+      const sub = kids.reduce((a, id) => a + num(id), 0);
+      g.querySelector('[data-bk-gsub]').textContent = all ? sub : '—';
+      g.querySelector('[data-bk-gchg]').textContent = all ? (last == null ? '' : bkFmtD(sub - last)) : n ? `${n} of ${kids.length}` : '';
+      g.querySelector('[data-bk-gmeta]').textContent = `Last ${last == null ? '—' : last}`
+        + (all ? (last == null ? '' : ' · ' + bkFmtD(sub - last)) : n ? ` · ${n} of ${kids.length} entered` : '');
+    }
+    const tot = ids.reduce((a, id) => a + num(id), 0);
+    const lastTot = j.last ? Number(j.last.total) : null;
+    pane.querySelector('[data-bk-tot]').textContent = tot;
+    pane.querySelector('[data-bk-totd]').textContent = (entered === N || f.server)
+      ? (lastTot == null ? 'No earlier count to compare with' : `${bkFmtD(tot - lastTot)} vs the last count (${lastTot})`)
+      : `${entered} of ${N} entered${lastTot == null ? '' : ` · the last count was ${lastTot}`}`;
+    const en = pane.querySelector('[data-bk-entered]');
+    if (en) en.textContent = `${entered} of ${N} entered so far, saved on this phone as you go.`;
+    const dirty = bkDirty(), dn = pane.querySelector('[data-bk-dirtynote]');
+    if (dn) dn.hidden = !dirty;
+    const btn = pane.querySelector('[data-bk-act="submit"]');
+    if (btn) {
+      btn.disabled = bkState.submitting || (!!f.server && !dirty);
+      if (bkState.submitting) btn.textContent = 'Sending…';
+    }
+  }
+
+  function bkSetVal(id, v) {
+    const f = bkState.form;
+    if (!f || !(id in f.vals) || !bkState.count || !bkState.count.canEdit) return;
+    f.vals[id] = v === '' ? '' : String(Math.max(0, Math.min(999, Number(v))));
+    bkState.flash = '';
+    bkSaveDraft();
+    bkSyncForm();
+  }
+  function bkStep(id, d) {
+    const f = bkState.form, cur = f.vals[id];
+    bkSetVal(id, cur === '' ? Math.max(0, d) : Number(cur) + d);
+    const inp = el('bk-pane-count').querySelector(`[data-bk-in="${CSS.escape(id)}"]`);
+    if (inp) inp.value = f.vals[id];
+  }
+
+  async function bkSubmit() {
+    const f = bkState.form, j = bkState.count;
+    if (!f || !j || !j.canEdit || bkState.submitting) return;
+    const ids = (j.categories || []).map(c => String(c.id));
+    const total = ids.reduce((a, id) => a + (f.vals[id] === '' ? 0 : Number(f.vals[id])), 0);
+    const blank = ids.filter(id => f.vals[id] === '').length;
+    const again = !!f.server, label = j.storeLabel || bkLabel(j.store);
+    const ok = await uiConfirm(`${bkPlural(total, 'pallet')} for ${bkDayLong(j.due)}.`
+      + (blank ? ` ${blank} ${blank === 1 ? 'category is' : 'categories are'} blank and will be saved as 0.` : '')
+      + (j.state === 'late' && !again ? ' It will show as Late in the log.' : ''),
+      { title: `${again ? 'Save changes to' : 'Submit'} ${label}'s backroom count?`, okText: again ? 'Save' : 'Submit' });
+    if (!ok || bkState.form !== f) return;
+    const counts = {}, notes = {};
+    for (const id of ids) {
+      if (f.vals[id] !== '') counts[id] = Number(f.vals[id]);
+      const n = (f.notes[id] || '').trim();
+      if (n) notes[id] = n;
+    }
+    bkState.submitting = true; bkState.submitErr = null;
+    bkSyncForm();
+    try {
+      await bkCall({ action: 'backroom-submit' }, { store: j.store, due: j.due, counts, notes });
+    } catch (e) {
+      bkState.submitting = false; bkState.submitErr = e;
+      // Someone else's count landed first: read theirs back. The draft stays, so every number
+      // typed here that differs from theirs shows as changed, to be saved over it or let go.
+      if (e.code === 'ALREADY_SUBMITTED' && bkState.store === j.store) { await bkLoadCount(); return; }
+      if (bkState.count === j) bkRenderCount();
+      return;
+    }
+    bkDropDraft(f.key);
+    bkState.submitting = false;
+    bkState.flash = again ? 'Changes saved.' : 'Sent.';
+    // Read it back, so what is on screen is what the server kept.
+    if (bkState.store === j.store) await bkLoadCount();
+    bkState.log = null; bkState.all = null; bkState.allWeeks = null;
+  }
+
+  // ── Log ───────────────────────────────────────────────────────────────
+  async function bkLoadLog() {
+    const store = bkState.store, weeks = bkState.weeks, seq = ++bkState.seq.log;
+    if (!store) { bkRenderLog(); return; }
+    bkState.logErr = null;
+    try {
+      const j = await bkCall({ action: 'backroom-log', store, weeks });
+      bkNeed(j, Array.isArray(j.weeks) && Array.isArray(j.categories));
+      if (seq !== bkState.seq.log) return;
+      bkState.log = j;
+    } catch (e) {
+      if (seq !== bkState.seq.log) return;
+      bkState.log = null; bkState.logErr = e;
+    }
+    if (bkState.tab === 'log') bkRenderLog();
+  }
+  window.bkLoadLog = bkLoadLog;
+
+  function bkRenderLog() {
+    const pane = el('bk-pane-log');
+    if (!bkStores().length) { pane.innerHTML = bkNoStoreHtml(); return; }
+    if (bkState.logErr) { pane.innerHTML = bkFailHtml('the log', bkState.logErr, 'log'); return; }
+    const j = bkState.log;
+    if (!j) { pane.innerHTML = bkLoadingHtml('Week by week'); return; }
+    const label = j.storeLabel || bkLabel(j.store), weeks = j.weeks || [];
+    const seg = `<span class="bk-lbl">Show</span><div class="bk-seg" role="group" aria-label="Weeks shown">${[8, 13].map(n =>
+      `<button type="button" data-bk-weeks="${n}" aria-pressed="${bkState.weeks === n}">${n} weeks</button>`).join('')}</div>`;
+    if (!weeks.length) {
+      pane.innerHTML = `<div class="bk-panel"><div class="bk-bar"><span class="bk-ttl">Week by week · ${bkEsc(label)}</span><span class="bk-right">${seg}</span></div>
+        <div class="bk-empty"><div class="bk-empty-g">${bkSvg('pallet')}</div><div class="bk-et">No counts yet</div>
+        <div class="bk-ed">${bkEsc(label)}'s weeks show here once its first count is submitted.</div></div></div>`;
+      return;
+    }
+    const done = weeks.filter(w => w.counts);
+    const t0 = done[0], t1 = done[1];
+    const avg = done.length ? Math.round(done.reduce((a, w) => a + (w.total || 0), 0) / done.length) : null;
+    const count = s => weeks.filter(w => w.status === s).length;
+    const scored = weeks.filter(w => w.status !== 'none').length;
+    const tiles = `<div class="bk-tiles">
+      <div class="bk-tile"><div class="bk-tl">Latest count${t0 ? ' · ' + bkEsc(bkMonDay(t0.due)) : ''}</div><div class="bk-tv">${t0 ? t0.total : '—'}</div><div class="bk-tn">pallets</div></div>
+      <div class="bk-tile"><div class="bk-tl">Count before${t1 ? ' · ' + bkEsc(bkMonDay(t1.due)) : ''}</div><div class="bk-tv">${t1 ? t1.total : '—'}</div><div class="bk-tn">${t0 && t1 ? bkFmtD(t0.total - t1.total) + ' since' : 'pallets'}</div></div>
+      <div class="bk-tile"><div class="bk-tl">Average, last ${bkPlural(weeks.length, 'week')}</div><div class="bk-tv">${avg == null ? '—' : avg}</div><div class="bk-tn">over ${bkPlural(done.length, 'counted week')}</div></div>
+      <div class="bk-tile"><div class="bk-tl">On time</div><div class="bk-tv">${count('ok')} of ${scored}</div><div class="bk-tn">${count('late')} late · ${count('missed')} missed${count('due') ? ` · ${count('due')} not in yet` : ''}</div></div>
+    </div>`;
+    const head = weeks.map(w => {
+      const sub = w.status === 'late' ? '<span class="bk-chip late">Late</span>' : w.status === 'missed' ? '<span class="bk-chip missed">Missed</span>'
+        : w.status === 'due' ? '<span class="bk-chip due">Not in yet</span>' : w.status === 'none' ? 'Not started'
+        : w.due === j.upcoming ? 'This week' : bkEsc(bkDow(w.due));
+      return `<th scope="col">${bkEsc(bkMonDay(w.due))}<span class="bk-d2">${sub}</span></th>`;
+    }).join('');
+    // A week that was counted has a key for every category on its list; no key = not on it.
+    const cell = (w, id) => !w.counts ? null : w.counts[id] == null ? undefined : Number(w.counts[id]);
+    const grpVal = (w, kids) => { if (!w.counts) return null; const v = kids.map(c => cell(w, String(c.id))).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : undefined; };
+    const td = v => v === null ? '<td class="bk-nc">no count</td>' : v === undefined ? '<td class="bk-nc" title="Not on the list that week">—</td>' : `<td>${v}</td>`;
+    const chg = f => { if (!t0 || !t1) return '<td class="bk-edge bk-chgc">—</td>'; const a = f(t0), b = f(t1);
+      return `<td class="bk-edge bk-chgc">${a != null && b != null ? bkFmtD(a - b) : '—'}</td>`; };
+    const body = bkRows(j.categories).map(r => r.type === 'grp'
+      ? `<tr class="grp"><td class="bk-stick">${bkEsc(r.name)}</td>${weeks.map(w => td(grpVal(w, r.kids))).join('')}${chg(w => grpVal(w, r.kids))}</tr>`
+        + r.kids.map(c => `<tr class="kid"><td class="bk-stick"><span>${bkEsc(c.name)}</span></td>${weeks.map(w => td(cell(w, String(c.id)))).join('')}${chg(w => cell(w, String(c.id)))}</tr>`).join('')
+      : `<tr><td class="bk-stick">${bkEsc(r.cat.name)}</td>${weeks.map(w => td(cell(w, String(r.cat.id)))).join('')}${chg(w => cell(w, String(r.cat.id)))}</tr>`).join('');
+    const byRow = `<tr><td class="bk-stick">Counted by</td>${weeks.map(w => w.by ? `<td class="bk-c2 bk-nc">${bkWhoHtml(w.by, w.role)}</td>` : '<td class="bk-nc">—</td>').join('')}<td class="bk-edge"></td></tr>`;
+    const foot = `<tr><td class="bk-stick">Total pallets</td>${weeks.map(w => w.counts ? `<td>${w.total}</td>` : '<td class="bk-nc">no count</td>').join('')}${chg(w => w.total)}</tr>`;
+    pane.innerHTML = tiles + `<div class="bk-panel">
+      <div class="bk-bar"><span class="bk-ttl">Week by week · ${bkEsc(label)}</span><span class="bk-right">${seg}</span></div>
+      <div class="bk-status">Newest first. A week with no count says <b>no count</b>; it's never shown as 0. Change compares the two newest counts.</div>
+      <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Category</th>${head}<th scope="col" class="bk-edge">Change</th></tr></thead>
+        <tbody>${body}${byRow}</tbody><tfoot>${foot}</tfoot></table></div>
+      <div class="bk-legend">
+        <span class="bk-lg"><span class="bk-chip late">Late</span>submitted after the deadline</span>
+        <span class="bk-lg"><span class="bk-chip missed">Missed</span>never submitted</span>
+        <span class="bk-lg"><span class="bk-sw set"></span>Shaded rows add up the categories under them</span>
+        <span class="bk-lg">— the category wasn't on the list that week</span>
+      </div></div>`;
+  }
+
+  // ── All stores ────────────────────────────────────────────────────────
+  async function bkLoadAll() {
+    const seq = ++bkState.seq.all;
+    bkState.allErr = null;
+    try {
+      const j = await bkCall({ action: 'backroom-all', due: bkState.allDue });
+      bkNeed(j, /^\d{4}-\d{2}-\d{2}$/.test(j.due) && Array.isArray(j.dues) && Array.isArray(j.stores) && Array.isArray(j.categories) && j.dueAt);
+      if (seq !== bkState.seq.all) return;
+      bkState.all = j;
+    } catch (e) {
+      if (seq !== bkState.seq.all) return;
+      bkState.all = null; bkState.allErr = e;
+    }
+    if (bkState.tab === 'all') bkRenderAll();
+    bkSyncBadges();
+    if (bkState.allView === 'weeks' && !bkState.allWeeks && !bkState.allWeeksErr) bkLoadWeeks();
+  }
+  window.bkLoadAll = bkLoadAll;
+  async function bkLoadWeeks() {
+    const seq = ++bkState.seq.weeks;
+    bkState.allWeeksErr = null;
+    try {
+      const j = await bkCall({ action: 'backroom-all', view: 'weeks', weeks: 8 });
+      bkNeed(j, Array.isArray(j.dues) && Array.isArray(j.stores));
+      if (seq !== bkState.seq.weeks) return;
+      bkState.allWeeks = j;
+    } catch (e) {
+      if (seq !== bkState.seq.weeks) return;
+      bkState.allWeeks = null; bkState.allWeeksErr = e;
+    }
+    if (bkState.tab === 'all') bkRenderAll();
+  }
+
+  function bkRenderAll() {
+    const pane = el('bk-pane-all');
+    if (bkState.allErr) { pane.innerHTML = bkFailHtml('every store', bkState.allErr, 'all'); return; }
+    const j = bkState.all;
+    if (!j) { pane.innerHTML = bkLoadingHtml('All stores'); return; }
+    const stores = j.stores || [], S = stores.length, isNow = j.due === (j.dues || [])[0];
+    const n = stores.filter(s => s.counts).length, lateN = stores.filter(s => s.status === 'late').length;
+    const opts = (j.dues || []).map((d, i) => `<option value="${bkEsc(d)}"${d === j.due ? ' selected' : ''}>${bkEsc(bkDayShort(d))}${i === 0 ? ' · this week' : ''}</option>`).join('');
+    const line = isNow && (j.state === 'open' || j.state === 'closed')
+      ? `<b>${n} of ${S} ${S === 1 ? 'store has' : 'stores have'} counted.</b> Due ${bkEtYmd(j.dueAt) === bkTodayEt() ? 'today' : bkEsc(bkDayLong(j.due))} at ${bkEsc(bkEtTime(j.dueAt))} Eastern.`
+      : `<b>${n} of ${S} ${S === 1 ? 'store' : 'stores'} counted</b> for ${bkEsc(bkDayLong(j.due))}${lateN ? `, ${lateN} late` : ''}.`;
+    const tiles = stores.map(s => {
+      const t = s.counts ? s.total : null, p = s.prevCounts ? s.prevTotal : null;
+      const body = t == null
+        ? `<div class="bk-st-v none">${s.status === 'due' ? (j.state === 'late' ? 'Overdue' : `Due ${bkEsc(bkDow(j.due))} · ${bkEsc(bkEtTime(j.dueAt))}`) : s.status === 'none' ? 'Not started' : 'No count'}</div>`
+        : `<div class="bk-st-v">${t}<span class="bk-st-m">${p == null ? '' : t === p ? 'same as last' : bkFmtD(t - p) + ' vs last'}</span></div>
+           <div class="bk-st-m">${bkEsc(s.by || '')}${s.role === 'associate' ? ' (associate)' : ''}${s.at ? ' · ' + bkEsc(bkWhen(s.at)) : ''}</div>`;
+      return `<button type="button" class="bk-st" data-bk-store="${bkEsc(s.store)}" aria-label="Open ${bkEsc(s.label)}'s log">
+        <span class="bk-st-top"><span class="bk-st-name">${bkEsc(s.label)}</span>${bkChip(s.status, j.state)}</span>${body}</button>`;
+    }).join('');
+    let title, inner;
+    if (bkState.allView === 'weeks') {
+      title = 'Every store, week by week';
+      const w = bkState.allWeeks;
+      if (bkState.allWeeksErr) inner = `<div style="padding:12px 18px 0">${bkFailHtml('the weeks', bkState.allWeeksErr, 'weeks')}</div>`;
+      else if (!w) inner = '<div class="bk-status pb">Loading…</div>';
+      else {
+        const dues = w.dues || [], ws = w.stores || [];
+        const body = ws.map(s => `<tr><td class="bk-stick">${bkEsc(s.label)}</td>${dues.map(d => {
+          const x = (s.weeks || []).find(y => y.due === d) || {};
+          if (x.total == null) return `<td class="bk-nc">${x.status === 'missed' ? '<span class="bk-chip missed">Missed</span>' : x.status === 'due' ? 'not yet' : '—'}</td>`;
+          return `<td>${x.total}${x.status === 'late' ? ' <span class="bk-chip late">Late</span>' : ''}</td>`;
+        }).join('')}</tr>`).join('');
+        const foot = `<tr><td class="bk-stick">All stores</td>${dues.map(d => {
+          const xs = ws.map(s => (s.weeks || []).find(y => y.due === d) || {}).filter(x => x.total != null);
+          return `<td class="bk-c2">${xs.reduce((a, x) => a + x.total, 0)}${xs.length < ws.length ? `<span class="bk-dl">${xs.length} of ${ws.length} stores</span>` : ''}</td>`;
+        }).join('')}</tr>`;
+        inner = `<div class="bk-status">Each store's total pallets per week, newest first. A week not every store has counted says how many it adds up.</div>
+          <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Store</th>${dues.map((d, i) => `<th scope="col">${bkEsc(bkMonDay(d))}<span class="bk-d2">${i === 0 ? 'This week' : bkEsc(bkDow(d))}</span></th>`).join('')}</tr></thead>
+          <tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
+      }
+    } else {
+      title = 'Every store, by category';
+      const v = (c, id) => !c ? null : c[id] == null ? undefined : Number(c[id]);
+      const gv = (c, kids) => { if (!c) return null; const xs = kids.map(k => v(c, String(k.id))).filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) : undefined; };
+      const cellOf = (cur, prev) => cur === null ? '<td class="bk-nc bk-edge">no count</td>' : cur === undefined ? '<td class="bk-nc bk-edge" title="Not on the list that week">—</td>'
+        : `<td class="bk-c2 bk-edge">${cur}${prev != null ? `<span class="bk-dl">${bkFmtD(cur - prev)}</span>` : ''}</td>`;
+      const rowOf = (cls, name, get) => {
+        let sum = 0, d = 0, any = false;
+        const cells = stores.map(s => { const a = get(s.counts), b = get(s.prevCounts);
+          if (a != null) { sum += a; any = true; if (b != null) d += a - b; } return cellOf(a, b); }).join('');
+        return `<tr class="${cls}"><td class="bk-stick">${cls === 'kid' ? `<span>${bkEsc(name)}</span>` : bkEsc(name)}</td>${cells}<td class="bk-c2 bk-edge">${any ? `${sum}<span class="bk-dl">${bkFmtD(d)}</span>` : '<span class="bk-dl">—</span>'}</td></tr>`;
+      };
+      const body = bkRows(j.categories).map(r => r.type === 'grp'
+        ? rowOf('grp', r.name, c => gv(c, r.kids)) + r.kids.map(k => rowOf('kid', k.name, c => v(c, String(k.id)))).join('')
+        : rowOf('', r.cat.name, c => v(c, String(r.cat.id)))).join('');
+      const tots = stores.map(s => cellOf(s.counts ? s.total : null, s.prevCounts ? s.prevTotal : null)).join('');
+      const cols = stores.map(s => `<th scope="col" class="bk-edge">${bkEsc(s.label)}<span class="bk-d2">${s.status === 'late' ? 'Late' : s.counts ? '' : 'Not counted'}</span></th>`).join('');
+      inner = `<div class="bk-status">Pallets per category, with the change from each store's previous count under it. <b>All stores</b> adds up only the stores that have counted${n < S ? `: <b>${n} of ${S}</b> so far` : ''}.</div>
+        <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Category</th>${cols}<th scope="col" class="bk-edge">All stores<span class="bk-d2">${n} of ${S}</span></th></tr></thead>
+        <tbody>${body}</tbody><tfoot><tr><td class="bk-stick">Total pallets</td>${tots}<td class="bk-edge">${stores.reduce((a, s) => a + (s.counts ? s.total : 0), 0)}</td></tr></tfoot></table></div>`;
+    }
+    pane.innerHTML = `<div class="bk-panel">
+        <div class="bk-bar"><label class="bk-ctl"><span class="bk-lbl">Count due</span><select class="bk-sel" data-bk-alldue aria-label="Count due">${opts}</select></label>
+          <span class="bk-ctl"><span class="bk-lbl">View</span><span class="bk-seg" role="group" aria-label="View">
+            <button type="button" data-bk-view="cat" aria-pressed="${bkState.allView === 'cat'}">By category</button><button type="button" data-bk-view="weeks" aria-pressed="${bkState.allView === 'weeks'}">By week</button></span></span></div>
+        <div class="bk-status pb">${line}</div>
+      </div>
+      <div class="bk-stores">${tiles || '<div class="bk-status">No open store is on your account.</div>'}</div>
+      <div class="bk-panel"><div class="bk-bar"><span class="bk-ttl">${title}</span></div>${inner}
+        <div class="bk-legend">
+          <span class="bk-lg"><span class="bk-chip ok">Counted</span>on time</span><span class="bk-lg"><span class="bk-chip late">Late</span>after the deadline</span>
+          <span class="bk-lg"><span class="bk-chip missed">Missed</span>never submitted</span><span class="bk-lg"><span class="bk-chip">Not yet</span>still open</span>
+          <span class="bk-lg">Tap a store to open its log</span>
+        </div></div>`;
+  }
+
+  // ── Setup (admins and superusers; the worker refuses anyone else's POST) ──
+  async function bkLoadSetup() {
+    const seq = ++bkState.seq.setup;
+    bkState.catsErr = null;
+    try {
+      const j = await bkCall({ action: 'backroom-categories' });
+      bkNeed(j, /^\d{4}-\d{2}-\d{2}$/.test(j.effectiveFrom) && Array.isArray(j.categories));
+      if (seq !== bkState.seq.setup) return;
+      bkState.cats = j;
+      // An unsaved draft survives a reload of the list; a clean one follows the server.
+      if (!bkState.ed || !bkEdDirty() || bkState.ed.eff !== j.effectiveFrom) bkState.ed = bkEdFrom(j);
+    } catch (e) {
+      if (seq !== bkState.seq.setup) return;
+      bkState.cats = null; bkState.catsErr = e;
+    }
+    if (bkState.tab === 'setup') bkRenderSetup();
+  }
+  window.bkLoadSetup = bkLoadSetup;
+
+  let bkNewKey = 0;
+  function bkEdFrom(j) {
+    const eff = j.effectiveFrom;
+    return { eff, canEdit: !!j.canEdit, adding: false, saving: false,
+      rows: (j.categories || []).map(c => ({ key: 'c' + c.id, id: c.id, name: c.name, group: c.group || null,
+        // Saved, and waiting for the next count: added for it, or removed from it.
+        pend: c.retiredFrom ? 'remove' : (c.addedFrom && c.addedFrom >= eff ? 'add' : null),
+        rm: false, restore: false, isNew: false })) };
+  }
+  const bkEdCounts = ed => ({ add: ed.rows.filter(r => r.isNew).length, rm: ed.rows.filter(r => r.rm && !r.isNew).length,
+    back: ed.rows.filter(r => r.restore).length });
+  function bkEdDirty() { const c = bkEdCounts(bkState.ed); return !!(c.add || c.rm || c.back); }
+  const bkEdSummary = c => [c.add ? `${bkPlural(c.add, 'category', 'categories')} added` : '', c.rm ? `${c.rm} removed` : '',
+    c.back ? `${c.back} put back` : ''].filter(Boolean).join(', ');
+  // In use from the next count: what the server will check a new name against.
+  const bkEdActive = r => !r.rm && (r.pend !== 'remove' || r.restore);
+
+  // When the next count opens. The categories answer carries only its due date, so this reads the
+  // gap between due and open off a count already seen (one schedule for every store).
+  function bkOpensFor(due) {
+    // The categories answer says when its count opens (effectiveOpensAt); older workers did not.
+    const j = bkState.cats;
+    if (j && j.effectiveFrom === due && j.effectiveOpensAt) return bkDayLong(bkEtYmd(j.effectiveOpensAt));
+    const c = bkState.win;
+    if (!c || !c.opensAt || !c.due) return '';
+    const back = Math.round((bkYmdMs(c.due) - bkYmdMs(bkEtYmd(c.opensAt))) / 864e5);
+    return bkDayLong(bkAddDays(due, -back));
+  }
+
+  function bkRenderSetup() {
+    const pane = el('bk-pane-setup');
+    if (bkState.catsErr) { pane.innerHTML = bkFailHtml('the categories', bkState.catsErr, 'setup'); return; }
+    const ed = bkState.ed;
+    if (!bkState.cats || !ed) { pane.innerHTML = bkLoadingHtml('Categories'); return; }
+    const c = bkEdCounts(ed), dirty = !!(c.add || c.rm || c.back), ro = !ed.canEdit;
+    const effDay = bkDayLong(ed.eff), opens = bkOpensFor(ed.eff);
+    const fromChip = `<span class="bk-chip info">From ${bkEsc(bkMonDay(ed.eff))}</span>`;
+    const row = (r, kid) => {
+      const gone = r.rm || (r.pend === 'remove' && !r.restore);
+      const cls = `bk-ed-row${kid ? ' kid' : ''}${r.isNew || r.restore ? ' new' : ''}${gone ? ' rm' : ''}`;
+      let right;
+      if (r.isNew) right = `<span class="bk-chip due">New</span><button type="button" class="bk-danger" data-bk-edrm="${bkEsc(r.key)}" aria-label="Remove ${bkEsc(r.name)}">Remove</button>`;
+      else if (r.rm) right = `<span class="bk-chip">Removing</span><button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-edback="${bkEsc(r.key)}">Put back</button>`;
+      else if (r.pend === 'remove') right = r.restore
+        ? `<span class="bk-chip due">Putting back</span><button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-edrestore="${bkEsc(r.key)}">Undo</button>`
+        : `<span class="bk-chip">Removed from ${bkEsc(bkMonDay(ed.eff))}</span><button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-edrestore="${bkEsc(r.key)}">Put back</button>`;
+      else right = `${r.pend === 'add' ? fromChip : ''}<button type="button" class="bk-danger" data-bk-edrm="${bkEsc(r.key)}" aria-label="Remove ${bkEsc(r.name)}">Remove</button>`;
+      return `<div class="${cls}"><span class="bk-ed-nm">${bkEsc(r.name)}</span><span class="bk-right">${ro ? '' : right}</span></div>`;
+    };
+    const list = bkRows(ed.rows).map(x => {
+      if (x.type === 'cat') return row(x.cat, false);
+      const live = x.kids.filter(bkEdActive).length, allNew = x.kids.every(k => k.isNew);
+      return `<div class="bk-ed-row grp${allNew ? ' new' : ''}"><span class="bk-ed-nm">${bkEsc(x.name)}</span><span class="bk-ed-n">${bkPlural(live, 'category', 'categories')}</span>${allNew ? '<span class="bk-chip due">New</span>' : ''}</div>`
+        + x.kids.map(k => row(k, true)).join('');
+    }).join('');
+    const groups = [...new Map(ed.rows.filter(r => r.group).map(r => [r.group.toLowerCase(), r.group])).values()];
+    const add = ed.adding ? `<div class="bk-ed-add">
+        <label class="bk-field"><span>Category name</span><input type="text" class="bk-inp" data-bk-edname maxlength="40" placeholder="e.g. Electronics" autocomplete="off"></label>
+        <label class="bk-field"><span>Under</span><select class="bk-sel" data-bk-edgrp><option value="">Its own row (no group)</option>${groups.map(g => `<option value="${bkEsc(g)}">${bkEsc(g)}</option>`).join('')}<option value="__new">A new group…</option></select></label>
+        <label class="bk-field" data-bk-ednewf hidden><span>New group name</span><input type="text" class="bk-inp" data-bk-ednewgrp maxlength="30" placeholder="e.g. Electronics" autocomplete="off"></label>
+        <span style="display:flex;gap:8px"><button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-ed="cancel">Cancel</button><button type="button" class="bk-btn bk-primary bk-btn-sm" data-bk-ed="addgo">Add</button></span>
+        <div class="bk-ed-err" data-bk-ederr role="alert"></div>
+      </div>` : '';
+    const msg = bkState.edMsg;
+    pane.innerHTML = (msg ? bkStrip(msg.ok ? '' : 'bad', msg.ok ? '✓' : '!', msg.html) : '') + `
+      <div class="bk-panel">
+        <div class="bk-bar"><span class="bk-ttl">Categories</span><span class="bk-lbl">Every store counts the same list</span>
+          <span class="bk-right">${ro ? '' : `<button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-ed="add"${ed.adding || ed.saving ? ' disabled' : ''}>+ Add a category</button>`}</span></div>
+        <div class="bk-status pb">Changes apply from the <b>next count that opens</b>, the one due ${bkEsc(effDay)}${opens ? ` (it opens ${bkEsc(opens)})` : ''}, so nobody's count changes halfway through. Weeks already counted keep the categories they were counted with, and a removed category still shows in their log.</div>
+        ${add}${list}
+        ${ro ? '' : `<div class="bk-foot-acts"><span class="bk-tot-d">${dirty ? `${bkEsc(bkEdSummary(c))}. Not saved yet.` : 'No changes.'}</span>
+          <button type="button" class="bk-btn bk-ghost bk-btn-sm" data-bk-ed="discard"${dirty && !ed.saving ? '' : ' disabled'}>Discard</button>
+          <button type="button" class="bk-btn bk-primary" data-bk-ed="save"${dirty && !ed.saving ? '' : ' disabled'}>${ed.saving ? 'Saving…' : 'Save categories'}</button></div>`}
+        <div class="bk-legend"><span class="bk-lg"><span class="bk-sw edit"></span>Added or put back, not saved yet</span><span class="bk-lg"><span class="bk-sw rm"></span>Removing, not saved yet</span>
+          <span class="bk-lg">${fromChip}saved, and starts with the count due ${bkEsc(bkMonDay(ed.eff))}</span><span class="bk-lg">A group goes when its last category does.</span></div>
+      </div>`;
+  }
+
+  function bkEdAdd() {
+    const pane = el('bk-pane-setup'), ed = bkState.ed;
+    const say = t => { const e = pane.querySelector('[data-bk-ederr]'); if (e) e.textContent = t; };
+    const nameEl = pane.querySelector('[data-bk-edname]');
+    const name = (nameEl.value || '').trim().replace(/\s+/g, ' ');
+    const pick = pane.querySelector('[data-bk-edgrp]').value;
+    let group = pick === '__new' ? (pane.querySelector('[data-bk-ednewgrp]').value || '').trim().replace(/\s+/g, ' ') : pick;
+    if (!name) { say('Give the category a name.'); nameEl.focus(); return; }
+    if (name.length > 40) { say('A category name is at most 40 characters.'); nameEl.focus(); return; }
+    if (pick === '__new' && !group) { say('Give the new group a name, or pick where the category goes.'); pane.querySelector('[data-bk-ednewgrp]').focus(); return; }
+    if (group.length > 30) { say('A group name is at most 30 characters.'); return; }
+    if (ed.rows.some(r => bkEdActive(r) && r.name.toLowerCase() === name.toLowerCase())) { say(`There is already a category called ${name}.`); nameEl.focus(); return; }
+    // A "new" group that matches an existing one joins it, as the worker would.
+    const same = ed.rows.find(r => r.group && group && r.group.toLowerCase() === group.toLowerCase());
+    if (same) group = same.group;
+    ed.rows.push({ key: 'n' + (++bkNewKey), id: null, name, group: group || null, pend: null, rm: false, restore: false, isNew: true });
+    ed.adding = false; bkState.edMsg = null;
+    bkRenderSetup();
+  }
+
+  async function bkEdSave() {
+    const ed = bkState.ed;
+    if (!ed || ed.saving || !bkEdDirty()) return;
+    const c = bkEdCounts(ed), opens = bkOpensFor(ed.eff);
+    const ok = await uiConfirm(`${bkEdSummary(c)}. The new list is used from the next count, due ${bkDayLong(ed.eff)}`
+      + `${opens ? `, which opens ${opens}` : ''}. This week's count and every past week keep the list they were counted with.`,
+      { title: 'Save the category list?', okText: 'Save' });
+    if (!ok || bkState.ed !== ed) return;
+    const body = { add: ed.rows.filter(r => r.isNew).map(r => ({ name: r.name, group: r.group })),
+      retire: ed.rows.filter(r => r.rm && !r.isNew).map(r => r.id), restore: ed.rows.filter(r => r.restore).map(r => r.id) };
+    ed.saving = true; bkRenderSetup();
+    try {
+      const j = await bkCall({ action: 'backroom-categories' }, body);
+      bkNeed(j, /^\d{4}-\d{2}-\d{2}$/.test(j.effectiveFrom) && Array.isArray(j.categories));
+      bkState.cats = j; bkState.ed = bkEdFrom(j);
+      bkState.edMsg = { ok: true, html: `<b>Saved.</b> ${bkEsc(bkEdSummary(c))}. They apply from the count due ${bkEsc(bkDayLong(j.effectiveFrom))}.` };
+    } catch (e) {
+      ed.saving = false;
+      bkState.edMsg = { ok: false, html: `<b>Not saved.</b> ${bkEsc(e.message || e)} <span class="bk-dim">Your changes are still here.</span>` };
+    }
+    if (bkState.tab === 'setup') bkRenderSetup();
+  }
+
+  // ── Events: one listener per pane, bound once; the panes are re-rendered, never replaced ──
+  (function bkBind() {
+    const page = el('page-backroom');
+    if (!page) return;
+    page.addEventListener('click', async e => {
+      const t = e.target, on = s => t.closest(s);
+      let b;
+      if ((b = on('[data-bk-retry]'))) {
+        const w = b.dataset.bkRetry;
+        if (w === 'count') { bkState.countErr = null; bkRenderCount(); bkLoadCount(); }
+        else if (w === 'log') { bkState.logErr = null; bkRenderLog(); bkLoadLog(); }
+        else if (w === 'all') { bkState.allErr = null; bkRenderAll(); bkLoadAll(); }
+        else if (w === 'weeks') { bkState.allWeeksErr = null; bkRenderAll(); bkLoadWeeks(); }
+        else if (w === 'setup') { bkState.catsErr = null; bkRenderSetup(); bkLoadSetup(); }
+        return;
+      }
+      if ((b = on('[data-bk-go]'))) { bkSetTab(b.dataset.bkGo); return; }
+      // This week
+      if ((b = on('[data-bk-step]'))) { const row = b.closest('[data-bk-row]'); if (row && !b.disabled) bkStep(row.dataset.bkRow, Number(b.dataset.bkStep)); return; }
+      if ((b = on('[data-bk-note]'))) {
+        const id = b.dataset.bkNote, f = bkState.form;
+        if (!f) return;
+        if (f.open.has(id) && !(f.notes[id] || '').trim()) f.open.delete(id); else f.open.add(id);
+        bkRenderCount();
+        const inp = document.getElementById('bk-n-' + id);
+        if (inp && !inp.disabled) inp.focus();
+        return;
+      }
+      if (on('[data-bk-act="submit"]')) { bkSubmit(); return; }
+      // Log
+      if ((b = on('[data-bk-weeks]'))) { const n = Number(b.dataset.bkWeeks); if (n !== bkState.weeks) { bkState.weeks = n; bkState.log = null; bkRenderLog(); bkLoadLog(); } return; }
+      // All stores
+      if ((b = on('[data-bk-view]'))) {
+        bkState.allView = b.dataset.bkView;
+        bkRenderAll();
+        if (bkState.allView === 'weeks' && !bkState.allWeeks && !bkState.allWeeksErr) bkLoadWeeks();
+        return;
+      }
+      if ((b = on('[data-bk-store]'))) { bkOpenLog(b.dataset.bkStore); return; }
+      // Setup
+      if ((b = on('[data-bk-ed]'))) {
+        const a = b.dataset.bkEd, ed = bkState.ed;
+        if (!ed) return;
+        if (a === 'add') { ed.adding = true; bkState.edMsg = null; bkRenderSetup(); const n = el('bk-pane-setup').querySelector('[data-bk-edname]'); if (n) n.focus(); }
+        else if (a === 'cancel') { ed.adding = false; bkRenderSetup(); }
+        else if (a === 'addgo') bkEdAdd();
+        else if (a === 'save') bkEdSave();
+        else if (a === 'discard') {
+          const yes = await uiConfirm(`Discard ${bkEdSummary(bkEdCounts(ed))}? Nothing has been saved.`,
+            { title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', danger: true, defaultCancel: true });
+          if (yes && bkState.ed === ed) { bkState.ed = bkEdFrom(bkState.cats); bkState.edMsg = null; bkRenderSetup(); }
+        }
+        return;
+      }
+      const row = k => bkState.ed && bkState.ed.rows.find(r => r.key === k);
+      if ((b = on('[data-bk-edrm]'))) {
+        const r = row(b.dataset.bkEdrm);
+        if (!r) return;
+        if (r.isNew) bkState.ed.rows = bkState.ed.rows.filter(x => x !== r); else r.rm = true;
+        bkState.edMsg = null; bkRenderSetup();
+        return;
+      }
+      if ((b = on('[data-bk-edback]'))) { const r = row(b.dataset.bkEdback); if (r) { r.rm = false; bkRenderSetup(); } return; }
+      if ((b = on('[data-bk-edrestore]'))) { const r = row(b.dataset.bkEdrestore); if (r) { r.restore = !r.restore; bkState.edMsg = null; bkRenderSetup(); } return; }
+    });
+    page.addEventListener('input', e => {
+      const t = e.target;
+      if (t.matches('[data-bk-in]')) {
+        const v = bkClean(t.value);
+        if (v !== t.value) t.value = v;
+        bkSetVal(t.dataset.bkIn, v);
+        return;
+      }
+      if (t.matches('[data-bk-notein]')) {
+        const f = bkState.form;
+        if (!f || !bkState.count || !bkState.count.canEdit) return;
+        f.notes[t.dataset.bkNotein] = t.value.slice(0, 200);
+        bkState.flash = '';
+        bkSaveDraft(); bkSyncForm();
+      }
+    });
+    page.addEventListener('change', e => {
+      const t = e.target;
+      if (t.matches('[data-bk-alldue]')) { bkState.allDue = t.value; bkState.all = null; bkRenderAll(); bkLoadAll(); return; }
+      if (t.matches('[data-bk-edgrp]')) { const f = el('bk-pane-setup').querySelector('[data-bk-ednewf]'); if (f) f.hidden = t.value !== '__new'; }
+    });
+    page.addEventListener('keydown', e => {
+      const t = e.target;
+      if (e.key === 'Enter' && t.matches('[data-bk-in]')) { e.preventDefault(); t.blur(); }
+      if (e.key === 'Enter' && (t.matches('[data-bk-edname]') || t.matches('[data-bk-ednewgrp]'))) { e.preventDefault(); bkEdAdd(); }
+    });
+  })();
+
   // ── Opportunity Buys ────────────────────────────────────────────────────────
   //
   // docs/feature-opportunity-buys.md. The page answers "what is in this buy, where did it
@@ -40084,6 +41325,9 @@
     // Supply Request (Brian, 2026-11-02): view reads their stores' requests, edit also submits
     // and comments. No money at either level — the worker strips cost and invoice #.
     { id: 'supply-request', label: 'Supply Request', nav: 'nav-supply-request' },
+    // Backroom Inventory (2026-12-03): view reads the count and the log, edit also submits.
+    // Appended, like every page after the first, so no associate's front door moves.
+    { id: 'backroom', label: 'Backroom Inventory', nav: 'nav-backroom' },
   ];
   // Pages EVERY associate may open, no grant needed (Brian, 2026-10-13: associates
   // upload photos too, so the weekly targets fill across shifts). The worker already
@@ -40880,6 +42124,7 @@
     'nav-inventory-sale': 'bl',
     'nav-bin-dump': 'bl',
     'nav-inventory-receiver': 'bl',
+    'nav-backroom': 'bl',
     'nav-opportunity-buys': 'bl',
     'nav-mos': 'bl',
     'nav-labor': 'bl',
@@ -41514,6 +42759,9 @@
     // who unload trucks are not necessarily the people who dump bins.
     el('nav-inventory-receiver').classList.toggle('hidden',
       !binDumpRoles.includes(user.role) && pageLevel('inventory-receiver', user) < 1);
+    // Backroom Inventory: the same floor audience, plus any associate granted the page.
+    el('nav-backroom').classList.toggle('hidden',
+      !binDumpRoles.includes(user.role) && pageLevel('backroom', user) < 1);
     // Opportunity Buys: visible to the same floor audience, because a manager pricing
     // into a buy needs to see it. Managers CANNOT open or close one — that is an explicit
     // role check in the worker (obRequireEdit), not a page level, because canUsePage admits
@@ -41532,7 +42780,8 @@
     // sitting there opening an empty menu.
     const seesInvFloor = binDumpRoles.includes(user.role)
       || pageLevel('bin-dump', user) >= 1 || pageLevel('inventory-receiver', user) >= 1
-      || pageLevel('mos', user) >= 1 || pageLevel('opportunity-buys', user) >= 1;
+      || pageLevel('mos', user) >= 1 || pageLevel('opportunity-buys', user) >= 1
+      || pageLevel('backroom', user) >= 1;
     el('nav-inventory-group').classList.toggle('hidden', !isAdmin && !seesInvFloor);
     el('nav-supply-request').classList.toggle('hidden', !isAdmin && user.role !== 'district_manager' && user.role !== 'manager');
     // Admin's one door is Landing's header button (Brian, 2026-11-19): the gear for the superuser
@@ -43660,6 +44909,7 @@
       // than living two taps deep on the Menu.
       gate('bn-bin-dump', roleReady && vis('nav-bin-dump') && !seesDash, 'flex');
       gate('bn-mos', roleReady && vis('nav-mos') && !seesDash, 'flex');
+      gate('bn-backroom', roleReady && vis('nav-backroom') && !seesDash, 'flex');
       // Price Scan, on the same terms (Brian, 2026-09-30). `!seesDash` is what keeps it off
       // the manager bar, which gave this tab up for the Menu on 2026-09-22.
       gate('bn-merch-scan', roleReady && vis('nav-merch-scan') && !seesDash, 'flex');

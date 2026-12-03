@@ -8,10 +8,37 @@
       R2 ETag + 304, Cache API copy ≤ 60 s AFTER the approval check (a hit saves the R2 read only). NO Workers Caching on the
       Hub (X-API-Key financial reads are `public, max-age`). test-photo-hardening 142/0 (53 fail on main; mutations of the
       check order caught); npm test 13,959/151 suites all passed
-- [ ] Brian: OK to push + open the PR; worker deploy from the reviewed commit (backward-compatible: the page uploads
+- [x] PR #432 opened (Brian: "Yes, push it"); main (#431 Backroom Inventory) merged in to clear the conflict, no rebase
+- [ ] Brian: worker deploy from the reviewed commit (backward-compatible: the page uploads
       signed in); then live: a slide image 200 then 304 with If-None-Match; secret-only upload refused (probe that dies
       at validation)
 - still owed: rotate SNAPSHOT_SECRET (PLAN.md step C) — other actions behind requireInventoryAccess still take it
+
+# Backroom Inventory, Phase 1: count, log, all stores, setup (2026-12-03) — branch `claude/backroom-inventory`
+
+**Ask:** Brian: a "Backroom Inventory" page in the Inventory sidebar, where managers count the pallets in their backroom
+weekly by category (replacing the Google Sheet); a week-by-week log; an all-stores tab for admins and superusers;
+reminders and a page-reminder admin tool; pallet photos. Preview approved in two rounds (docs/backroom-inventory-preview.html),
+13 answers recorded in docs/plans/backroom-inventory.md. "Yes, start Phase 1".
+
+- [x] Preview (docs/backroom-inventory-preview.html) + plan with the Phase 1 API contract (docs/plans/backroom-inventory.md)
+- [x] migration-097: backroom_categories (sheet's 27 seeded), backroom_counts, backroom_submissions,
+      backroom_submission_log (append-only undo), page_settings (due Mon 23:59 ET, opens 1 day before). Additive, re-runnable
+- [x] worker: backroom-count / -submit / -log / -all / -categories in one handleBackroom; ACTION_BUSINESS (bl) and
+      ACTION_PAGE (associates: count/log/categories at view, submit at edit; backroom-all never)
+- [x] scripts/test-backroom.mjs drives worker.fetch through one count's life (Thu closed, Mon open to 11:59:59, Tue late,
+      Sun locked) + roles + categories + both clock changes; 16 hand mutations each fail it
+- [x] Fresh-eyes review of the worker: fixed a date that does not exist accepted as a due date, Number(null) settings,
+      restore making a duplicate name, an early admin entry turning every store's weeks Missed (BEFORE_START), a race
+      on late submits (first submission is a plain INSERT first in the batch → ALREADY_SUBMITTED), the public
+      X-Snapshot-Secret reading counts (NEEDS_USER). test-backroom 123 pass. Phase 3 note: a due-day change must not
+      re-key past weeks
+- [x] page: #page-backroom (This week, Log, All stores, Setup), nav + gating, GRANTABLE_PAGES, associate bar tab,
+      sw.js v334 + shell-cache fixture, DESIGN.md §3.2/§4.8 notes, scripts/browser-backroom.mjs
+- [x] npm test 13,962 assertions / 151 suites pass; browser-backroom 168/0 in real Chrome (light 5.08, dark 4.54,
+      pure black 5.73 lowest contrast), mobile-menu + inventory-nav lists updated
+- [x] PR #431 opened (Brian: "Yes, open the PR"), rebased on main 4de36f3; merge is Brian's click
+- [ ] Blocked on Brian after merge: migration-097 on staging then prod; worker deploy (inert until the page calls it)
 
 # Site batch B: edge caching (2026-12-03) — site branch `edge-cache`
 

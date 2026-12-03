@@ -285,7 +285,7 @@ V1 "comfortable" density:
     squircle is centred by having two tabs either side of it, not by a
     layout of its own. (Price Scan moved from this bar to the Menu,
     2026-09-22.)
-  - Associate: a tab for Bin Dump / MOS / Price Scan / Sign Studio when
+  - Associate: a tab for Bin Dump / MOS / Backroom / Price Scan / Sign Studio when
     they hold that page and no dashboard, then Menu. **Buy** sits after
     Price Scan for one who can print (`psCanPrint`): it opens Price Scan's
     Buy sheet. E-Commerce: eBay Cases · Menu. Live Sales: Overview ·
@@ -708,6 +708,21 @@ A page of many unrelated tools:
 - **Store pickers are filled from `STORES` + `BUDGET_ONLY_STORES`.** Closed stores go last, under
   "Closed". Never type a store list into a page.
 - Colours are page-scoped `--ad-*` variables, the same way `--dr-*` work.
+
+**Count-form variant (Backroom Inventory, `#page-backroom`, 2026-12-03)**
+
+A form someone fills in on a phone, one number per row, with the three cell states:
+
+- **Steppers**: − / a 3-digit `type="text" inputmode="numeric"` box / +, 40px tall. Typing repaints
+  totals in place; the form is never re-rendered under a finger, or the box loses focus.
+- **Blank, set, changed**: a blank box is dashed (it saves as 0, and the legend says so); an entered
+  one is `panelHi`; after a submit, a box that differs from what was sent is the amber draft wash.
+- **A group's subtotal waits for every child.** Until then the cell reads `—` and the change column
+  `2 of 3`: half a group against last week's whole one reads as a drop that never happened.
+- **The total and Submit are a sticky footer in the panel.** Two things make it stick: the panel is
+  `overflow: clip`, not `hidden` (hidden makes the panel the scroll box, so nothing ever sticks),
+  and below `lg` it sits `78px + env(safe-area-inset-bottom)` up, clear of the floating bottom bar.
+- Changes are counts and are **never coloured**: more pallets is neither ahead nor behind.
 
 **Token literals for `<style>` blocks**
 

@@ -5822,6 +5822,12 @@ const ACTION_BUSINESS = new Map([
   ["bin-dump-update", "bl"],
   ["bin-dump-delete", "bl"],
   ["bin-dump-photo", "bl"],
+  // Backroom Inventory (2026-12-03, docs/plans/backroom-inventory.md): every action is a store's.
+  ["backroom-count", "bl"],
+  ["backroom-submit", "bl"],
+  ["backroom-log", "bl"],
+  ["backroom-all", "bl"],
+  ["backroom-categories", "bl"],
   // Inventory Receiver. A different operation from Bin Dump — see the route block —
   // but the same business: Bargain Lane's own dock.
   ["truck-approvers", "bl"],
@@ -11073,6 +11079,484 @@ function storeActionGuard(storeRaw, currentUser, isAdminSecret, corsJson, opts) 
   return null;
 }
 
+
+// ── Backroom Inventory, Phase 1: the weekly backroom pallet count ────────────
+//
+// docs/plans/backroom-inventory.md, "Phase 1 — API contract". A store counts the pallets in its
+// backroom once a week, by category, and a count is keyed by its DUE DATE (YYYY-MM-DD, Eastern), as
+// the Google Sheet it replaces keyed its date column. The window — closed, open, late, locked — is
+// worked out from page_settings on every read, so no cron stores it. ⚠️ That also means a change of
+// due DAY would re-key every past week (they would stop being due dates): Phase 3, which adds the
+// schedule editor, must keep the old schedule for the weeks before its change. migration-097 builds
+// the tables; without them every action answers 503 NOT_MIGRATED.
+//
+// 🔑 Who: reading is the `backroom` page at view (every financial role, or an associate given the
+// page); writing is that page at edit and NEVER an executive (Brian, 2026-12-03: executives see, they
+// do not count). canUsePage admits every financial role, executive included, so that refusal is an
+// explicit role check here, the way obRequireEdit keeps managers out of opening a buy.
+const BACKROOM_DEFAULTS = Object.freeze({ due_dow: 1, due_time: "23:59", opens_days_before: 1 });
+const BACKROOM_ET_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+const BACKROOM_YMD = /^\d{4}-\d{2}-\d{2}$/;
+const backroomEtYmd = (ms) => BACKROOM_ET_DATE.format(new Date(ms));
+const backroomDow = (ymd) => new Date(ymd + "T12:00:00Z").getUTCDay();
+const backroomIsAdmin = (user) => !!user && (user.role === "admin" || user.role === "superuser");
+
+// page_settings.json for 'backroom', each field checked; anything malformed keeps its default rather
+// than producing a window that cannot be computed.
+// 🛑 Not Number(x): Number(null) and Number("") are 0, which would quietly make a blank field Sunday,
+// or "opens on the due day" (the trap nan-budget-trap recorded). Only a real integer, or its digits.
+function backroomSettingsFrom(raw) {
+  const s = { ...BACKROOM_DEFAULTS };
+  const int = (v) => (Number.isInteger(v) ? v : typeof v === "string" && /^\d$/.test(v.trim()) ? Number(v.trim()) : null);
+  const dow = int(raw && raw.due_dow), ob = int(raw && raw.opens_days_before);
+  if (dow !== null && dow >= 0 && dow <= 6) s.due_dow = dow;
+  if (raw && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.due_time))) s.due_time = String(raw.due_time);
+  if (ob !== null && ob >= 0 && ob <= 6) s.opens_days_before = ob;
+  return s;
+}
+
+// The count for due date D, in Unix ms. Midnight comes from getStartOfDayET and the deadline from
+// etWallClockToUtc, both right on the two clock-change Sundays. `due_time` names a minute, so the
+// deadline is the END of it: "by 11:59 PM" still takes a count at 11:59:30.
+function backroomWindow(due, s) {
+  return {
+    opensAt: getStartOfDayET(addDaysYmd(due, -s.opens_days_before)),
+    dueAt: etWallClockToUtc(`${due}T${s.due_time}`).getTime() + 59999,
+    nextOpensAt: getStartOfDayET(addDaysYmd(due, 7 - s.opens_days_before)),
+  };
+}
+function backroomState(w, now) {
+  return now < w.opensAt ? "closed" : now <= w.dueAt ? "open" : now < w.nextOpensAt ? "late" : "locked";
+}
+// The first due date whose deadline has not passed. A due date before today ended before today began.
+function backroomUpcomingDue(now, s) {
+  const today = backroomEtYmd(now);
+  for (let i = 0; i < 8; i++) {
+    const d = addDaysYmd(today, i);
+    if (backroomDow(d) === s.due_dow && backroomWindow(d, s).dueAt >= now) return d;
+  }
+  return addDaysYmd(today, 7);
+}
+// The next due date whose count has NOT opened: where a category change lands (Brian, 2026-12-03),
+// so nobody's list changes halfway through a count.
+function backroomNextUnopenedDue(now, s) {
+  const up = backroomUpcomingDue(now, s);
+  return backroomWindow(up, s).opensAt > now ? up : addDaysYmd(up, 7);
+}
+// A real calendar date on the due weekday. "2027-02-29" parses as Mar 1 (a Monday), so the round trip
+// through addDaysYmd is what refuses it — otherwise it would store a week under a key no list ever shows.
+const backroomIsDue = (due, s) => BACKROOM_YMD.test(due) && addDaysYmd(due, 0) === due && backroomDow(due) === s.due_dow;
+
+// Why this person may not write this count, or null. Managers and associates write while it is open,
+// and once it is late only if the store has not submitted; after the deadline a submitted count is an
+// admin's to change.
+function backroomWriteDenied(user, isAdminSecret, state, submitted) {
+  if (!user || user.role === "executive") return "read_only";
+  if (!canUsePage(user, isAdminSecret, "backroom", "edit")) return "read_only";
+  if (state === "closed") return "closed";
+  if (backroomIsAdmin(user)) return null;
+  if (state === "open") return null;
+  if (state === "late") return submitted ? "submitted_late_admin_only" : null;
+  return "locked";
+}
+
+// A week with no submission is "missed" only once it is locked AND Backroom Inventory had started — the
+// first due date any store submitted. Without that, every week before launch would read Missed.
+function backroomWeekStatus(sub, state, due, firstDue) {
+  if (sub) return sub.late ? "late" : "ok";
+  if (state !== "locked") return "due";
+  return firstDue && due >= firstDue ? "missed" : "none";
+}
+
+const backroomCatOut = (r) => ({ id: r.id, name: r.name, group: r.group_name || null,
+  addedFrom: r.added_from_due, retiredFrom: r.retired_from_due || null });
+const backroomSubOut = (r) => r ? ({ by: r.submitted_label, role: r.submitted_role, at: r.submitted_at,
+  late: !!r.late, editedBy: r.edited_label || null, editedAt: r.edited_at || null }) : null;
+
+// Categories counted on at least one due date in [fromDue, toDue], in the order the form shows them.
+async function backroomCategoriesFor(env, fromDue, toDue) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, name, group_name, sort, added_from_due, retired_from_due FROM backroom_categories
+      WHERE added_from_due <= ? AND (retired_from_due IS NULL OR retired_from_due > ?)
+      ORDER BY sort, id`).bind(toDue, fromDue).all();
+  return results || [];
+}
+async function backroomFirstDue(env) {
+  const r = await env.DB.prepare("SELECT MIN(due_date) AS d FROM backroom_submissions").first();
+  return (r && r.d) || null;
+}
+async function backroomCategoriesPayload(env, now, s, user) {
+  const eff = backroomNextUnopenedDue(now, s);
+  const { results } = await env.DB.prepare(
+    `SELECT id, name, group_name, sort, added_from_due, retired_from_due FROM backroom_categories
+      WHERE retired_from_due IS NULL OR retired_from_due >= ? ORDER BY sort, id`).bind(eff).all();
+  return { ok: true, effectiveFrom: eff, effectiveOpensAt: new Date(backroomWindow(eff, s).opensAt).toISOString(),
+    canEdit: backroomIsAdmin(user), categories: (results || []).map(backroomCatOut) };
+}
+
+// Each branch tests url.searchParams.get("action") as every other handler does: scripts/test-associate.mjs
+// finds a page action's handler by that text and checks its requirePage against ACTION_PAGE.
+async function handleBackroom(request, url, env, currentUser, isAdminSecret, corsJson, now) {
+  const out = (body, status) => new Response(JSON.stringify(body), { status: status || 200, headers: corsJson });
+  // 🛑 A signed-in person, always. The X-Snapshot-Secret path has no user and was public for months
+  // (snapshot-secret-exposure); nothing automated reads or writes a backroom count, so it is refused
+  // here rather than trusted, and isAdminSecret is never passed on below.
+  if (!currentUser) return out({ error: "Sign in to see the backroom count", code: "NEEDS_USER" }, 403);
+  isAdminSecret = false;
+  if (!env.DB) return out({ error: "DB not configured" }, 500);
+  try { await env.DB.prepare("SELECT 1 FROM backroom_categories LIMIT 1").first(); }
+  catch (e) {
+    if (/no such table/i.test(String(e && e.message))) {
+      return out({ error: "Backroom Inventory isn't set up yet", code: "NOT_MIGRATED" }, 503);
+    }
+    throw e;
+  }
+  let raw = {};
+  try {
+    const row = await env.DB.prepare("SELECT json FROM page_settings WHERE page = 'backroom'").first();
+    raw = row ? JSON.parse(row.json) : {};
+  } catch (_) { raw = {}; }
+  const s = backroomSettingsFrom(raw);
+  const method = request.method;
+  const subFor = (store, due) => env.DB.prepare(
+    "SELECT * FROM backroom_submissions WHERE store = ? AND due_date = ?").bind(store, due).first();
+  const readBody = async () => { try { return await request.json(); } catch (_) { return null; } };
+
+  // ── This week: one store's count for one due date ──
+  if (url.searchParams.get("action") === "backroom-count" && method === "GET") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
+    if (denied) return denied;
+    const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
+    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    if (guard) return guard;
+    let due = String(url.searchParams.get("due") || "").trim();
+    if (due) {
+      if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    } else {
+      // The previous count while it is late and this store has not done it — but only once Backroom
+      // Inventory has started, or launch day would open on an overdue week that predates it.
+      const up = backroomUpcomingDue(now, s), prev = addDaysYmd(up, -7);
+      const firstDue = await backroomFirstDue(env);
+      const prevLate = firstDue && prev >= firstDue && backroomState(backroomWindow(prev, s), now) === "late";
+      due = prevLate && !(await subFor(store, prev)) ? prev : up;
+    }
+    const w = backroomWindow(due, s), state = backroomState(w, now);
+    const [cats, rowsRes, sub, lastRow] = await Promise.all([
+      backroomCategoriesFor(env, due, due),
+      env.DB.prepare("SELECT category_id, pallets, note FROM backroom_counts WHERE store = ? AND due_date = ?").bind(store, due).all(),
+      subFor(store, due),
+      env.DB.prepare("SELECT due_date FROM backroom_submissions WHERE store = ? AND due_date < ? ORDER BY due_date DESC LIMIT 1").bind(store, due).first(),
+    ]);
+    let counts = null;
+    const notes = {};
+    if (sub) {
+      counts = {};
+      for (const r of rowsRes.results || []) { counts[r.category_id] = r.pallets; if (r.note) notes[r.category_id] = r.note; }
+    }
+    let last = null;
+    if (lastRow) {
+      const { results } = await env.DB.prepare("SELECT category_id, pallets FROM backroom_counts WHERE store = ? AND due_date = ?")
+        .bind(store, lastRow.due_date).all();
+      const c = {};
+      let t = 0;
+      for (const r of results || []) { c[r.category_id] = r.pallets; t += r.pallets; }
+      last = { due: lastRow.due_date, counts: c, total: t };
+    }
+    const editReason = STORE_CLOSED_FROM[store] ? "read_only" : backroomWriteDenied(currentUser, isAdminSecret, state, !!sub);
+    return out({
+      ok: true, store, storeLabel: STORE_LABELS[store] || store, due, state,
+      opensAt: new Date(w.opensAt).toISOString(), dueAt: new Date(w.dueAt).toISOString(),
+      nextOpensAt: new Date(w.nextOpensAt).toISOString(),
+      categories: cats.map(c => ({ id: c.id, name: c.name, group: c.group_name || null })),
+      counts, notes, submission: backroomSubOut(sub), last, canEdit: !editReason, editReason: editReason || null,
+    });
+  }
+
+  // ── Submit (or, while it may still be changed, re-submit) a store's count ──
+  if (url.searchParams.get("action") === "backroom-submit" && method === "POST") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "edit", corsJson);
+    if (denied) return denied;
+    if (!currentUser) return out({ error: "A count is submitted by a signed-in person", code: "NO_USER" }, 400);
+    if (currentUser.role === "executive") {
+      return out({ error: "Executives can see counts but not change them", code: "READ_ONLY" }, 403);
+    }
+    const body = await readBody();
+    if (!body || typeof body !== "object") return out({ error: "Send the count as JSON", code: "BAD_BODY" }, 400);
+    const store = String(body.store || "").trim().toUpperCase();
+    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { closedMsg: "there is no backroom to count" });
+    if (guard) return guard;
+    const due = String(body.due || "").trim();
+    if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    const w = backroomWindow(due, s), state = backroomState(w, now);
+    // 🔑 Nothing before the first week anyone counted, and before anyone has, only the upcoming week.
+    // "Missed" is measured from that first week, so one stray early entry would otherwise turn every
+    // store's earlier weeks into Missed, with nothing to undo it.
+    const firstDue = await backroomFirstDue(env), up = backroomUpcomingDue(now, s);
+    if (firstDue ? due < firstDue : due !== up) {
+      return out({ error: `Backroom Inventory starts with the count due ${firstDue || up}; an earlier week can't be entered`, code: "BEFORE_START" }, 409);
+    }
+    const existing = await subFor(store, due);
+    const why = backroomWriteDenied(currentUser, isAdminSecret, state, !!existing);
+    if (why) {
+      const refusal = {
+        read_only: [403, "READ_ONLY", "You can see this count but not change it"],
+        closed: [409, "NOT_OPEN", "This count hasn't opened yet"],
+        locked: [409, "LOCKED", "This count closed when the next one opened. An admin can still change it."],
+        submitted_late_admin_only: [409, "SUBMITTED_LATE_ADMIN_ONLY", "This count was submitted and the deadline has passed. An admin can still change it."],
+      }[why];
+      return out({ error: refusal[2], code: refusal[1] }, refusal[0]);
+    }
+    const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
+    if ((body.counts != null && !isMap(body.counts)) || (body.notes != null && !isMap(body.notes))) {
+      return out({ error: "counts and notes are objects keyed by category id", code: "BAD_BODY" }, 400);
+    }
+    const counts = body.counts || {}, notes = body.notes || {};
+    const cats = await backroomCategoriesFor(env, due, due);
+    const ids = new Set(cats.map(c => String(c.id)));
+    for (const k of [...Object.keys(counts), ...Object.keys(notes)]) {
+      if (!ids.has(String(k))) return out({ error: "That category isn't on this week's list", code: "UNKNOWN_CATEGORY", category: k }, 400);
+    }
+    const rows = [];
+    let total = 0;
+    for (const c of cats) {
+      // 🔑 A blank is 0 (Brian, 2026-12-03), so a submitted week has a row for every category on
+      // its list, and a missing row can only mean the week was never counted.
+      let v = counts[String(c.id)];
+      if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) v = 0;
+      if (typeof v === "string" && /^\d{1,3}$/.test(v.trim())) v = Number(v.trim());
+      if (!Number.isInteger(v) || v < 0 || v > 999) {
+        return out({ error: `${c.name}: a count is a whole number from 0 to 999`, code: "BAD_COUNT", category: c.id }, 400);
+      }
+      const n = notes[String(c.id)] == null ? "" : String(notes[String(c.id)]).trim();
+      if (n.length > 200) return out({ error: `${c.name}: a note is at most 200 characters`, code: "BAD_NOTE", category: c.id }, 400);
+      rows.push([c.id, v, n || null]);
+      total += v;
+    }
+    const at = new Date(now).toISOString();
+    const actor = {
+      id: currentUser.id,
+      // A name where the account has one (associates always do), else the sign-in email.
+      label: currentUser.name || currentUser.email || currentUser.id,
+      role: currentUser.is_associate ? "associate" : currentUser.role,
+    };
+    const snapshot = JSON.stringify({
+      counts: Object.fromEntries(rows.map(r => [r[0], r[1]])),
+      notes: Object.fromEntries(rows.filter(r => r[2]).map(r => [r[0], r[2]])), total,
+    });
+    // ONE batch, so the week's rows, who submitted it and the undo record land together or not at all.
+    // One statement per row: 27 rows × 5 binds in one INSERT would pass D1's 100-bind limit.
+    // 🔑 The submission row goes FIRST. A first submission is a plain INSERT, so if another one landed
+    // between our read and this batch (a double tap, two managers), its primary key fails the batch
+    // and nothing is overwritten — the late-edit rule cannot be raced. An edit is an UPDATE; `late` is
+    // decided at the first submission and an edit never changes it.
+    const subStmt = existing
+      ? env.DB.prepare("UPDATE backroom_submissions SET edited_label = ?, edited_at = ? WHERE store = ? AND due_date = ?")
+        .bind(actor.label, at, store, due)
+      : env.DB.prepare(
+        `INSERT INTO backroom_submissions (store, due_date, submitted_by, submitted_label, submitted_role, submitted_at, late)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(store, due, actor.id, actor.label, actor.role, at, now > w.dueAt ? 1 : 0);
+    try {
+      await env.DB.batch([
+        subStmt,
+        env.DB.prepare("DELETE FROM backroom_counts WHERE store = ? AND due_date = ?").bind(store, due),
+        ...rows.map(r => env.DB.prepare(
+          "INSERT INTO backroom_counts (store, due_date, category_id, pallets, note) VALUES (?, ?, ?, ?, ?)").bind(store, due, ...r)),
+        env.DB.prepare(
+          "INSERT INTO backroom_submission_log (store, due_date, snapshot_json, by_user, by_label, at) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(store, due, snapshot, actor.id, actor.label, at),
+      ]);
+    } catch (e) {
+      if (!existing && /UNIQUE|PRIMARY KEY|constraint/i.test(String(e && e.message))) {
+        return out({ error: "Someone submitted this count a moment ago. Reload to see it.", code: "ALREADY_SUBMITTED" }, 409);
+      }
+      throw e;
+    }
+    return out({ ok: true, store, due, total, submission: backroomSubOut(await subFor(store, due)) });
+  }
+
+  // ── Log: one store, week by week ──
+  if (url.searchParams.get("action") === "backroom-log" && method === "GET") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
+    if (denied) return denied;
+    const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
+    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    if (guard) return guard;
+    const n = Number(url.searchParams.get("weeks")) === 13 ? 13 : 8;
+    const up = backroomUpcomingDue(now, s);
+    const [firstDue, upSub] = await Promise.all([backroomFirstDue(env), subFor(store, up)]);
+    const end = upSub ? up : addDaysYmd(up, -7);
+    let dues = [];
+    for (let i = 0; i < n; i++) dues.push(addDaysYmd(end, -7 * i));
+    dues = dues.filter(d => firstDue && d >= firstDue && !(STORE_CLOSED_FROM[store] && d >= STORE_CLOSED_FROM[store]));
+    const base = { ok: true, store, storeLabel: STORE_LABELS[store] || store, upcoming: up };
+    if (!dues.length) {
+      return out({ ...base, weeks: [], categories: (await backroomCategoriesFor(env, up, up)).map(backroomCatOut) });
+    }
+    const list = JSON.stringify(dues);
+    const [subsRes, rowsRes, cats] = await Promise.all([
+      env.DB.prepare("SELECT * FROM backroom_submissions WHERE store = ? AND due_date IN (SELECT value FROM json_each(?))").bind(store, list).all(),
+      env.DB.prepare("SELECT due_date, category_id, pallets FROM backroom_counts WHERE store = ? AND due_date IN (SELECT value FROM json_each(?))").bind(store, list).all(),
+      backroomCategoriesFor(env, dues[dues.length - 1], dues[0]),
+    ]);
+    const subs = new Map((subsRes.results || []).map(r => [r.due_date, r]));
+    const byDue = new Map();
+    for (const r of rowsRes.results || []) {
+      if (!byDue.has(r.due_date)) byDue.set(r.due_date, {});
+      byDue.get(r.due_date)[r.category_id] = r.pallets;
+    }
+    const weeks = dues.map(d => {
+      const sub = subs.get(d), c = sub ? (byDue.get(d) || {}) : null;
+      return {
+        due: d, status: backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue),
+        by: sub ? sub.submitted_label : null, role: sub ? sub.submitted_role : null, at: sub ? sub.submitted_at : null,
+        total: c ? Object.values(c).reduce((a, b) => a + b, 0) : null, counts: c,
+      };
+    });
+    return out({ ...base, weeks, categories: cats.map(backroomCatOut) });
+  }
+
+  // ── All stores: admins, superusers and executives, over the stores they hold ──
+  if (url.searchParams.get("action") === "backroom-all" && method === "GET") {
+    if (!isAdminSecret && !(currentUser && ["admin", "superuser", "executive"].includes(currentUser.role))) {
+      return out({ error: "All stores is for admins, superusers and executives", code: "NOT_ALLOWED" }, 403);
+    }
+    // 🛑 "Every store" means every store THIS PERSON holds. An executive's Bargain Lane grant lists
+    // theirs (allowedStores reads a NULL bl grant as none, on purpose); admins hold all.
+    const allow = currentUser ? allowedStores(currentUser) : null;
+    const stores = ALL_STORES.filter(st => !STORE_CLOSED_FROM[st] && (allow === null || allow.includes(st)));
+    const up = backroomUpcomingDue(now, s);
+    const firstDue = await backroomFirstDue(env);
+    const storeList = JSON.stringify(stores);
+    const recent = (k) => {
+      const ds = [];
+      for (let i = 0; i < k; i++) ds.push(addDaysYmd(up, -7 * i));
+      return ds.filter((d, i) => i === 0 || (firstDue && d >= firstDue));
+    };
+    if (url.searchParams.get("view") === "weeks") {
+      const dues = recent(Number(url.searchParams.get("weeks")) === 13 ? 13 : 8), dueList = JSON.stringify(dues);
+      const [subsRes, totRes] = await Promise.all([
+        env.DB.prepare(`SELECT store, due_date, late FROM backroom_submissions
+                         WHERE due_date IN (SELECT value FROM json_each(?)) AND store IN (SELECT value FROM json_each(?))`).bind(dueList, storeList).all(),
+        env.DB.prepare(`SELECT store, due_date, SUM(pallets) AS total FROM backroom_counts
+                         WHERE due_date IN (SELECT value FROM json_each(?)) AND store IN (SELECT value FROM json_each(?))
+                         GROUP BY store, due_date`).bind(dueList, storeList).all(),
+      ]);
+      const subs = new Map((subsRes.results || []).map(r => [r.store + "|" + r.due_date, r]));
+      const tots = new Map((totRes.results || []).map(r => [r.store + "|" + r.due_date, r.total]));
+      return out({
+        ok: true, view: "weeks", dues,
+        stores: stores.map(st => ({
+          store: st, label: STORE_LABELS[st] || st,
+          weeks: dues.map(d => {
+            const sub = subs.get(st + "|" + d);
+            return { due: d, status: backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue),
+              total: sub ? (tots.get(st + "|" + d) || 0) : null };
+          }),
+        })),
+      });
+    }
+    const due = String(url.searchParams.get("due") || up).trim();
+    if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    const prevDue = addDaysYmd(due, -7), w = backroomWindow(due, s), pair = JSON.stringify([due, prevDue]);
+    const [subsRes, rowsRes, cats] = await Promise.all([
+      env.DB.prepare(`SELECT * FROM backroom_submissions
+                       WHERE due_date IN (SELECT value FROM json_each(?)) AND store IN (SELECT value FROM json_each(?))`).bind(pair, storeList).all(),
+      env.DB.prepare(`SELECT store, due_date, category_id, pallets FROM backroom_counts
+                       WHERE due_date IN (SELECT value FROM json_each(?)) AND store IN (SELECT value FROM json_each(?))`).bind(pair, storeList).all(),
+      backroomCategoriesFor(env, prevDue, due),
+    ]);
+    const subs = new Map((subsRes.results || []).map(r => [r.store + "|" + r.due_date, r]));
+    const cells = new Map();
+    for (const r of rowsRes.results || []) {
+      const k = r.store + "|" + r.due_date;
+      if (!cells.has(k)) cells.set(k, {});
+      cells.get(k)[r.category_id] = r.pallets;
+    }
+    const sum = (c) => (c ? Object.values(c).reduce((a, b) => a + b, 0) : null);
+    return out({
+      ok: true, due, prevDue, state: backroomState(w, now), dueAt: new Date(w.dueAt).toISOString(), dues: recent(9),
+      categories: cats.map(backroomCatOut),
+      stores: stores.map(st => {
+        const sub = subs.get(st + "|" + due), prevSub = subs.get(st + "|" + prevDue);
+        const c = sub ? (cells.get(st + "|" + due) || {}) : null, pc = prevSub ? (cells.get(st + "|" + prevDue) || {}) : null;
+        return {
+          store: st, label: STORE_LABELS[st] || st,
+          status: backroomWeekStatus(sub, backroomState(w, now), due, firstDue),
+          by: sub ? sub.submitted_label : null, role: sub ? sub.submitted_role : null, at: sub ? sub.submitted_at : null,
+          total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc,
+        };
+      }),
+    });
+  }
+
+  // ── Setup: the category list ──
+  if (url.searchParams.get("action") === "backroom-categories" && method === "GET") {
+    const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
+    if (denied) return denied;
+    return out(await backroomCategoriesPayload(env, now, s, currentUser));
+  }
+  if (url.searchParams.get("action") === "backroom-categories" && method === "POST") {
+    if (!backroomIsAdmin(currentUser)) {
+      return out({ error: "Only admins and superusers change the categories", code: "ADMIN_ONLY" }, 403);
+    }
+    const body = await readBody();
+    if (!body || typeof body !== "object") return out({ error: "Send the changes as JSON", code: "BAD_BODY" }, 400);
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const add = arr(body.add), retire = arr(body.retire).map(Number), restore = arr(body.restore).map(Number);
+    if (add.length > 50 || retire.length > 50 || restore.length > 50) return out({ error: "Too many changes at once", code: "TOO_MANY" }, 400);
+    const eff = backroomNextUnopenedDue(now, s), at = new Date(now).toISOString(), by = currentUser.email || currentUser.id;
+    const { results: all } = await env.DB.prepare(
+      "SELECT id, name, group_name, sort, added_from_due, retired_from_due FROM backroom_categories ORDER BY sort, id").all();
+    const byId = new Map((all || []).map(r => [r.id, r]));
+    let active = (all || []).filter(r => !r.retired_from_due);
+    const stmts = [];
+    for (const id of restore) {
+      const r = byId.get(id);
+      if (!r || r.retired_from_due !== eff) {
+        return out({ error: "Only a removal that hasn't taken effect yet can be put back", code: "CANNOT_RESTORE", id }, 409);
+      }
+      if (active.some(x => x.name.toLowerCase() === r.name.toLowerCase())) {
+        return out({ error: `There is already a category called ${r.name}`, code: "DUPLICATE_NAME", id }, 409);
+      }
+      stmts.push(env.DB.prepare("UPDATE backroom_categories SET retired_from_due = NULL, retired_by = NULL, retired_at = NULL WHERE id = ?").bind(id));
+      active.push(r);
+    }
+    for (const id of retire) {
+      const r = byId.get(id);
+      if (!r || !active.includes(r)) return out({ error: "That category isn't in use", code: "NOT_IN_USE", id }, 409);
+      // Added for a count that has not opened, and never counted: it never existed as far as any
+      // week is concerned, so it goes. Anything else is retired from `eff`, never deleted.
+      const used = r.added_from_due < eff || await env.DB.prepare("SELECT 1 FROM backroom_counts WHERE category_id = ? LIMIT 1").bind(id).first();
+      stmts.push(used
+        ? env.DB.prepare("UPDATE backroom_categories SET retired_from_due = ?, retired_by = ?, retired_at = ? WHERE id = ? AND retired_from_due IS NULL").bind(eff, by, at, id)
+        : env.DB.prepare("DELETE FROM backroom_categories WHERE id = ? AND retired_from_due IS NULL").bind(id));
+      active = active.filter(x => x !== r);
+    }
+    for (const a of add) {
+      const name = String((a && a.name) || "").trim().replace(/\s+/g, " ");
+      let group = a && a.group != null ? String(a.group).trim().replace(/\s+/g, " ") : "";
+      if (!name || name.length > 40) return out({ error: "A category name is 1 to 40 characters", code: "BAD_NAME" }, 400);
+      if (group.length > 30) return out({ error: "A group name is at most 30 characters", code: "BAD_GROUP" }, 400);
+      if (active.some(r => r.name.toLowerCase() === name.toLowerCase())) {
+        return out({ error: `There is already a category called ${name}`, code: "DUPLICATE_NAME" }, 409);
+      }
+      // Inside an existing group it goes last in that group (sort is spaced by 100); a new group or a
+      // row of its own goes last on the list.
+      const inGroup = group ? active.filter(r => r.group_name && r.group_name.toLowerCase() === group.toLowerCase()) : [];
+      let sort;
+      if (inGroup.length) { group = inGroup[0].group_name; sort = Math.max(...inGroup.map(r => r.sort)) + 1; }
+      else sort = Math.max(0, ...(all || []).map(r => r.sort), ...active.map(r => r.sort)) + 100;
+      stmts.push(env.DB.prepare(
+        "INSERT INTO backroom_categories (name, group_name, sort, added_from_due, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(name, group || null, sort, eff, by, at));
+      active.push({ name, group_name: group || null, sort });
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return out(await backroomCategoriesPayload(env, now, s, currentUser));
+  }
+
+  return out({ error: "Unknown action", code: "UNKNOWN_ACTION" }, 404);
+}
 
 // ── Inventory Receiver: reading a Bill of Lading, and the truck it opens ─────
 //
@@ -18039,6 +18523,13 @@ const ACTION_PAGE = new Map([
   ["ob-buy-list",   ["opportunity-buys", "view"]],
   ["ob-buy-detail", ["opportunity-buys", "view"]],
   ["ob-report",     ["opportunity-buys", "view"]],
+  // Backroom Inventory: an associate given the page counts and reads the log. backroom-all is absent
+  // on purpose (admins, superusers and executives only), and backroom-categories POST is admin-only
+  // inside the handler whatever the grant says.
+  ["backroom-count",      ["backroom", "view"]],
+  ["backroom-log",        ["backroom", "view"]],
+  ["backroom-categories", ["backroom", "view"]],
+  ["backroom-submit",     ["backroom", "edit"]],
   ["bin-dump-list",   ["bin-dump", "view"]],
   ["bin-dump-photo",  ["bin-dump", "view"]],
   ["bin-dump-scan",   ["bin-dump", "edit"]],
@@ -31086,6 +31577,11 @@ export default {
 
       return new Response(JSON.stringify({ ok: true, barcode_matches: barcodeMatches }),
         { headers: corsJson });
+    }
+
+    // Backroom Inventory: every backroom-* action, past the auth, financial and business gates above.
+    if ((url.searchParams.get("action") || "").startsWith("backroom-")) {
+      return handleBackroom(request, url, env, currentUser, isAdminSecret, corsJson, Date.now());
     }
 
     // GET ?action=bin-dump-list&store=BL1[&weeks=8]
