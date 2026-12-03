@@ -10,8 +10,13 @@
 - [x] Site 8b150b7: Hub photos `src` ?w=960, `srcset` 480w/960w, `sizes` per layout. npm test 220/0 (3 fail before);
       browser-check 927/0, asserting every loaded photo is a web copy
 - Note: this Hub deploy also carries #433's worker (Backroom photos); migration-098 is already on prod
-- [ ] Brian: OK to push + open both PRs; Hub worker deploy (adds the IMAGES binding), then the site deploy
-- [ ] Live: image bytes on a phone down ≥ 70% on the home and Dupont pages; a pulled photo still 404
+- [x] Pushed (Brian: "Yes, push both"): Hub PR #434 (merged 5dd5cdf, same tree as 081ff3b), site PR #22 (merged eccd644,
+      same tree as 8b150b7). Review fix 081ff3b: a cached entry's type is used only with ?w=
+- [x] Live: Hub worker b6080631 (from main 5dd5cdf; the 081ff3b command stopped as designed, main had moved) and site
+      1312263c, each byte-identical to its main on 3 consecutive passes. Real Images binding: a 2.2 MB slide → 100 KB
+      at w960 / 39 KB at w480; a 1.5 MB store photo → 172 / 53 KB; 304s; bad w and an ended preview 404. On a phone
+      (DPR 3) images fell from 5,902 KB to 927 KB on the home page (84% less) and 5,427 KB to 336 KB on Dupont (94%);
+      every Hub photo loaded is a web copy; footer links ≥ 44 px, ladder labels 14 px
 
 # Backroom Inventory, Phase 2: pallet photos (2026-12-03) — branch `claude/backroom-photos`
 
