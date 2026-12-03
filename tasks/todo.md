@@ -8,9 +8,10 @@
       Cloudflare serves stale on Worker error indefinitely); no retry on a Hub 503; `public/_headers` gives brand art and
       icons a day. wrangler ≥ 4.107 for per-entrypoint exports (ours 4.170). Hub calls per view: 0 on a hit; a burst of N
       home views ≈ 5 reads/min. npm test 216/0 (24 fail on main), browser 855/0, dry run OK
-- [ ] Brian: decide the browser gap (one visitor per upper-tier fill can keep a page up to ~60 s past a price change in
-      their own browser; fix = browsers max-age=0, edge lifetime via Cloudflare-CDN-Cache-Control)
-- [ ] then push + open the site PR; merge → guarded deploy → live: two curls HIT, ?fbclid=x HIT, workers.dev still preview
+- [x] Brian: "Close the gap first" → 35b3816: browsers get `max-age=0, must-revalidate`; the edge lifetime moved to
+      `Cloudflare-CDN-Cache-Control: max-age=N, must-revalidate, stale-if-error=0` (docs: highest precedence, stripped before
+      the visitor); degraded pages no-store, no edge header. npm test 217/0, browser 855/0, dry run OK
+- [ ] push + open the site PR; merge → guarded deploy → live: two curls HIT, ?fbclid=x HIT, workers.dev still preview
 - note: with caching on, all site requests (static files too) are billed Workers requests (docs); check the account's plan
 
 # Site batch A: launch-safety fixes from the code review (2026-12-03) — site branch `launch-safety`
