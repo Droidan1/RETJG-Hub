@@ -5835,6 +5835,7 @@ const ACTION_BUSINESS = new Map([
   ["backroom-photo-update", "bl"],
   ["backroom-photo-delete", "bl"],
   ["backroom-settings", "bl"],
+  ["backroom-location", "bl"],
   // Inventory Receiver. A different operation from Bin Dump — see the route block —
   // but the same business: Bargain Lane's own dock.
   ["truck-approvers", "bl"],
@@ -11151,6 +11152,48 @@ const BACKROOM_YMD = /^\d{4}-\d{2}-\d{2}$/;
 const backroomEtYmd = (ms) => BACKROOM_ET_DATE.format(new Date(ms));
 const backroomDow = (ymd) => new Date(ymd + "T12:00:00Z").getUTCDay();
 const backroomIsAdmin = (user) => !!user && (user.role === "admin" || user.role === "superuser");
+// Backroom-only locations (Brian, 2026-12-03): counted on this page and nowhere else. FW2 is the warehouse,
+// not a store, so it is NOT in ALL_STORES and no sales, labor, bin or marketing page can see it.
+// `from` is its first expected count: before it, a week with nothing entered is "not started", never
+// Missed (its earlier weeks come from Brian's sheets as a backfill, and show as counted).
+const BACKROOM_LOCATIONS = { FW2: { label: "FW2", from: "2026-12-07" } };
+const backroomIsLocation = (st) => Object.prototype.hasOwnProperty.call(BACKROOM_LOCATIONS, st);
+const backroomLabel = (st) => STORE_LABELS[st] || (backroomIsLocation(st) ? BACKROOM_LOCATIONS[st].label : st);
+const backroomNotYet = (st, due) => backroomIsLocation(st) && due < BACKROOM_LOCATIONS[st].from;
+// Every location, in the order the page lists them: the open stores, then FW2.
+const backroomAllLocations = () => ALL_STORES.filter(st => !STORE_CLOSED_FROM[st]).concat(Object.keys(BACKROOM_LOCATIONS));
+// Admins and superusers, and an executive who holds every open store ("executives see all stores").
+// An executive scoped to some stores does not see the warehouse.
+const backroomSeesWarehouse = (user) => backroomIsAdmin(user) || (!!user && user.role === "executive" && (() => {
+  const allow = allowedStores(user);
+  return allow === null || ALL_STORES.every(st => STORE_CLOSED_FROM[st] || allow.includes(st));
+})());
+// A store goes through storeActionGuard unchanged. FW2 may be SEEN by admins, superusers and executives and
+// COUNTED (opts.write: submit, photo upload, re-tag, delete) by admins and superusers only.
+function backroomStoreGuard(storeRaw, user, corsJson, opts) {
+  const store = String(storeRaw || "").trim().toUpperCase();
+  if (!backroomIsLocation(store)) return storeActionGuard(store, user, false, corsJson, opts);
+  const no = (error, code) => new Response(JSON.stringify({ error, code }), { status: 403, headers: corsJson });
+  if (!backroomSeesWarehouse(user)) return no("Forbidden for this store", "NO_STORE_ACCESS");
+  if (opts && opts.write && !backroomIsAdmin(user)) return no(`Only admins and superusers count ${backroomLabel(store)}`, "ADMIN_ONLY");
+  return null;
+}
+// Setup's per-location switch (decision 9): {"BL2": [{"from": "2026-12-07", "to": null}]} in page_settings.
+// Periods, so switching a location back on never rewrites the weeks it was off. Off means "not expected":
+// never Due or Missed, and not written. Anything malformed is dropped rather than trusted.
+function backroomOffPeriods(raw) {
+  const out = {};
+  const src = raw && raw.stores_off && typeof raw.stores_off === "object" && !Array.isArray(raw.stores_off) ? raw.stores_off : {};
+  for (const [st, ps] of Object.entries(src)) {
+    if (!Array.isArray(ps)) continue;
+    const ok = ps.filter(p => p && BACKROOM_YMD.test(p.from) && (p.to == null || (BACKROOM_YMD.test(p.to) && p.to > p.from)))
+      .map(p => ({ from: p.from, to: p.to == null ? null : p.to }));
+    if (ok.length) out[st] = ok;
+  }
+  return out;
+}
+const backroomIsOff = (off, store, due) => (off[store] || []).some(p => due >= p.from && (p.to == null || due < p.to));
+const backroomOpenOff = (off, store) => (off[store] || []).find(p => p.to == null) || null;
 
 // page_settings.json for 'backroom', each field checked; anything malformed keeps its default rather
 // than producing a window that cannot be computed.
@@ -11213,8 +11256,9 @@ function backroomWriteDenied(user, isAdminSecret, state, submitted) {
 
 // A week with no submission is "missed" only once it is locked AND Backroom Inventory had started — the
 // first due date any store submitted. Without that, every week before launch would read Missed.
-function backroomWeekStatus(sub, state, due, firstDue) {
+function backroomWeekStatus(sub, state, due, firstDue, store) {
   if (sub) return sub.late ? "late" : "ok";
+  if (store && backroomNotYet(store, due)) return "none";
   if (state !== "locked") return "due";
   return firstDue && due >= firstDue ? "missed" : "none";
 }
@@ -11232,17 +11276,25 @@ async function backroomCategoriesFor(env, fromDue, toDue) {
       ORDER BY sort, id`).bind(toDue, fromDue).all();
   return results || [];
 }
+// The stores' first counted week. 🛑 A Backroom-only location (FW2) is left out: one early FW2 row — its
+// backfill — would otherwise turn every store's earlier weeks Missed (review, 2026-12-03).
 async function backroomFirstDue(env) {
-  const r = await env.DB.prepare("SELECT MIN(due_date) AS d FROM backroom_submissions").first();
+  const r = await env.DB.prepare(
+    "SELECT MIN(due_date) AS d FROM backroom_submissions WHERE store NOT IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(Object.keys(BACKROOM_LOCATIONS))).first();
   return (r && r.d) || null;
 }
-async function backroomCategoriesPayload(env, now, s, user, photoRequired) {
+async function backroomCategoriesPayload(env, now, s, user, photoRequired, off) {
   const eff = backroomNextUnopenedDue(now, s);
   const { results } = await env.DB.prepare(
     `SELECT id, name, group_name, sort, added_from_due, retired_from_due FROM backroom_categories
       WHERE retired_from_due IS NULL OR retired_from_due >= ? ORDER BY sort, id`).bind(eff).all();
   return { ok: true, effectiveFrom: eff, effectiveOpensAt: new Date(backroomWindow(eff, s).opensAt).toISOString(),
-    canEdit: backroomIsAdmin(user), photoRequired: !!photoRequired, categories: (results || []).map(backroomCatOut) };
+    canEdit: backroomIsAdmin(user), photoRequired: !!photoRequired, categories: (results || []).map(backroomCatOut),
+    ...(backroomIsAdmin(user) ? { locations: backroomAllLocations().map(st => {
+      const p = backroomOpenOff(off || {}, st);
+      return { store: st, label: backroomLabel(st), on: !p, offFrom: p ? p.from : null };
+    }) } : {}) };
 }
 
 // ── Backroom Inventory, Phase 2: pallet photos ───────────────────────────────
@@ -11353,6 +11405,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     raw = row ? JSON.parse(row.json) : {};
   } catch (_) { raw = {}; }
   const s = backroomSettingsFrom(raw);
+  const off = backroomOffPeriods(raw);
   const photoRequired = !!raw && raw.photo_required === true;
   // migration-098 may not have run yet: then photo reads are empty and photo actions say so.
   let photosOk = null;
@@ -11373,8 +11426,10 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     submitted_late_admin_only: [409, "SUBMITTED_LATE_ADMIN_ONLY", "This count was submitted and the deadline has passed. An admin can still change it."],
   };
   const refuse = (why) => out({ error: REFUSE[why][2], code: REFUSE[why][1] }, REFUSE[why][0]);
+  const offRefusal = (store) => out({ error: `Backroom Inventory is switched off for ${backroomLabel(store)} this week`, code: "LOCATION_OFF" }, 409);
   // Who may change a count's photos is who may change the count: the same window, the same start.
   const countWriteDenied = async (store, due) => {
+    if (backroomIsOff(off, store, due)) return offRefusal(store);
     const firstDue = await backroomFirstDue(env), up = backroomUpcomingDue(now, s);
     if (firstDue ? due < firstDue : due !== up) {
       return out({ error: `Backroom Inventory starts with the count due ${firstDue || up}; an earlier week can't be entered`, code: "BEFORE_START" }, 409);
@@ -11392,7 +11447,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
     if (denied) return denied;
     const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
-    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    const guard = backroomStoreGuard(store, currentUser, corsJson, { allowClosed: true });
     if (guard) return guard;
     let due = String(url.searchParams.get("due") || "").trim();
     if (due) {
@@ -11403,7 +11458,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       const up = backroomUpcomingDue(now, s), prev = addDaysYmd(up, -7);
       const firstDue = await backroomFirstDue(env);
       const prevLate = firstDue && prev >= firstDue && backroomState(backroomWindow(prev, s), now) === "late";
-      due = prevLate && !(await subFor(store, prev)) ? prev : up;
+      due = prevLate && !backroomIsOff(off, store, prev) && !backroomNotYet(store, prev) && !(await subFor(store, prev)) ? prev : up;
     }
     const w = backroomWindow(due, s), state = backroomState(w, now);
     const [cats, rowsRes, sub, lastRow] = await Promise.all([
@@ -11427,9 +11482,10 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       for (const r of results || []) { c[r.category_id] = r.pallets; t += r.pallets; }
       last = { due: lastRow.due_date, counts: c, total: t };
     }
-    const editReason = STORE_CLOSED_FROM[store] ? "read_only" : backroomWriteDenied(currentUser, isAdminSecret, state, !!sub);
+    const isOff = backroomIsOff(off, store, due);
+    const editReason = STORE_CLOSED_FROM[store] ? "read_only" : isOff ? "off" : backroomWriteDenied(currentUser, isAdminSecret, state, !!sub);
     return out({
-      ok: true, store, storeLabel: STORE_LABELS[store] || store, due, state,
+      ok: true, store, storeLabel: backroomLabel(store), due, state, off: isOff,
       opensAt: new Date(w.opensAt).toISOString(), dueAt: new Date(w.dueAt).toISOString(),
       nextOpensAt: new Date(w.nextOpensAt).toISOString(),
       categories: cats.map(c => ({ id: c.id, name: c.name, group: c.group_name || null })),
@@ -11450,10 +11506,11 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const body = await readBody();
     if (!body || typeof body !== "object") return out({ error: "Send the count as JSON", code: "BAD_BODY" }, 400);
     const store = String(body.store || "").trim().toUpperCase();
-    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { closedMsg: "there is no backroom to count" });
+    const guard = backroomStoreGuard(store, currentUser, corsJson, { closedMsg: "there is no backroom to count", write: true });
     if (guard) return guard;
     const due = String(body.due || "").trim();
     if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    if (backroomIsOff(off, store, due)) return offRefusal(store);
     const w = backroomWindow(due, s), state = backroomState(w, now);
     // 🔑 Nothing before the first week anyone counted, and before anyone has, only the upcoming week.
     // "Missed" is measured from that first week, so one stray early entry would otherwise turn every
@@ -11544,7 +11601,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
     if (denied) return denied;
     const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
-    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    const guard = backroomStoreGuard(store, currentUser, corsJson, { allowClosed: true });
     if (guard) return guard;
     const n = Number(url.searchParams.get("weeks")) === 13 ? 13 : 8;
     const up = backroomUpcomingDue(now, s);
@@ -11553,7 +11610,15 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     let dues = [];
     for (let i = 0; i < n; i++) dues.push(addDaysYmd(end, -7 * i));
     dues = dues.filter(d => firstDue && d >= firstDue && !(STORE_CLOSED_FROM[store] && d >= STORE_CLOSED_FROM[store]));
-    const base = { ok: true, store, storeLabel: STORE_LABELS[store] || store, upcoming: up };
+    // A week the location was switched off for is left out, as the weeks after a store closed are —
+    // unless something was counted for it: a count is never hidden.
+    if (dues.some(d => backroomIsOff(off, store, d))) {
+      const { results } = await env.DB.prepare(
+        "SELECT due_date FROM backroom_submissions WHERE store = ? AND due_date IN (SELECT value FROM json_each(?))").bind(store, JSON.stringify(dues)).all();
+      const counted = new Set((results || []).map(r => r.due_date));
+      dues = dues.filter(d => !backroomIsOff(off, store, d) || counted.has(d));
+    }
+    const base = { ok: true, store, storeLabel: backroomLabel(store), upcoming: up };
     if (!dues.length) {
       return out({ ...base, weeks: [], categories: (await backroomCategoriesFor(env, up, up)).map(backroomCatOut) });
     }
@@ -11577,7 +11642,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const weeks = dues.map(d => {
       const sub = subs.get(d), c = sub ? (byDue.get(d) || {}) : null;
       return {
-        due: d, status: backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue),
+        due: d, status: backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue, store),
         by: sub ? sub.submitted_label : null, role: sub ? sub.submitted_role : null, at: sub ? sub.submitted_at : null,
         total: c ? Object.values(c).reduce((a, b) => a + b, 0) : null, counts: c,
         photos: photoN.get(d) || 0, photosGone: d < cutoff,
@@ -11594,7 +11659,9 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     // 🛑 "Every store" means every store THIS PERSON holds. An executive's Bargain Lane grant lists
     // theirs (allowedStores reads a NULL bl grant as none, on purpose); admins hold all.
     const allow = currentUser ? allowedStores(currentUser) : null;
-    const stores = ALL_STORES.filter(st => !STORE_CLOSED_FROM[st] && (allow === null || allow.includes(st)));
+    // FW2 for those who may see it (backroomStoreGuard's rule), after the stores.
+    let stores = ALL_STORES.filter(st => !STORE_CLOSED_FROM[st] && (allow === null || allow.includes(st)))
+      .concat(backroomSeesWarehouse(currentUser) ? Object.keys(BACKROOM_LOCATIONS) : []);
     const up = backroomUpcomingDue(now, s);
     const firstDue = await backroomFirstDue(env);
     const storeList = JSON.stringify(stores);
@@ -11616,11 +11683,12 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       const tots = new Map((totRes.results || []).map(r => [r.store + "|" + r.due_date, r.total]));
       return out({
         ok: true, view: "weeks", dues,
-        stores: stores.map(st => ({
-          store: st, label: STORE_LABELS[st] || st,
+        // A location switched off for every week shown, with nothing counted in them, is left out.
+        stores: stores.filter(st => dues.some(d => !backroomIsOff(off, st, d) || subs.has(st + "|" + d))).map(st => ({
+          store: st, label: backroomLabel(st),
           weeks: dues.map(d => {
             const sub = subs.get(st + "|" + d);
-            return { due: d, status: backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue),
+            return { due: d, status: !sub && backroomIsOff(off, st, d) ? "off" : backroomWeekStatus(sub, backroomState(backroomWindow(d, s), now), d, firstDue, st),
               total: sub ? (tots.get(st + "|" + d) || 0) : null };
           }),
         })),
@@ -11637,6 +11705,8 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       backroomCategoriesFor(env, prevDue, due),
     ]);
     const subs = new Map((subsRes.results || []).map(r => [r.store + "|" + r.due_date, r]));
+    // A location switched off for this count is not expected, so it is not listed — unless it counted.
+    stores = stores.filter(st => !backroomIsOff(off, st, due) || subs.has(st + "|" + due));
     const cells = new Map();
     for (const r of rowsRes.results || []) {
       const k = r.store + "|" + r.due_date;
@@ -11655,8 +11725,8 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
         const sub = subs.get(st + "|" + due), prevSub = subs.get(st + "|" + prevDue);
         const c = sub ? (cells.get(st + "|" + due) || {}) : null, pc = prevSub ? (cells.get(st + "|" + prevDue) || {}) : null;
         return {
-          store: st, label: STORE_LABELS[st] || st,
-          status: backroomWeekStatus(sub, backroomState(w, now), due, firstDue),
+          store: st, label: backroomLabel(st),
+          status: backroomWeekStatus(sub, backroomState(w, now), due, firstDue, st),
           by: sub ? sub.submitted_label : null, role: sub ? sub.submitted_role : null, at: sub ? sub.submitted_at : null,
           total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc, photos: photoN.get(st) || 0, photosGone: due < backroomPhotoCutoff(now),
         };
@@ -11668,7 +11738,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
   if (url.searchParams.get("action") === "backroom-categories" && method === "GET") {
     const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
     if (denied) return denied;
-    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired));
+    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off));
   }
   if (url.searchParams.get("action") === "backroom-categories" && method === "POST") {
     if (!backroomIsAdmin(currentUser)) {
@@ -11727,7 +11797,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       active.push({ name, group_name: group || null, sort });
     }
     if (stmts.length) await env.DB.batch(stmts);
-    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired));
+    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off));
   }
 
   // ── Setup: whether a count needs a photo ──
@@ -11746,12 +11816,56 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     return out({ ok: true, photoRequired: body.photoRequired });
   }
 
+  // ── Setup: switch a location's weekly count on or off (decision 9; South Bend, Brian 2026-12-03) ──
+  if (url.searchParams.get("action") === "backroom-location" && method === "POST") {
+    if (!backroomIsAdmin(currentUser)) return out({ error: "Only admins and superusers change this", code: "ADMIN_ONLY" }, 403);
+    const body = await readBody();
+    if (!body || typeof body.on !== "boolean") return out({ error: "on is true or false", code: "BAD_BODY" }, 400);
+    const store = String(body.store || "").trim().toUpperCase();
+    if (!backroomAllLocations().includes(store)) return out({ error: "Not a location this page counts", code: "BAD_STORE" }, 400);
+    const up = backroomUpcomingDue(now, s), prev = addDaysYmd(up, -7);
+    const prevLate = backroomState(backroomWindow(prev, s), now) === "late";
+    let periods = (off[store] || []).map(p => ({ ...p }));
+    const open = periods.find(p => p.to == null);
+    if (!body.on && !open) {
+      // OFF from the first count this location still owes: the late one if it hasn't done it, else the
+      // upcoming one — or the week after, if it has already counted the upcoming one. A count that was
+      // made is never switched off (review, 2026-12-03), and a closing store's overdue week stops
+      // turning Missed.
+      const from = prevLate && !(await subFor(store, prev)) ? prev : (await subFor(store, up)) ? addDaysYmd(up, 7) : up;
+      periods.push({ from, to: null });
+    } else if (body.on && open) {
+      // ON again from the upcoming count. A week whose deadline passed while it was off stays off —
+      // except an undo inside the same window (switched off this late week, or not yet in force),
+      // which simply removes the period, so that count is owed as it was before.
+      if (open.from >= up || (open.from === prev && prevLate)) periods = periods.filter(p => p !== open);
+      else open.to = up;
+    } else {
+      // Already as asked: write nothing, so a repeat can't undo a concurrent switch the other way.
+      const pl0 = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off);
+      return out({ ok: true, locations: pl0.locations });
+    }
+    // json_patch on $.stores_off in ONE statement: two admins switching different locations at once can't
+    // overwrite each other, and the due day, time and photo switch ride along unchanged. A null removes the key.
+    const res = await env.DB.prepare(
+      `UPDATE page_settings
+          SET json = json_set(json, '$.stores_off', json_patch(
+                CASE json_type(json, '$.stores_off') WHEN 'object' THEN json_extract(json, '$.stores_off') ELSE '{}' END, json(?))),
+              updated_by = ?, updated_at = ?
+        WHERE page = 'backroom'`).bind(JSON.stringify({ [store]: periods.length ? periods : null }),
+        currentUser.email || currentUser.id, new Date(now).toISOString()).run();
+    if (!res.meta || !res.meta.changes) return out({ error: "Backroom Inventory's settings row is missing (migration-097)", code: "NOT_MIGRATED" }, 503);
+    if (periods.length) off[store] = periods; else delete off[store];
+    const pl = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off);
+    return out({ ok: true, locations: pl.locations });
+  }
+
   // ── Photos: one count's list ──
   if (url.searchParams.get("action") === "backroom-photos" && method === "GET") {
     const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
     if (denied) return denied;
     const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
-    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    const guard = backroomStoreGuard(store, currentUser, corsJson, { allowClosed: true });
     if (guard) return guard;
     const due = String(url.searchParams.get("due") || "").trim();
     if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
@@ -11769,7 +11883,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     if (!BACKROOM_PHOTO_ID.test(id)) return out({ error: "Not a photo id", code: "BAD_ID" }, 400);
     const row = await env.DB.prepare("SELECT store, r2_key, content_type, deleted_at FROM backroom_photos WHERE id = ?").bind(id).first();
     if (!row || row.deleted_at) return out({ error: "No such photo", code: "NOT_FOUND" }, 404);
-    const guard = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+    const guard = backroomStoreGuard(row.store, currentUser, corsJson, { allowClosed: true });
     if (guard) return guard;
     const thumb = url.searchParams.get("thumb") === "1";
     const obj = await env.MEDIA.get(thumb ? thumbKeyOf(row.r2_key) : row.r2_key);
@@ -11791,7 +11905,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const body = await readBody();
     if (!body || typeof body !== "object") return out({ error: "Send the photo as JSON", code: "BAD_BODY" }, 400);
     const store = String(body.store || "").trim().toUpperCase();
-    const guard = storeActionGuard(store, currentUser, isAdminSecret, corsJson, { closedMsg: "there is no backroom to photograph" });
+    const guard = backroomStoreGuard(store, currentUser, corsJson, { closedMsg: "there is no backroom to photograph", write: true });
     if (guard) return guard;
     const due = String(body.due || "").trim();
     if (!backroomIsDue(due, s)) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
@@ -11850,7 +11964,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     if (!BACKROOM_PHOTO_ID.test(id)) return out({ error: "Not a photo id", code: "BAD_ID" }, 400);
     const row = await env.DB.prepare("SELECT * FROM backroom_photos WHERE id = ?").bind(id).first();
     if (!row || row.deleted_at) return out({ error: "No such photo", code: "NOT_FOUND" }, 404);
-    const guard = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { closedMsg: "there is no backroom to photograph" });
+    const guard = backroomStoreGuard(row.store, currentUser, corsJson, { closedMsg: "there is no backroom to photograph", write: true });
     if (guard) return guard;
     const blocked = await countWriteDenied(row.store, row.due_date);
     if (blocked) return blocked;

@@ -132,7 +132,57 @@ functions. It covers:
 - `photo_required` is enforced at submit, in the worker and not only the page.
 - DESIGN.md gets the photo grid and lightbox as a §4.8 variant.
 
-### Phase 3: Page reminders + summary + email (migration-099)
+### Phase 3a: FW2, the location switch and the weekly summary email (decided 2026-12-03)
+
+James (Brian's boss) sent the layout he wants: his hand-made "Weekly Backroom Inventory Summary — Wk48" email.
+A preview built from the Hub's own Nov 30 counts matched it number for number for the four stores that counted.
+
+| # | Decision | Who |
+|---|---|---|
+| E1 | A weekly "Weekly Backroom Inventory Summary — WkNN" email, laid out like James's, **replaces** Phase 3's admin summary | Brian |
+| E2 | It goes to the people a **superuser picks** in Setup. On a cron the recipient list IS the access control: they see every location | Brian |
+| E3 | It sends as soon as every location has submitted the due count; otherwise **Tuesday 8:00 AM ET**, naming who is missing. A superuser can change the time | Brian |
+| E4 | A location with no count shows "no count" and is left out of every total and change (like-for-like), never 0 | Claude default |
+| E5 | **FW2 is the warehouse**, a Backroom-only location: the same 27 categories, its own column in the category table, the same Monday deadline, counted by admins and superusers. Its past weeks will be backfilled from Brian's sheets | Brian |
+| E6 | **South Bend is closing**: switched off in Backroom. Its past weeks stay | Brian |
+| E7 | WkNN = the fiscal week (Sun–Sat) that ended the Saturday before the due Monday: Nov 30 → Wk48 (James's label), Dec 7 → Wk49 | Claude, from James's email |
+| E8 | Sent once per due date. Setup has a superuser "Send now", which re-sends with "(Updated)" in the subject | Claude default |
+
+**PR 1 — locations (no migration).** FW2 and the per-location switch, so FW2 can count and South Bend is not due
+from the count due Dec 7. Contract:
+- `BACKROOM_LOCATIONS = { FW2: "FW2" }` in the worker. FW2 is **not** in `ALL_STORES`, so no sales, labor, bin or
+  marketing page can see it. Inside `handleBackroom` every `storeActionGuard` becomes `backroomStoreGuard(store,
+  user, corsJson, opts)`: a store goes through `storeActionGuard` unchanged; FW2 may be READ by admins,
+  superusers and executives who hold every open store (a scoped executive does not see it) and WRITTEN
+  (submit, photo upload, re-tag, delete) by admins and superusers only (`403 ADMIN_ONLY` otherwise; anyone else
+  `403 NO_STORE_ACCESS`). FW2's `from` is 2026-12-07, its first expected count: an earlier week with nothing
+  entered is `"none"` (not started), never Missed, so FW2 doesn't open on an "overdue" Nov 30.
+- **The switch** lives in `page_settings.backroom.json` as `stores_off: {"BL2": [{"from": "2026-12-07", "to": null}]}`:
+  periods, so switching a location back on never rewrites the weeks it was off. Off means "not expected":
+  - **Off** from the first count the location still owes: the late one if it hasn't done it, else the upcoming
+    one, or the week after if it has already counted the upcoming one. A count that was made is never switched
+    off, and the log and All stores still show any off week that has a count.
+  - **On** again from the upcoming count: a week whose deadline passed while off stays off. An undo inside the
+    same window (the period started at the upcoming count or later, or at this late week) removes the period.
+  - Switching to the state it is already in writes nothing. A malformed stored `stores_off` is replaced.
+  - `backroom-location` POST `{store, on}` (admin and superuser): `json_patch` on `$.stores_off`, one statement, so
+    two admins switching different locations cannot overwrite each other. Answers the new `locations` list.
+  - `backroom-categories` GET adds `locations: [{store, label, on, offFrom}]` (every open store, then FW2) for
+    admins and superusers.
+  - Writes to an off week answer `409 LOCATION_OFF`. `backroom-count` answers `editReason: "off"` and `off: true`.
+  - `backroom-log` leaves off weeks out, as it leaves out the weeks after a store closed.
+  - `backroom-all`: a location off for the due date is not listed in the due view; in the weeks view an off week
+    has status `"off"`, and a location off for every week shown is left out.
+- Locations, in order: open stores in `ALL_STORES` order, then FW2. The page's Store box adds FW2 for admins,
+  superusers and executives.
+- **FW2 backfill:** `backroomFirstDue` (where "Missed" starts) leaves Backroom-only locations out, so an FW2 row can
+  never turn a store's weeks Missed. Lists still start at the stores' first week (Oct 5 in prod), so FW2 weeks
+  before that would be stored but not shown: backfill FW2 from Oct 5, as the stores were.
+
+**PR 2 — the email (migration-100).** Built after PR 1: `backroom_summary_sends`, the minute-cron check, Setup's
+recipient picker, fallback time, Preview and Send now. Its contract is written when PR 1 is merged.
+
+### Phase 3: Page reminders + summary + email (migration-099) — reminders only; its summary is replaced by Phase 3a (E1)
 
 - `page_settings.json` gains the schedule: `due_dow`, `due_time`, `opens_days_before`, `reminders[]
   {off, time, msg}`, `daily_repeat`, `summary {enabled, off, time}`, `email_mode` (`nopush` / `all` /
@@ -143,8 +193,11 @@ functions. It covers:
   upcoming one. So changing Monday to Friday would turn every past Monday into a non-due date and drop it.
   The schedule editor must keep each schedule with the due date it starts from, and every rule must read
   the schedule in force for that week.
+- ⚠️ migration-099 is taken (Whatnot's `account` column, 2026-12-03): Phase 3a's email is migration-100, and the
+  reminders take the next free number.
 - `reminder_sends (page, store NULL, due_date, kind, sent_at, push_n, email_n, UNIQUE (page, store,
-  due_date, kind))`. A send **claims its row first** (`INSERT OR IGNORE`) and sends only if the claim
+  due_date, kind))`. 🛑 SQLite treats NULLs as distinct in a UNIQUE index, so a NULL `store` row never conflicts
+  and `INSERT OR IGNORE` would claim twice: use `''` for "no store", never NULL. A send **claims its row first** (`INSERT OR IGNORE`) and sends only if the claim
   succeeded, so an overlapping or retried minute cannot push twice.
 - `ALTER TABLE notification_preferences ADD COLUMN backroom_alerts INTEGER NOT NULL DEFAULT 1`. This is
   the same pattern as `upload_alerts`. It is not idempotent, so it runs once.

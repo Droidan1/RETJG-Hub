@@ -1,3 +1,24 @@
+# Backroom Inventory Phase 3a, PR 1: FW2 + the location switch (2026-12-03) — branch `claude/backroom-locations`
+
+**Ask:** Brian: James wants a weekly Backroom Inventory Summary email "sent after all stores on monday complete
+their backroom inventory", to users a superuser picks (layout: James's Wk48 email). Decided (plan, Phase 3a): the
+email replaces Phase 3's admin summary; Tuesday 8:00 AM ET fallback; FW2 (the warehouse) becomes a Backroom-only
+location with the 27 categories, counted by admins; South Bend is closing, so it is switched off. PR 1 = FW2 + the
+switch (no migration), so FW2 can count and South Bend is not due from the Dec 7 count. PR 2 = the email.
+
+- [x] worker: `BACKROOM_LOCATIONS`, `backroomStoreGuard`, `stores_off` periods, `backroom-location` POST,
+      `locations` on the categories payload, LOCATION_OFF on writes, off weeks out of the log / all stores
+- [x] index.html: FW2 in the Store box for admins/superusers and all-stores executives; Setup › Locations switches
+      (uiConfirm before off); This week's "Switched off" strip; By week "Off"; `none`/`off` left out of every "N of M".
+      sw.js v337 + shell-cache fixture. DESIGN.md §4.8 switch-list variant
+- [x] tests: test-backroom-locations 75/0 (fails on main); browser-backroom.mjs §10a–d 350/0 in real Chrome (was 272;
+      new script on the old page: 9 fail); npm test: 14421 assertions across 155 suites, all passed
+- [ ] fresh-eyes review; PR (Brian's OK)
+- [x] worker review (fresh eyes): 1 bug (switching off after counting hid the count) + 3 risks fixed; tests for
+      each gap (test-backroom-locations 75/0; 4 of them fail with the fixes undone)
+- [ ] Owed by Brian: FW2's past weeks, Oct 5 → Nov 30 (lists start at the stores' first week; FW2 can no longer
+      move "Missed" — backroomFirstDue leaves Backroom-only locations out)
+
 # bargainlane.com LIVE on the new site (2026-12-03)
 
 **Ask:** Brian: "we host everything on Godaddy, so give me what is needed to do this so we can go live" → the launch
