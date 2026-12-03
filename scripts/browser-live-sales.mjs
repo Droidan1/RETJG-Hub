@@ -68,6 +68,8 @@ const STUB = () => {
     channels.push({ channel: 'whatnot', store: 'BL1', date: d, total: 1000 + i, count: 2, meta: { items: 100 + i, shipments: 40, new_buyers: 5 } });
     shows.push({ showId: 's1-' + i, title: '$1 Starts : Fashion Finds', store: 'BL1', date: d, startAt: d + 'T12:30:00Z', calculationStatus: 'GENERATED', sales: 480 + i, orders: 50, buyers: 20, newBuyers: 3, viewers: 300, lost: { orders: 1, subtotal: 9, of: 51 } });
     shows.push({ showId: 's2-' + i, title: '$5 Starts : Bag Deals', store: 'BL1', date: d, startAt: d + 'T15:00:00Z', calculationStatus: 'GENERATED', sales: 500, orders: 45, buyers: 18, newBuyers: 2, viewers: 250, lost: null });
+    // The second Whatnot account's general-merchandise show (2026-12-03), once a week (i = 3, 10, 17, 24, …).
+    if (i % 7 === 3) shows.push({ showId: 's4-' + i, title: '📦 Pallet Pull Party | General Merchandise Finds', store: 'BL1', date: d, startAt: d + 'T16:00:00Z', calculationStatus: 'GENERATED', sales: 800, orders: 40, buyers: 15, newBuyers: 2, viewers: 200, lost: null });
     if (i % 2) {
       channels.push({ channel: 'whatnot', store: 'BL14', date: d, total: 700, count: 1, meta: { items: 60, shipments: 25, new_buyers: 4 } });
       shows.push({ showId: 's3-' + i, title: '$10 Starts : Coat Finds', store: 'BL14', date: d, startAt: d + 'T22:59:00Z', calculationStatus: 'GENERATED', sales: 690, orders: 59, buyers: 22, newBuyers: 4, viewers: null, lost: null });
@@ -226,6 +228,43 @@ for (const theme of ['light', 'dark', 'oled']) {
     check(errs.length === 0, `${tag}: no JS errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''}`);
     await ctx.close();
   }
+}
+
+// ── 1c. Show type comes from the title (2026-12-03) ───────────────────────
+// Brian: by title. "general merchandise" or "pallet" = General Merchandise (the second Whatnot account's
+// Pallet Pull Party shows), "bag" = Bags, everything else Apparel. Before this, General Merchandise
+// shows were counted as Apparel.
+for (const theme of ['light', 'dark']) {
+  const { ctx, page, errs } = await open({ theme });
+  await go(page, 'live-overview');
+  await page.evaluate(() => lvSetRange('last30'));
+  await page.waitForTimeout(250);
+  const brk = await page.evaluate(() => [...document.querySelectorAll('#lv-overview-body .lv-brk-row')]
+    .map(r => `${r.querySelector('.lv-brk-top span')?.textContent} | ${r.querySelector('.lv-sub')?.textContent}`));
+  const gm = brk.find(x => x.startsWith('General Merchandise |'));
+  check(/^General Merchandise \| 4 shows · 160 items/.test(gm || ''), `${theme}: the Breakdown has General Merchandise, the 4 Pallet Pull Party shows of Last 30 Days (${gm})`);
+  const legend = await page.evaluate(() => [...document.querySelectorAll('#lv-overview-body .lv-legend span')].map(n => n.textContent).join(' '));
+  check(/"general merchandise" or "pallet" means General Merchandise/.test(legend), `${theme}: the legend says how a show's type is decided`);
+  await go(page, 'live-shows');
+  const opts = await page.evaluate(() => [...document.querySelectorAll('#lv-shows-body select[aria-label="Show type"] option')].map(o => o.value));
+  check(JSON.stringify(opts) === JSON.stringify(['all', 'Apparel', 'Bags', 'General Merchandise']), `${theme}: the show-type filter offers General Merchandise (${opts.join(', ')})`);
+  const rowsOf = () => page.evaluate(() => [...document.querySelectorAll('#lv-shows-body tbody tr:not(.tot)')]
+    .map(tr => ({ text: tr.textContent, badge: tr.querySelector('.lv-lvl')?.textContent, cls: tr.querySelector('.lv-lvl')?.className })));
+  await page.evaluate(() => lvSetType('General Merchandise'));
+  const g = await rowsOf();
+  check(g.length === 4 && g.every(r => /Pallet Pull Party/.test(r.text) && r.badge === 'GENERAL MERCH' && / gm$/.test(r.cls)),
+    `${theme}: filtered to General Merchandise: the 4 Pallet Pull Party shows, badged GENERAL MERCH (${JSON.stringify(g.slice(0, 2))})`);
+  const a = await page.evaluate(AUDIT);
+  check(a.fails.length === 0, `${theme}: General Merchandise rows ≥ 4.5:1 (min ${a.min})${a.fails.length ? ' FAIL ' + a.fails.join(' | ') : ''}`);
+  await page.evaluate(() => lvSetType('Apparel'));
+  const ap = await rowsOf();
+  check(ap.length > 0 && ap.every(r => !/Pallet|Bag Deals/.test(r.text) && r.badge === 'APPAREL') && ap.some(r => /Coat Finds/.test(r.text)),
+    `${theme}: Apparel no longer holds the Pallet Pull Party shows (or the bag shows); coats stay Apparel`);
+  await page.evaluate(() => lvSetType('Bags'));
+  check((await rowsOf()).every(r => /Bag Deals/.test(r.text) && r.badge === 'BAGS'), `${theme}: Bags is the bag shows`);
+  await page.evaluate(() => lvSetType('all'));
+  check(errs.length === 0, `${theme} show types: no JS errors${errs.length ? ': ' + errs[0] : ''}`);
+  await ctx.close();
 }
 
 // ── 2. One fetch serves every page and every store ─────────────────────────

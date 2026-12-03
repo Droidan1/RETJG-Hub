@@ -7284,6 +7284,7 @@
       .lv .lv-dt tr.tot td, .lv .lv-dt tr.tot td.stick { font-weight:600; background:var(--lv-panelHi); }
       .lv .lv-lvl { display:inline-block; font-size:11px; font-weight:600;  padding:2px 6px; border-radius:6px; border:1px solid var(--lv-dimmer); color:var(--lv-dim); }
       .lv .lv-lvl.bags { border-color:rgba(139,92,246,.6); }
+      .lv .lv-lvl.gm { border-color:var(--lv-brand); }
       .lv .lv-mini { display:inline-block; height:6px; border-radius:999px; background:var(--lv-live); vertical-align:middle; margin-right:8px; }
       .lv .lv-more { display:flex; justify-content:center; padding:12px; border-top:1px solid var(--lv-hair); }
       .lv .lv-btn { min-height:36px; padding:0 14px; border-radius:10px; border:1px solid var(--lv-border); background:var(--lv-panel); color:var(--lv-ink); cursor:pointer; font-size:13px; font-weight:600; }
@@ -41145,13 +41146,18 @@
 
   // Shows from the API, with what the tables group by. Type and start price are read off the
   // title, as the boss's dashboard does: "bag" in the title is Bags, everything else Apparel.
+  // A show's type, from its title (Brian, 2026-12-03: by title, not by Whatnot account): "general
+  // merchandise" or "pallet" = General Merchandise (the Pallet Pull Party shows), "bag" = Bags, else Apparel.
+  const LV_TYPES = ['Apparel', 'Bags', 'General Merchandise'];
+  const LV_TYPE_BADGE = { Apparel: ['APPAREL', ''], Bags: ['BAGS', ' bags'], 'General Merchandise': ['GENERAL MERCH', ' gm'] };
+  const lvShowType = (title) => /general merchandise|pallet/i.test(title || '') ? 'General Merchandise' : /bag/i.test(title || '') ? 'Bags' : 'Apparel';
   function lvPrepShow(s) {
     const iso = s.startAt;
     const p = Object.fromEntries(lvEtParts.formatToParts(new Date(iso)).map(x => [x.type, x.value]));
     const mins = (+p.hour % 24) * 60 + (+p.minute);
     const price = (String(s.title || '').match(/\$\s?(\d+)\s*Starts/i) || [])[1];
     return { ...s, mins, time: lvEtTime.format(new Date(iso)), dow: lvDay(s.date).getUTCDay(),
-      type: /bag/i.test(s.title || '') ? 'Bags' : 'Apparel', price: price ? `$${price} Starts` : 'Other',
+      type: lvShowType(s.title), price: price ? `$${price} Starts` : 'Other',
       slot: mins < 630 ? 0 : mins < 780 ? 1 : mins < 930 ? 2 : 3, ready: s.sales != null };
   }
   function lvSelect() {
@@ -41357,7 +41363,7 @@
     const by = x.units.map(u => ({ u, w: lvWk(x.wn.filter(r => r.store === u.code)), a: lvAk(x.auc.filter(r => r.store === u.code)) }))
       .map(o => ({ ...o, tot: o.w.sales + o.a.sales })).sort((p, q) => q.tot - p.tot);
     const max = Math.max(...by.map(o => o.tot), 1), ready = x.shows.filter(s => s.ready);
-    const types = ['Apparel', 'Bags'].map(t => { const g = ready.filter(s => s.type === t);
+    const types = LV_TYPES.map(t => { const g = ready.filter(s => s.type === t);
       return { t, n: g.length, sales: g.reduce((n, s) => n + s.sales, 0), items: g.reduce((n, s) => n + (s.orders || 0), 0) }; });
     const maxT = Math.max(...types.map(o => o.sales), 1), pending = x.shows.length - ready.length;
     return `<div class="lv-panel"><div class="lv-bar"><span class="t">Breakdown</span></div><div class="lv-body lv-brk">
@@ -41368,7 +41374,7 @@
         <div class="lv-track"><div class="lv-fill" style="width:${o.sales / maxT * 100}%;background:var(--lv-live)"></div></div>
         <div class="lv-sub">${o.n} shows · ${lvInt(o.items)} items · ${o.items ? fmtDollar(o.sales / o.items) : '—'} per item</div></div>`).join('')}
       </div><div class="lv-legend"><span class="lv-k"><span class="lv-sw" style="background:var(--lv-w)"></span>Whatnot</span><span class="lv-k"><span class="lv-sw" style="background:var(--lv-a)"></span>Online auction</span>
-      <span>Show type comes from the title: "bag" means Bags, everything else Apparel. Type figures are Whatnot's${pending ? `; ${pending} shows still loading` : ''}.</span></div></div>`;
+      <span>Show type comes from the title: "general merchandise" or "pallet" means General Merchandise, "bag" means Bags, everything else Apparel. Type figures are Whatnot's${pending ? `; ${pending} shows still loading` : ''}.</span></div></div>`;
   }
 
   function lvAuction(x, full) {
@@ -41409,11 +41415,11 @@
     const opt = (v, t) => `<option value="${v}"${v === lvState.type ? ' selected' : ''}>${t}</option>`;
     const d = (v) => v == null ? '<span class="dim">—</span>' : lvInt(v);
     const rows = list.map(s => `<tr><td class="stick">${lvLabel(s.date)}</td><td>${s.time}</td><td>${lvEsc(lvUnitName(s.store))}</td><td>${lvEsc(s.title)}</td>
-      <td><span class="lv-lvl${s.type === 'Bags' ? ' bags' : ''}">${s.type.toUpperCase()}</span></td><td class="num">${d(s.orders)}</td><td class="num">${d(s.newBuyers)}</td>
+      <td><span class="lv-lvl${LV_TYPE_BADGE[s.type][1]}">${LV_TYPE_BADGE[s.type][0]}</span></td><td class="num">${d(s.orders)}</td><td class="num">${d(s.newBuyers)}</td>
       <td class="num">${s.ready ? fmtDollar(s.sales) : '<span class="dim">loading</span>'}</td><td class="num">${s.ready && s.orders ? fmtDollar(s.sales / s.orders) : '<span class="dim">—</span>'}</td>
       <td class="num">${d(s.viewers)}</td><td class="num">${s.lost == null ? '<span class="dim">—</span>' : `${s.lost.orders} · ${fmtDollar(s.lost.subtotal)}`}</td></tr>`).join('');
     return `<div class="lv-panel"><div class="lv-bar"><span class="t">Whatnot shows</span><span class="lab">${total} shows, newest first</span>
-      <div class="r"><select class="lv-select" aria-label="Show type" onchange="lvSetType(this.value)">${opt('all', 'All show types')}${opt('Apparel', 'Apparel')}${opt('Bags', 'Bags')}</select></div></div>
+      <div class="r"><select class="lv-select" aria-label="Show type" onchange="lvSetType(this.value)">${opt('all', 'All show types')}${LV_TYPES.map(t => opt(t, t)).join('')}</select></div></div>
       <div class="lv-status">${total ? "Items, new buyers, sales and viewers are Whatnot's own figures, so they leave out orders cancelled or failed after the show." : 'No Whatnot shows at this store in this range.'}</div>
       <div class="lv-scroll" style="margin-top:10px"><table class="lv-dt"><thead><tr><th class="stick">Date</th><th>Start</th><th>Store</th><th>Show</th><th>Type</th><th class="num">Items</th><th class="num">New buyers</th><th class="num">Sales</th><th class="num">$/item</th><th class="num">Viewers</th><th class="num">Cancelled</th></tr></thead>
         <tbody>${rows}<tr class="tot"><td class="stick">Total</td><td></td><td></td><td>${ready.length} shows with Whatnot figures</td><td></td><td class="num">${lvInt(sum(s => s.orders))}</td><td class="num">${lvInt(sum(s => s.newBuyers))}</td><td class="num">${fmtDollar(sum(s => s.sales))}</td><td></td><td class="num">${lvInt(sum(s => s.viewers))}</td><td></td></tr></tbody></table></div>
