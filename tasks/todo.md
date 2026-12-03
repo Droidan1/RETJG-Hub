@@ -1,3 +1,19 @@
+# Site batch A: launch-safety fixes from the code review (2026-12-03) — site branch `launch-safety`
+
+**Ask:** Brian: "Do a code review looking for security issues, performance, and any improvements" → 3 independent reviews
+(security, performance, improvements) → "Yes, start batch A".
+
+- [x] site 197a82c: the request HOST decides live/preview (bargainlane.com over https = live; workers.dev/local = preview;
+      www/http/anything else 301 to https://bargainlane.com, one hop); SITE_STAGE removed, CANONICAL_ORIGIN var; canonical
+      link + Open Graph/Twitter share tags + share.png (1200×630, 91 KB) on every page; HSTS 1 day on live; trailing-slash
+      301s; every 301 cached 5 min (rollback-safe); Weekly flyer link removed; bin ladder = this cycle's remaining days in
+      date order with dates (Christmas-week mix-up fixed); generic "Page not found"; site footer on every page; logo → /;
+      favicon.ico / 48 px / apple-touch (≤ 2.2 KB; the 138 KB embedded-PNG SVG deleted); old WP sitemaps 301.
+      npm test 208/0 (33 fail on main); browser 855/0 with the fallback AND the real font
+- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- [ ] batch B (caching: Workers Caching, strip tracking queries, no retry on Hub 503, brand-art cache); batch C (Hub:
+      photo-upload/delete session-only, photo caching) + Brian rotates SNAPSHOT_SECRET (PLAN.md step C)
+
 # Launch L2: last redirects + robots.txt + sitemap (2026-12-02) — site branch `redirects-robots`
 
 **Ask:** Brian: "Build the redirects and the robots file".
