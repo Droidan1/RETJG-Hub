@@ -21,7 +21,7 @@ reminders and a page-reminder admin tool; pallet photos. Preview approved in two
       sw.js v334 + shell-cache fixture, DESIGN.md §3.2/§4.8 notes, scripts/browser-backroom.mjs
 - [x] npm test 13,962 assertions / 151 suites pass; browser-backroom 168/0 in real Chrome (light 5.08, dark 4.54,
       pure black 5.73 lowest contrast), mobile-menu + inventory-nav lists updated
-- [ ] commit + PR on Brian's say-so
+- [x] PR #431 opened (Brian: "Yes, open the PR"), rebased on main 4de36f3; merge is Brian's click
 - [ ] Blocked on Brian after merge: migration-097 on staging then prod; worker deploy (inert until the page calls it)
 
 # Site batch B: edge caching (2026-12-03) — site branch `edge-cache`
