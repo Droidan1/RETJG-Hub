@@ -9,9 +9,13 @@
       Hub (X-API-Key financial reads are `public, max-age`). test-photo-hardening 142/0 (53 fail on main; mutations of the
       check order caught); npm test 13,959/151 suites all passed
 - [x] PR #432 opened (Brian: "Yes, push it"); main (#431 Backroom Inventory) merged in to clear the conflict, no rebase
-- [ ] Brian: worker deploy from the reviewed commit (backward-compatible: the page uploads
-      signed in); then live: a slide image 200 then 304 with If-None-Match; secret-only upload refused (probe that dies
-      at validation)
+- [x] Merged (main 0e6e7e5, same tree as the reviewed c695366) and deployed from main by Brian → worker 20db5ab0. The
+      first command (9a17f3c) and the second (c695366, refused by predeploy-check: main had moved) stopped as designed.
+      Live, 3 consecutive clean passes: bundle byte-identical to a dry-run build of 0e6e7e5; a slide image and a store
+      photo 200 then 304 on If-None-Match; photo-upload/-delete unauthenticated 401; site photos load. The secret-only
+      live probe was not run (no secret on this machine): covered by the bundle match + test-photo-hardening
+- [x] This deploy also shipped the Backroom Inventory worker (#431): until migration-097 is on prod, backroom actions
+      answer 503 NOT_MIGRATED
 - still owed: rotate SNAPSHOT_SECRET (PLAN.md step C) — other actions behind requireInventoryAccess still take it
 
 # Backroom Inventory, Phase 1: count, log, all stores, setup (2026-12-03) — branch `claude/backroom-inventory`
