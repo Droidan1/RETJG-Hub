@@ -56,7 +56,13 @@ function makeEnv({ apiKey = null, caption = 'A generated caption 🔥 #BargainLa
     CREATE TABLE marketing_thumbnails (id INTEGER PRIMARY KEY, name TEXT, r2_key TEXT,
       content_type TEXT, post_type TEXT, active INTEGER DEFAULT 1, created_at TEXT);
     CREATE TABLE content_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
+    -- 🛑 photo-upload is session-only (review batch C, 2026-12-03): the uploads below sign in as a
+    -- superuser, the way the Hub page does, instead of sending the X-Snapshot-Secret.
+    CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, role TEXT, stores TEXT, status TEXT, name TEXT, pages TEXT, pin_hash TEXT);
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT, expires_at TEXT, created_at TEXT);
   `);
+  db.exec(`INSERT INTO users (id, email, role, status) VALUES ('u-su', 'brian@bargainlane.com', 'superuser', 'active');
+           INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('sess-su', 'u-su', '2099-01-01T00:00:00Z', '2026-08-01T00:00:00Z');`);
   // The retail draft's one-per-week index, from the migration itself.
   if (retailIndex) db.exec(fs.readFileSync(path.join(REPO, 'migration-082.sql'), 'utf8'));
   for (const [id, type, at] of thumbs) {
@@ -127,7 +133,7 @@ async function upload(env, store, type, { at = PINNED, note = null } = {}) {
     fd.append('photo', new File([new Uint8Array([1, 2, 3])], 'p.jpg', { type: 'image/jpeg' }));
     const waits = [];
     const res = await worker.fetch(
-      new Request('https://x/?action=photo-upload', { method: 'POST', body: fd, headers: { 'X-Snapshot-Secret': SECRET } }),
+      new Request('https://x/?action=photo-upload', { method: 'POST', body: fd, headers: { Cookie: 'session=sess-su' } }),
       env, { waitUntil: p => waits.push(p) });
     const body = await res.json().catch(() => ({}));
     await Promise.allSettled(waits);        // let the caption fill land
