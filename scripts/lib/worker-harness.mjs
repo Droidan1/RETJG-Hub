@@ -242,7 +242,8 @@ export function makeEnv(repo = '.') {
             store.set(k, { key: k, bytes, httpMetadata: opts.httpMetadata });
             return { key: k, size: bytes.length };
           },
-          delete: async (k) => { store.delete(k); },
+          // R2 takes one key or an array of up to 1,000.
+          delete: async (k) => { for (const x of [].concat(k)) store.delete(x); },
           list: async ({ prefix = '' } = {}) => ({
             objects: [...store.keys()].filter(k => k.startsWith(prefix)).map(k => obj(store.get(k))),
             truncated: false,
