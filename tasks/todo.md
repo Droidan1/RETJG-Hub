@@ -1,3 +1,24 @@
+# bargainlane.com LIVE on the new site (2026-12-03)
+
+**Ask:** Brian: "we host everything on Godaddy, so give me what is needed to do this so we can go live" → the launch
+decisions → "Today" → "Yes, go ahead". Plan: docs/plans/bargainlane-website.md, Phase 3, L4.
+
+- [x] IT handoff doc (claude.ai doc, simplified twice on Brian's ask)
+- [x] Zone bargainlane.com added to Cloudflare in Brian's Chrome (Free; kara + sevki): 16 records, all DNS only; the
+      scan missed `dc-aa8e722993._spfm` and the three Klaviyo CNAMEs, imported by hand; Bot Preference Sync off
+- [x] IT switched the nameservers; zone active 19:42 UTC; every record answered as on GoDaddy; Brian's email test
+      SPF + DMARC PASS
+- [x] Site: Web Analytics token (#24), Weekly Flyer → home (#26), custom domains (#25), beacon bundle CSP (#27)
+- [x] Christmas hours in the Hub for BL1, BL4, BL14, BL16 (Dec 24 9 AM – 4 PM, Dec 25 closed), through the Store page
+      settings form: 8 rows, 8 audit rows under Brian's account
+- [x] Launch: the zone's old A + www CNAME deleted, site deployed (47a43c12, then 16475615), byte-identical 3/3;
+      live mode, all redirects, robots, sitemap, preview unchanged, email records unchanged; beacon + bundle load,
+      0 CSP errors; sitemap submitted in Search Console (Brian)
+- 🛑 The delete-then-attach order left a ~3 minute gap that some resolvers cached as "no record" for up to 30
+      minutes. Next domain move: attach the domain in the dashboard instead
+- [ ] A few days after launch: the site's 404s in Workers Logs, for printed QR codes not redirected
+- [ ] Keep the GoDaddy WordPress hosting a few weeks (Brian cancels); later: self-hosted fonts, Klaviyo signup
+
 # Whatnot show type: General Merchandise (2026-12-03) — branch `claude/whatnot-gm-show-type`
 
 **Ask:** Brian: "Where are we getting the show type from? Right now it shows apparel from everything" → by title.

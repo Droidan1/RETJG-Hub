@@ -601,26 +601,35 @@ work on these pages: FAQs, Return Policy, About (inside-bargain-lane), Terms, Pr
   - **L2:** the other redirects in the table, plus Bargain Bins, Gift Cards and (if kept) Weekly Flyer; sitemap.xml and
     robots.txt.
   - **L3:** tracking and email signup, per Brian's decision.
-  - **L4, the switch:**
-    1. Add the bargainlane.com zone to Cloudflare and copy EVERY record (MX, SPF and its `_spfm` sub-record,
-       verifications; read the full GoDaddy zone export, not just a lookup), checked record for record.
-    2. Brian changes the nameservers at GoDaddy.
-    3. Confirm mail still delivers.
-    4. Attach bargainlane.com and www to the site Worker.
-    5. SITE_STAGE preview → live (no banner, indexable).
-    6. Submit the sitemap in Search Console.
-    7. Verify 3/3.
+  - **L4, the switch: DONE 2026-12-03, bargainlane.com is LIVE (site 47a43c12, then 16475615).**
+    1. Zone added to Cloudflare (Free; nameservers kara + sevki). The quick scan found 12 of 16 records; the missing
+       `dc-aa8e722993._spfm` TXT and the three Klaviyo CNAMEs were imported; all 16 set DNS only. Bot Preference Sync
+       off (it rewrites robots.txt).
+    2. IT switched the nameservers at GoDaddy; zone active 19:42 UTC. Every record answered as on GoDaddy; Brian's email
+       test passed (SPF and DMARC PASS).
+    3. Launch: the zone's A `160.153.0.174` and www CNAME deleted, then site PR #25 deployed (custom domains
+       bargainlane.com + www). Verified 3/3: live mode, every redirect, robots, sitemap, email records unchanged.
+    4. Sitemap submitted in Search Console (Brian).
 
-    Rollback: point the A/CNAME back at the WordPress host, which stays as it is. Pick a quiet weekday.
+    🛑 Lessons: deleting the old records before attaching the domain left a ~3 minute gap that some resolvers cached
+    as "no record" for up to 30 minutes (Cloudflare's SOA minimum is 1,800 s); next time attach the domain in the
+    dashboard, which replaces the record in one step. The beacon also fetches `beacon.min.js/v…`, which the
+    exact-file CSP blocked (fixed in site PR #27).
+
+    Rollback: remove both custom domains from the `bargainlane-site` Worker, re-add A `bargainlane.com → 160.153.0.174`
+    and CNAME `www → bargainlane.com` (DNS only). The GoDaddy WordPress hosting stays until Brian cancels it.
 - **Decisions for Brian:**
-  1. Weekly Flyer: keep (what is it, and who updates it?) or drop.
+  1. ~~Weekly Flyer~~ **Decided (Brian, 2026-12-03): dropped for now, "will add it later".** Its old addresses 301 to
+     the home page (site PR #26).
   2. ~~Tracking~~ **Decided (Brian, 2026-12-03): Cloudflare Web Analytics only, no Google tag or Meta Pixel.** Site PR #23
      (live 069fdb21): the beacon on bargainlane.com only, once its token is set; the privacy page says so.
-  3. Email signup: Klaviyo, through a form the Worker posts (no script), or none.
-  4. Printed QR codes: marketing lists what's printed and where each points, so L2's redirects cover them.
-  5. Holiday hours (Dec 24, 25 and 31, Jan 1) at all four stores, in the Hub; phone numbers if wanted.
-  6. The launch day.
-- ~~Accessibility and mobile audit~~ done 2026-12-03 (no blockers; three fixes live: site #22, Hub #434). Still owed: launch approval.
+  3. Email signup: **later** (Brian, 2026-12-03). Klaviyo, through a form the Worker posts (no script), when it comes.
+  4. Printed QR codes: no list. Every old WordPress page redirects; check the site's 404s in Workers Logs a few days
+     after launch and add a redirect for any printed address that shows up.
+  5. ~~Holiday hours~~ **Set 2026-12-03** in the Hub (Brian's numbers): all four stores 9 AM – 4 PM on Dec 24, closed
+     Dec 25. Dec 31 and Jan 1 keep regular hours. Phone numbers not added.
+  6. ~~The launch day~~ **2026-12-03.** Bin prices confirmed right by Brian the same day.
+- ~~Accessibility and mobile audit~~ done 2026-12-03 (no blockers; three fixes live: site #22, Hub #434). Launched the same day.
 - After launch: Sign Studio assets, AI captions, and MCP draft-only tools through the agent door.
 
 **Photo web sizes (from the accessibility and mobile audit, 2026-12-03).** Brian: "Yes, fix all three".
