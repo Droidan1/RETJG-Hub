@@ -10,7 +10,11 @@
       date order with dates (Christmas-week mix-up fixed); generic "Page not found"; site footer on every page; logo → /;
       favicon.ico / 48 px / apple-touch (≤ 2.2 KB; the 138 KB embedded-PNG SVG deleted); old WP sitemaps 301.
       npm test 208/0 (33 fail on main); browser 855/0 with the fallback AND the real font
-- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- [x] #20 merged (ab8bd1b, tree = reviewed 197a82c), deployed 42e639b2 via the guarded command (vars: CANONICAL_ORIGIN, no
+      SITE_STAGE); bundle byte-identical 3/3; live 3/3: workers.dev still a full preview (noindex on 11 pages, Disallow robots,
+      strip, no HSTS); canonical + og/twitter tags on every page; icons + share.png served, old logo.svg 404; trailing-slash
+      and old-sitemap 301s cached 5 min; /contact = Page not found, /stores/nope = Store not found; store logo → / + footer;
+      bins ladder Fri 4 → Wed 9 on a Thursday; 7 info pages + home in a browser 3/3, both themes, contrast ≥ 5.05:1
 - [ ] batch B (caching: Workers Caching, strip tracking queries, no retry on Hub 503, brand-art cache); batch C (Hub:
       photo-upload/delete session-only, photo caching) + Brian rotates SNAPSHOT_SECRET (PLAN.md step C)
 
