@@ -258,9 +258,10 @@ for (const R of ROUTES) {
 // `?w=480|960` on either route: a WebP made ONCE with the Images binding, kept in R2 next to the original, then served
 // like the original. 🛑 The approval check still runs first; a bad `w` is a 404; a failed or missing binding serves the
 // original. The stand-in below is the binding's shape: input(stream).transform(o)….output(o) → { response() }.
-const IMG = { calls: 0, fail: null, last: null };
+const IMG = { calls: 0, fail: null, failInput: null, last: null };
 const fakeImages = {
   input(stream) {
+    if (IMG.failInput) throw new Error(IMG.failInput);   // the real binding refuses some account errors here
     const ops = [];
     const h = {
       transform(o) { ops.push(o); return h; },
@@ -332,6 +333,15 @@ for (const R of ROUTES) {
     eq([f.status, f.headers.get('content-type'), [...f.bytes].join()], [200, 'image/jpeg', [...BYTES].join()], `W ${R.name}: the binding fails → the original, still a 200`);
     ok(!env.MEDIA._store.has(webKey(R.photo, 960)), `W ${R.name}:   and nothing is stored`);
     IMG.fail = null; CACHE.map.clear();
+    IMG.failInput = 'IMAGES 9432: legacy subscription';
+    const fi = await pub(W960);
+    eq([fi.status, fi.headers.get('content-type'), env.MEDIA._store.has(webKey(R.photo, 960))], [200, 'image/jpeg', false],
+      `W ${R.name}: the binding refuses at input() → the original, nothing stored`);
+    IMG.failInput = null; CACHE.map.clear();
+    // Review nit: with no w, the type always comes from the photo row, never from a cached entry.
+    CACHE.map.set(API + R.path, { status: 200, headers: [['Content-Type', 'text/html'], ['ETag', '"x"']], bytes: new Uint8Array([1]) });
+    eq((await pub(R.path)).headers.get('content-type'), 'image/jpeg', `W ${R.name}: no w: the cached entry's type is never used`);
+    CACHE.map.clear();
     delete env.IMAGES;
     const n = await pub(W960);
     eq([n.status, n.headers.get('content-type')], [200, 'image/jpeg'], `W ${R.name}: no binding at all → the original`);

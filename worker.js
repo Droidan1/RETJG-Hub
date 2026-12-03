@@ -9584,7 +9584,7 @@ async function siteServeImage(request, env, ctx, key, ct, maxAge, notFound) {
     etag = hit.headers.get("ETag");
     size = hit.headers.get("Content-Length");
     body = hit.body;
-    ct = hit.headers.get("Content-Type") || ct;
+    if (w) ct = hit.headers.get("Content-Type") || ct;   // a web copy, or the original after a failed transformation
   } else {
     const read = (k) => (head && env.MEDIA.head ? env.MEDIA.head(k) : env.MEDIA.get(k)).catch(() => null);
     let obj = null;
