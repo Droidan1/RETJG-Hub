@@ -161,8 +161,8 @@ async function open({ role, pages = {}, dark = true, width = 1400 }) {
 {
   const { ctx, page, errs, blocked } = await open({ role: 'superuser' });
   eq(await page.$$eval('#nav-inventory-sub .nav-subitem', n => n.map(x => x.querySelector('.nav-label').textContent)),
-     ['Add Item','Inventory Viewer','Schedule Sale','Bin Dump','Inventory Receiver','Mark Out of Stock','Opportunity Buys'],
-     'the group offers all seven children in order');
+     ['Add Item','Inventory Viewer','Schedule Sale','Bin Dump','Inventory Receiver','Backroom Inventory','Mark Out of Stock','Opportunity Buys'],
+     'the group offers all eight children in order (Backroom Inventory joined 2026-12-03)');
   check(await page.$eval('#nav-inventory-sub', e => e.classList.contains('hidden')), 'sub-list ships closed');
   await page.click('#nav-inventory');
   check(!(await page.$eval('#nav-inventory-sub', e => e.classList.contains('hidden'))), 'the header toggles it open');
@@ -247,14 +247,14 @@ async function open({ role, pages = {}, dark = true, width = 1400 }) {
 // ── 2. Roles. The two failures this restructure could have shipped. ─────────
 for (const [role, pages, expect] of [
   ['associate', { 'bin-dump': 'edit' }, ['Bin Dump']],
-  ['manager',   {},                     ['Bin Dump','Inventory Receiver','Mark Out of Stock','Opportunity Buys']],
+  ['manager',   {},                     ['Bin Dump','Inventory Receiver','Backroom Inventory','Mark Out of Stock','Opportunity Buys']],
   ['superuser', {},                     null],
 ]) {
   const { ctx, page, errs, blocked } = await open({ role, pages });
   const shown = await page.$$eval('#nav-inventory-sub .nav-subitem',
     n => n.filter(x => !x.classList.contains('hidden')).map(x => x.querySelector('.nav-label').textContent));
-  if (expect) eq(shown, expect, `${role}: sees exactly ${expect.length} of the seven`);
-  else eq(shown.length, 7, 'superuser: sees all seven');
+  if (expect) eq(shown, expect, `${role}: sees exactly ${expect.length} of the eight`);
+  else eq(shown.length, 8, 'superuser: sees all eight');
 
   if (role === 'associate') {
     // 🛑 The blank-sidebar failure. The child is revealed, but the wrapper the

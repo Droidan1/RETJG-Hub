@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Backroom Inventory — Page Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Lilita+One&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   Backroom Inventory + Admin › Page reminders — interactive preview.
+
+   docs/ is EXCLUDED from scripts/build.sh's allowlist, so this file never
+   reaches production. It is a review artefact, not a shipping surface.
+   Every number is SAMPLE data from a seeded generator, not a store's count.
+
+   Colours are LITERAL copies of tokens (DESIGN.md §4.8 "Token literals"),
+   named in comments, and stated for BOTH themes on the panel (§4.8 trap 3).
+   Type follows the 2026-11-05 polish pass (§2.2): sentence-case labels at
+   12px/500, tile labels 11px, nothing under 11px, nothing above weight 600,
+   and the only uppercase line is the Lilita One page title (§3.3).
+   ───────────────────────────────────────────────────────────────────────── */
+:root{
+  /* op-* — V1 Operator dark */
+  --bg:#0a0f1a; --panel:#101826; --panelHi:#16203a; --sidebar:#070b14;
+  --ink:#e7ecf3; --inkDim:#8893a7;
+  --inkDimmer:#5a6478;              /* borders and badge outlines ONLY (2.99:1 as text) */
+  --hair:rgba(255,255,255,.09); --border:rgba(255,255,255,.16); --track:rgba(255,255,255,.04);
+  --brand:#22c55e;                  /* accent-green as TEXT — dark only (7.81:1 on op-panel) */
+  --brandFill:#22c55e; --brandInk:#06210f;   /* solid accent button: fill + label (7.48:1) */
+  --brandWash:rgba(34,197,94,.10); --brandEdge:rgba(34,197,94,.30);
+  --good:#22c55e;                   /* op-good — semantic, never retints */
+  --warn:#f59e0b; --warnWash:rgba(245,158,11,.14); --warnEdge:rgba(245,158,11,.45);
+  --bad:#ef4444;                    /* op-bad — fills and edges */
+  --badText:#f87171;                /* red TEXT in dark (§4.8: #ef4444 is 4.25:1 on its wash) */
+  --badWash:rgba(239,68,68,.12); --badEdge:rgba(239,68,68,.42);
+  --blue:#60a5fa; --blueWash:rgba(96,165,250,.08); --blueEdge:rgba(96,165,250,.38);
+  --shadow:rgba(0,0,0,.55);
+  color-scheme:dark;                /* §4.8 trap 4 — unchecked boxes, date/time pickers */
+}
+html.light{
+  /* opl-* — V1 Operator light */
+  --bg:#f4f3ee; --panel:#ffffff; --panelHi:#fafaf6; --sidebar:#ece8dc;
+  --ink:#14110a; --inkDim:#6b6453;
+  --inkDimmer:#9c9484;
+  --hair:rgba(20,16,8,.10); --border:rgba(20,16,8,.18); --track:rgba(20,16,8,.05);
+  --brand:#166534;                  /* green-800 — accent-green is 2.28:1 on white */
+  --brandFill:#22c55e; --brandInk:#06210f;
+  --brandWash:rgba(34,197,94,.10); --brandEdge:rgba(22,101,52,.30);
+  --good:#166534;
+  --warn:#92400e; --warnWash:rgba(245,158,11,.16); --warnEdge:rgba(180,83,9,.45);  /* amber-800 */
+  --bad:#c0392b;
+  --badText:#a93226;                /* §4.8: a red that can sit on ANY tint uses #a93226 */
+  --badWash:rgba(192,57,43,.10); --badEdge:rgba(192,57,43,.40);
+  --blue:#1d4ed8; --blueWash:rgba(59,130,246,.08); --blueEdge:rgba(59,130,246,.40);
+  --shadow:rgba(20,16,8,.18);
+  color-scheme:light;
+}
+[hidden]{display:none !important}   /* an author `display` beats the UA's [hidden] */
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:'Geist',system-ui,-apple-system,sans-serif;
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1420px;margin:0 auto;padding:32px 22px 96px;color:var(--ink)}
+
+/* ── Preview chrome (NOT part of the app) ───────────────────────────── */
+.doc-kicker{font-size:12px;font-weight:500;color:var(--brand)}
+.doc-title{font-family:'Lilita One',cursive;font-size:30px;font-weight:400;margin:4px 0 8px;color:var(--ink)}
+.doc-sub{color:var(--inkDim);max-width:880px;line-height:1.65}
+.doc-sub b{color:var(--ink);font-weight:600}
+.doc-note{margin-top:14px;padding:11px 14px;border-radius:10px;font-size:13px;line-height:1.6;max-width:880px;
+  background:var(--warnWash);border:1px solid var(--warnEdge);color:var(--ink)}
+.doc-note b{color:var(--warn);font-weight:600}
+.doc-note code,.sect-d code,.qa-a code{background:var(--panelHi);border:1px solid var(--hair);border-radius:4px;padding:1px 5px;font-size:12px}
+.toolbar{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center;margin:24px 0 20px;padding:11px 14px;
+  border-radius:12px;background:var(--panelHi);border:1px solid var(--hair);position:sticky;top:0;z-index:60}
+.tb-grp{display:flex;gap:8px;align-items:center}
+.tb-lbl{font-size:12px;font-weight:500;color:var(--inkDim)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{background:transparent;border:0;color:var(--inkDim);cursor:pointer;font-size:12px;font-weight:500;padding:6px 12px}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button[aria-pressed="true"]{background:var(--brandFill);color:var(--brandInk);font-weight:600}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.sect{margin:44px 0 0}
+.sect-h{display:flex;align-items:center;gap:11px;margin-bottom:6px}
+.sect-n{width:24px;height:24px;border-radius:7px;background:var(--brandFill);color:var(--brandInk);
+  font-family:'Lilita One',cursive;font-size:13px;display:grid;place-content:center;flex-shrink:0}
+.sect-t{font-size:17px;font-weight:600;color:var(--ink)}
+.sect-d{color:var(--inkDim);font-size:13px;margin:0 0 16px 35px;max-width:880px;line-height:1.6}
+.sect-d b{color:var(--ink);font-weight:600}
+.stage{background:var(--bg);border:1px solid var(--hair);border-radius:16px;padding:18px}
+
+/* ═══ APP SHELL — copies index.html's hand-rolled .nav-* values ═══ */
+.app{display:flex;border:1px solid var(--border);border-radius:16px;overflow:hidden;background:var(--bg);
+  box-shadow:0 10px 40px var(--shadow);height:820px}
+.app.mobile{max-width:400px;margin:0 auto;border-radius:28px;flex-direction:column;height:820px}
+.app.mobile .side{display:none}
+.side{width:256px;flex-shrink:0;background:var(--sidebar);border-right:1px solid var(--hair);display:flex;flex-direction:column}
+.side-logo{display:flex;align-items:center;gap:10px;padding:16px 14px 14px}
+.side-mark{width:30px;height:30px;border-radius:9px;background:var(--brandFill);color:var(--brandInk);
+  font-family:'Lilita One',cursive;font-size:14px;display:grid;place-content:center;flex-shrink:0}
+.side-name{font-family:'Lilita One',cursive;font-size:15px;color:var(--ink)}
+.side-nav{flex:1;padding:0 8px;display:flex;flex-direction:column;gap:4px;overflow-y:auto}
+.nav-item{display:flex;align-items:center;height:44px;width:100%;border-radius:10px;cursor:pointer;color:var(--inkDim);
+  font-size:14px;font-weight:500;border:0;background:transparent;text-align:left;padding:0;transition:background-color .2s,color .2s}
+.nav-item:hover{background:var(--track);color:var(--ink)}
+.nav-item.active{background:rgba(34,197,94,.12);color:var(--brand);font-weight:600}
+.nav-icon{flex-shrink:0;width:48px;display:grid;place-content:center}
+.nav-icon svg{width:18px;height:18px}
+.nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-chev{margin-left:auto;margin-right:12px;display:grid;place-content:center;opacity:.55}
+.nav-chev svg{width:14px;height:14px}
+.nav-sub{margin-top:2px;display:flex;flex-direction:column;gap:1px}
+.nav-subitem{height:38px;font-size:13px}
+.nav-subitem .nav-icon{width:40px;margin-left:8px}
+.nav-subitem .nav-icon svg{width:15px;height:15px}
+.nav-head{padding:12px 12px 4px;font-size:12px;font-weight:600;color:var(--ink)}
+/* Preview-only marker: the one thing on this mock that is not in index.html. */
+.nav-new{margin-left:auto;margin-right:10px;font-size:11px;font-weight:600;padding:0 6px;border-radius:5px;
+  background:var(--brandWash);border:1px solid var(--brandEdge);color:var(--brand)}
+.side-foot{padding:8px;border-top:1px solid var(--hair)}
+.side-user{display:flex;align-items:center;gap:9px;padding:8px 10px}
+.side-av{width:28px;height:28px;border-radius:50%;background:var(--panelHi);border:1px solid var(--border);
+  display:grid;place-content:center;font-size:11px;font-weight:600;color:var(--inkDim);flex-shrink:0}
+.side-un{font-size:12px;font-weight:600;color:var(--ink);line-height:1.3}
+.side-ur{font-size:11px;color:var(--inkDim)}
+
+.main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink)}
+.scroller{flex:1;min-height:0;overflow-y:auto}
+/* Page app bar — §3.3: sticky, panel bg, bottom border, Lilita heading. */
+.appbar{background:var(--panel);border-bottom:1px solid var(--hair);padding:16px 24px 14px;position:sticky;top:0;z-index:10}
+.appbar-row{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.appbar h1{font-family:'Lilita One',cursive;font-size:24px;font-weight:400;color:var(--brand);text-transform:uppercase;
+  letter-spacing:.025em;line-height:1.15}
+.appbar .sub{font-size:14px;color:var(--inkDim);margin-top:2px}
+.appbar .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+.hub-back{display:none;border:0;background:none;color:var(--brand);font-size:14px;font-weight:600;min-height:36px;cursor:pointer;margin-top:-8px}
+.app.mobile .hub-back{display:inline-flex;align-items:center}
+/* Tabs — Bin Dump's .bd-tab, in the sticky header, flush with its border. */
+.tabs{display:flex;gap:2px;margin:12px 0 -14px;overflow-x:auto}
+.tab{background:transparent;border:0;border-bottom:2px solid transparent;font-size:14px;font-weight:600;
+  padding:9px 14px;cursor:pointer;color:var(--inkDim);white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--brand);border-bottom-color:var(--brand)}
+.tab-n{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;margin-left:6px;background:var(--track);color:var(--inkDim)}
+.tab-n.due{background:var(--warnWash);color:var(--warn)}
+.tab-n.late{background:var(--badWash);color:var(--badText)}
+.page-body{padding:18px 24px 32px;max-width:1120px}
+.app.mobile .appbar{padding:14px 16px 12px}
+.app.mobile .appbar h1{font-size:21px}
+.app.mobile .page-body{padding:12px 12px 24px}
+
+/* Mobile bottom bar — a mock of #bottom-nav */
+.bnav{display:none}
+.app.mobile .bnav{display:flex;background:var(--panel);border-top:1px solid var(--hair);padding:7px 6px 12px;gap:2px}
+.bn-tab{flex:1;min-width:0;background:transparent;border:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;
+  gap:3px;padding:5px 2px;color:var(--inkDim);border-radius:9px}
+.bn-tab svg{width:20px;height:20px}
+.bn-lb{font-size:11px;font-weight:500;white-space:nowrap}
+.bn-tab.on{color:var(--brand)}
+.bn-tab.on .bn-lb{font-weight:600}
+
+/* ═══ §4.8 panel anatomy ═══ */
+.panel{background:var(--panel);border:1px solid var(--hair);border-radius:14px;overflow:hidden;color:var(--ink);margin-bottom:14px}
+.bar{background:var(--panelHi);border-bottom:1px solid var(--hair);padding:13px 18px;display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
+.bar .lbl{font-size:12px;font-weight:500;color:var(--inkDim);white-space:nowrap}
+.bar .ttl{font-size:15px;font-weight:600;color:var(--ink)}
+.bar .right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.status-line{padding:10px 18px 0;font-size:13px;color:var(--inkDim);line-height:1.55}
+.status-line b{color:var(--ink);font-weight:600}
+.status-line + .tscroll,.status-line + .cnt{margin-top:10px}
+.legend{border-top:1px solid var(--hair);padding:11px 18px;display:flex;gap:8px 18px;flex-wrap:wrap;font-size:12px;color:var(--inkDim)}
+.lg{display:inline-flex;align-items:center;gap:7px}
+.sw{width:22px;height:14px;border-radius:4px;border:1px solid var(--border);flex-shrink:0;background:var(--panel)}
+.sw.blank{border-style:dashed;background:transparent}
+.sw.set{background:var(--panelHi)}
+.sw.edit{background:var(--warnWash);border-color:var(--warnEdge)}
+
+.btn{border-radius:10px;cursor:pointer;border:1px solid transparent;font-weight:600;font-size:14px;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:8px;transition:background-color .15s,border-color .15s,filter .15s}
+.btn-primary{background:var(--brandFill);color:var(--brandInk);padding:10px 20px}
+.btn-primary:hover{filter:brightness(1.07)}
+.btn-ghost{background:transparent;color:var(--ink);border-color:var(--border);padding:8px 14px;font-size:13px}
+.btn-ghost:hover{background:var(--panelHi)}
+.btn-sm{padding:6px 11px;font-size:13px;border-radius:8px}
+.btn-link{background:none;border:0;color:var(--brand);font-weight:600;font-size:13px;cursor:pointer;padding:0}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.sel,.inp{height:36px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--ink);padding:0 10px;font-size:14px;min-width:0}
+.sel option{background:var(--panel);color:var(--ink)}
+.inp::placeholder{color:var(--inkDim)}
+.sel:focus,.inp:focus{outline:none;box-shadow:0 0 0 2px var(--brandEdge);border-color:var(--brand)}
+
+/* Status strip — the app's own idiom (invSetStatus / .bd-status), not a toast. */
+.strip{border-radius:10px;padding:11px 14px;font-size:13px;display:flex;align-items:flex-start;gap:10px;line-height:1.55;
+  margin-bottom:14px;border:1px solid var(--brandEdge);background:var(--brandWash);color:var(--ink)}
+.strip .ico{width:20px;height:20px;border-radius:50%;display:grid;place-content:center;font-size:12px;font-weight:600;flex-shrink:0;
+  background:var(--brandFill);color:var(--brandInk)}
+.strip b{font-weight:600}
+.strip.info{border-color:var(--blueEdge);background:var(--blueWash)}
+.strip.info .ico{background:var(--blue);color:#04122e}
+html.light .strip.info .ico{color:#fff}
+.strip.bad{border-color:var(--badEdge);background:var(--badWash)}
+.strip.bad .ico{background:var(--bad);color:#2a0606}
+html.light .strip.bad .ico{color:#fff}
+.strip .grow{flex:1;min-width:0}
+.strip .sm{color:var(--inkDim)}
+
+/* Status chips (sentence case, 12px/600) */
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;
+  white-space:nowrap;border:1px solid var(--border);color:var(--inkDim);background:transparent}
+.chip.ok{border-color:var(--brandEdge);background:var(--brandWash);color:var(--good)}
+.chip.late,.chip.due{border-color:var(--warnEdge);background:var(--warnWash);color:var(--warn)}
+.chip.missed,.chip.over{border-color:var(--badEdge);background:var(--badWash);color:var(--badText)}
+.chip.info{border-color:var(--blueEdge);background:var(--blueWash);color:var(--blue)}
+
+/* ── Count form ─────────────────────────────────────────────────────── */
+.cnt-head,.cr{display:grid;grid-template-columns:minmax(0,1fr) 96px 156px 76px 48px;align-items:center;column-gap:10px;padding:0 18px}
+.cnt-head{height:34px;background:var(--panelHi);border-bottom:1px solid var(--hair);font-size:11px;font-weight:600;color:var(--inkDim)}
+.cnt-head .num,.cr .num{text-align:right}
+.cr{min-height:52px;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums}
+.cr .nm{font-size:14px;font-weight:500;color:var(--ink);min-width:0}
+.cr .meta{display:none;font-size:12px;color:var(--inkDim);margin-top:1px}
+.cr.grp{min-height:40px;background:var(--panelHi)}
+.cr.grp .nm{font-weight:600}
+.cr.grp .sub{font-size:14px;font-weight:600;text-align:center}
+.cr.kid .nm{padding-left:26px;position:relative}
+.cr.kid .nm::before{content:"";position:absolute;left:8px;top:-17px;width:10px;height:27px;border-left:1px solid var(--inkDimmer);border-bottom:1px solid var(--inkDimmer);border-bottom-left-radius:4px}
+.cr .last,.cr .chg{font-size:13px;color:var(--inkDim);text-align:right}
+.stp{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:10px;overflow:hidden;height:40px;justify-self:center}
+.stp button{width:40px;height:38px;border:0;background:transparent;color:var(--ink);font-size:19px;font-weight:500;cursor:pointer;line-height:1}
+.stp button:hover{background:var(--track)}
+.stp input{width:58px;height:38px;border:0;border-left:1px solid var(--hair);border-right:1px solid var(--hair);background:transparent;
+  color:var(--ink);text-align:center;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.stp input::placeholder{color:var(--inkDim);font-weight:400}
+.stp input:focus{outline:none;box-shadow:inset 0 0 0 2px var(--brand)}
+.stp.blank{border-style:dashed}
+.stp.set{background:var(--panelHi)}
+.stp.edit{background:var(--warnWash);border-color:var(--warnEdge)}
+.stp[aria-disabled="true"]{opacity:.55}
+.nbtn{width:36px;height:36px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--inkDim);cursor:pointer;justify-self:end;display:grid;place-content:center}
+.nbtn:hover{border-color:var(--border);color:var(--ink)}
+.nbtn.has{color:var(--brand);border-color:var(--brandEdge);background:var(--brandWash)}
+.nbtn svg{width:16px;height:16px}
+.note-row{padding:0 18px 12px 44px;border-bottom:1px solid var(--hair);display:flex;flex-direction:column;gap:5px}
+.note-row label{font-size:12px;font-weight:500;color:var(--inkDim)}
+.note-row .inp{width:100%;max-width:520px}
+.note-row .req{font-size:12px;color:var(--badText)}
+.cnt-foot{position:sticky;bottom:0;z-index:3;background:var(--panel);border-top:1px solid var(--hair);padding:12px 18px;
+  display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+.tot-lbl{font-size:12px;font-weight:500;color:var(--inkDim)}
+.tot-v{font-size:24px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.1}
+.tot-d{font-size:13px;color:var(--inkDim);font-variant-numeric:tabular-nums}
+.cnt-foot .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.app.mobile .cnt-head{display:none}
+.app.mobile .cr{grid-template-columns:minmax(0,1fr) auto;padding:6px 12px;column-gap:8px}
+.app.mobile .cr .last,.app.mobile .cr .chg,.app.mobile .cr .nbtn{display:none}
+.app.mobile .cr .meta{display:block}
+.app.mobile .cr.grp .sub{text-align:right;padding-right:4px}
+.app.mobile .cr.kid .nm{padding-left:22px}
+.app.mobile .cr.kid .nm::before{left:6px;top:-9px;height:19px}   /* stays inside the row: a phone row is shorter */
+.app.mobile .note-row{padding:0 12px 12px 34px}
+.app.mobile .cnt-foot{padding:10px 12px}
+.app.mobile .cnt-foot .right{margin-left:0;width:100%}
+.app.mobile .cnt-foot .right .btn-primary{flex:1;justify-content:center;min-height:44px}
+.meta .btn-link{font-size:12px;margin-left:6px}
+
+/* ── Tiles (§4.3 neutral chrome) ─────────────────────────────────────── */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tile{border-radius:10px;border:1px solid var(--hair);background:var(--panel);color:var(--ink);padding:12px 14px;min-width:0}
+.tile .tl{font-size:11px;font-weight:500;color:var(--inkDim)}
+.tile .tv{font-size:24px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:2px;line-height:1.15}
+.tile .tn{font-size:12px;color:var(--inkDim);margin-top:2px;font-variant-numeric:tabular-nums}
+.app.mobile .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.app.mobile .tile .tv{font-size:20px}
+
+/* Store status tiles (All stores) */
+.stores{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.app.mobile .stores{grid-template-columns:1fr}
+.st-tile{border-radius:12px;border:1px solid var(--hair);background:var(--panel);color:var(--ink);padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0;
+  text-align:left;cursor:pointer;transition:border-color .15s}
+.st-tile:hover{border-color:var(--border)}
+.st-top{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;max-width:100%}
+.st-name{font-family:'Lilita One',cursive;font-size:17px;font-weight:400;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.st-code{font-size:11px;color:var(--inkDim);font-weight:500;margin-left:4px;font-family:'Geist',sans-serif}
+.st-v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
+.st-v.none{font-size:14px;font-weight:500;color:var(--inkDim)}
+.st-m{font-size:12px;color:var(--inkDim);font-variant-numeric:tabular-nums}
+.app.mobile .st-tile{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.app.mobile .st-top{width:100%;flex-direction:row;justify-content:space-between;align-items:center}
+
+/* ── Dense table (§4.8) ─────────────────────────────────────────────── */
+.tscroll{overflow:auto;max-height:470px;background:var(--panel)}
+table.dt{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;color:var(--ink)}
+table.dt th{height:34px;padding:0 10px;font-size:11px;font-weight:600;text-align:right;white-space:nowrap;background:var(--panelHi);
+  color:var(--inkDim);border-bottom:1px solid var(--hair);position:sticky;top:0;z-index:3;vertical-align:middle}
+table.dt th .d2{display:block;font-weight:500;margin-top:1px}
+table.dt thead th{height:46px}
+table.dt td{height:42px;padding:0 10px;font-size:13px;border-bottom:1px solid var(--hair);text-align:right;white-space:nowrap}
+table.dt .l{text-align:left}
+table.dt .stick{position:sticky;left:0;background:var(--panel);z-index:2;box-shadow:1px 0 0 var(--hair);text-align:left;min-width:190px}
+table.dt th.stick{background:var(--panelHi);z-index:4}
+table.dt tr.grp td,table.dt tr.grp .stick{background:var(--panelHi);font-weight:600}
+table.dt tr.kid .stick{padding-left:30px;position:sticky}
+table.dt tr.kid .stick span{position:relative}
+table.dt tr.kid .stick span::before{content:"";position:absolute;left:-18px;top:-14px;width:10px;height:22px;border-left:1px solid var(--inkDimmer);border-bottom:1px solid var(--inkDimmer);border-bottom-left-radius:4px}
+table.dt tfoot td{position:sticky;bottom:0;z-index:3;background:var(--panelHi);font-weight:600;border-top:1px solid var(--border);border-bottom:0;height:44px}
+table.dt tfoot .stick{z-index:5;background:var(--panelHi)}
+table.dt td.nocount{color:var(--inkDim);font-size:12px}
+table.dt td .dl{display:block;font-size:11px;color:var(--inkDim);line-height:1.2;margin-top:1px}
+table.dt td.cell2{line-height:1.25;padding-top:4px;padding-bottom:4px}
+table.dt td.edge,table.dt th.edge{border-left:1px solid var(--hair)}
+table.dt .chg{color:var(--inkDim)}
+table.dt tbody tr:not(.grp):hover td{background:var(--panelHi)}
+table.dt tbody tr:not(.grp):hover .stick{background:var(--panelHi)}
+.app.mobile table.dt .stick{min-width:150px}
+
+/* ── Admin › tools (copies #page-admin-settings --ad-* look) ─────────── */
+.ad-wrap{padding:20px 24px 40px;max-width:1080px;display:flex;flex-direction:column;gap:16px}
+.app.mobile .ad-wrap{padding:12px 14px 30px}
+.ad-back{display:none;align-self:flex-start;border:0;background:none;color:var(--brand);font-size:14px;font-weight:600;min-height:40px;cursor:pointer;padding:0}
+.app.mobile .ad-back{display:inline-flex;align-items:center}
+.ad-scope{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--inkDim);border:1px solid var(--border);border-radius:999px;padding:3px 10px;margin-bottom:8px}
+.ad-scope::before{content:"";width:6px;height:6px;border-radius:99px;background:var(--brandFill)}
+.ad-h2{font-size:20px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
+.ad-lede{margin-top:4px;font-size:14px;line-height:1.5;color:var(--inkDim);max-width:760px}
+.ad-legend-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:12px;color:var(--inkDim)}
+.ad-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid}
+.ad-tag.ro{color:var(--inkDim);border-color:var(--border)}
+.ad-tag.save{color:var(--blue);border-color:var(--blueEdge);background:var(--blueWash)}
+.ad-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:16px}
+.ad-sec{display:flex;flex-direction:column;gap:10px}
+.ad-sec + .ad-sec{border-top:1px solid var(--hair);padding-top:16px}
+.ad-sh{font-size:15px;font-weight:600;color:var(--ink)}
+.ad-sd{font-size:13px;color:var(--inkDim);line-height:1.5;margin-top:-6px;max-width:700px}
+.ad-row{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.ad-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ad-field>span{font-size:12px;font-weight:500;color:var(--inkDim)}
+.readback{font-size:13px;color:var(--ink);line-height:1.5;padding:10px 12px;border-radius:10px;background:var(--panelHi);border:1px solid var(--hair)}
+.readback b{font-weight:600}
+.ad-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ad-chip{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--inkDim);font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.ad-chip[aria-pressed="true"]{background:rgba(34,197,94,.12);border-color:var(--brandEdge);color:var(--brand);font-weight:600}
+.rem{display:grid;grid-template-columns:170px 118px minmax(0,1fr) 36px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--hair)}
+.rem:last-of-type{border-bottom:0}
+.rem .rb{grid-column:1 / -1;font-size:12px;color:var(--inkDim);margin-top:-4px}
+.rem .inp{width:100%}
+.xbtn{width:36px;height:36px;border-radius:8px;border:1px solid var(--badEdge);background:transparent;color:var(--badText);cursor:pointer;font-size:16px;font-weight:600}
+.xbtn:hover{background:var(--badWash)}
+.app.mobile .rem{grid-template-columns:1fr 1fr 36px}
+.app.mobile .rem .msg{grid-column:1 / -1;order:5}
+.ck{display:flex;align-items:flex-start;gap:10px;font-size:14px;color:var(--ink);cursor:pointer;line-height:1.45}
+.ck input{width:16px;height:16px;margin-top:2px;accent-color:#22c55e;flex-shrink:0}
+.ck .sm{display:block;font-size:12px;color:var(--inkDim)}
+.ck .inline{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.list-row{display:flex;align-items:center;gap:10px 14px;padding:12px 18px;border-bottom:1px solid var(--hair);flex-wrap:wrap;font-size:13px}
+.list-row:last-child{border-bottom:0}
+.list-row .when{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;min-width:170px}
+.list-row .what{color:var(--inkDim);flex:1;min-width:200px}
+.list-row .what b{color:var(--ink);font-weight:600}
+.list-row .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.pg-row{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--hair);flex-wrap:wrap}
+.pg-row:last-child{border-bottom:0}
+.pg-row .pn{font-size:15px;font-weight:600}
+.pg-row .pm{font-size:13px;color:var(--inkDim)}
+.pg-row.cur{background:rgba(34,197,94,.06)}
+.pg-row.soon .pn{color:var(--inkDim);font-weight:500}
+.cov td.l{font-weight:500}
+.foot-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end;padding:13px 18px;border-top:1px solid var(--hair);background:var(--panel)}
+.foot-acts .ad-tag{margin-right:2px}
+
+/* ── In-app confirm sheet (uiConfirm idiom — never native confirm()) ─── */
+.sheet-bg{position:absolute;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.sheet{background:var(--panel);color:var(--ink);border:1px solid var(--border);border-radius:16px;max-width:420px;width:100%;padding:20px}
+.sheet h3{font-size:17px;font-weight:600}
+.sheet p{font-size:14px;color:var(--inkDim);margin-top:8px;line-height:1.55}
+.sheet p b{color:var(--ink);font-weight:600}
+.sheet .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.app{position:relative}
+
+/* ── Push notification mocks (drawn by the phone's OS, not themed) ───── */
+.lock{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px}
+.ncol{display:flex;flex-direction:column;gap:10px}
+.nwho{font-size:13px;font-weight:600;color:var(--ink)}
+.nwho span{display:block;font-weight:400;font-size:12px;color:var(--inkDim)}
+.ncard{border-radius:18px;padding:11px 13px;display:flex;gap:10px;background:#1c1c1e;color:#f2f2f7;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+html.light .ncard{background:#ffffff;color:#111;border:1px solid rgba(20,16,8,.10)}
+.nicon{width:34px;height:34px;border-radius:8px;background:#22c55e;color:#06210f;font-family:'Lilita One',cursive;font-size:12px;display:grid;place-content:center;flex-shrink:0}
+.ntop{display:flex;gap:8px;font-size:12px;color:#a1a1aa}
+html.light .ntop{color:#5f5f66}
+.ntop .t{margin-left:auto}
+.ntitle{font-size:14px;font-weight:600;margin-top:1px}
+.nbody{font-size:13px;line-height:1.4;margin-top:1px}
+.ntap{font-size:12px;color:var(--inkDim);padding-left:4px}
+.ntap b{color:var(--ink);font-weight:600}
+
+/* ── Questions ───────────────────────────────────────────────────────── */
+.qa{background:var(--panel);border:1px solid var(--hair);border-radius:14px;overflow:hidden;color:var(--ink)}
+.qa-row{display:flex;gap:13px;padding:14px 18px;border-bottom:1px solid var(--hair)}
+.qa-row:last-child{border-bottom:0}
+.qa-n{width:24px;height:24px;border-radius:7px;flex-shrink:0;font-size:12px;font-weight:600;display:grid;place-content:center;
+  background:var(--warnWash);border:1px solid var(--warnEdge);color:var(--warn)}
+.qa-q{font-size:14px;font-weight:600;color:var(--ink)}
+.qa-a{font-size:13px;color:var(--inkDim);margin-top:4px;line-height:1.6}
+.qa-a b{color:var(--ink);font-weight:600}
+.build{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.build .panel{margin:0}
+.build .ad-body{gap:8px;font-size:13px;color:var(--inkDim);line-height:1.55}
+.build .ad-body b{color:var(--ink);font-weight:600}
+
+/* ═══ v2 additions (2026-12-03): photos, Setup, roles, email ═══════════ */
+.cnt-head,.cr{grid-template-columns:minmax(0,1fr) 90px 156px 66px 40px 40px}
+.nbtn{position:relative}
+.nbtn .n{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:999px;padding:0 4px;
+  background:var(--brandFill);color:var(--brandInk);font-size:11px;font-weight:600;display:grid;place-content:center;line-height:1}
+.meta .btn-link .n{font-weight:600}
+.btn-danger{background:transparent;color:var(--badText);border:1px solid var(--badEdge);padding:6px 11px;font-size:13px;border-radius:8px;font-weight:600;cursor:pointer}
+.btn-danger:hover{background:var(--badWash)}
+.seg.in-panel button{padding:6px 12px;font-size:13px}
+
+/* Photos — inside the count panel, above the sticky footer, so Submit stays last. */
+.ph-sec{padding:14px 18px 16px;border-top:1px solid var(--hair)}
+.ph-head{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:10px}
+.ph-head .ttl{font-size:15px;font-weight:600;color:var(--ink)}
+.ph-head .lbl{font-size:12px;color:var(--inkDim)}
+.ph-head .right{margin-left:auto}
+.ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.app.mobile .ph-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ph{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--hair);background:#2f3136;aspect-ratio:4/3;
+  cursor:pointer;padding:0;display:block;width:100%}
+.ph svg,.ph img{width:100%;height:100%;display:block;object-fit:cover}
+/* A label ON a photo: a fixed dark chip, because the photo — not the theme — is its ground. */
+.ptag{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);background:rgba(10,15,26,.86);color:#e7ecf3;
+  font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.px{position:absolute;top:5px;right:5px;width:32px;height:32px;border-radius:999px;border:0;cursor:pointer;
+  background:rgba(10,15,26,.86);color:#ffffff;font-size:17px;font-weight:600;line-height:1;display:grid;place-content:center}
+.ph-add{border:1px dashed var(--border);border-radius:10px;aspect-ratio:4/3;background:transparent;color:var(--brand);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;width:100%}
+.ph-add svg{width:24px;height:24px}
+.ph-add:hover{background:var(--brandWash)}
+.ph-hint{font-size:12px;color:var(--inkDim);margin-top:10px;line-height:1.5}
+.ph-none{font-size:13px;color:var(--inkDim);padding:4px 0}
+
+/* Lightbox — sits on the app frame, so its colours are fixed, not themed. */
+.lb-bg{position:absolute;inset:0;background:#05070c;z-index:60;display:flex;flex-direction:column;padding:14px;gap:12px;color:#e7ecf3}
+.lb-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lb-cap{font-size:14px;font-weight:600;color:#e7ecf3}
+.lb-cap span{display:block;font-size:12px;font-weight:400;color:#aeb6c4}
+.lb-img{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.lb-img svg,.lb-img img{max-width:100%;max-height:100%;border-radius:10px;display:block}
+.lb-img svg{width:100%;height:auto;max-height:100%}
+.lb-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lb-btn{height:40px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.24);background:#1a2030;color:#ffffff;
+  font-size:14px;font-weight:600;cursor:pointer}
+.lb-btn:disabled{opacity:.4;cursor:not-allowed}
+.lb-del{color:#f87171;border-color:rgba(239,68,68,.55)}
+.lb-sel{height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.24);background:#1a2030;color:#ffffff;padding:0 10px;font-size:14px;color-scheme:dark}
+.lb-n{font-size:12px;color:#aeb6c4;margin-left:auto}
+
+/* Not-open-yet / empty states */
+.empty{padding:34px 20px;text-align:center}
+.empty-g{width:52px;height:52px;margin:0 auto 12px;border-radius:15px;background:var(--brandWash);border:1px solid var(--brandEdge);
+  display:grid;place-content:center;color:var(--brand)}
+.empty-g svg{width:26px;height:26px}
+.empty .t{font-size:16px;font-weight:600;color:var(--ink)}
+.empty .d{font-size:13px;color:var(--inkDim);margin:6px auto 16px;max-width:340px;line-height:1.55}
+
+/* Photos view (All stores) and the Log's photo panel */
+.ps-row{display:flex;gap:14px;padding:14px 18px;border-bottom:1px solid var(--hair);align-items:flex-start}
+.ps-row:last-child{border-bottom:0}
+.ps-name{width:150px;flex-shrink:0}
+.ps-name .st-name{font-size:16px}
+.ps-name .st-m{margin-top:2px}
+.ps-strip{display:flex;gap:8px;overflow-x:auto;flex:1;min-width:0;padding-bottom:2px}
+.ps-strip .ph{width:136px;flex-shrink:0}
+.app.mobile .ps-row{flex-direction:column;gap:8px;padding:12px}
+.app.mobile .ps-name{width:auto}
+
+/* Setup › categories editor (§4.8 cell states: new = amber draft, removing = struck draft) */
+.ed-row{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 18px;border-bottom:1px solid var(--hair);font-size:14px;color:var(--ink)}
+.ed-row.grp{background:var(--panelHi);min-height:40px}
+.ed-row.grp .ed-nm{font-weight:600}
+.ed-row.kid .ed-nm{padding-left:26px;position:relative}
+.ed-row.kid .ed-nm::before{content:"";position:absolute;left:8px;top:-17px;width:10px;height:27px;border-left:1px solid var(--inkDimmer);border-bottom:1px solid var(--inkDimmer);border-bottom-left-radius:4px}
+.ed-row.new{background:var(--warnWash)}
+.ed-row.rm .ed-nm{text-decoration:line-through;color:var(--inkDim)}
+.ed-row .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.ed-row .cnt-n{font-size:12px;color:var(--inkDim);font-weight:500}
+.ed-add{padding:14px 18px;border-bottom:1px solid var(--hair);background:var(--panelHi);display:flex;gap:10px 12px;flex-wrap:wrap;align-items:flex-end}
+.ed-add .ad-field{flex:1 1 180px}
+.ed-add .inp,.ed-add select{width:100%}
+.sw.new{background:var(--warnWash);border-color:var(--warnEdge)}
+.sw.rm{background:var(--panel);position:relative}
+.sw.rm::after{content:"";position:absolute;left:3px;right:3px;top:50%;border-top:1px solid var(--inkDim)}
+
+/* Email mock — email clients draw on white, whatever the app's theme. */
+.mail{border-radius:12px;background:#ffffff;color:#14110a;border:1px solid rgba(20,16,8,.14);overflow:hidden}
+.mail-h{padding:9px 13px;border-bottom:1px solid rgba(20,16,8,.10);font-size:12px;color:#5f5a4c;line-height:1.5}
+.mail-h b{color:#14110a;font-weight:600}
+.mail-b{padding:13px}
+.mail-b .mt{font-family:'Lilita One',cursive;color:#166534;font-size:18px}
+.mail-b p{font-size:13px;margin-top:6px;color:#3b372e;line-height:1.5}
+.mail-btn{display:inline-block;margin-top:12px;background:#22c55e;color:#06210f;font-weight:600;font-size:13px;padding:8px 14px;border-radius:8px}
+
+.qa-n.ok{background:var(--brandWash);border-color:var(--brandEdge);color:var(--good)}
+.qa-h{padding:12px 18px;font-size:13px;font-weight:600;color:var(--ink);background:var(--panelHi);border-bottom:1px solid var(--hair)}
+.rb.warn{color:var(--warn)}
+
+b,strong{font-weight:600}   /* a bare <b> is 700 by default; §2.2 caps weight at 600 */
+.sheet-bg{z-index:70}
+/* Phone: the camera is the row's second control, at full tap size (§9: ≥40px), not a text link. */
+.app.mobile .cr{grid-template-columns:minmax(0,1fr) auto 40px}
+.app.mobile .cr .nbtn.ph-btn{display:grid;width:40px;height:40px}
+.app.mobile .cr.grp .sub{grid-column:2 / 4}
+.app.mobile .meta .btn-link{padding:8px 4px;margin:-8px 0 -8px 4px}   /* a confirm opened from the lightbox sits above it */
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="doc-kicker">Bargain Lane · Inventory · preview for review, round 2</div>
+  <h1 class="doc-title">Backroom Inventory</h1>
+  <p class="doc-sub">
+    A weekly count of the pallets in each store's backroom, by category, <b>with photos of the pallets</b>.
+    <b>Store managers</b>, and <b>associates</b> given the page, fill in <b>This week</b> and see their store's <b>Log</b>.
+    <b>Executives</b> see <b>All stores</b>. <b>Admins and superusers</b> also get <b>Setup</b>, where they add and remove categories.
+    Reminders go to a store's managers until its count is in, by email for anyone without push.
+    Admins get <b>one summary</b> a week. The schedule lives in <b>Admin › Page reminders</b>.
+  </p>
+  <div class="doc-note">
+    <b>Final review copy.</b> All thirteen answers are applied (section 4 lists them). Round 2 added <b>pallet photos</b>, on This week, the Log and All stores.
+    Nothing is wired. This file lives in <code>docs/</code>, which never ships, and every number and photo is <b>sample data</b>.
+    Sample "now" is <b>Monday, Dec 7, 2:00 PM</b>, the day the count is due. The Count switch below also shows Thursday (not open yet) and Tuesday (overdue).
+  </div>
+
+  <div class="toolbar" role="toolbar" aria-label="Preview controls">
+    <div class="tb-grp"><span class="tb-lbl">Signed in as</span>
+      <div class="seg" id="tb-role"><button type="button" data-v="manager" aria-pressed="true">Store manager</button><button type="button" data-v="associate" aria-pressed="false">Associate</button><button type="button" data-v="exec" aria-pressed="false">Executive</button><button type="button" data-v="admin" aria-pressed="false">Admin</button></div></div>
+    <div class="tb-grp"><span class="tb-lbl">Page</span>
+      <div class="seg" id="tb-page"><button type="button" data-v="backroom" aria-pressed="true">Backroom Inventory</button><button type="button" data-v="reminders" aria-pressed="false">Admin › Page reminders</button></div></div>
+    <div class="tb-grp" id="tb-state-grp"><span class="tb-lbl">Count</span>
+      <div class="seg" id="tb-state"><button type="button" data-v="closed" aria-pressed="false">Not open yet · Thu</button><button type="button" data-v="open" aria-pressed="true">Open · Mon</button><button type="button" data-v="submitted" aria-pressed="false">Submitted · Mon</button><button type="button" data-v="overdue" aria-pressed="false">Overdue · Tue</button></div></div>
+    <div class="tb-grp"><span class="tb-lbl">Theme</span>
+      <div class="seg" id="tb-theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></div></div>
+    <div class="tb-grp"><span class="tb-lbl">Width</span>
+      <div class="seg" id="tb-width"><button type="button" data-v="desk" aria-pressed="true">Desktop</button><button type="button" data-v="mob" aria-pressed="false">Phone</button></div></div>
+  </div>
+
+  <!-- ══ 1. THE PAGES ══════════════════════════════════════════════════ -->
+  <div class="sect">
+    <div class="sect-h"><span class="sect-n">1</span><span class="sect-t">The pages</span></div>
+    <p class="sect-d">
+      Everything here is clickable. Try the <b>camera button</b> on any category, or <b>Take photo</b> under the list.
+      On a phone it opens the rear camera. On a computer it opens a file picker, and the photo you pick stays on your machine.
+      Tap a photo to see it full size. Admins can try <b>Setup</b> to add or remove categories, and <b>All stores › Photos</b> to see every backroom at once.
+    </p>
+  </div>
+  <div class="stage">
+    <div class="app" id="app">
+      <aside class="side" id="side"></aside>
+      <div class="main">
+        <div class="scroller" id="scroller">
+          <div id="pg-backroom">
+            <header class="appbar">
+              <div class="appbar-row">
+                <div><h1>Backroom Inventory</h1><div class="sub">Pallets in the backroom, counted once a week</div></div>
+                <div class="acts" id="br-acts"></div>
+              </div>
+              <div class="tabs" role="tablist" id="br-tabs"></div>
+            </header>
+            <div class="page-body">
+              <div id="tab-count" role="tabpanel"></div>
+              <div id="tab-log" role="tabpanel" hidden></div>
+              <div id="tab-all" role="tabpanel" hidden></div>
+              <div id="tab-setup" role="tabpanel" hidden></div>
+            </div>
+          </div>
+          <div id="pg-admin" hidden>
+            <header class="appbar">
+              <button type="button" class="hub-back">‹ Hub</button>
+              <h1>Admin</h1>
+              <div class="sub">Hub settings and each business's data tools</div>
+            </header>
+            <div class="ad-wrap" id="ad-wrap"></div>
+          </div>
+        </div>
+        <nav class="bnav" id="bnav" aria-label="Bottom navigation"></nav>
+      </div>
+      <!-- Outside every render target (§4.8 trap 7): a re-render must never drop a pending pick. -->
+      <input type="file" id="ph-file" accept="image/*" multiple hidden>
+    </div>
+  </div>
+
+  <!-- ══ 2. NOTIFICATIONS ══════════════════════════════════════════════ -->
+  <div class="sect">
+    <div class="sect-h"><span class="sect-n">2</span><span class="sect-t">The reminders and the summary</span></div>
+    <p class="sect-d">
+      These go through the hub's existing Web Push. Anyone whose phone isn't set up for push gets the same message <b>by email</b>.
+      The phone draws push notifications, so their look here is approximate; the wording is what would ship.
+      <b>Reminders only go to stores that haven't submitted</b>, and they stop the moment a count is in. Times are the defaults in Admin › Page reminders.
+    </p>
+  </div>
+  <div class="stage">
+    <div class="lock">
+      <div class="ncol">
+        <div class="nwho">Store managers<span>Only the managers of a store that hasn't counted yet</span></div>
+        <div class="ncard"><div class="nicon">HUB</div><div style="flex:1;min-width:0"><div class="ntop"><span>RETJG HUB</span><span class="t">Sun 9:00 AM</span></div>
+          <div class="ntitle">📦 Backroom count is open · Dupont</div><div class="nbody">It's due Monday by 11:59 PM.</div></div></div>
+        <div class="ncard"><div class="nicon">HUB</div><div style="flex:1;min-width:0"><div class="ntop"><span>RETJG HUB</span><span class="t">Mon 9:00 AM</span></div>
+          <div class="ntitle">📦 Backroom count due today · Dupont</div><div class="nbody">Count your backroom pallets by 11:59 PM tonight.</div></div></div>
+        <div class="ncard"><div class="nicon">HUB</div><div style="flex:1;min-width:0"><div class="ntop"><span>RETJG HUB</span><span class="t">Mon 6:00 PM</span></div>
+          <div class="ntitle">📦 Still open: backroom count · Dupont</div><div class="nbody">It's due tonight at 11:59 PM.</div></div></div>
+        <div class="ncard"><div class="nicon">HUB</div><div style="flex:1;min-width:0"><div class="ntop"><span>RETJG HUB</span><span class="t">Tue 9:00 AM</span></div>
+          <div class="ntitle">⚠️ Backroom count overdue · Dupont</div><div class="nbody">It was due Monday at 11:59 PM. Tap to finish it.</div></div></div>
+        <div class="ntap">Tapping one opens <b>Backroom Inventory › This week</b> for that store.</div>
+      </div>
+      <div class="ncol">
+        <div class="nwho">The same reminder, by email<span>To a manager with no phone set up for push</span></div>
+        <div class="mail">
+          <div class="mail-h"><b>RETJG HUB</b> &lt;notifications&gt;<br>Subject: <b>Backroom count due today · Dupont</b></div>
+          <div class="mail-b"><div class="mt">Backroom count due today</div>
+            <p>Dupont's backroom count is due by <b>11:59 PM tonight</b> (Monday, Dec 7). Count every pallet in the backroom by category, and add a few photos.</p>
+            <span class="mail-btn">Open Backroom Inventory</span>
+            <p style="font-size:12px;color:#5f5a4c">You get this email because your phone isn't set up for push. Turn push on in Settings › Notifications and these come to your phone instead.</p></div>
+        </div>
+      </div>
+      <div class="ncol">
+        <div class="nwho">Admins and superusers<span>One summary a week. Each person gets one of these two, never both</span></div>
+        <div class="ncard"><div class="nicon">HUB</div><div style="flex:1;min-width:0"><div class="ntop"><span>RETJG HUB</span><span class="t">Mon 7:52 PM</span></div>
+          <div class="ntitle">✅ Every store counted its backroom</div><div class="nbody">5 of 5 stores · 640 pallets · 10 photos.</div></div></div>
+        <div class="ntap">Sent the moment the last store submits…</div>
+        <div class="ncard"><div class="nicon">HUB</div><div style="flex:1;min-width:0"><div class="ntop"><span>RETJG HUB</span><span class="t">Tue 9:00 AM</span></div>
+          <div class="ntitle">⚠️ Backroom count: 4 of 5 stores</div><div class="nbody">Indy East hasn't counted. It was due Monday at 11:59 PM. 508 pallets from the other 4.</div></div></div>
+        <div class="ntap">…or at the summary time, listing who's missing. A late count after that shows up in <b>All stores</b> without a second push. Taps open <b>All stores</b>.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 3. WHAT IT WOULD TAKE ═════════════════════════════════════════ -->
+  <div class="sect">
+    <div class="sect-h"><span class="sect-n">3</span><span class="sect-t">What it would take</span></div>
+    <p class="sect-d">This is for sizing only. It is three releases, deployed in the repo's usual order: migration, then worker, then page.</p>
+  </div>
+  <div class="build">
+    <div class="panel"><div class="bar"><span class="ttl">1 · Data</span></div><div class="ad-body">
+      <div>One migration. The <b>category list</b> becomes a table admins edit, and a removed category is retired, not deleted, so past weeks still show it.</div>
+      <div>Each <b>count</b> keeps the categories it was counted with. There are also tables for <b>submissions</b> (who, when, late), <b>photos</b> (stored in the hub's existing photo storage, R2, and deleted after <b>8 weeks</b>), the <b>schedule</b>, and a <b>send log</b>.</div></div></div>
+    <div class="panel"><div class="bar"><span class="ttl">2 · Worker</span></div><div class="ad-body">
+      <div>Endpoints to read and save counts, photos, the log, all stores and the category list. Access is gated like Bin Dump, with associates going through their page grant.</div>
+      <div>Reminders and the summary run on the hub's every-minute job. Each send is logged, so a retry can't push twice. Email goes out through Resend, like supply-request updates.</div></div></div>
+    <div class="panel"><div class="bar"><span class="ttl">3 · Pages</span></div><div class="ad-body">
+      <div>The Backroom Inventory page with its four tabs, and the Page reminders tool. <b>Backroom Inventory</b> joins the page list in Admin › Associates, and a <b>Backroom count</b> switch joins Settings › Notifications.</div>
+      <div>Photo capture reuses the camera input that Bin Dump, Receiver and Mark Out of Stock already use. Photos shrink to <b>1280px on the phone</b> before upload, with a 320px thumbnail for the grids, so a backroom of photos stays quick on store wifi.</div></div></div>
+  </div>
+
+  <!-- ══ 4. DECISIONS + QUESTIONS ══════════════════════════════════════ -->
+  <div class="sect">
+    <div class="sect-h"><span class="sect-n">4</span><span class="sect-t">Decided</span></div>
+    <p class="sect-d">Every question is answered. The preview shows these choices, and they are what the build plan (docs/plans/backroom-inventory.md) builds.</p>
+  </div>
+  <div class="qa">
+    <div class="qa-h">Decided</div>
+    <div class="qa-row"><div class="qa-n ok">1</div><div><div class="qa-q">Admins and superusers add and remove categories</div><div class="qa-a">In the new <b>Setup</b> tab. A change applies from the <b>next count that opens</b>, so nobody's half-done list changes under them, and weeks already counted keep the categories they were counted with.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">2</div><div><div class="qa-q">A blank category counts as 0</div><div class="qa-a">The Submit sheet says how many were left blank before it saves.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">3</div><div><div class="qa-q">The count opens 1 day before it's due</div><div class="qa-a">Sunday at 12:00 AM for a Monday deadline. Before that, This week says when it opens (switch Count to <b>Not open yet · Thu</b>). It stays editable until the deadline. After that a manager can still submit, and it shows as Late.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">4</div><div><div class="qa-q">Notes are optional on every category</div><div class="qa-a">Other pallets no longer needs a note.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">5</div><div><div class="qa-q">Executives see All stores. Associates can count if given the page</div><div class="qa-a">Executives get All stores and the Log, read only. Associates get This week and the Log for their stores, and the log says an associate counted.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">6</div><div><div class="qa-q">Admins get one summary only</div><div class="qa-a">No push per store. The summary goes the moment every store is in, or at the summary time listing who's missing.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">7</div><div><div class="qa-q">Email too</div><div class="qa-a">Anyone with no phone set up for push gets the email instead. The tool can also email everyone as well as push.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">8</div><div><div class="qa-q">A weekly schedule plus "skip a week"</div><div class="qa-a">As in round 1.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">9</div><div><div class="qa-q">Every open store, each with an on/off switch</div><div class="qa-a">South Bend can be switched off when it closes.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">A</div><div><div class="qa-q">Photos are optional for now</div><div class="qa-a">Setup keeps the switch, so it can be made required later without a release.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">B</div><div><div class="qa-q">Photos are kept 8 weeks</div><div class="qa-a">Then they're deleted from storage. Counts are kept for good, so the 13-week log still shows the numbers, with "deleted after 8 weeks" where older photos were.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">C</div><div><div class="qa-q">Reminders go to managers only</div><div class="qa-a">Associates can count, but they get no reminders.</div></div></div>
+    <div class="qa-row"><div class="qa-n ok">D</div><div><div class="qa-q">Executives don't get the summary</div><div class="qa-a">The summary goes to admins and superusers. Executives can still open All stores whenever they like.</div></div></div>
+  </div>
+
+</div>
+
+<script>
+/* ─── Preview state ─────────────────────────────────────────────────── */
+const S = {
+  role:'manager', page:'backroom', tab:'count', mstate:'open', theme:'dark', width:'desk',
+  logStore:'BL4', span:8, allWeek:0, allView:'cat', logPhotoW:null,
+  counts:{}, notes:{}, notesOpen:new Set(), edited:new Set(), photos:[], photoDirty:false, lb:null,
+  photoReq:false, ed:null, edMsg:'',
+  dueDow:1, dueTime:'23:59', opens:'-1',
+  rem:[
+    {off:-1, time:'09:00', msg:"Backroom count is open. It's due Monday by 11:59 PM."},
+    {off:0, time:'09:00', msg:'Backroom count due today. Count your backroom pallets by 11:59 PM tonight.'},
+    {off:0, time:'18:00', msg:"Still open: it's due tonight at 11:59 PM."},
+    {off:1, time:'09:00', msg:'Overdue. It was due Monday at 11:59 PM. Tap to finish it.'},
+  ],
+  daily:true, summary:true, sumOff:1, sumTime:'09:00', email:'nopush',
+  storesOn:{BL1:true,BL2:true,BL4:true,BL14:true,BL16:true},
+  skips:[{d:'2026-12-28', why:'Christmas week'}],
+};
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MINUS = '−';
+const fmtD = d => d > 0 ? '+' + d : d < 0 ? MINUS + Math.abs(d) : '0';
+const fmtTime = (h, m) => `${(h % 12) || 12}:${String(m).padStart(2,'0')} ${h < 12 ? 'AM' : 'PM'}`;
+const fmtHM = t => { const [h, m] = t.split(':').map(Number); return fmtTime(h, m); };
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const fmtDay = d => d.toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/* ─── Categories: the sheet's 27 rows, in its order ─────────────────── */
+const GROUPS = [
+  {g:'Consumables', items:[['Food & Beverage',8],['HBA / Cosmetics',4],['Chemicals / Cleaning',4],['Pet',2]]},
+  {g:'Home', items:[['Home Decor',2],['Kitchen',5],['Soft Home / Bedding',16]]},
+  {g:'Hardlines', items:[['Breakables',3],['Baby',1],['Toys',2],['Paper & Office',6]]},
+  {name:'Furniture', base:14},
+  {name:'Rugs', base:2},
+  {g:'Seasonal', items:[['Christmas Trees',1],['Christmas GM',4],['Halloween Costumes',2],['Halloween GM',5],['Spring / Summer',2],['Other',0]]},
+  {g:'Softlines', items:[['Accessories',3],['Bags',2],['Apparel',7],['Coats',8],['Shoes',12]]},
+  {name:'Bid FTA Auction Goods', base:7},
+  {name:'Bin goods (not dumped)', base:9},
+  {name:'Other pallets', base:1},
+];
+const ROWS = []; let cid = 0;
+GROUPS.forEach(g => {
+  if (g.items) {
+    const grp = {type:'grp', id:'g' + (cid++), label:g.g, kids:[]};
+    ROWS.push(grp);
+    g.items.forEach(([label, base]) => { const r = {type:'cat', id:'c' + (cid++), label, base, parent:grp.id, gname:g.g}; grp.kids.push(r); ROWS.push(r); });
+  } else ROWS.push({type:'cat', id:'c' + (cid++), label:g.name, base:g.base, parent:null});
+});
+const CATS = ROWS.filter(r => r.type === 'cat');
+const catLabel = id => { const c = CATS.find(x => x.id === id); return c ? c.label : 'Whole backroom'; };
+// Setup's saved list. It feeds the NEXT count, never this week's (decision 1).
+let SETUP = ROWS.map(r => ({type:r.type, id:r.id, label:r.label, parent:r.parent || null}));
+
+/* ─── Stores + weeks (sample) ───────────────────────────────────────── */
+const STORES = [
+  {k:'BL1', n:'Coliseum', f:1.12, who:'Alex M.'},
+  {k:'BL2', n:'South Bend', f:.78, who:'Sam R.'},
+  {k:'BL4', n:'Dupont', f:1.0, who:'Jordan P.'},
+  {k:'BL14', n:'Battle Creek', f:.9, who:'Casey T.'},
+  {k:'BL16', n:'Indy East', f:.84, who:'Riley K.'},
+];
+const ST = k => STORES.find(s => s.k === k), SN = k => ST(k).n;
+const monday = w => new Date(2026, 11, 7 - 7 * w);
+const WEEKS = [...Array(13).keys()].map(w => monday(w).toLocaleDateString('en-US', {month:'short', day:'numeric'}));
+const ME = () => S.role === 'associate' ? {name:'Taylor S.', role:'Associate · Dupont', ini:'TS'} : {name:'Jordan P.', role:'Store manager · Dupont', ini:'JP'};
+
+function hash(s){ let h = 2166136261; for (const ch of s){ h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rnd(s){ let t = hash(s) + 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+function season(label, w){
+  if (/^Halloween/.test(label)) return w >= 6 ? 2.2 : w >= 4 ? 1.2 : .45;
+  if (label === 'Christmas GM') return w <= 2 ? 1.7 : w <= 5 ? 1.15 : .6;
+  if (label === 'Christmas Trees') return w <= 3 ? 3 : .4;
+  if (label === 'Coats') return w <= 4 ? 1.3 : 1;
+  return 1;
+}
+function raw(k, w, c){
+  if (!c.base) return rnd(k + w + c.id) > .82 ? 1 : 0;
+  const mu = c.base * ST(k).f * season(c.label, w);
+  return Math.max(0, Math.round(mu + (rnd(k + '|' + w + '|' + c.id) - .5) * Math.max(2, mu * .55)));
+}
+const OVR = {
+  'BL1|0':{st:'ok', at:'Sun, Dec 6 · 4:05 PM'}, 'BL4|0':{st:'ok', at:'Mon, Dec 7 · 11:40 AM'}, 'BL14|0':{st:'ok', at:'Mon, Dec 7 · 9:20 AM'},
+  'BL2|0':{st:'none'}, 'BL16|0':{st:'none'},
+  'BL16|1':{st:'late', at:'Tue, Dec 1 · 10:12 AM'}, 'BL2|1':{st:'ok', at:'Mon, Nov 30 · 8:47 PM'},
+  'BL2|3':{st:'missed'}, 'BL14|6':{st:'late', at:'Tue, Oct 27 · 8:30 AM'}, 'BL2|9':{st:'missed'},
+  'BL4|2':{st:'ok', at:'Sun, Nov 22 · 3:15 PM', by:'Taylor S. (associate)'},
+};
+const mine = (k, w) => k === 'BL4' && w === 0 && (S.role === 'manager' || S.role === 'associate');
+function status(k, w){
+  if (mine(k, w)) return S.mstate === 'submitted' ? {st:'ok', at:'Mon, Dec 7 · 11:40 AM', by:ME().name + (S.role === 'associate' ? ' (associate)' : '')}
+    : {st:{closed:'closed', open:'none', overdue:'over'}[S.mstate]};
+  const o = OVR[k + '|' + w]; if (o) return {by:ST(k).who, ...o};
+  const d = monday(w); if (rnd(k + w + 'd') < .4) d.setDate(d.getDate() - 1);
+  const h = 8 + Math.floor(rnd(k + w + 'h') * 12), m = Math.floor(rnd(k + w + 'm') * 60);
+  return {st:'ok', at:`${fmtDay(d)} · ${fmtTime(h, m)}`, by:ST(k).who};
+}
+const counted = (k, w) => ['ok','late'].includes(status(k, w).st);
+function cell(k, w, c){
+  if (!counted(k, w)) return null;
+  if (mine(k, w)) return Number(S.counts[c.id]) || 0;
+  return raw(k, w, c);
+}
+const total = (k, w) => counted(k, w) ? CATS.reduce((a, c) => a + cell(k, w, c), 0) : null;
+const sumKids = (g, f) => g.kids.reduce((a, c) => a + f(c), 0);
+
+/* ─── Sample photos: drawn, not real ────────────────────────────────── */
+function photoSVG(seed){
+  const r = i => rnd(seed + ':' + i);
+  const wall = ['#4b5160','#565b52','#5d564d','#4a5462'][Math.floor(r(0) * 4)];
+  const stacks = 1 + Math.floor(r(1) * 2);
+  let g = '';
+  for (let p = 0; p < stacks; p++) {
+    const w = stacks === 1 ? 128 : 88, x0 = stacks === 1 ? 56 : 20 + p * 112;
+    const rows = 2 + Math.floor(r(2 + p) * 3);
+    for (let row = 0; row < rows; row++) {
+      const cols = 2 + Math.floor(r(10 + p * 7 + row) * 2), bw = w / cols;
+      for (let c = 0; c < cols; c++) {
+        const shade = ['#c8a26b','#b88f58','#d4b07a','#a87f4c'][Math.floor(r(30 + p * 31 + row * 7 + c) * 4)];
+        g += `<rect x="${(x0 + c * bw + 1).toFixed(1)}" y="${126 - (row + 1) * 22}" width="${(bw - 2).toFixed(1)}" height="21" fill="${shade}" stroke="#7a5a35" stroke-width=".6"/>`;
+      }
+    }
+    g += `<rect x="${x0}" y="${126 - rows * 22}" width="${w}" height="${rows * 22}" fill="rgba(255,255,255,.09)"/>`
+      + `<rect x="${x0}" y="126" width="${w}" height="7" fill="#8a6a43"/>`
+      + [4, w / 2 - 3, w - 10].map(x => `<rect x="${x0 + x}" y="133" width="6" height="6" fill="#6e5333"/>`).join('');
+  }
+  return `<svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Sample pallet photo"><rect width="240" height="180" fill="${wall}"/><rect y="118" width="240" height="62" fill="#2f3136"/>${g}</svg>`;
+}
+const photoInner = p => p.url ? `<img src="${p.url}" alt="${esc(catLabel(p.cat))} photo">` : photoSVG(p.seed);
+function genPhotos(k, w){
+  if (!counted(k, w)) return [];
+  const st = status(k, w), n = Math.floor(rnd(k + w + 'np') * 5) + (w < 3 ? 1 : 0);
+  const full = CATS.filter(c => (cell(k, w, c) || 0) > 0);
+  return [...Array(n)].map((_, i) => {
+    const tag = rnd(k + w + 'pt' + i) < .75 ? full[Math.floor(rnd(k + w + 'pc' + i) * full.length)] : null;
+    return {id:`${k}-${w}-${i}`, cat:tag ? tag.id : null, seed:k + w + i, by:st.by, at:st.at};
+  });
+}
+const photosFor = (k, w) => mine(k, w) ? S.photos : w >= 8 ? [] : genPhotos(k, w);   // decision B: photos kept 8 weeks
+
+/* ─── Count form state ──────────────────────────────────────────────── */
+function dropPhotos(){ S.photos.forEach(p => p.url && URL.revokeObjectURL(p.url)); S.photos = []; }   // each URL minted once, revoked once
+function initCounts(){
+  S.counts = {}; S.notes = {}; S.edited = new Set(); S.notesOpen = new Set(); S.photoDirty = false; dropPhotos();
+  const by = ME().name;
+  if (S.mstate === 'submitted') {
+    CATS.forEach(c => S.counts[c.id] = raw('BL4', 0, c));
+    const f = CATS.find(c => c.label === 'Furniture'); S.counts[f.id] += 2; S.edited.add(f.id);
+    S.notes[CATS.find(c => c.label === 'Coats').id] = '3 are Gaylords from the Nov 28 truck';
+    S.photos = [CATS.find(c => c.label === 'Furniture').id, CATS.find(c => c.label === 'Soft Home / Bedding').id, null, CATS.find(c => c.label === 'Shoes').id]
+      .map((cat, i) => ({id:'m' + i, cat, seed:'dupont' + i, by, at:'Mon, Dec 7 · 11:31 AM'}));
+  } else if (S.mstate === 'open') {
+    CATS.slice(0, 6).forEach(c => S.counts[c.id] = raw('BL4', 0, c));
+    S.photos = [{id:'m0', cat:CATS.find(c => c.label === 'Kitchen').id, seed:'dupont-k', by, at:'Mon, Dec 7 · 1:52 PM'}];
+  }
+}
+
+/* ─── Icons ─────────────────────────────────────────────────────────── */
+const IC = {
+  dash:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+  retail:'<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  inv:'<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+  chev:'<polyline points="9 18 15 12 9 6"/>',
+  add:'<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>',
+  list:'<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+  sale:'<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  bin:'<path d="M14.5 4h-5L8 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4l-1.5-2Z"/><circle cx="12" cy="13" r="3.5"/>',
+  truck:'<path d="M1 7h12v9H1z"/><path d="M13 10h4.5l3.5 3.5V16H13z"/><circle cx="5.5" cy="18.5" r="1.9"/><circle cx="17" cy="18.5" r="1.9"/>',
+  pallet:'<rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/>',
+  mos:'<path d="M20.5 7.3 12 3 3.5 7.3v9.4L12 21l8.5-4.3z"/><line x1="4" y1="4" x2="20" y2="20"/>',
+  tag:'<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2A2 2 0 0 1 3 12V5a2 2 0 0 1 2-2h7a2 2 0 0 1 1.4.6l7.2 7.2a2 2 0 0 1 0 2.6z"/><circle cx="7.5" cy="7.5" r="1.3"/>',
+  supply:'<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  labor:'<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+  mkt:'<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  menu:'<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>',
+  plus:'<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  content:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+  flow:'<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  users:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  bell:'<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  back:'<polyline points="15 18 9 12 15 6"/>',
+  note:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+  cam:'<path d="M14.5 4h-5L8 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4l-1.5-2Z"/><circle cx="12" cy="13" r="3.5"/>',
+  cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+};
+const svg = (k, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
+const navItem = (ic, label, o = {}) => `<button type="button" class="nav-item${o.sub ? ' nav-subitem' : ''}${o.active ? ' active' : ''}"><span class="nav-icon">${svg(ic)}</span><span class="nav-label">${label}</span>${o.isNew ? '<span class="nav-new">New</span>' : ''}${o.chev ? `<span class="nav-chev"${o.open ? ' style="transform:rotate(90deg)"' : ''}>${svg('chev', 2.5)}</span>` : ''}</button>`;
+
+/* ─── Shell ─────────────────────────────────────────────────────────── */
+function renderSide(){
+  const R = S.role;
+  if (S.page === 'reminders') {
+    $('#side').innerHTML = `<div class="side-logo"><div class="side-mark">RJ</div><div class="side-name">RETJG HUB</div></div>
+      <nav class="side-nav">${navItem('back', 'Back to Hub')}${navItem('users', 'People', {chev:true})}${navItem('bell', 'Hub', {chev:true})}${navItem('inv', 'Bargain Lane', {chev:true, open:true})}
+        <div class="nav-sub">${['Data health','Manual entries','Compare with Clover','Costs','Categories','Re-pull & rebuild','Shelf stickers'].map(n => navItem('list', n, {sub:true})).join('')}${navItem('bell', 'Page reminders', {sub:true, active:true, isNew:true})}</div></nav>
+      <div class="side-foot"><div class="side-user"><div class="side-av">BH</div><div><div class="side-un">Admin</div><div class="side-ur">Superuser</div></div></div></div>`;
+    return;
+  }
+  // Associates see only the pages ticked for them; executives see Backroom Inventory read-only.
+  const kids = R === 'admin' ? [['add','Add Item'],['list','Inventory Viewer'],['sale','Schedule Sale'],['bin','Bin Dump'],['truck','Inventory Receiver'],['pallet','Backroom Inventory'],['mos','Mark Out of Stock'],['tag','Opportunity Buys']]
+    : R === 'manager' ? [['bin','Bin Dump'],['truck','Inventory Receiver'],['pallet','Backroom Inventory'],['mos','Mark Out of Stock'],['tag','Opportunity Buys']]
+    : R === 'associate' ? [['bin','Bin Dump'],['pallet','Backroom Inventory']] : [['pallet','Backroom Inventory']];
+  const who = R === 'admin' ? {ini:'BH', name:'Admin', role:'Superuser'} : R === 'exec' ? {ini:'EX', name:'Executive', role:'Every store'} : {...ME(), role:ME().role};
+  $('#side').innerHTML = `<div class="side-logo"><div class="side-mark">BL</div><div class="side-name">Bargain&nbsp;Lane</div></div>
+    <nav class="side-nav">
+      ${R === 'associate' ? '' : navItem('dash', 'Dashboard') + navItem('retail', 'Weekly Retail Summary')}
+      ${R === 'admin' ? navItem('mkt', 'Marketing', {chev:true}) : ''}
+      ${navItem('inv', 'Inventory', {chev:true, open:true})}
+      <div class="nav-sub">${kids.map(([ic, n]) => navItem(ic, n, {sub:true, active:n === 'Backroom Inventory', isNew:n === 'Backroom Inventory'})).join('')}</div>
+      ${R === 'admin' ? navItem('labor', 'Labor') : ''}
+      ${R === 'admin' || R === 'manager' ? navItem('supply', 'Supply Request') : ''}
+      ${navItem('gear', 'Settings')}
+    </nav>
+    <div class="side-foot"><div class="side-user"><div class="side-av">${who.ini}</div><div><div class="side-un">${esc(who.name)}</div><div class="side-ur">${esc(who.role)}</div></div></div></div>`;
+}
+function renderBnav(){
+  if (S.page === 'reminders') { $('#bnav').innerHTML = ''; $('#bnav').hidden = true; return; }
+  $('#bnav').hidden = false;
+  // The lit tab is derived (§3.2). An associate holding the page gets a tab for it, as Bin Dump has.
+  const tabs = {admin:[['dash','Dashboard'],['retail','Retail'],['content','Content'],['flow','Flow'],['menu','Menu']],
+    manager:[['dash','Dashboard'],['retail','Retail'],['plus','Submit'],['supply','Supply'],['menu','Menu']],
+    associate:[['bin','Bin Dump'],['pallet','Backroom'],['menu','Menu']],
+    exec:[['dash','Dashboard'],['retail','Retail'],['menu','Menu']]}[S.role];
+  const lit = S.role === 'associate' ? 'Backroom' : 'Menu';
+  $('#bnav').innerHTML = tabs.map(([ic, l]) => `<button type="button" class="bn-tab${l === lit ? ' on' : ''}">${svg(ic)}<span class="bn-lb">${l}</span></button>`).join('');
+}
+
+/* ─── Backroom Inventory: header + tabs ─────────────────────────────── */
+const TABS = {manager:['count','log'], associate:['count','log'], exec:['all','log'], admin:['count','log','all','setup']};
+const storeKey = () => (S.role === 'manager' || S.role === 'associate') ? 'BL4' : S.logStore;
+function renderHeader(){
+  const R = S.role, k = storeKey();
+  if (!TABS[R].includes(S.tab)) S.tab = TABS[R][0];
+  const picker = (R === 'admin' || R === 'exec') && (S.tab === 'count' || S.tab === 'log');
+  $('#br-acts').innerHTML = picker
+    ? `<label class="tb-lbl" for="br-store" style="align-self:center">Store</label><select id="br-store" class="sel">${STORES.map(s => `<option value="${s.k}"${s.k === k ? ' selected' : ''}>${s.n}</option>`).join('')}</select>`
+    : (R === 'manager' || R === 'associate') ? `<span class="chip">${SN(k)}</span>` : '';
+  const st = status(k, 0).st;
+  const badge = st === 'ok' ? '' : st === 'over' ? '<span class="tab-n late">Overdue</span>' : st === 'closed' ? '<span class="tab-n">Opens Sun</span>' : '<span class="tab-n due">Due today</span>';
+  const L = {count:'This week' + badge, log:'Log', all:`All stores<span class="tab-n">${STORES.filter(s => counted(s.k, 0)).length} of 5</span>`, setup:'Setup'};
+  $('#br-tabs').innerHTML = TABS[R].map(id => `<button type="button" class="tab" role="tab" data-tab="${id}" aria-selected="${S.tab === id}">${L[id]}</button>`).join('');
+  ['count','log','all','setup'].forEach(t => $('#tab-' + t).hidden = S.tab !== t);
+}
+
+/* ─── This week ─────────────────────────────────────────────────────── */
+const stateForCount = () => (S.role === 'manager' || S.role === 'associate') ? S.mstate : counted(S.logStore, 0) ? 'submitted' : 'open';
+function renderCount(){
+  const k = storeKey(), ms = stateForCount();
+  if (S.role === 'admin' && S._countFor !== k + ms) {   // an admin counting for any store
+    S._countFor = k + ms; S.counts = {}; S.notes = {}; S.edited = new Set(); S.photoDirty = false; dropPhotos();
+    if (ms === 'submitted') { CATS.forEach(c => S.counts[c.id] = raw(k, 0, c)); S.photos = genPhotos(k, 0).map(p => ({...p})); }
+  }
+  const lastTot = total(k, 1) ?? 0;
+  if (ms === 'closed') {
+    $('#tab-count').innerHTML = `<div class="strip info"><span class="ico">i</span><div class="grow"><b>Opens Sunday, Dec 6.</b> This week's count is due Monday, Dec 7 by 11:59 PM.</div></div>
+      <div class="panel"><div class="empty"><div class="empty-g">${svg('cal')}</div><div class="t">Not open yet</div>
+        <div class="d">The count opens Sunday at 12:00 AM, and you'll get a reminder at 9:00 AM. Last week's count was <b style="color:var(--ink)">${lastTot} pallets</b>.</div>
+        <button type="button" class="btn btn-ghost" data-tab="log">See last week's count</button></div></div>`;
+    return;
+  }
+  const entered = CATS.filter(c => S.counts[c.id] !== undefined && S.counts[c.id] !== '').length;
+  const who = S.role === 'admin' ? ST(k).who : ME().name;
+  let strip;
+  if (ms === 'open') strip = `<div class="strip info"><span class="ico">i</span><div class="grow"><b>Due today by 11:59 PM.</b> Count every pallet in the backroom and enter it under its category. <span class="sm">${entered} of ${CATS.length} entered so far, saved on this phone as you go.</span>${S.role === 'admin' ? ` <span class="sm">You're counting for ${SN(k)}; the log will say an admin did.</span>` : ''}</div></div>`;
+  else if (ms === 'submitted') strip = `<div class="strip"><span class="ico">✓</span><div class="grow"><b>Submitted by ${esc(who)}${S.role === 'associate' ? ' (associate)' : ''} on Monday, Dec 7 at 11:40 AM.</b> It can be changed until 11:59 PM tonight. ${S.edited.size || S.photoDirty ? `<span class="sm">Changes not saved yet.</span>` : ''}</div></div>`;
+  else strip = `<div class="strip bad"><span class="ico">!</span><div class="grow"><b>Overdue.</b> This count was due Monday, Dec 7 at 11:59 PM. Submit it now and it will show as <b>Late</b> in the log.</div></div>`;
+  const tot = CATS.reduce((a, c) => a + (Number(S.counts[c.id]) || 0), 0);
+  const dirty = S.edited.size || S.photoDirty;
+  const btn = ms === 'submitted' ? `<button type="button" class="btn btn-primary" data-act="submit"${dirty ? '' : ' disabled'}>Save changes</button>`
+    : `<button type="button" class="btn btn-primary" data-act="submit">${ms === 'overdue' ? 'Submit late count' : 'Submit count'}</button>`;
+  $('#tab-count').innerHTML = `${strip}
+    <div class="panel">
+      <div class="bar"><span class="ttl">Backroom count · ${SN(k)}</span><div class="right"><span class="lbl">Counting for Monday, Dec 7</span></div></div>
+      <div class="status-line">Pallets of each category in the backroom right now. Leave a category blank if there are none. Last week's count is beside each one for reference.</div>
+      <div class="cnt" style="margin-top:10px">
+        <div class="cnt-head"><span>Category</span><span class="num">Last count</span><span style="text-align:center">This count</span><span class="num">Change</span><span></span><span></span></div>
+        ${ROWS.map(r => r.type === 'grp' ? grpRow(r, k) : catRow(r, k)).join('')}
+      </div>
+      ${photoSection()}
+      <div class="cnt-foot">
+        <div><div class="tot-lbl">Total pallets</div><div class="tot-v">${tot}</div></div>
+        <div class="tot-d">${entered === CATS.length || ms === 'submitted' ? `${fmtD(tot - lastTot)} vs last count (${lastTot})` : `${entered} of ${CATS.length} entered · last count was ${lastTot}`} · ${plural(S.photos.length, 'photo')}</div>
+        <div class="right">${btn}</div>
+      </div>
+      <div class="legend">
+        <span class="lg"><span class="sw blank"></span>Not entered yet (counts as 0)</span>
+        <span class="lg"><span class="sw set"></span>Entered</span>
+        <span class="lg"><span class="sw edit"></span>Changed since it was submitted</span>
+        <span class="lg">Change is against last week and is never coloured: more pallets isn't good or bad by itself.</span>
+      </div>
+    </div>`;
+}
+function photoSection(){
+  const n = S.photos.length;
+  const tiles = S.photos.map((p, i) => `<div style="position:relative"><button type="button" class="ph" data-lb="${i}" aria-label="Open photo: ${esc(catLabel(p.cat))}">${photoInner(p)}<span class="ptag">${esc(catLabel(p.cat))}</span></button>
+      <button type="button" class="px" data-phdel="${i}" aria-label="Delete this photo of ${esc(catLabel(p.cat))}">×</button></div>`).join('');
+  return `<div class="ph-sec">
+    <div class="ph-head"><span class="ttl">Photos</span><span class="lbl">${S.photoReq ? 'At least one needed' : 'Optional'} · ${plural(n, 'photo')}</span></div>
+    <div class="ph-grid">${tiles}<button type="button" class="ph-add" data-photo="">${svg('cam')}Take photo</button></div>
+    <div class="ph-hint">Use a category's camera button to tag a photo to it, or take one of the whole backroom here. Tap a photo to see it, change its category or delete it.</div>
+  </div>`;
+}
+function grpRow(g, k){
+  const n = g.kids.filter(c => S.counts[c.id] !== undefined && S.counts[c.id] !== '').length, all = n === g.kids.length;
+  const sub = sumKids(g, c => Number(S.counts[c.id]) || 0), last = sumKids(g, c => raw(k, 1, c));
+  const chg = all ? fmtD(sub - last) : n ? `${n} of ${g.kids.length}` : '';
+  return `<div class="cr grp"><span class="nm">${esc(g.label)}<span class="meta">Last ${last}${n && !all ? ` · ${n} of ${g.kids.length} entered` : all ? ` · ${chg}` : ''}</span></span><span class="last num">${last}</span><span class="sub">${n ? sub : '—'}</span><span class="chg num">${chg}</span><span></span><span></span></div>`;
+}
+function catRow(c, k){
+  const v = S.counts[c.id], has = v !== undefined && v !== '';
+  const last = raw(k, 1, c);
+  const cls = S.edited.has(c.id) ? 'edit' : has ? 'set' : 'blank';
+  const np = S.photos.filter(p => p.cat === c.id).length;
+  const noteOpen = S.notesOpen.has(c.id) || S.notes[c.id];
+  return `<div class="cr${c.parent ? ' kid' : ''}" data-row="${c.id}">
+      <span class="nm">${esc(c.label)}<span class="meta">Last ${last}${has ? ' · ' + fmtD(v - last) : ''}<button type="button" class="btn-link" data-note="${c.id}">${S.notes[c.id] ? 'Edit note' : 'Add note'}</button></span></span>
+      <span class="last num">${last}</span>
+      <span class="stp ${cls}"><button type="button" data-step="-1" aria-label="One fewer ${esc(c.label)}">${MINUS}</button><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="${has ? v : ''}" placeholder="—" aria-label="${esc(c.gname ? c.gname + ' – ' + c.label : c.label)} pallets"><button type="button" data-step="1" aria-label="One more ${esc(c.label)}">+</button></span>
+      <span class="chg num">${has ? fmtD(v - last) : ''}</span>
+      <button type="button" class="nbtn${S.notes[c.id] ? ' has' : ''}" data-note="${c.id}" aria-label="Note for ${esc(c.label)}" title="Add a note">${svg('note')}</button>
+      <button type="button" class="nbtn ph-btn${np ? ' has' : ''}" data-photo="${c.id}" aria-label="Take a photo of ${esc(c.label)}" title="Take a photo">${svg('cam')}${np ? `<span class="n">${np}</span>` : ''}</button>
+    </div>${noteOpen ? `<div class="note-row"><label for="n-${c.id}">Note</label><input type="text" id="n-${c.id}" class="inp" value="${esc(S.notes[c.id] || '')}" placeholder="Anything the office should know"></div>` : ''}`;
+}
+function setCount(id, v){
+  if (v === '' || v === null) delete S.counts[id]; else S.counts[id] = Math.max(0, Math.min(999, v));
+  if (stateForCount() === 'submitted') S.edited.add(id);
+  renderCount();
+}
+
+/* ─── Log ───────────────────────────────────────────────────────────── */
+function renderLog(){
+  const k = storeKey(), ws = [];
+  for (let w = 0; w < WEEKS.length && ws.length < S.span; w++) { if (w === 0 && !counted(k, 0)) continue; ws.push(w); }
+  const done = ws.filter(w => counted(k, w));
+  const t0 = done.length ? total(k, done[0]) : null, t1 = done.length > 1 ? total(k, done[1]) : null;
+  const avg = done.length ? Math.round(done.reduce((a, w) => a + total(k, w), 0) / done.length) : null;
+  const missed = ws.filter(w => status(k, w).st === 'missed').length, late = ws.filter(w => status(k, w).st === 'late').length;
+  const head = ws.map(w => { const st = status(k, w);
+    const sub = st.st === 'late' ? '<span class="chip late">Late</span>' : st.st === 'missed' ? '<span class="chip missed">Missed</span>' : (w === 0 ? 'This week' : 'Mon');
+    return `<th>${WEEKS[w]}<span class="d2">${sub}</span></th>`; }).join('');
+  const chgTd = f => done.length < 2 ? '<td class="chg edge">—</td>' : `<td class="chg edge">${fmtD(f(done[0]) - f(done[1]))}</td>`;
+  const nc = '<td class="nocount">no count</td>';
+  const body = ROWS.map(r => r.type === 'grp'
+    ? `<tr class="grp"><td class="stick">${esc(r.label)}</td>${ws.map(w => counted(k, w) ? `<td>${sumKids(r, c => cell(k, w, c))}</td>` : nc).join('')}${chgTd(w => sumKids(r, c => cell(k, w, c)))}</tr>`
+    : `<tr class="${r.parent ? 'kid' : ''}"><td class="stick"><span>${esc(r.label)}</span></td>${ws.map(w => { const v = cell(k, w, r); return v === null ? nc : `<td>${v}</td>`; }).join('')}${chgTd(w => cell(k, w, r))}</tr>`).join('');
+  const photoRow = `<tr><td class="stick">Photos</td>${ws.map(w => { const n = photosFor(k, w).length; return !counted(k, w) ? '<td class="nocount">—</td>' : w >= 8 ? '<td class="nocount">deleted</td>' : n ? `<td><button type="button" class="btn-link" data-logph="${w}">${n} ›</button></td>` : '<td class="nocount">none</td>'; }).join('')}<td class="edge"></td></tr>`;
+  const byRow = `<tr><td class="stick">Counted by</td>${ws.map(w => { const st = status(k, w); if (!counted(k, w)) return '<td class="nocount">—</td>'; const assoc = /\(associate\)/.test(st.by || '');
+    return `<td class="cell2 nocount">${esc((st.by || '').replace(' (associate)', ''))}${assoc ? '<span class="dl">associate</span>' : ''}</td>`; }).join('')}<td class="edge"></td></tr>`;
+  const foot = `<tr><td class="stick">Total pallets</td>${ws.map(w => counted(k, w) ? `<td>${total(k, w)}</td>` : '<td class="nocount">no count</td>').join('')}${chgTd(w => total(k, w))}</tr>`;
+  const pw = S.logPhotoW !== null && done.includes(S.logPhotoW) ? S.logPhotoW : done[0];
+  const pList = pw === undefined ? [] : photosFor(k, pw);
+  const byLine = pw === undefined ? '' : `${esc(status(k, pw).by || '')} · ${esc(status(k, pw).at || '')}`;
+  $('#tab-log').innerHTML = `
+    <div class="tiles">
+      <div class="tile"><div class="tl">Latest count${done.length ? ' · ' + WEEKS[done[0]] : ''}</div><div class="tv">${t0 ?? '—'}</div><div class="tn">pallets</div></div>
+      <div class="tile"><div class="tl">Count before${done.length > 1 ? ' · ' + WEEKS[done[1]] : ''}</div><div class="tv">${t1 ?? '—'}</div><div class="tn">${t0 !== null && t1 !== null ? fmtD(t0 - t1) + ' since' : ''}</div></div>
+      <div class="tile"><div class="tl">Average, last ${ws.length} weeks</div><div class="tv">${avg ?? '—'}</div><div class="tn">over ${plural(done.length, 'counted week')}</div></div>
+      <div class="tile"><div class="tl">On time</div><div class="tv">${done.length - late} of ${ws.length}</div><div class="tn">${late} late · ${missed} missed</div></div>
+    </div>
+    <div class="panel">
+      <div class="bar"><span class="ttl">Week by week · ${SN(k)}</span>
+        <div class="right"><span class="lbl">Show</span><div class="seg in-panel" id="log-span"><button type="button" data-v="8" aria-pressed="${S.span === 8}">8 weeks</button><button type="button" data-v="13" aria-pressed="${S.span === 13}">13 weeks</button></div></div></div>
+      <div class="status-line">Newest first. A week with no count says <b>no count</b>; it's never shown as 0. Change compares the two newest counts.</div>
+      <div class="tscroll"><table class="dt"><thead><tr><th class="stick">Category</th>${head}<th class="edge">Change</th></tr></thead><tbody>${body}${photoRow}${byRow}</tbody><tfoot>${foot}</tfoot></table></div>
+      <div class="legend">
+        <span class="lg"><span class="chip late">Late</span>submitted after the deadline</span>
+        <span class="lg"><span class="chip missed">Missed</span>never submitted</span>
+        <span class="lg"><span class="sw set"></span>Shaded rows add up the categories under them</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="bar"><span class="ttl">Photos</span>
+        <div class="right"><label class="lbl" for="log-phw">Count</label><select class="sel" id="log-phw">${done.map(w => `<option value="${w}"${w === pw ? ' selected' : ''}>Mon, ${WEEKS[w]} · ${plural(photosFor(k, w).length, 'photo')}</option>`).join('')}</select></div></div>
+      <div class="status-line">${pList.length ? `Taken with the count by ${byLine}.` : pw !== undefined && pw >= 8 ? 'Photos are deleted after 8 weeks. The count itself is kept.' : 'No photos were taken with this count.'}</div>
+      <div class="ph-sec" style="border-top:0">${pList.length ? `<div class="ph-grid">${pList.map((p, i) => `<button type="button" class="ph" data-lbw="${pw}" data-lbi="${i}" aria-label="Open photo: ${esc(catLabel(p.cat))}">${photoInner(p)}<span class="ptag">${esc(catLabel(p.cat))}</span></button>`).join('')}</div>` : '<div class="ph-none">Nothing to show.</div>'}</div>
+    </div>`;
+}
+
+/* ─── All stores ────────────────────────────────────────────────────── */
+function stChip(st){
+  return st.st === 'ok' ? '<span class="chip ok">Counted</span>' : st.st === 'late' ? '<span class="chip late">Late</span>'
+    : st.st === 'missed' ? '<span class="chip missed">Missed</span>' : st.st === 'over' ? '<span class="chip over">Overdue</span>' : '<span class="chip">Not yet</span>';
+}
+function renderAll(){
+  const w = S.allWeek, n = STORES.filter(s => counted(s.k, w)).length, lateN = STORES.filter(s => status(s.k, w).st === 'late').length;
+  const tiles = STORES.map(s => {
+    const st = status(s.k, w), t = total(s.k, w), p = total(s.k, w + 1), np = photosFor(s.k, w).length;
+    return `<button type="button" class="st-tile" data-store="${s.k}">
+      <div class="st-top"><span class="st-name">${s.n}</span>${stChip(st)}</div>
+      ${t === null ? `<div class="st-v none">${w === 0 ? 'Due today · 11:59 PM' : 'No count'}</div><div class="st-m">${w === 0 ? 'Next reminder 6:00 PM' : ''}</div>`
+        : `<div class="st-v">${t}<span class="st-m" style="font-weight:500;margin-left:6px">${p === null ? '' : t === p ? 'same as last' : fmtD(t - p) + ' vs last'}</span></div><div class="st-m">${s.k} · ${esc(st.by)} · ${esc(st.at)}</div><div class="st-m">${plural(np, 'photo')}</div>`}
+    </button>`;
+  }).join('');
+  const weekOpts = WEEKS.slice(0, 9).map((wk, i) => `<option value="${i}"${i === w ? ' selected' : ''}>Mon, ${wk}${i === 0 ? ' · this week' : ''}</option>`).join('');
+  let inner, title;
+  if (S.allView === 'cat') {
+    title = 'Every store, by category';
+    const cols = STORES.map(s => `<th class="edge">${s.n}<span class="d2">${status(s.k, w).st === 'late' ? 'Late' : counted(s.k, w) ? '' : 'Not counted'}</span></th>`).join('');
+    const body = ROWS.map(r => {
+      const f = (k, ww) => !counted(k, ww) ? null : r.type === 'grp' ? sumKids(r, c => cell(k, ww, c)) : cell(k, ww, r);
+      const both = STORES.filter(s => counted(s.k, w) && counted(s.k, w + 1));
+      const cur = STORES.reduce((a, s) => a + (counted(s.k, w) ? f(s.k, w) : 0), 0);
+      const dAll = both.reduce((a, s) => a + f(s.k, w) - f(s.k, w + 1), 0);
+      return `<tr class="${r.type === 'grp' ? 'grp' : r.parent ? 'kid' : ''}"><td class="stick"><span>${esc(r.label)}</span></td>${STORES.map(s => { const v = f(s.k, w), pv = f(s.k, w + 1);
+        return v === null ? '<td class="nocount edge">no count</td>' : `<td class="cell2 edge">${v}${pv !== null ? `<span class="dl">${fmtD(v - pv)}</span>` : ''}</td>`; }).join('')}<td class="cell2 edge">${cur}<span class="dl">${fmtD(dAll)}</span></td></tr>`;
+    }).join('');
+    const tots = STORES.map(s => { const t = total(s.k, w), p = total(s.k, w + 1); return t === null ? '<td class="nocount edge">no count</td>' : `<td class="cell2 edge">${t}${p !== null ? `<span class="dl">${fmtD(t - p)}</span>` : ''}</td>`; }).join('');
+    inner = `<div class="status-line">Pallets per category, with the change from each store's previous count under it. <b>All stores</b> adds up only the stores that have counted${n < 5 ? `: <b>${n} of 5</b> so far` : ''}.</div>
+      <div class="tscroll"><table class="dt"><thead><tr><th class="stick">Category</th>${cols}<th class="edge">All stores<span class="d2">${n} of 5</span></th></tr></thead><tbody>${body}</tbody>
+      <tfoot><tr><td class="stick">Total pallets</td>${tots}<td class="edge">${STORES.reduce((a, s) => a + (total(s.k, w) ?? 0), 0)}</td></tr></tfoot></table></div>`;
+  } else if (S.allView === 'week') {
+    title = 'Every store, week by week';
+    const ws = [...Array(8).keys()];
+    const body = STORES.map(s => `<tr><td class="stick"><span>${s.n}</span></td>${ws.map(x => { const st = status(s.k, x), t = total(s.k, x);
+      return t === null ? `<td class="nocount">${st.st === 'missed' ? '<span class="chip missed">Missed</span>' : 'not yet'}</td>` : `<td>${t}${st.st === 'late' ? ' <span class="chip late">Late</span>' : ''}</td>`; }).join('')}</tr>`).join('');
+    const foot = `<tr><td class="stick">All stores</td>${ws.map(x => { const c = STORES.filter(s => counted(s.k, x)).length; return `<td>${STORES.reduce((a, s) => a + (total(s.k, x) ?? 0), 0)}${c < 5 ? `<span class="dl">${c} of 5 stores</span>` : ''}</td>`; }).join('')}</tr>`;
+    inner = `<div class="status-line">Each store's total pallets per week, newest first. A partial week says how many stores it adds up.</div>
+      <div class="tscroll"><table class="dt"><thead><tr><th class="stick">Store</th>${ws.map(x => `<th>${WEEKS[x]}${x === 0 ? '<span class="d2">This week</span>' : ''}</th>`).join('')}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
+  } else {
+    title = 'Every store, photos';
+    inner = `<div class="status-line">The photos taken with each store's count for Monday, ${WEEKS[w]}. Tap one to see it full size.</div>
+      <div style="margin-top:6px">${STORES.map(s => { const ps = photosFor(s.k, w), st = status(s.k, w);
+        return `<div class="ps-row"><div class="ps-name"><div class="st-name">${s.n}</div><div class="st-m">${counted(s.k, w) ? `${plural(ps.length, 'photo')} · ${esc(st.at)}` : 'No count yet'}</div></div>
+          <div class="ps-strip">${ps.length ? ps.map((p, i) => `<button type="button" class="ph" data-lbs="${s.k}" data-lbw="${w}" data-lbi="${i}" aria-label="Open ${s.n} photo: ${esc(catLabel(p.cat))}">${photoInner(p)}<span class="ptag">${esc(catLabel(p.cat))}</span></button>`).join('')
+            : `<span class="ph-none">${counted(s.k, w) ? 'Counted without photos.' : 'Nothing yet.'}</span>`}</div></div>`; }).join('')}</div>`;
+  }
+  $('#tab-all').innerHTML = `
+    <div class="panel" style="margin-bottom:14px">
+      <div class="bar"><span class="lbl">Count due</span><select class="sel" id="all-week">${weekOpts}</select>
+        <span class="lbl">View</span><div class="seg in-panel" id="all-view"><button type="button" data-v="cat" aria-pressed="${S.allView === 'cat'}">By category</button><button type="button" data-v="week" aria-pressed="${S.allView === 'week'}">By week</button><button type="button" data-v="photos" aria-pressed="${S.allView === 'photos'}">Photos</button></div>
+        ${S.role === 'admin' ? '<div class="right"><button type="button" class="btn-link" data-go="reminders">Reminder settings ›</button></div>' : ''}</div>
+      <div class="status-line" style="padding-bottom:12px">${w === 0 ? `<b>${n} of 5 stores have counted.</b> Due today at 11:59 PM Eastern. South Bend and Indy East get the 6:00 PM reminder.`
+        : `<b>${n} of 5 stores counted</b> for Monday, ${WEEKS[w]}${lateN ? `, ${lateN} late` : ''}.`}</div>
+    </div>
+    <div class="stores">${tiles}</div>
+    <div class="panel"><div class="bar"><span class="ttl">${title}</span></div>${inner}
+      <div class="legend">
+        <span class="lg"><span class="chip ok">Counted</span>on time</span><span class="lg"><span class="chip late">Late</span>after the deadline</span>
+        <span class="lg"><span class="chip missed">Missed</span>never submitted</span><span class="lg"><span class="chip">Not yet</span>still open</span>
+        <span class="lg">Tap a store to open its log</span>
+      </div>
+    </div>`;
+}
+
+/* ─── Setup (admins + superusers): categories and the photo rule ────── */
+function renderSetup(){
+  if (!S.ed) S.ed = {rows:SETUP.map(r => ({...r})), adding:false};
+  const rows = S.ed.rows, groups = rows.filter(r => r.type === 'grp');
+  const added = rows.filter(r => r.type === 'cat' && r.isNew).length, removing = rows.filter(r => r.rm).length;
+  const dirty = added || removing;
+  const list = rows.map(r => {
+    if (r.type === 'grp') { const kids = rows.filter(x => x.parent === r.id);
+      return `<div class="ed-row grp${r.isNew ? ' new' : ''}"><span class="ed-nm">${esc(r.label)}</span><span class="cnt-n">${plural(kids.filter(x => !x.rm).length, 'category')}</span>${r.isNew ? '<span class="chip due">New</span>' : ''}</div>`; }
+    return `<div class="ed-row${r.parent ? ' kid' : ''}${r.isNew ? ' new' : ''}${r.rm ? ' rm' : ''}"><span class="ed-nm">${esc(r.label)}</span>
+      <span class="right">${r.isNew ? '<span class="chip due">New</span>' : ''}${r.rm ? `<span class="chip">Removing</span><button type="button" class="btn btn-ghost btn-sm" data-edback="${r.id}">Put back</button>`
+        : `<button type="button" class="btn-danger" data-edrm="${r.id}" aria-label="Remove ${esc(r.label)}">Remove</button>`}</span></div>`;
+  }).join('');
+  const addForm = S.ed.adding ? `<div class="ed-add">
+      <label class="ad-field"><span>Category name</span><input type="text" class="inp" id="ed-name" placeholder="e.g. Electronics" maxlength="40"></label>
+      <label class="ad-field"><span>Under</span><select class="sel" id="ed-grp"><option value="">Its own row (no group)</option>${groups.map(g => `<option value="${g.id}">${esc(g.label)}</option>`).join('')}<option value="__new">A new group…</option></select></label>
+      <label class="ad-field" id="ed-newgrp-f" hidden><span>New group name</span><input type="text" class="inp" id="ed-newgrp" placeholder="e.g. Electronics" maxlength="30"></label>
+      <div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost btn-sm" data-ed="cancel" style="height:36px">Cancel</button><button type="button" class="btn btn-primary btn-sm" data-ed="addgo" style="height:36px">Add</button></div>
+    </div>` : '';
+  $('#tab-setup').innerHTML = `${S.edMsg ? `<div class="strip"><span class="ico">✓</span><div class="grow">${S.edMsg}</div></div>` : ''}
+    <div class="panel">
+      <div class="bar"><span class="ttl">Categories</span><span class="lbl">Every store counts the same list</span>
+        <div class="right"><button type="button" class="btn btn-ghost btn-sm" data-ed="add"${S.ed.adding ? ' disabled' : ''}>+ Add a category</button></div></div>
+      <div class="status-line" style="padding-bottom:10px">Changes apply from the <b>next count that opens</b> (Sunday, Dec 13), so nobody's count changes halfway through. Weeks already counted keep the categories they were counted with, and a removed category still shows in their log.</div>
+      ${addForm}${list}
+      <div class="foot-acts"><span class="tot-d" style="margin-right:auto">${dirty ? `${added} to add, ${removing} to remove. Not saved yet.` : 'No changes.'}</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-ed="discard"${dirty ? '' : ' disabled'}>Discard</button><button type="button" class="btn btn-primary" data-ed="save"${dirty ? '' : ' disabled'}>Save categories</button></div>
+      <div class="legend"><span class="lg"><span class="sw new"></span>Added, not saved yet</span><span class="lg"><span class="sw rm"></span>Removing, not saved yet</span><span class="lg">A group goes when its last category does.</span></div>
+    </div>
+    <div class="panel">
+      <div class="bar"><span class="ttl">Photos</span></div>
+      <div class="ad-body"><div class="ad-row" style="align-items:center"><div class="seg in-panel" id="ph-req"><button type="button" data-v="0" aria-pressed="${!S.photoReq}">Optional</button><button type="button" data-v="1" aria-pressed="${S.photoReq}">Required</button></div>
+        <span class="ad-sd" style="margin:0">${S.photoReq ? 'A count can\'t be submitted without at least one photo.' : 'Managers can add photos, but a count can be submitted without any.'}</span></div></div>
+    </div>`;
+}
+function edAdd(){
+  const name = ($('#ed-name').value || '').trim(); if (!name) { $('#ed-name').focus(); return; }
+  const rows = S.ed.rows, g = $('#ed-grp').value, id = 'n' + Date.now();
+  if (g === '__new') { const gn = ($('#ed-newgrp').value || '').trim(); if (!gn) { $('#ed-newgrp').focus(); return; }
+    const gid = 'ng' + Date.now(); rows.push({type:'grp', id:gid, label:gn, isNew:true}, {type:'cat', id, label:name, parent:gid, isNew:true}); }
+  else if (g) { let at = rows.findIndex(r => r.id === g); while (rows[at + 1] && rows[at + 1].parent === g) at++; rows.splice(at + 1, 0, {type:'cat', id, label:name, parent:g, isNew:true}); }
+  else rows.push({type:'cat', id, label:name, parent:null, isNew:true});
+  S.ed.adding = false; S.edMsg = ''; renderSetup();
+}
+function edSave(){
+  const rows = S.ed.rows, added = rows.filter(r => r.type === 'cat' && r.isNew).length, removing = rows.filter(r => r.rm).length;
+  openConfirm({title:'Save the category list?', body:`<b>${plural(added, 'category')} added, ${removing} removed.</b> The new list is used from the next count, which opens Sunday, Dec 13. This week's counts and every past week keep their own list.`,
+    yes:'Save', onYes:() => {
+      let kept = rows.filter(r => !r.rm).map(({isNew, rm, ...r}) => r);
+      kept = kept.filter(r => r.type === 'cat' || kept.some(c => c.parent === r.id));
+      SETUP = kept; S.ed = null; S.edMsg = `<b>Saved.</b> ${plural(added, 'category')} added, ${removing} removed. They apply from Sunday, Dec 13.`; renderSetup(); }});
+}
+
+/* ─── Admin › Page reminders ────────────────────────────────────────── */
+const OFFS = [[-2,'2 days before'],[-1,'1 day before'],[0,'On the due day'],[1,'1 day after'],[2,'2 days after']];
+const dayFor = off => DAYS[(S.dueDow + off + 7) % 7];
+const NOW = new Date(2026, 11, 7, 14, 0);
+function dueAfter(now){ for (let i = 0; i < 8; i++) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i); if (d.getDay() !== S.dueDow) continue;
+  const [h, m] = S.dueTime.split(':').map(Number); d.setHours(h, m); if (d > now) return d; } }
+function renderReminders(){
+  const due = dueAfter(NOW), dueLong = due.toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric'});
+  const openOff = S.opens === 'after' ? null : Number(S.opens);
+  const opensTxt = openOff === null ? 'right after the last one is due, so managers can count any day that week' : openOff === 0 ? `on the due day, ${dayFor(0)}, at 12:00 AM` : `${Math.abs(openOff)} day${openOff === -1 ? '' : 's'} before, on ${dayFor(openOff)} at 12:00 AM`;
+  const onStores = STORES.filter(s => S.storesOn[s.k]);
+  const ups = [];
+  for (let wk = 0; wk < 2; wk++) {
+    const d0 = new Date(due.getFullYear(), due.getMonth(), due.getDate() + 7 * wk);
+    const at = (off, t) => { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + off); const [h, m] = t.split(':').map(Number); d.setHours(h, m); return d; };
+    S.rem.forEach(r => ups.push({d:at(r.off, r.time), what:'<b>Reminder</b> to managers at stores that haven\'t counted', sub:esc(r.msg)}));
+    if (S.summary) ups.push({d:at(S.sumOff, S.sumTime), what:'<b>Summary</b> to admins and superusers', sub:'Unless every store has counted before then, which sends it early'});
+  }
+  const upHtml = ups.filter(u => u.d > NOW).sort((a, b) => a.d - b.d).slice(0, 7)
+    .map(u => `<div class="list-row"><span class="when">${fmtDay(u.d)} · ${fmtTime(u.d.getHours(), u.d.getMinutes())}</span><span class="what">${u.what}<br>${u.sub}</span></div>`).join('');
+  const cov = [['BL1',2,2],['BL2',1,0],['BL4',2,1],['BL14',1,1],['BL16',2,2]];
+  const gets = (m, p) => S.email === 'all' ? `${p} push · ${m} email` : S.email === 'nopush' ? (m - p ? `${p} push · ${m - p} email` : `${p} push`) : `${p} push`;
+  const covChip = (m, p) => S.email === 'off' && p === 0 ? '<span class="chip missed">Gets nothing</span>' : S.email === 'off' && p < m ? `<span class="chip late">${m - p} won't get them</span>` : '<span class="chip ok">Everyone reached</span>';
+  $('#ad-wrap').innerHTML = `
+    <button type="button" class="ad-back">‹ Admin tools</button>
+    <div class="ad-legend-top">Buttons say what they write: <span class="ad-tag ro">Read-only</span> <span class="ad-tag save">Saves changes</span></div>
+    <div><span class="ad-scope">Bargain Lane</span><h2 class="ad-h2">Page reminders</h2>
+      <p class="ad-lede">Pages stores must fill in on a schedule. The hub reminds a store's managers until that store has done it, and sends admins one summary.</p></div>
+    <div class="panel" style="margin:0">
+      <div class="bar"><span class="ttl">Pages on a schedule</span><div class="right"><button type="button" class="btn btn-ghost btn-sm" disabled title="Backroom Inventory is the only page that can be scheduled so far">Add a page</button></div></div>
+      <div class="pg-row cur"><div style="flex:1;min-width:200px"><div class="pn">Backroom Inventory</div><div class="pm">Every week · due ${DAYS[S.dueDow]} at ${fmtHM(S.dueTime)} · ${plural(S.rem.length, 'reminder')} · ${plural(onStores.length, 'store')}</div></div>
+        <label class="ck" style="align-items:center"><input type="checkbox" checked> On</label></div>
+      <div class="pg-row soon"><div class="pn">More pages can join later</div><div class="pm">Any page a store fills in, such as a weekly walk or a shelf count, can use the same schedule.</div></div>
+    </div>
+    <div class="panel" style="margin:0">
+      <div class="bar"><span class="ttl">Backroom Inventory</span></div>
+      <div class="ad-body">
+        <div class="ad-sec"><div class="ad-sh">When it's due</div>
+          <div class="ad-row">
+            <label class="ad-field"><span>Repeats</span><select class="sel"><option>Every week</option><option>Every 2 weeks</option></select></label>
+            <label class="ad-field"><span>Due day</span><select class="sel" id="rm-dow">${DAYS.map((d, i) => `<option value="${i}"${i === S.dueDow ? ' selected' : ''}>${d}</option>`).join('')}</select></label>
+            <label class="ad-field"><span>By (Eastern)</span><input type="time" class="inp" id="rm-time" value="${S.dueTime}" step="900"></label>
+            <label class="ad-field"><span>Count opens</span><select class="sel" id="rm-opens">${[['-2','2 days before it\'s due'],['-1','1 day before it\'s due'],['0','On the due day'],['after','Right after the last one is due']].map(([v, l]) => `<option value="${v}"${S.opens === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+          </div>
+          <div class="readback">The next count is due <b>${dueLong} at ${fmtHM(S.dueTime)}</b>. It opens ${opensTxt}.</div></div>
+        <div class="ad-sec"><div class="ad-sh">Stores</div><div class="ad-sd">Only stores that are on get reminders, and only they count toward "every store counted".</div>
+          <div class="ad-chips" id="rm-stores">${STORES.map(s => `<button type="button" class="ad-chip" data-store="${s.k}" aria-pressed="${!!S.storesOn[s.k]}">${s.n}</button>`).join('')}</div></div>
+        <div class="ad-sec"><div class="ad-sh">Reminders to store managers</div>
+          <div class="ad-sd">These go only to stores that haven't submitted, and stop as soon as the count is in.</div>
+          <div>${S.rem.map((r, i) => `<div class="rem">
+              <select class="sel" data-ri="${i}" data-rf="off">${OFFS.map(([o, l]) => `<option value="${o}"${o === r.off ? ' selected' : ''}>${l}</option>`).join('')}</select>
+              <input type="time" class="inp" data-ri="${i}" data-rf="time" value="${r.time}" step="900" aria-label="Time">
+              <input type="text" class="inp msg" data-ri="${i}" data-rf="msg" value="${esc(r.msg)}" aria-label="Message">
+              <button type="button" class="xbtn" data-rdel="${i}" aria-label="Remove this reminder">×</button>
+              <div class="rb${openOff !== null && r.off < openOff ? ' warn' : ''}">${dayFor(r.off)} at ${fmtHM(r.time)}${openOff !== null && r.off < openOff ? ". That's before the count opens, so managers can't act on it yet." : ''}</div>
+            </div>`).join('')}</div>
+          <div><button type="button" class="btn btn-ghost btn-sm" data-act="addrem">+ Add a reminder</button></div>
+          <label class="ck"><input type="checkbox" id="rm-daily"${S.daily ? ' checked' : ''}><span>After the last one, keep reminding every day at 9:00 AM until it's done<span class="sm">Stops when the next count opens. A count still missing then is marked Missed.</span></span></label></div>
+        <div class="ad-sec"><div class="ad-sh">Summary to admins</div>
+          <label class="ck"><input type="checkbox" id="rm-sum"${S.summary ? ' checked' : ''}><span>Send one summary a week
+            <span class="sm">It goes the moment every store has counted, or at this time listing the stores still missing, whichever comes first. A late count after that shows up in All stores without another push.</span>
+            <span class="inline"><select class="sel" id="rm-sumoff">${OFFS.filter(o => o[0] >= 0).map(([o, l]) => `<option value="${o}"${o === S.sumOff ? ' selected' : ''}>${l}</option>`).join('')}</select><input type="time" class="inp" id="rm-sumtime" value="${S.sumTime}" step="900" aria-label="Time"></span></span></label>
+          <div class="ad-sd" style="margin-top:0">Goes to admins and superusers. Each person can turn it off in Settings › Notifications.</div></div>
+        <div class="ad-sec"><div class="ad-sh">Email</div><div class="ad-sd">To the address each person signs in with.</div>
+          ${[['nopush','Email anyone whose phone isn\'t set up for push','They get the email instead of a push.'],['all','Email everyone as well as the push',''],['off','Push only, no email','Anyone without push gets nothing.']]
+            .map(([v, l, d]) => `<label class="ck"><input type="radio" name="rm-email" value="${v}"${S.email === v ? ' checked' : ''}><span>${l}${d ? `<span class="sm">${d}</span>` : ''}</span></label>`).join('')}</div>
+        <div class="ad-sec"><div class="ad-sh">Skip a week</div><div class="ad-sd">No count is due that week: no reminders, and the log shows "Skipped" instead of Missed.</div>
+          ${S.skips.map((s, i) => `<div class="list-row" style="padding:8px 0"><span class="when">${fmtDay(new Date(s.d + 'T12:00'))}</span><span class="what">${esc(s.why)}</span><span class="right"><button type="button" class="xbtn" data-sdel="${i}" aria-label="Remove">×</button></span></div>`).join('')}
+          <div class="ad-row"><label class="ad-field"><span>Week of</span><input type="date" class="inp" id="sk-d" value="2027-01-04"></label><label class="ad-field" style="flex:1"><span>Why</span><input type="text" class="inp" id="sk-w" placeholder="e.g. Annual inventory"></label><button type="button" class="btn btn-ghost btn-sm" data-act="addskip" style="height:36px">Add</button></div></div>
+      </div>
+      <div class="foot-acts"><span class="ad-tag ro">Read-only</span><button type="button" class="btn btn-ghost btn-sm">Send me a test</button>
+        <span class="ad-tag save" style="margin-left:8px">Saves changes</span><button type="button" class="btn btn-primary">Save schedule</button></div>
+    </div>
+    <div class="panel" style="margin:0">
+      <div class="bar"><span class="ttl">Who gets them</span><div class="right"><span class="lbl">Store managers, today</span></div></div>
+      <div class="tscroll" style="max-height:none"><table class="dt cov"><thead><tr><th class="l">Store</th><th>Managers</th><th>Push on</th><th class="l">Reminders go by</th><th class="l">&nbsp;</th></tr></thead><tbody>
+        ${cov.map(([k, m, p]) => `<tr><td class="l">${SN(k)}</td><td>${m}</td><td>${p}</td><td class="l">${gets(m, p)}</td><td class="l">${covChip(m, p)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="legend"><span class="lg">A manager turns push on in Settings › Notifications, on their own phone. Admins can't do it for them.</span></div>
+    </div>
+    <div class="panel" style="margin:0"><div class="bar"><span class="ttl">Coming up</span><div class="right"><span class="lbl">Next 7 sends</span></div></div>${upHtml}</div>
+    <div class="panel" style="margin:0">
+      <div class="bar"><span class="ttl">Sent</span><div class="right"><span class="lbl">Last 7 days</span></div></div>
+      <div class="list-row"><span class="when">Mon, Dec 7 · 9:00 AM</span><span class="what"><b>Due today</b> · South Bend, Indy East</span><span class="right"><span class="chip">2 push · 1 email</span></span></div>
+      <div class="list-row"><span class="when">Sun, Dec 6 · 9:00 AM</span><span class="what"><b>Count is open</b> · 5 stores</span><span class="right"><span class="chip">7 push · 1 email</span></span></div>
+      <div class="list-row"><span class="when">Tue, Dec 1 · 9:00 AM</span><span class="what"><b>Summary</b> · 4 of 5 stores, Indy East missing</span><span class="right"><span class="chip">6 push</span></span></div>
+      <div class="list-row"><span class="when">Tue, Dec 1 · 9:00 AM</span><span class="what"><b>Overdue</b> · Indy East</span><span class="right"><span class="chip">2 push</span></span></div>
+      <div class="list-row"><span class="when">Mon, Nov 30 · 6:00 PM</span><span class="what"><b>Still open</b> · South Bend, Indy East</span><span class="right"><span class="chip">2 push · 1 email</span></span></div>
+    </div>`;
+}
+
+/* ─── Confirm sheet (the app's uiConfirm, never native confirm()) ───── */
+function openConfirm({title, body, yes, danger, disabled, onYes}){
+  const bg = document.createElement('div'); bg.className = 'sheet-bg';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t"><h3 id="sh-t">${title}</h3><p>${body}</p>
+    <div class="acts"><button type="button" class="btn btn-ghost" data-sh="no">Cancel</button><button type="button" class="${danger ? 'btn-danger' : 'btn btn-primary'}" data-sh="yes"${disabled ? ' disabled' : ''} style="${danger ? 'padding:10px 18px;font-size:14px' : ''}">${yes}</button></div></div>`;
+  $('#app').appendChild(bg);
+  bg.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b && e.target !== bg) return; bg.remove(); if (b && b.dataset.sh === 'yes') onYes(); });
+}
+function openSubmit(){
+  const k = storeKey(), ms = stateForCount();
+  const tot = CATS.reduce((a, c) => a + (Number(S.counts[c.id]) || 0), 0);
+  const blank = CATS.filter(c => S.counts[c.id] === undefined || S.counts[c.id] === '').length;
+  const needPhoto = S.photoReq && !S.photos.length;
+  openConfirm({title:`${ms === 'submitted' ? 'Save changes to' : 'Submit'} ${SN(k)}'s backroom count?`,
+    body:`<b>${tot} pallets</b> for Monday, Dec 7, with ${plural(S.photos.length, 'photo')}.${blank ? ` <b>${blank} ${blank === 1 ? 'category is' : 'categories are'} blank</b> and will be saved as 0.` : ''}${ms === 'overdue' ? ' It will show as <b>Late</b>.' : ''}${needPhoto ? '<br><br><span style="color:var(--badText)">Add at least one photo first. Setup says photos are required.</span>' : ''}`,
+    yes:ms === 'submitted' ? 'Save' : 'Submit', disabled:needPhoto,
+    onYes:() => { if (S.role === 'manager' || S.role === 'associate') { S.mstate = 'submitted'; syncSeg('#tb-state', 'submitted'); } S.edited = new Set(); S.photoDirty = false; render(); }});
+}
+
+/* ─── Lightbox ──────────────────────────────────────────────────────── */
+function openLb(list, i, o){ S.lb = {list, i, ...o}; drawLb(); }
+function drawLb(){
+  $$('.lb-bg').forEach(n => n.remove()); if (!S.lb) return;
+  const {list, i, editable, store} = S.lb, p = list[i];
+  const bg = document.createElement('div'); bg.className = 'lb-bg'; bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-modal', 'true'); bg.setAttribute('aria-label', 'Photo');
+  bg.innerHTML = `<div class="lb-top"><div class="lb-cap">${esc(catLabel(p.cat))} · ${esc(SN(store))}<span>${esc(p.by || '')} · ${esc(p.at || '')}</span></div><span class="lb-n">${i + 1} of ${list.length}</span><button type="button" class="lb-btn" data-lbx="close">Close</button></div>
+    <div class="lb-img">${photoInner(p)}</div>
+    <div class="lb-bar"><button type="button" class="lb-btn" data-lbx="prev"${i ? '' : ' disabled'}>‹ Previous</button><button type="button" class="lb-btn" data-lbx="next"${i < list.length - 1 ? '' : ' disabled'}>Next ›</button>
+      ${editable ? `<label style="display:flex;align-items:center;gap:8px;margin-left:auto;font-size:13px;color:#aeb6c4">Category <select class="lb-sel" id="lb-cat"><option value="">Whole backroom</option>${CATS.map(c => `<option value="${c.id}"${c.id === p.cat ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+        <button type="button" class="lb-btn lb-del" data-lbx="del">Delete</button>` : ''}</div>`;
+  $('#app').appendChild(bg);
+}
+function delPhoto(i){
+  const p = S.photos[i];
+  openConfirm({title:'Delete this photo?', body:`The photo of <b>${esc(catLabel(p.cat))}</b> comes off ${SN(storeKey())}'s count for Monday, Dec 7. This can't be undone.`, yes:'Delete', danger:true,
+    onYes:() => { if (p.url) URL.revokeObjectURL(p.url); S.photos.splice(i, 1); if (stateForCount() === 'submitted') S.photoDirty = true; S.lb = null; drawLb(); renderCount(); }});
+}
+
+/* ─── Render + events ───────────────────────────────────────────────── */
+function syncSeg(sel, v){ $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); }
+function render(){
+  document.documentElement.classList.toggle('light', S.theme === 'light');
+  $('#app').classList.toggle('mobile', S.width === 'mob');
+  const counts = (S.role === 'manager' || S.role === 'associate') && S.page === 'backroom';
+  $('#tb-state-grp').style.opacity = counts ? '1' : '.45';
+  $$('#tb-state button').forEach(b => b.disabled = !counts);
+  $$('#tb-page button')[1].disabled = S.role !== 'admin';
+  syncSeg('#tb-role', S.role); syncSeg('#tb-page', S.page); syncSeg('#tb-state', S.mstate); syncSeg('#tb-theme', S.theme); syncSeg('#tb-width', S.width);
+  renderSide(); renderBnav();
+  $('#pg-backroom').hidden = S.page !== 'backroom';
+  $('#pg-admin').hidden = S.page !== 'reminders';
+  if (S.page === 'backroom') { renderHeader(); ({count:renderCount, log:renderLog, all:renderAll, setup:renderSetup})[S.tab](); }
+  else renderReminders();
+}
+// The camera input: rear camera where there is one, a file picker where there isn't
+// (index.html's syncCameraCapture — `capture` on a desktop can open no picker at all).
+(function(){ let coarse = true; try { coarse = matchMedia('(pointer: coarse)').matches; } catch (e) {} if (coarse) $('#ph-file').setAttribute('capture', 'environment'); })();
+$('#ph-file').addEventListener('change', e => {
+  const cat = e.target.dataset.cat || null;
+  [...e.target.files].forEach((f, j) => S.photos.push({id:'u' + Date.now() + j, cat, url:URL.createObjectURL(f), by:ME().name, at:'Just now'}));
+  if (e.target.files.length && stateForCount() === 'submitted') S.photoDirty = true;
+  e.target.value = ''; renderCount();
+});
+const onSeg = (sel, fn) => $(sel).addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) fn(b.dataset.v); });
+onSeg('#tb-role', v => { S.role = v; if (v !== 'admin' && S.page === 'reminders') S.page = 'backroom'; if (v === 'exec') S.tab = 'all'; S._countFor = null; S.lb = null; drawLb(); initCounts(); render(); });
+onSeg('#tb-page', v => { S.page = v; render(); $('#scroller').scrollTop = 0; });
+onSeg('#tb-state', v => { S.mstate = v; S.tab = 'count'; S.lb = null; drawLb(); initCounts(); render(); });
+onSeg('#tb-theme', v => { S.theme = v; render(); });
+onSeg('#tb-width', v => { S.width = v; render(); });
+
+const app = $('#app');
+app.addEventListener('click', e => {
+  const t = e.target, on = s => t.closest(s);
+  let b;
+  if ((b = on('[data-lbx]'))) { const a = b.dataset.lbx;
+    if (a === 'close') S.lb = null; else if (a === 'prev') S.lb.i--; else if (a === 'next') S.lb.i++; else if (a === 'del') { delPhoto(S.photos.indexOf(S.lb.list[S.lb.i])); return; }
+    drawLb(); return; }
+  if ((b = on('[data-tab]'))) { S.tab = b.dataset.tab; render(); return; }
+  if ((b = on('[data-go]')) && S.role === 'admin') { S.page = 'reminders'; render(); $('#scroller').scrollTop = 0; return; }
+  if ((b = on('[data-step]'))) { const id = b.closest('[data-row]').dataset.row, cur = Number(S.counts[id]) || 0;
+    setCount(id, S.counts[id] === undefined && Number(b.dataset.step) < 0 ? 0 : cur + Number(b.dataset.step)); return; }
+  if ((b = on('[data-note]'))) { const id = b.dataset.note; S.notesOpen.has(id) ? S.notesOpen.delete(id) : S.notesOpen.add(id); renderCount(); const inp = $('#n-' + id); if (inp) inp.focus(); return; }
+  if ((b = on('[data-photo]'))) { const f = $('#ph-file'); f.dataset.cat = b.dataset.photo; f.click(); return; }
+  if ((b = on('[data-phdel]'))) { delPhoto(Number(b.dataset.phdel)); return; }
+  if ((b = on('[data-lb]'))) { openLb(S.photos, Number(b.dataset.lb), {editable:S.role !== 'exec', store:storeKey()}); return; }
+  if ((b = on('[data-lbi]'))) { const k = b.dataset.lbs || storeKey(), w = Number(b.dataset.lbw); openLb(photosFor(k, w), Number(b.dataset.lbi), {editable:false, store:k}); return; }
+  if ((b = on('[data-logph]'))) { S.logPhotoW = Number(b.dataset.logph); renderLog(); $('#log-phw').closest('.panel').scrollIntoView({block:'nearest'}); return; }
+  if (on('[data-act="submit"]')) { openSubmit(); return; }
+  if ((b = on('#log-span button'))) { S.span = Number(b.dataset.v); renderLog(); return; }
+  if ((b = on('#all-view button'))) { S.allView = b.dataset.v; renderAll(); return; }
+  if ((b = on('#ph-req button'))) { S.photoReq = b.dataset.v === '1'; renderSetup(); return; }
+  if ((b = on('.st-tile'))) { S.logStore = b.dataset.store; S.tab = 'log'; render(); return; }
+  if ((b = on('[data-ed]'))) { const a = b.dataset.ed;
+    if (a === 'add') { S.ed.adding = true; renderSetup(); $('#ed-name').focus(); } else if (a === 'cancel') { S.ed.adding = false; renderSetup(); }
+    else if (a === 'addgo') edAdd(); else if (a === 'discard') { S.ed = null; S.edMsg = ''; renderSetup(); } else if (a === 'save') edSave(); return; }
+  if ((b = on('[data-edrm]'))) { const r = S.ed.rows.find(x => x.id === b.dataset.edrm);
+    if (r.isNew) { S.ed.rows = S.ed.rows.filter(x => x !== r); S.ed.rows = S.ed.rows.filter(x => x.type === 'cat' || !x.isNew || S.ed.rows.some(c => c.parent === x.id)); } else r.rm = true; S.edMsg = ''; renderSetup(); return; }
+  if ((b = on('[data-edback]'))) { S.ed.rows.find(x => x.id === b.dataset.edback).rm = false; renderSetup(); return; }
+  if ((b = on('#rm-stores [data-store]'))) { S.storesOn[b.dataset.store] = !S.storesOn[b.dataset.store]; renderReminders(); return; }
+  if (on('[data-act="addrem"]')) { S.rem.push({off:0, time:'12:00', msg:'Backroom count due today.'}); renderReminders(); return; }
+  if ((b = on('[data-rdel]'))) { S.rem.splice(Number(b.dataset.rdel), 1); renderReminders(); return; }
+  if ((b = on('[data-sdel]'))) { S.skips.splice(Number(b.dataset.sdel), 1); renderReminders(); return; }
+  if (on('[data-act="addskip"]')) { const d = $('#sk-d').value; if (d) { S.skips.push({d, why:$('#sk-w').value || 'Skipped'}); renderReminders(); } return; }
+});
+app.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'br-store') { S.logStore = t.value; S._countFor = null; S.logPhotoW = null; render(); return; }
+  if (t.id === 'all-week') { S.allWeek = Number(t.value); renderAll(); return; }
+  if (t.id === 'log-phw') { S.logPhotoW = Number(t.value); renderLog(); return; }
+  if (t.id === 'lb-cat') { const p = S.lb.list[S.lb.i]; p.cat = t.value || null; if (stateForCount() === 'submitted') S.photoDirty = true; renderCount(); drawLb(); return; }
+  if (t.id === 'ed-grp') { $('#ed-newgrp-f').hidden = t.value !== '__new'; return; }
+  if (t.id === 'rm-dow') { S.dueDow = Number(t.value); renderReminders(); return; }
+  if (t.id === 'rm-time') { S.dueTime = t.value || S.dueTime; renderReminders(); return; }
+  if (t.id === 'rm-opens') { S.opens = t.value; renderReminders(); return; }
+  if (t.id === 'rm-daily') { S.daily = t.checked; return; }
+  if (t.id === 'rm-sum') { S.summary = t.checked; renderReminders(); return; }
+  if (t.id === 'rm-sumoff') { S.sumOff = Number(t.value); renderReminders(); return; }
+  if (t.id === 'rm-sumtime') { S.sumTime = t.value || S.sumTime; renderReminders(); return; }
+  if (t.name === 'rm-email') { S.email = t.value; renderReminders(); return; }
+  if (t.dataset.ri !== undefined) { const r = S.rem[Number(t.dataset.ri)], f = t.dataset.rf; r[f] = f === 'off' ? Number(t.value) : t.value; renderReminders(); return; }
+  if (t.id && t.id.startsWith('n-')) { const id = t.id.slice(2); S.notes[id] = t.value.trim(); if (!S.notes[id]) delete S.notes[id]; renderCount(); return; }
+  const row = t.closest('[data-row]');
+  if (row && t.matches('.stp input')) { const v = t.value.replace(/\D/g, ''); setCount(row.dataset.row, v === '' ? '' : Number(v)); }
+});
+app.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('.stp input')) e.target.blur();
+  if (e.key === 'Enter' && e.target.id === 'ed-name') edAdd();
+  if (e.key === 'Escape' && S.lb) { S.lb = null; drawLb(); }
+});
+
+initCounts();
+render();
+</script>
+</body>
+</html>
