@@ -11,7 +11,10 @@
 - [x] Brian: "Close the gap first" → 35b3816: browsers get `max-age=0, must-revalidate`; the edge lifetime moved to
       `Cloudflare-CDN-Cache-Control: max-age=N, must-revalidate, stale-if-error=0` (docs: highest precedence, stripped before
       the visitor); degraded pages no-store, no edge header. npm test 217/0, browser 855/0, dry run OK
-- [ ] push + open the site PR; merge → guarded deploy → live: two curls HIT, ?fbclid=x HIT, workers.dev still preview
+- [x] #21 merged (6e73427, tree = reviewed 35b3816), deployed 71cfe064 via the guarded command; bundle byte-identical 3/3;
+      live: every page HIT after the first view (age ≤ 57 s), ?fbclid=… also HIT, visitors get `public, max-age=0,
+      must-revalidate` and never the edge header, workers.dev still noindex + strip; home, 7 info pages and batch A checks
+      3/3 in a browser, both themes
 - note: with caching on, all site requests (static files too) are billed Workers requests (docs); check the account's plan
 
 # Site batch A: launch-safety fixes from the code review (2026-12-03) — site branch `launch-safety`
