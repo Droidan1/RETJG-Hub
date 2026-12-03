@@ -623,6 +623,28 @@ work on these pages: FAQs, Return Policy, About (inside-bargain-lane), Terms, Pr
 - Still owed from before: an accessibility and mobile audit of the finished site; launch approval.
 - After launch: Sign Studio assets, AI captions, and MCP draft-only tools through the agent door.
 
+**Photo web sizes (from the accessibility and mobile audit, 2026-12-03).** Brian: "Yes, fix all three".
+
+- **Problem:** on a phone the home page downloads ≈ 5.9 MB of images and a store page ≈ 5.4 MB. Each Hub photo is the
+  1.3–2.2 MB original, shown 98–314 px wide. The 320 px thumbnail the Hub page makes at upload is too small for the
+  big photo and the slides.
+- **Hub:** both public image routes (`/public/v1/img/<previewId>/…` and `/public/v1/img/slide/<slideId>/…`) take
+  `?w=480` or `?w=960`. Any other `w` is a 404; no `w` is the original, as today.
+  - 🛑 The approval check is unchanged and still runs first. Only then: R2 `<key without ext>.w<w>.webp`. If it is not
+    there yet, the Images binding makes it once (`width` = w, `fit: scale-down`, WebP quality 80) and it is stored. It
+    is then served exactly like the original: ETag/304, and the Cache API copy for ≤ 60 s, keyed by path AND width.
+  - No binding, or the binding fails (9422 over the free 5,000 a month, 9432 on a legacy subscription, a format it
+    can't read): the original, as today. Nothing breaks, the page is only heavier.
+  - `photo-delete` also deletes the two web copies, and the 320 px thumbnail it has always left behind.
+  - Cost: Images Free is 5,000 unique transformations a month. A stored copy is never made again, so each published
+    photo costs at most two, once.
+- **Site:** Hub photos get `src` at `?w=960` and `srcset` 480w/960w with `sizes` for each layout. The Hub deployed
+  today ignores the query (its route reads the path only), so the site is safe to ship in either order.
+- **Deploy:** the Hub worker (adds `[images] binding = "IMAGES"`, top level and `[env.staging]`), then the site.
+- **Done when:** on a phone the home page and the Dupont page download ≥ 70% fewer image bytes; a photo pulled after its
+  web copy was made is still a 404; tests cover approval-first with `w`, a bad `w`, the fallback, delete removing the
+  copies, and a 304 on a web copy (each failing on main).
+
 **Out of v1:** checkout, a rewards rebuild, unattended social publishing.
 
 ---

@@ -77,6 +77,12 @@ database_id = "3fa911d7-31d6-438c-985f-7ac08c407d2d"
 binding = "MEDIA"
 bucket_name = "bl-marketing-media"
 
+# Cloudflare Images: makes the website's 480/960 px WebP copies of public photos (siteMakeWebCopy), each once,
+# stored in MEDIA. Images Free = 5,000 unique transformations a month; past that, or with no binding, the
+# original is served. Named environments do not inherit bindings, so staging repeats it.
+[images]
+binding = "IMAGES"
+
 # ── Staging environment ───────────────────────────────────────────────
 # Deploy:  npx wrangler deploy --env staging
 # Isolated D1 + KV; NO crons (avoids double notifications / snapshot writes).
@@ -130,3 +136,6 @@ database_id = "b40982c2-4009-4842-bc17-fa0977468b07"
 [[env.staging.r2_buckets]]
 binding = "MEDIA"
 bucket_name = "bl-marketing-media-staging"
+
+[env.staging.images]
+binding = "IMAGES"

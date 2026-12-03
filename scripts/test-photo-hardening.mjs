@@ -254,6 +254,105 @@ for (const R of ROUTES) {
   });
 }
 
+// ── W: web sizes (accessibility and mobile audit, 2026-12-03) ───────────────
+// `?w=480|960` on either route: a WebP made ONCE with the Images binding, kept in R2 next to the original, then served
+// like the original. 🛑 The approval check still runs first; a bad `w` is a 404; a failed or missing binding serves the
+// original. The stand-in below is the binding's shape: input(stream).transform(o)….output(o) → { response() }.
+const IMG = { calls: 0, fail: null, last: null };
+const fakeImages = {
+  input(stream) {
+    const ops = [];
+    const h = {
+      transform(o) { ops.push(o); return h; },
+      async output(o) {
+        IMG.calls++; IMG.last = { ops, out: o };
+        if (IMG.fail) throw new Error(IMG.fail);
+        const src = new Uint8Array(await new Response(stream).arrayBuffer());
+        const bytes = new TextEncoder().encode(`webp ${ops.map(x => x.width).join()} of ${src.length}`);
+        return { contentType: () => o.format, image: () => new Blob([bytes]).stream(), response: () => new Response(bytes, { headers: { 'Content-Type': o.format } }) };
+      },
+    };
+    return h;
+  },
+};
+const keyOf = (pid) => db.prepare('SELECT r2_key FROM marketing_photos WHERE id = ?').get(pid).r2_key;
+const webKey = (pid, w) => keyOf(pid).replace(/\.[a-z0-9]+$/i, '') + `.w${w}.webp`;
+const text = (b) => new TextDecoder().decode(b);
+for (const R of ROUTES) {
+  await section(`W ${R.name}`, async () => {
+    at('2026-12-10T15:00:00Z');
+    env.IMAGES = fakeImages; IMG.calls = 0; IMG.fail = null;
+    CACHE.map.clear();
+    for (const w of [480, 960]) env.MEDIA._store.delete(webKey(R.photo, w));
+    const W960 = R.path + '?w=960';
+    // The original first, so a copy of it sits in the cache under the bare path.
+    eq((await pub(R.path)).headers.get('content-type'), 'image/jpeg', `W ${R.name}: (the original, served and cached first)`);
+    const a = await pub(W960);
+    eq([a.status, a.headers.get('content-type'), text(a.bytes)], [200, 'image/webp', `webp 960 of ${BYTES.length}`],
+      `W ${R.name}: ?w=960 is a WebP made from the original, not the original's cached copy`);
+    eq([IMG.calls, IMG.last?.ops, IMG.last?.out], [1, [{ width: 960, fit: 'scale-down' }], { format: 'image/webp', quality: 80 }],
+      `W ${R.name}:   made once: width 960, never larger than the original, WebP quality 80`);
+    ok(env.MEDIA._store.has(webKey(R.photo, 960)), `W ${R.name}:   and kept in R2 at <original>.w960.webp`);
+    const etag = (await realHead(webKey(R.photo, 960))).httpEtag;
+    eq([a.headers.get('etag'), a.headers.get('content-security-policy'), a.headers.get('access-control-allow-origin'), a.headers.get('cache-control')],
+      [etag, "default-src 'none'; sandbox", '*', 'public, max-age=60'], `W ${R.name}:   with its own ETag and the original's headers`);
+    ok(CACHE.map.has(API + W960) && CACHE.map.has(API + R.path), `W ${R.name}: 🔑 the cache keeps the two apart (path + width)`);
+    CACHE.map.clear();
+    const b = await pub(W960);
+    eq([b.status, text(b.bytes), IMG.calls], [200, `webp 960 of ${BYTES.length}`, 1], `W ${R.name}: the next request reads the stored copy: no second transformation`);
+    eq((await pub(W960, { inm: etag })).status, 304, `W ${R.name}: If-None-Match with its ETag → 304`);
+    const h = await pub(W960, { method: 'HEAD' });
+    eq([h.status, h.headers.get('content-type'), h.headers.get('etag')], [200, 'image/webp', etag], `W ${R.name}: HEAD → 200 with the WebP's ETag`);
+    const c = await pub(R.path + '?w=480');
+    eq([c.status, text(c.bytes), IMG.calls], [200, `webp 480 of ${BYTES.length}`, 2], `W ${R.name}: ?w=480 is its own copy`);
+    eq((await pub(R.path + '?t=5')).headers.get('content-type'), 'image/jpeg', `W ${R.name}: any other query is the original, as before`);
+    // A bad width: 404, nothing made, nothing stored.
+    const r2Before = env.MEDIA._store.size;
+    for (const q of ['?w=100', '?w=abc', '?w=', '?w=9600', '?w=960.0', '?w=0960', '?w=960&w=480']) {
+      eq((await pub(R.path + q)).status, 404, `W ${R.name}: 🛑 ${q} → 404`);
+    }
+    eq([IMG.calls, env.MEDIA._store.size], [2, r2Before], `W ${R.name}:   no transformation, nothing stored`);
+    // 🛑 Every exposure rule still wins over a stored and cached web copy.
+    for (const [what, doSql, undoSql] of MUTATIONS(R)) {
+      eq((await pub(W960)).status, 200, `W ${R.name}: (warm before "${what}")`);
+      const rowBackup = db.prepare('SELECT * FROM marketing_photos WHERE id = ?').get(R.photo);
+      if (doSql) db.exec(doSql); else db.prepare('DELETE FROM marketing_photos WHERE id = ?').run(R.photo);
+      const g = await pub(W960), cg = await pub(W960, { inm: etag }), hh = await pub(W960, { method: 'HEAD' }), w4 = await pub(R.path + '?w=480');
+      eq([g.status, cg.status, hh.status, w4.status], [404, 404, 404, 404], `W ${R.name}: 🛑 ${what}: the web copies are 404 too (GET, conditional, HEAD)`);
+      if (undoSql) db.exec(undoSql);
+      else db.prepare(`INSERT INTO marketing_photos (${Object.keys(rowBackup).join(',')}) VALUES (${Object.keys(rowBackup).map(() => '?').join(',')})`).run(...Object.values(rowBackup));
+    }
+    eq(IMG.calls, 2, `W ${R.name}:   and none of those made a transformation`);
+    at(END); eq((await pub(W960)).status, 404, `W ${R.name}: 🛑 at its end, 404`); at('2026-12-10T15:00:00Z');
+    // The binding fails (over the free 5,000 a month, a legacy subscription, a format it can't read): the original.
+    for (const w of [480, 960]) env.MEDIA._store.delete(webKey(R.photo, w));
+    CACHE.map.clear();
+    IMG.fail = 'IMAGES_TRANSFORM_ERROR 9422: usage limit reached';
+    const f = await pub(W960);
+    eq([f.status, f.headers.get('content-type'), [...f.bytes].join()], [200, 'image/jpeg', [...BYTES].join()], `W ${R.name}: the binding fails → the original, still a 200`);
+    ok(!env.MEDIA._store.has(webKey(R.photo, 960)), `W ${R.name}:   and nothing is stored`);
+    IMG.fail = null; CACHE.map.clear();
+    delete env.IMAGES;
+    const n = await pub(W960);
+    eq([n.status, n.headers.get('content-type')], [200, 'image/jpeg'], `W ${R.name}: no binding at all → the original`);
+    env.IMAGES = fakeImages; CACHE.map.clear();
+    const calls = IMG.calls;
+    const hd = await pub(W960, { method: 'HEAD' });
+    eq([hd.status, IMG.calls, env.MEDIA._store.has(webKey(R.photo, 960))], [200, calls, false], `W ${R.name}: a HEAD never makes a copy`);
+  });
+}
+await section('W delete', async () => {
+  // photo-delete takes the web copies and the 320 px thumbnail with the original.
+  const pid = await photo(7, 'BL4', 'retail');
+  const k = keyOf(pid), base = k.replace(/\.[a-z0-9]+$/i, '');
+  for (const x of [`${base}.thumb.jpg`, `${base}.w480.webp`, `${base}.w960.webp`]) await env.MEDIA.put(x, BYTES);
+  const d = await post('photo-delete', { ids: [pid] }, { user: 'u-admin' });
+  eq([d.status, d.body?.deleted], [200, 1], 'W photo-delete deletes the photo');
+  eq([k, `${base}.thumb.jpg`, `${base}.w480.webp`, `${base}.w960.webp`].filter(x => env.MEDIA._store.has(x)), [],
+    'W 🛑   the original, its thumbnail and both web copies are all gone from R2');
+});
+delete env.IMAGES;
+
 Date.now = realNow;
 noCache();
 console.log(`${assertions - failures} passed, ${failures} failed`);

@@ -1,3 +1,15 @@
+# Photo web sizes + site audit fixes (2026-12-03) — Hub branch `claude/photo-web-sizes`, site branch `a11y-fixes`
+
+**Ask:** Brian: "Yes, run the audit" → "Yes, fix all three". Plan: docs/plans/bargainlane-website.md, "Photo web sizes".
+
+- [x] Site 7d441a9: every footer link a 44 px target (they were 30, Terms and Privacy 17); bin-ladder day labels 14 px
+      (were 12). browser-check asserts both (failed before the fix); npm test 217/0, browser-check 903/0
+- [ ] Hub: `?w=480|960` on both public image routes, made once with the Images binding and stored in R2, approval
+      check first; fallback to the original; photo-delete removes the copies. Tests that fail on main
+- [ ] Site: `src`/`srcset` at those widths for Hub photos
+- [ ] Brian: OK to push + open both PRs; Hub worker deploy (adds the IMAGES binding), then the site deploy
+- [ ] Live: image bytes on a phone down ≥ 70% on the home and Dupont pages; a pulled photo still 404
+
 # Backroom Inventory, Phase 2: pallet photos (2026-12-03) — branch `claude/backroom-photos`
 
 **Ask:** Brian: "Do this task here: Backroom Inventory Phase 2: pallet photos". Decisions on record (plan §Decisions):
