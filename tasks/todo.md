@@ -1,3 +1,18 @@
+# Whatnot show type: General Merchandise (2026-12-03) — branch `claude/whatnot-gm-show-type`
+
+**Ask:** Brian: "Where are we getting the show type from? Right now it shows apparel from everything" → by title.
+The type was the page's title rule only ("bag" = Bags, else Apparel), so the second account's Pallet Pull Party /
+General Merchandise shows counted as Apparel.
+
+- [x] index.html: `lvShowType`: "general merchandise" or "pallet" = General Merchandise, "bag" = Bags, else Apparel;
+      Breakdown row, Shows filter option and a GENERAL MERCH badge (`.lv-lvl.gm`, brand border); legend says the rule.
+      sw.js v336 + scripts/fixtures/shell-cache.json (the cache-bump guard)
+- [x] scripts/browser-live-sales.mjs §1c (light + dark): Breakdown, filter, badge, Apparel/Bags no longer hold the
+      pallet shows, text ≥ 4.5:1. 360 run: 356 pass; 10 of the new checks fail on the old rule; the 4 failures
+      ("This Month is ticked on open", phone calendar "tapping the 4th") fail identically on main
+- [x] npm test: every suite passed except test-shell-cache (the fixture, refreshed after; 37/0)
+- [x] PR opened (Brian: "Yes, open the PR")
+
 # Second Whatnot account (2026-12-03) — branch `claude/whatnot-second-account`
 
 **Ask:** Brian: "We have another whatnot account so there is a new API key. We want to just add it to the current
