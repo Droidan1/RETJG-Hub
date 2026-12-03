@@ -5,7 +5,9 @@
 - [x] site: 301s /locations → /stores, /customer-loyalty-program → /rewards, /indy-landing-page → /stores/indy-east,
       /thank-you → /, /auction → the Whatnot shop; live robots.txt (allow all + sitemap); /sitemap.xml (14 pages, each
       tested 200). Preview robots unchanged. Only /weekly-flyer/ unhandled. npm test 190/0 (3 fail on main), browser 770/0
-- [ ] Brian: OK to push + open the site PR; merge → guarded deploy → live check
+- [x] #19 merged (ccd1a18, tree = reviewed 645eb14), deployed 7a05c47e via the guarded command; bundle byte-identical 3/3;
+      all 25 old-address redirects 301 (GET + HEAD) to the right place 3/3 (auction → Whatnot, no query); /weekly-flyer/ 404;
+      preview robots.txt still Disallow + noindex; /sitemap.xml lists 14 pages, each 200 live
 
 # Launch slice L2 (part): Bargain Bins + Gift Cards (2026-12-02) — site branch `bins-gift-pages`
 
