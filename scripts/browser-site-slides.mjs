@@ -530,6 +530,16 @@ for (const dark of [true, false]) {
       check(await page.evaluate(() => { const f = document.getElementById('sld-file'); return f.type === 'file' && f.hidden && !f.multiple && /image\/jpeg/.test(f.accept) && /image\/png/.test(f.accept) && /image\/webp/.test(f.accept) && /heic/.test(f.accept); }),
         `[${label} ${t}] it opens a hidden file input for one JPEG, PNG, WebP or HEIC`);
       check(/Saved to Dupont's Event photos, so it never joins a weekly bins or new-arrivals post\./.test(await text(page, '#sld-upnote')), `[${label} ${t}] the line under it says where the photo goes, and why`);
+      // The best size for the site's hero (Brian, 2026-12-04): its box is 16:9 and shows the whole photo; the site's
+      // largest copy is 960 px wide; over SP_UPLOAD_MAX px the upload is shrunk and re-saved as a JPEG.
+      const size = await text(page, '#sld-sizenote');
+      check(/^Best photo: landscape 16:9, 1920 × 1080 px\./.test(size) && /at least 960 px wide/.test(size) && /over 2048 px/.test(size)
+        && /white bars/.test(size) && /PNG/.test(size) && /80 px tall/.test(size),
+        `[${label} ${t}] the photo field says the best size: 16:9, 1920 × 1080, 960–2048 px wide, PNG for words (${JSON.stringify(size)})`);
+      check(await page.evaluate(() => { const n = document.getElementById('sld-sizenote'), bar = document.querySelector('#sld-detail .sld-photobar');
+        return !!(n && bar && n.offsetParent && n.parentElement === bar.parentElement && bar.nextElementSibling === n && n.nextElementSibling === document.getElementById('sld-upnote')); }),
+        `[${label} ${t}] right under the Upload from computer row, above the Event-photos line`);
+      check(await page.evaluate(() => String(SP_UPLOAD_MAX) === '2048'), `[${label} ${t}] (the 2048 it names is the upload's own cap, SP_UPLOAD_MAX)`);
       await readable(page, '#sld-detail', `${label} ${t} upload, before`);
       if (process.env.SHOTS) await page.locator('#sld-detail .sld-photobar').locator('xpath=..').screenshot({ path: path.join(process.env.SHOTS, `sld-upload-picker-${label}-${t}.png`) });
       check(JSON.stringify(await tabOn(page)) === '["retail"]', `[${label} ${t}] (the Retail tab is showing)`);

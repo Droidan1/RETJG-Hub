@@ -1,3 +1,16 @@
+# Home Slides: the best photo size, under the upload button (2026-12-04) — branch `claude/home-slides-size-guide`
+
+**Ask:** Brian: "Put that guidance in the Home Slides upload screen" (after asking the best size for a hero image).
+The site's hero box is 16:9 and shows the whole photo; its largest copy is 960 px wide; a phone draws it ~280 px
+wide; the upload keeps a photo up to `SP_UPLOAD_MAX` (2048) px as sent, and shrinks a larger one to a JPEG.
+
+- [x] browser-site-slides.mjs §11: the photo field says "Best photo: landscape 16:9, 1920 × 1080 px", 960–2048 px wide,
+      white bars, PNG for words, letters ~80 px; right under the upload row, above the Event-photos line; desktop +
+      phone, both themes. Fails on main (8 failed)
+- [x] index.html: `#sld-sizenote` in `sldFormHtml`, the 2048 read from `SP_UPLOAD_MAX`. sw.js v340 + shell-cache fixture
+- [x] browser-site-slides.mjs after: 254/0, lowest contrast 5.21:1; npm test: 14529 assertions, 156 suites, all passed
+- [ ] PR (awaiting Brian's OK to push)
+
 # Backroom Inventory: the note label follows the note (2026-12-04) — branch `claude/backroom-note-label`
 
 **Ask:** Brian: "Yes, fix it" — found while taking the SOP's screenshots: on a phone, typing a note left the row's link
