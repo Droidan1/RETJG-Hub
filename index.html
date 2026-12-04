@@ -8180,7 +8180,13 @@
                 </div>
               </div>
               <div id="notif-action-status" class="hidden text-xs rounded-lg px-3 py-2 border"></div>
-
+            </div>
+            <!-- The account's switches: emails, reminders and alert kinds. Shown on every browser (2026-12-04):
+                 they are settings of the account, not of this device, so a browser that can't do push (iPhone
+                 Safari before Add to Home Screen, an old browser) can still turn the daily email or the Backroom
+                 count reminder off. -->
+            <div id="notif-prefs-area">
+              <p id="notif-prefs-note" class="hidden text-xs text-gray-500 dark:text-gray-400">These are your account's settings: emails go to your inbox, and push alerts to the devices where you've turned notifications on.</p>
               <!-- Email toggles -->
               <div class="border-t border-gray-100 dark:border-gray-700 mt-4 pt-4 space-y-3">
                 <label class="flex items-center justify-between cursor-pointer">
@@ -14900,47 +14906,12 @@
     return Uint8Array.from(raw, c => c.charCodeAt(0));
   }
 
-  async function initNotifSettings() {
-    const iosBanner        = el('notif-ios-banner');
-    const unsupBanner      = el('notif-unsupported-banner');
-    const supportedArea    = el('notif-supported-area');
-    const deviceCountEl    = el('notif-device-count');
-    const toggleBtn        = el('notif-toggle-btn');
-    const testBtn          = el('notif-test-btn');
-
-    // Detect iOS non-standalone
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-    if (isIos && !isStandalone) {
-      iosBanner.classList.remove('hidden');
-      supportedArea.classList.add('hidden');
-      return;
-    }
-
-    // Check browser support
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      unsupBanner.classList.remove('hidden');
-      supportedArea.classList.add('hidden');
-      return;
-    }
-
-    // Get server-side subscription count
-    try {
-      const resp = await fetch(`${WORKER_BASE}?action=push-subscription-status`, { credentials: 'include' });
-      const data = await resp.json();
-      const count = data.deviceCount ?? 0;
-      deviceCountEl.textContent = count === 0 ? 'Not enabled on this device' : `${count} device${count !== 1 ? 's' : ''} registered (max 5)`;
-
-      // Show the Enable button immediately — don't wait for SW.
-      // Default to unsubscribed; SW check updates state in the background.
-      toggleBtn.classList.remove('hidden');
-      _setNotifToggleState(false);
-      testBtn.classList.add('hidden');
-
-      // Load notification preferences
-      fetch(`${WORKER_BASE}?action=push-subscription-status`, { credentials: 'include' })
-        .then(r => r.json())
-        .then(d => {
+  // The account's switches, read on every browser (the device's push row below is the only part that needs
+  // push support). One request feeds both. Resolves to the response, or null if it failed.
+  function loadNotifPrefs() {
+    return fetch(`${WORKER_BASE}?action=push-subscription-status`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => {
           const daily  = el('notif-daily-summary-toggle');
           const weekly = el('notif-weekly-digest-toggle');
           const supply = el('notif-supply-toggle');
@@ -14963,7 +14934,51 @@
           const radio = document.querySelector(`input[name="interval-summary"][value="${interval}"]`);
           if (radio) radio.checked = true;
           else { const off = el('interval-off'); if (off) off.checked = true; }
-        }).catch(() => {});
+          return d;
+        }).catch(() => null);
+  }
+
+  async function initNotifSettings() {
+    const iosBanner        = el('notif-ios-banner');
+    const unsupBanner      = el('notif-unsupported-banner');
+    const supportedArea    = el('notif-supported-area');
+    const deviceCountEl    = el('notif-device-count');
+    const toggleBtn        = el('notif-toggle-btn');
+    const testBtn          = el('notif-test-btn');
+    const prefsNote        = el('notif-prefs-note');
+    const prefs = loadNotifPrefs();
+
+    // Detect iOS non-standalone
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+    if (isIos && !isStandalone) {
+      iosBanner.classList.remove('hidden');
+      supportedArea.classList.add('hidden');
+      if (prefsNote) prefsNote.classList.remove('hidden');
+      return;
+    }
+
+    // Check browser support
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      unsupBanner.classList.remove('hidden');
+      supportedArea.classList.add('hidden');
+      if (prefsNote) prefsNote.classList.remove('hidden');
+      return;
+    }
+    if (prefsNote) prefsNote.classList.add('hidden');
+
+    // Get server-side subscription count (the same response as the switches)
+    try {
+      const data = await prefs;
+      if (!data) throw new Error('no status');
+      const count = data.deviceCount ?? 0;
+      deviceCountEl.textContent = count === 0 ? 'Not enabled on this device' : `${count} device${count !== 1 ? 's' : ''} registered (max 5)`;
+
+      // Show the Enable button immediately — don't wait for SW.
+      // Default to unsubscribed; SW check updates state in the background.
+      toggleBtn.classList.remove('hidden');
+      _setNotifToggleState(false);
+      testBtn.classList.add('hidden');
 
       // Background SW check: if an existing subscription is found, flip to
       // Disable + show Send Test. Uses no timeout — just fires whenever ready.

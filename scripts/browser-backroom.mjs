@@ -111,6 +111,9 @@ function pageMocks({ who, theme, opts }) {
     localStorage.setItem('bioPromptDismissed', '1');
     localStorage.setItem('coachTipsDisabled', '1');
   } catch (e) {}
+  // Settings › Notifications on a browser without push (12h): no PushManager; or iPhone Safari, not installed.
+  if (opts.noPush) { try { delete window.PushManager; } catch (e) {} }
+  if (opts.iosSafari) { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' }); } catch (e) {} }
   const CATS = [
     { id: 1, name: 'Food & Beverage', group: 'Consumables' }, { id: 2, name: 'HBA / Cosmetics', group: 'Consumables' },
     { id: 3, name: 'Pet', group: 'Consumables' }, { id: 4, name: 'Kitchen', group: 'Home' },
@@ -2024,6 +2027,41 @@ await section('12g. Settings › Notifications: the Backroom count switch', asyn
   n = await notif(page);
   check(!n.shown, 'an executive gets no Backroom reminder, so no switch');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('12h. Settings › Notifications without push: the email and reminder switches still show and save', async () => {
+  const notif = async (page) => {
+    await page.evaluate(() => window.navigateToPage('settings')); await settle(page);
+    await page.evaluate(() => window.toggleNotifSettings());
+    await page.waitForFunction(() => window.__bk.calls.some(c => c.action === 'push-subscription-status'), null, { timeout: 5000 }).catch(() => {});
+    await settle(page);
+    return page.evaluate(() => {
+      const vis = id => { const n = document.getElementById(id); return !!n && !n.closest('.hidden') && !!n.getBoundingClientRect().height; };
+      return { unsup: vis('notif-unsupported-banner'), ios: vis('notif-ios-banner'), enable: vis('notif-device-count'),
+        daily: vis('notif-daily-summary-toggle'), dailyOn: document.getElementById('notif-daily-summary-toggle').checked,
+        backroom: vis('notif-backroom-alerts-row'), supply: vis('notif-supply-toggle'), note: vis('notif-prefs-note'),
+        asked: window.__bk.calls.filter(c => c.action === 'push-subscription-status').length };
+    });
+  };
+  for (const [opts, label, banner] of [[{ noPush: true }, 'a browser without push', 'unsup'], [{ iosSafari: true }, 'iPhone Safari, not installed', 'ios']]) {
+    const { ctx, page, errs } = await open({ who: MANAGER, vp: DESK, opts });
+    const n = await notif(page);
+    check(n[banner] && !n.enable, `${label}: its banner shows and the device's push row does not (${JSON.stringify(n)})`);
+    check(n.daily && n.dailyOn && n.backroom && n.supply && n.asked >= 1,
+      `${label}: the daily summary email, Backroom count and the other switches still show, read from the account (${JSON.stringify(n)})`);
+    check(n.note, `${label}: a note says these are account settings`);
+    await page.click('#notif-daily-summary-toggle');
+    await page.waitForFunction(() => window.__bk.prefsPosts.length > 0, null, { timeout: 5000 }).catch(() => {});
+    const posted = await page.evaluate(() => window.__bk.prefsPosts.pop());
+    check(posted && posted.daily_summary === false && posted.backroom_alerts === true, `${label}: switching the daily email off saves (${JSON.stringify(posted)})`);
+    check(!errs.length, `${label}: no page errors (${errs.slice(0, 2).join(' | ')})`);
+    await ctx.close();
+  }
+  const { ctx, page, errs } = await open({ who: MANAGER, vp: DESK });
+  const n = await notif(page);
+  check(!n.unsup && !n.ios && n.enable && n.daily && n.backroom && !n.note, `a browser with push: as before, no banner, no note (${JSON.stringify(n)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
 });
 
 await b.close();

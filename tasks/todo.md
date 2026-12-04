@@ -1,3 +1,19 @@
+# Settings › Notifications: the account switches show without push (2026-12-04) — branch `claude/notif-prefs-without-push`
+
+**Ask:** Brian: "Fix Settings so the notification switches (Backroom count, daily summary) still show when the browser
+doesn't support push". Found in the reminders review (#441): every switch sat inside `#notif-supported-area`, which
+`initNotifSettings` hid on iPhone Safari (not installed) and browsers without push, and it returned before reading the
+account's settings. So an email-only person there could not turn off the daily email or the Backroom count reminder.
+
+- [x] browser-backroom.mjs §12h: without PushManager, and as iPhone Safari not installed, the banner shows, the device's
+      push row does not, the switches show read from the account, and turning the daily email off saves; with push,
+      unchanged. Fails on main (the switches are hidden)
+- [x] index.html: the device's push row stays in `#notif-supported-area`; the switches move to `#notif-prefs-area`,
+      always shown, with a note where push is unsupported. `loadNotifPrefs()` runs on every browser, one request
+      for both (it was fetched twice). sw v342 + fixture
+- [x] browser-backroom.mjs 555/0; npm test 14,660 assertions across 158 suites, all passed
+- [x] PR (Brian: "push + PR when it passes"). Page only: Pages builds it on merge
+
 # Backroom Inventory, Phase 3: count reminders (2026-12-04) — branch `claude/backroom-reminders`, migration-101
 
 **Ask:** Brian: "Start on the reminders" (docs/plans/backroom-inventory.md, Phase 3; its admin summary was replaced
