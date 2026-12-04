@@ -35,6 +35,11 @@
 //      a refusal that keeps the edits; Preview in an accessible dialog whose iframe has an EMPTY sandbox;
 //      Send now behind a uiConfirm (Cancel sends nothing), its result, NO_RECIPIENTS; the status line's
 //      three ways, Recent sends, NOT_MIGRATED, and contrast + 390px in all three themes.
+//  12. Admin › Page reminders (Phase 3): a superuser and an admin see it in the Bargain Lane group (an admin sees
+//      nothing else there); defaults drawn; every control edits, Save posts exactly the form, a refusal keeps
+//      the edits; not set up yet; a failed load + Try again; the test push and no device; Recent reminders;
+//      contrast + 390px in all three themes; Settings › Notifications' "Backroom count" switch, hidden before
+//      migration-101 and for executives.
 //
 // BK_SHOTS=<dir> also saves a full-page screenshot of every tab, theme and width there.
 //
@@ -154,6 +159,16 @@ function pageMocks({ who, theme, opts }) {
       + '<p><a href="https://www.retjghub.com/">Open Backroom Inventory</a></p></div>'
       + '<script>document.title = "ran"; try { window.top.__bkPvRan = 1 } catch (e) {}</script></body></html>' });
   const locations = () => LOCS.map(st => ({ store: st, label: labelOf(st), on: !M.off[st], offFrom: M.off[st] || null }));
+  // Admin › Page reminders (Phase 3): what is saved, who FW2's reminder can go to (one name carries markup), recent sends.
+  const REM_PEOPLE = [
+    { id: 'u1', name: 'Avery Q', email: 'avery@example.com', role: 'superuser' },
+    { id: 'u2', name: null, email: 'ops@example.com', role: 'admin' },
+    { id: 'u5', name: 'Morgan <b>R</b>', email: 'morgan@example.com', role: 'admin' },
+  ];
+  Object.assign(M, { rem: JSON.parse(JSON.stringify(opts.rem || { enabled: false, times: [{ day: 0, time: '10:00' }, { day: 0, time: '18:00' }],
+      overdueTime: '10:00', emailMode: 'nopush', skips: [], fw2Recipients: [] })),
+    remSends: (opts.remSends || []).slice(), remNotMigrated: !!opts.remNotMigrated, remLoadFail: null, remSaveFail: null, remNoDevice: !!opts.remNoDevice,
+    brAlerts: true, prefsPosts: [] });
   if (opts.submitted) for (const st of ['BL1', 'BL4']) M.subs[st] = { submission: { by: 'jordan@example.com', role: 'manager', at: '2026-12-07T16:40:00.000Z', late: false, editedBy: null, editedAt: null },
     counts: fullCounts(st, DUE), notes: { 8: 'Three are gaylords' } };
 
@@ -214,6 +229,10 @@ function pageMocks({ who, theme, opts }) {
       imgDims: jpegDims(body.image_b64 || ''), thumbDims: jpegDims(body.thumb_b64 || '') };
     M.calls.push({ action, url: s, body, method: o.method || 'GET' });
     if (action === 'auth-me') return J(M.who);
+    // Settings › Notifications (only what section 12h reads): backroomAlerts is null before migration-101.
+    if (action === 'push-subscription-status') return J({ ok: true, deviceCount: 1, maxDevices: 5, dailySummary: true, weeklyDigest: true, intervalSummary: 'off',
+      supplyNotifications: true, uploadAlerts: true, ebayAlerts: true, backroomAlerts: opts.remNotMigrated ? null : M.brAlerts });
+    if (action === 'update-notif-prefs') { M.prefsPosts.push(body); if (typeof (body || {}).backroom_alerts === 'boolean') M.brAlerts = body.backroom_alerts; return J({ ok: true }); }
     if (!String(action).startsWith('backroom-')) return J({ ok: false, error: 'not in this harness' }, 404);
     if (M.delay) await new Promise(r => setTimeout(r, M.delay));
     if (M.notMigrated) return J({ error: "Backroom Inventory isn't set up yet", code: 'NOT_MIGRATED' }, 503);
@@ -396,6 +415,35 @@ function pageMocks({ who, theme, opts }) {
       if (failed === n) return J({ ok: false, code: 'NOT_SENT', error: `None of the ${n} emails went out; Resend refused them all`, sent: 0, failed: n, recipients: n, subject }, 502);
       return J({ ok: true, subject, recipients: n, sent: n - failed, failed, missing: expected.filter(x => !x.counted).map(x => x.label),
         ...(failed ? { error: `${failed} of ${n} summary email(s) failed` } : {}) });
+    }
+    // ── Admin › Page reminders (Phase 3, migration-101): admins and superusers, methods as the worker matches them ──
+    if (String(action).startsWith('backroom-reminders')) {
+      const method = o.method || 'GET', want = { 'backroom-reminders': 'GET', 'backroom-reminders-save': 'POST', 'backroom-reminders-test': 'POST' }[action];
+      if (!want || method !== want) return J({ error: 'Unknown action', code: 'UNKNOWN_ACTION' }, 404);
+      if (!admin) return J({ error: 'Only admins and superusers manage reminders', code: 'ADMIN_ONLY' }, 403);
+      const fail = k => { const f = M[k]; M[k] = null; return J({ error: f.error, code: f.code }, f.status); };
+      if (action === 'backroom-reminders') {
+        if (M.remLoadFail) return fail('remLoadFail');
+        return J({ ok: true, page: 'backroom', label: 'Backroom Inventory', migrated: !M.remNotMigrated, ...JSON.parse(JSON.stringify(M.rem)),
+          deadline: { dow: 1, time: '23:59' }, opensDaysBefore: 1, due: DUE, dues: [...Array(8).keys()].map(i => addDays(DUE, 7 * i)),
+          inPlay: { due: DUE, state: M.state, missing: LOCS.filter(st => !isOff(st, DUE) && !M.subs[st]).map(st => ({ store: st, label: labelOf(st) })) },
+          people: REM_PEOPLE, sends: M.remSends.slice() });
+      }
+      if (action === 'backroom-reminders-save') {
+        if (M.remSaveFail) return fail('remSaveFail');
+        const hhmm = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v));
+        const okBody = body && typeof body.enabled === 'boolean' && Array.isArray(body.times) && body.times.length <= 4
+          && body.times.every(t => t && Number.isInteger(t.day) && t.day >= -1 && t.day <= 0 && hhmm(t.time))
+          && (body.overdueTime === null || hhmm(body.overdueTime)) && ['nopush', 'all', 'off'].includes(body.emailMode)
+          && Array.isArray(body.skips) && Array.isArray(body.fw2Recipients) && body.fw2Recipients.every(id => REM_PEOPLE.some(p => p.id === id));
+        if (!okBody) return J({ error: 'That is not a reminder schedule', code: 'BAD_BODY' }, 400);
+        if (body.enabled && M.remNotMigrated) return J({ error: "Reminders aren't set up yet (migration-101)", code: 'NOT_MIGRATED' }, 503);
+        M.rem = { enabled: body.enabled, times: body.times.slice().sort((a, c) => a.day - c.day || a.time.localeCompare(c.time)), overdueTime: body.overdueTime,
+          emailMode: body.emailMode, skips: body.skips.slice().sort(), fw2Recipients: body.fw2Recipients.slice() };
+        return J({ ok: true, ...JSON.parse(JSON.stringify(M.rem)) });
+      }
+      if (M.remNoDevice) return J({ error: 'You have no device with notifications on. Turn them on in Settings › Notifications first.', code: 'NO_DEVICE' }, 409);
+      return J({ ok: true, pushed: 1, devices: 1 });
     }
     if (action === 'backroom-categories') {
       const eff = '2026-12-14';
@@ -1729,6 +1777,254 @@ for (const theme of ['light', 'dark', 'oled']) {
     check(!errs.length, `[${theme}] no page errors (${errs.slice(0, 2).join(' | ')})`);
   });
 }
+
+// ── 12. Admin › Page reminders (Phase 3): admins and superusers ──────────
+// Opened the way a person does: the phone's tool list, or the desktop sidebar's Bargain Lane group.
+async function prOpen(page) {
+  await page.evaluate(() => window.navigateToPage('admin-settings'));
+  await page.waitForFunction(() => !document.getElementById('page-admin-settings').classList.contains('hidden'), null, { timeout: 5000 });
+  await settle(page);
+  const rail = page.locator('#ad-rail .ad-item[data-tool="page-reminders"]:visible');
+  if (await rail.count()) await rail.first().click();
+  else {
+    const item = page.locator('#ad-side .nav-item[data-ad-tool="page-reminders"]');
+    if (!(await item.isVisible())) await page.click('#ad-side [data-ad-group="bl"]');
+    await item.click();
+  }
+  try { await page.waitForSelector('#rmd-body [data-rmd="save"], #rmd-body [data-rmd="retry"]', { timeout: 5000 }); }
+  catch (e) {
+    const dbg = await page.evaluate(() => ({ body: (document.getElementById('rmd-body') || {}).innerHTML, tool: [...document.querySelectorAll('.ad-tool')].filter(t => !t.hidden).map(t => t.dataset.tool),
+      calls: window.__bk.calls.filter(c => /remind/.test(c.action)).map(c => c.action), shown: typeof prLoad }));
+    console.log('DEBUG prOpen', JSON.stringify(dbg).slice(0, 600));
+    throw e;
+  }
+  await settle(page);
+}
+const prState = page => page.evaluate(() => {
+  const q = s => document.querySelector('#rmd-body ' + s), t = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : null);
+  const pressed = s => { const b = q(s + ' [aria-pressed="true"]'); return b ? b.dataset.v : null; };
+  return {
+    on: pressed('[data-rmd-seg="enabled"]'), onDisabled: q('[data-rmd-seg="enabled"] [data-v="on"]') ? q('[data-rmd-seg="enabled"] [data-v="on"]').disabled : null,
+    times: [...document.querySelectorAll('#rmd-times [data-rmd-time]')].map(r => [r.querySelector('[data-rmd-day]').value, r.querySelector('[data-rmd-day]').selectedOptions[0].textContent, r.querySelector('[data-rmd-at]').value]),
+    lateOn: q('#rmd-late-on') ? q('#rmd-late-on').checked : null, lateAt: q('#rmd-late-at') ? q('#rmd-late-at').value : null, lateDisabled: q('#rmd-late-at') ? q('#rmd-late-at').disabled : null,
+    email: pressed('[data-rmd-seg="emailMode"]'),
+    people: [...document.querySelectorAll('#rmd-fw2 [data-rmd-person]')].map(b => b.textContent), fw2: [...document.querySelectorAll('#rmd-fw2 [aria-pressed="true"]')].map(b => b.dataset.rmdPerson),
+    weeks: [...document.querySelectorAll('#rmd-skips [data-rmd-skip]')].map(b => b.textContent), skips: [...document.querySelectorAll('#rmd-skips [aria-pressed="true"]')].map(b => b.dataset.rmdSkip),
+    save: q('[data-rmd="save"]') ? q('[data-rmd="save"]').disabled : null, add: q('[data-rmd="add"]') ? q('[data-rmd="add"]').hidden : null,
+    msg: t(q('#rmd-msg')), msgColor: q('#rmd-msg') ? q('#rmd-msg').style.color : null, status: t(q('#rmd-status')), warn: t(q('.ad-warnbox')),
+    pill: t(document.getElementById('rmd-state')), sends: [...document.querySelectorAll('#rmd-sends tbody tr')].map(t),
+  };
+});
+const prCalls = (page, a) => page.evaluate(a => window.__bk.calls.filter(c => c.action === a), a);
+async function prNoSideways(page, label) {
+  const o = await page.evaluate(() => {
+    const se = document.scrollingElement, ms = document.getElementById('main-scroll');
+    const wide = [...document.querySelectorAll('#page-admin-settings *')].filter(n => {
+      if (n.closest('.ad-tbl-wrap,[hidden],.hidden')) return false;   // the table scrolls sideways on its own
+      const r = n.getBoundingClientRect(); return r.width && r.right > innerWidth + 1;
+    }).slice(0, 3).map(n => n.className || n.tagName);
+    return { doc: se.scrollWidth - se.clientWidth, ms: ms ? ms.scrollWidth - ms.clientWidth : 0, wide };
+  });
+  check(o.doc <= 1 && o.ms <= 1 && !o.wide.length, `${label}: no sideways scroll at 390px (${JSON.stringify(o)})`);
+}
+
+await section('12a. page reminders: who sees it — superuser and admin, in the Bargain Lane group', async () => {
+  let { ctx, page, errs } = await open({ who: SUPER, vp: DESK });
+  await page.evaluate(() => window.navigateToPage('admin-settings')); await settle(page);
+  const suBl = await page.evaluate(() => [...document.querySelectorAll('#ad-side [data-ad-sub="bl"] [data-ad-tool]')].map(n => n.dataset.adTool));
+  check(suBl[0] === 'page-reminders' && suBl.length > 3, `a superuser's Bargain Lane group starts with Page reminders (${suBl.slice(0, 3)})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: ADMIN, vp: DESK }));
+  await page.evaluate(() => window.navigateToPage('admin-settings')); await settle(page);
+  const side = await page.evaluate(() => ({ groups: [...document.querySelectorAll('#ad-side [data-ad-group]')].map(n => n.dataset.adGroup),
+    bl: [...document.querySelectorAll('#ad-side [data-ad-sub="bl"] [data-ad-tool]')].map(n => n.dataset.adTool),
+    sub: document.querySelector('#page-admin-settings h1 + p').textContent }));
+  check(JSON.stringify(side.groups) === '["people","bl"]' && JSON.stringify(side.bl) === '["page-reminders"]',
+    `an admin sees People and Bargain Lane, and in Bargain Lane only Page reminders (${JSON.stringify(side)})`);
+  check(side.sub === 'People and page reminders in the businesses you administer', `…and the subtitle says so (${side.sub})`);
+  await prOpen(page);
+  check((await prCalls(page, 'backroom-reminders')).length === 1, 'opening it reads the settings once');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: ADMIN }));
+  await page.evaluate(() => window.navigateToPage('admin-settings')); await settle(page);
+  const rail = await page.evaluate(() => [...document.querySelectorAll('#ad-rail .ad-group:not([hidden]):not(.ad-off)')].map(g => [g.dataset.group,
+    [...g.querySelectorAll('.ad-item:not(.ad-off):not([hidden])')].map(b => b.dataset.tool)]));
+  check(JSON.stringify(rail) === '[["people",["users","associates"]],["bl",["page-reminders"]]]', `an admin's phone list: the same (${JSON.stringify(rail)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('12b. page reminders: the defaults, drawn (superuser, phone)', async () => {
+  const { page, errs } = await open({ who: SUPER });
+  await prOpen(page);
+  const s = await prState(page);
+  check(s.on === 'off' && s.pill === 'Off · nothing sends' && s.save === true, `off, said in the bar, Save off until something changes (${JSON.stringify([s.on, s.pill, s.save])})`);
+  check(JSON.stringify(s.times) === '[["0","Monday (due)","10:00"],["0","Monday (due)","18:00"]]', `Monday 10:00 AM and 6:00 PM (${JSON.stringify(s.times)})`);
+  check(s.lateOn === true && s.lateAt === '10:00' && s.email === 'nopush', 'every day while overdue at 10:00, email only without push');
+  check(JSON.stringify(s.people) === '["Avery Q","ops@example.com","Morgan <b>R</b>"]' && !(await page.$('#rmd-fw2 b')), 'FW2 can go to the admins and superusers, a name with markup shown as text');
+  check(s.weeks.length === 8 && s.weeks[0] === 'Mon, Dec 7' && s.weeks[7] === 'Mon, Jan 25', `eight weeks can be skipped, from Mon, Dec 7 (${s.weeks[0]}…${s.weeks[7]})`);
+  check(s.status === 'Not in yet for the count due Mon, Dec 7: Coliseum, South Bend, Dupont, Battle Creek, Indy East, FW2.', `who is not in yet (${s.status})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('12c. page reminders: edit, Save posts exactly the form, the second render (superuser, phone)', async () => {
+  const { page, errs } = await open({ who: SUPER });
+  const natives = [];
+  page.on('dialog', d => { natives.push(d.type()); d.dismiss().catch(() => {}); });
+  await prOpen(page);
+  await page.click('#rmd-body [data-rmd-seg="enabled"] [data-v="on"]');
+  check((await prState(page)).save === false, 'switching it on turns Save on');
+  await page.click('#rmd-body [data-rmd-seg="enabled"] [data-v="off"]');
+  check((await prState(page)).save === true, '…and back to what is saved turns it off again');
+  await page.click('#rmd-body [data-rmd-seg="enabled"] [data-v="on"]');
+  await page.fill('#rmd-times [data-rmd-time="0"] [data-rmd-at]', '09:30');
+  await page.click('#rmd-body [data-rmd="add"]');
+  let s = await prState(page);
+  const focus = await page.evaluate(() => document.activeElement && document.activeElement.matches('#rmd-times [data-rmd-time="2"] [data-rmd-at]'));
+  check(s.times.length === 3 && s.times[0][2] === '09:30' && s.times[2][2] === '12:00' && s.on === 'on' && focus, `Add a time keeps the other edits and focuses the new one (${JSON.stringify(s.times)})`);
+  await page.selectOption('#rmd-times [data-rmd-time="2"] [data-rmd-day]', '-1');
+  await page.click('#rmd-body [data-rmd="add"]');
+  check((await prState(page)).add === true, 'four times: Add a time goes away');
+  await page.click('#rmd-times [data-rmd-time="3"] [data-rmd="remove"]');
+  s = await prState(page);
+  check(s.times.length === 3 && s.add === false && s.times[2][1] === 'Sunday (opens)', `Remove takes one out and brings Add back (${JSON.stringify(s.times)})`);
+  await page.click('#rmd-late-on');
+  check((await prState(page)).lateDisabled === true, 'no overdue reminders: its time is off');
+  await page.click('#rmd-body [data-rmd-seg="emailMode"] [data-v="all"]');
+  await page.click('#rmd-fw2 [data-rmd-person="u2"]');
+  await page.click('#rmd-skips [data-rmd-skip="2026-12-21"]');
+  await page.click('#rmd-body [data-rmd="save"]');
+  await page.waitForFunction(() => /Saved/.test(document.getElementById('rmd-msg')?.textContent || ''), null, { timeout: 5000 });
+  const sent = (await prCalls(page, 'backroom-reminders-save')).pop();
+  check(sent && JSON.stringify(sent.body) === JSON.stringify({ enabled: true, times: [{ day: 0, time: '09:30' }, { day: 0, time: '18:00' }, { day: -1, time: '12:00' }],
+    overdueTime: null, emailMode: 'all', skips: ['2026-12-21'], fw2Recipients: ['u2'] }), `the POST is exactly the form (${JSON.stringify(sent && sent.body)})`);
+  s = await prState(page);
+  check(s.save === true && s.pill === 'On' && s.msg === 'Saved. Reminders are on.' && JSON.stringify(s.times.map(x => x[2])) === '["12:00","09:30","18:00"]',
+    `saved: Save off, the bar says On, the times in order (${JSON.stringify([s.save, s.pill, s.msg, s.times])})`);
+  // Second render: away and back reads what the worker holds.
+  await page.evaluate(() => window.navigateToPage('backroom')); await settle(page);
+  await prOpen(page);
+  s = await prState(page);
+  check(s.on === 'on' && s.email === 'all' && JSON.stringify(s.fw2) === '["u2"]' && JSON.stringify(s.skips) === '["2026-12-21"]' && s.lateOn === false && s.save === true,
+    `away and back: the saved settings, Save off (${JSON.stringify([s.on, s.email, s.fw2, s.skips, s.lateOn])})`);
+  check(!natives.length, `no native dialog (${natives})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('12d. page reminders: a refused save keeps the edits; not set up; a failed load; the test push', async () => {
+  let { ctx, page, errs } = await open({ who: SUPER, vp: DESK });
+  await prOpen(page);
+  await page.click('#rmd-body [data-rmd-seg="enabled"] [data-v="on"]');
+  await page.evaluate(() => { window.__bk.remSaveFail = { status: 400, code: 'BAD_BODY', error: 'each reminder must fall between the count opening and its deadline' }; });
+  await page.click('#rmd-body [data-rmd="save"]');
+  await page.waitForFunction(() => /Not saved/.test(document.getElementById('rmd-msg')?.textContent || ''), null, { timeout: 5000 });
+  let s = await prState(page);
+  check(s.msg === 'Not saved: each reminder must fall between the count opening and its deadline' && s.on === 'on' && s.save === false && s.pill === 'Off · nothing sends',
+    `a refusal is said, the edit stays, Save stays on (${JSON.stringify([s.msg, s.on, s.save])})`);
+  await page.click('#rmd-body [data-rmd="test"]');
+  await page.waitForFunction(() => /^Sent to/.test(document.getElementById('rmd-msg')?.textContent || ''), null, { timeout: 5000 });
+  check((await prState(page)).msg === 'Sent to your device. It should arrive in a few seconds.', 'the test push says where it went');
+  await page.evaluate(() => { window.__bk.remNoDevice = true; });
+  await page.click('#rmd-body [data-rmd="test"]');
+  await page.waitForFunction(() => /no device/.test(document.getElementById('rmd-msg')?.textContent || ''), null, { timeout: 5000 });
+  check(/Turn them on in Settings › Notifications first/.test((await prState(page)).msg), 'no device: it says how to get one');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: SUPER, vp: DESK, opts: { remNotMigrated: true } }));
+  await prOpen(page);
+  s = await prState(page);
+  check(/Not set up yet\. Reminders need migration-101/.test(s.warn || '') && s.onDisabled === true, `not set up: it says so, and On can't be picked (${s.warn})`);
+  await page.fill('#rmd-times [data-rmd-time="0"] [data-rmd-at]', '11:00');
+  check((await prState(page)).save === false, '…the times can still be set and saved');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: SUPER, vp: DESK }));
+  await page.evaluate(() => { window.__bk.remLoadFail = { status: 500, error: 'D1 is having a moment' }; });
+  await prOpen(page);
+  check(/Couldn't load reminders\. D1 is having a moment/.test((await prState(page)).warn || ''), 'a failed load says so, with Try again');
+  await page.click('#rmd-body [data-rmd="retry"]');
+  await page.waitForSelector('#rmd-body [data-rmd="save"]', { timeout: 5000 });
+  check((await prState(page)).people.length === 3, '…and Try again loads it');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+const REM_SENDS = [
+  { store: 'BL14', label: 'Battle Creek', due: '2026-12-07', kind: 'late1@10:00', at: '2026-12-08T15:00:02.000Z', recipients: 1, push: 1, email: 0, failed: 0 },
+  { store: 'BL16', label: 'Indy East', due: '2026-12-07', kind: 'd0@18:00', at: '2026-12-07T23:00:02.000Z', recipients: 1, push: 0, email: 1, failed: 1 },
+  { store: 'FW2', label: 'FW2', due: '2026-12-07', kind: 'd-1@09:00', at: '2026-12-06T14:00:01.000Z', recipients: 2, push: 2, email: 0, failed: 0 },
+];
+await section('12e. page reminders: Recent reminders', async () => {
+  const { page, errs } = await open({ who: SUPER, vp: DESK, opts: { remSends: REM_SENDS } });
+  await prOpen(page);
+  const r = (await prState(page)).sends;
+  check(r.length === 3 && /Dec 8, 10:00 AM/.test(r[0]) && /Battle Creek/.test(r[0]) && /Tue 10:00 AM · overdue/.test(r[0]), `an overdue reminder (${r[0]})`);
+  check(/Indy East/.test(r[1]) && /Mon 6:00 PM/.test(r[1]) && /1 failed/.test(r[1]), `a due-day one with a failure (${r[1]})`);
+  check(/FW2/.test(r[2]) && /Sun 9:00 AM/.test(r[2]), `the opening-day one (${r[2]})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+for (const theme of ['light', 'dark', 'oled']) {
+  await section(`12f. paint: Page reminders [${theme} 390]`, async () => {
+    const { page, errs } = await open({ who: ADMIN, theme, opts: { remSends: REM_SENDS, rem: { enabled: true, times: [{ day: -1, time: '09:00' }, { day: 0, time: '18:00' }],
+      overdueTime: '10:00', emailMode: 'nopush', skips: ['2026-12-21'], fw2Recipients: ['u1'] } } });
+    await prOpen(page);
+    await page.evaluate(() => { window.__bk.remSaveFail = { status: 400, code: 'BAD_BODY', error: 'that is refused' }; });
+    await page.click('#rmd-body [data-rmd-seg="emailMode"] [data-v="all"]');
+    await page.click('#rmd-body [data-rmd="save"]');
+    await page.waitForFunction(() => /Not saved/.test(document.getElementById('rmd-msg')?.textContent || ''), null, { timeout: 5000 });
+    await settle(page);
+    await contrast(page, `[${theme} 390] Admin › Page reminders`, '#page-admin-settings .ad-tool[data-tool="page-reminders"]');
+    await prNoSideways(page, `[${theme}] Admin › Page reminders`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-page-reminders.png`), fullPage: true });
+    const cs = await page.evaluate(() => getComputedStyle(document.getElementById('rmd-late-on')).colorScheme);
+    // Light is the UA default ("normal"); dark must be dark, or the unchecked box is drawn light (§4.8 trap 4).
+    check(theme === 'light' ? ['normal', 'light'].includes(cs) : cs === 'dark', `[${theme}] the checkbox takes the theme's color-scheme (${cs})`);
+    const small = await page.evaluate(() => [...document.querySelectorAll('#rmd-panel *, #rmd-sends-panel *')]
+      .filter(n => [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && n.getBoundingClientRect().width)
+      .map(n => ({ t: n.textContent.trim().slice(0, 24), fs: parseFloat(getComputedStyle(n).fontSize) })).filter(x => x.fs < 11));
+    check(!small.length, `[${theme}] its text is ≥ 11px (${JSON.stringify(small.slice(0, 3))})`);
+    const tap = await page.evaluate(() => [...document.querySelectorAll('#rmd-body button:not([hidden]), #rmd-body select, #rmd-body input')]
+      .filter(n => n.getBoundingClientRect().width)
+      // A checkbox is tapped through its label, so the label is the target.
+      .map(n => { const tgt = n.type === 'checkbox' && n.closest('label') ? n.closest('label') : n;
+        return { t: (n.textContent || n.id || n.type).trim().slice(0, 18), h: Math.round(tgt.getBoundingClientRect().height) }; }).filter(x => x.h < 30));
+    check(!tap.length, `[${theme}] every control is at least 30px tall (${JSON.stringify(tap.slice(0, 3))})`);
+    check(!errs.length, `[${theme}] no page errors (${errs.slice(0, 2).join(' | ')})`);
+  });
+}
+
+await section('12g. Settings › Notifications: the Backroom count switch', async () => {
+  const notif = async (page) => {
+    await page.evaluate(() => window.navigateToPage('settings')); await settle(page);
+    await page.evaluate(() => window.toggleNotifSettings());
+    await page.waitForFunction(() => window.__bk.calls.some(c => c.action === 'push-subscription-status'), null, { timeout: 5000 });
+    await settle(page);
+    return page.evaluate(() => { const r = document.getElementById('notif-backroom-alerts-row'), t = document.getElementById('notif-backroom-alerts-toggle');
+      return { shown: !!r && !r.classList.contains('hidden') && !!r.getBoundingClientRect().height, on: !!t && t.checked }; });
+  };
+  let { ctx, page, errs } = await open({ who: MANAGER, vp: DESK });
+  let n = await notif(page);
+  check(n.shown && n.on, `a manager sees "Backroom count", on (${JSON.stringify(n)})`);
+  await page.click('#notif-backroom-alerts-toggle');
+  await page.waitForFunction(() => window.__bk.prefsPosts.length > 0, null, { timeout: 5000 });
+  let posted = await page.evaluate(() => window.__bk.prefsPosts.pop());
+  check(posted.backroom_alerts === false, `switching it off posts backroom_alerts: false (${JSON.stringify(posted)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: MANAGER, vp: DESK, opts: { remNotMigrated: true } }));
+  n = await notif(page);
+  check(!n.shown, 'before migration-101 the switch is not shown');
+  await page.evaluate(() => { const d = document.getElementById('notif-daily-summary-toggle'); d.click(); });
+  await page.waitForFunction(() => window.__bk.prefsPosts.length > 0, null, { timeout: 5000 });
+  posted = await page.evaluate(() => window.__bk.prefsPosts.pop());
+  check(!('backroom_alerts' in posted), `…and another switch never posts it (${JSON.stringify(posted)})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: EXEC, vp: DESK }));
+  n = await notif(page);
+  check(!n.shown, 'an executive gets no Backroom reminder, so no switch');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
 
 await b.close();
 srv.close();

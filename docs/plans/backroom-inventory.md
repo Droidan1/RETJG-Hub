@@ -227,6 +227,37 @@ from the count due Dec 7. Contract:
 
 ### Phase 3: Page reminders + summary + email (migration-099) — reminders only; its summary is replaced by Phase 3a (E1)
 
+**Built 2026-12-04 (branch `claude/backroom-reminders`, migration-101).** Decided with Brian that day:
+
+| # | Decision | Who |
+|---|---|---|
+| R1 | Monday 10:00 AM and 6:00 PM, then 10:00 AM each day Tue–Sat while the count is missing; admins can change them. The deadline stays Monday 11:59 PM: no deadline editor, so the 🛑 re-key trap below is not opened | Brian |
+| R2 | The settings live in a new **Admin › Page reminders** tool (Backroom Inventory its first page), for admins and superusers in Bargain Lane | Brian |
+| R3 | FW2 has no manager: its reminder goes to admins and superusers picked in that tool | Brian |
+| R4 | Per-reminder messages, a summary and a per-store chip were dropped: the summary is Phase 3a's email, the chip is Phase 3a's location switch | Claude |
+
+**API contract (as built):**
+- `page_settings.backroom.json.reminders` = `{enabled, times: [{day, time}], overdue_time, email_mode, skips, fw2_recipients}`.
+  `day` is days from the due date (0 = the due day; down to −`opens_days_before`); every time must fall inside the
+  open window. Absent = off, Monday 10:00 + 18:00, overdue 10:00, `nopush`.
+- `processBackroomReminders` on the minute cron (its own `waitUntil`, supervised; a throw alerts at most hourly):
+  the count in play and the one before it; each reminder whose time is within the last 10 minutes; each expected
+  location (3a's switch and FW2's `from` respected) with no submission; a skipped week sends nothing. Claim
+  `reminder_sends (page, store, due_date, kind)` with `ON CONFLICT … DO NOTHING`, then send. `kind` is `d0@10:00`
+  (before the deadline) or `late1@10:00` (a day after). Staging never sends.
+- Recipients, re-read every run: active managers (not associates: `pin_hash`) whose Bargain Lane grant covers the
+  store; for FW2, the picked people who are still active admins/superusers in Bargain Lane with an email.
+  `backroom_alerts = 0` (Settings › Notifications › Backroom count) gets nothing.
+- Push to each device (a 410/404 device is deleted); email (`resendSend`, one call each, key
+  `backroom-reminder:<due>:<store>:<kind>:<user>`) when no device took the push (`nopush`), always (`all`) or never (`off`).
+- Actions (admins and superusers, classified `bl`, not page actions): `backroom-reminders` GET (settings, deadline,
+  the next 8 due dates, who is missing now, FW2 candidates, the last 20 sends, `migrated`), `backroom-reminders-save`
+  POST (validated; switching on needs migration-101: `503 NOT_MIGRATED`), `backroom-reminders-test` POST (push to
+  the caller only; `409 NO_DEVICE`).
+- `push-subscription-status` adds `backroomAlerts` (null before migration-101, so the page hides the switch);
+  `update-notif-prefs` takes `backroom_alerts`.
+
+
 - `page_settings.json` gains the schedule: `due_dow`, `due_time`, `opens_days_before`, `reminders[]
   {off, time, msg}`, `daily_repeat`, `summary {enabled, off, time}`, `email_mode` (`nopush` / `all` /
   `off`), `stores {}`, `skips []`, and `enabled`, **seeded false**. Nothing sends until an admin turns it

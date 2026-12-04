@@ -8241,6 +8241,14 @@
                   <input type="checkbox" id="notif-ebay-alerts-toggle" onchange="updateNotifPrefs()"
                     class="w-4 h-4 accent-[#3BB54A] cursor-pointer ml-4">
                 </label>
+                <label id="notif-backroom-alerts-row" class="hidden flex items-center justify-between cursor-pointer pt-1">
+                  <div>
+                    <p class="text-sm font-medium text-gray-800 dark:text-gray-200">Backroom count</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">A reminder while your store's weekly backroom count is missing</p>
+                  </div>
+                  <input type="checkbox" id="notif-backroom-alerts-toggle" onchange="updateNotifPrefs()"
+                    class="w-4 h-4 accent-[#3BB54A] cursor-pointer ml-4">
+                </label>
                 <label id="notif-upload-alerts-row" class="hidden flex items-center justify-between cursor-pointer pt-1">
                   <div>
                     <p class="text-sm font-medium text-gray-800 dark:text-gray-200">Photo upload alerts</p>
@@ -8515,8 +8523,10 @@
             <button type="button" class="ad-item" data-tool="announcement" data-kw="announcement popup push message users">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/></svg><span>Announcement</span><span class="ad-chev">›</span></button>
           </div>
-          <div class="ad-group" data-group="bl">
+          <div class="ad-group" data-group="bl" data-ad-admin>
             <div class="ad-ghead">Bargain Lane</div>
+            <button type="button" class="ad-item" data-tool="page-reminders" data-ad-needs="bl" data-kw="page reminders push email notify backroom inventory count schedule overdue skip fw2">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>Page reminders</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="health" data-kw="repair console health check backups restore snapshot">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Data health</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="manual" data-kw="manual sales override labor hours csv bulk lock live">
@@ -8636,6 +8646,24 @@
                 <span id="ann-status" class="text-xs"></span>
               </div>
             </div></div>
+          </div>
+
+          <!-- ═══ Bargain Lane › Page reminders (Backroom Inventory Phase 3, decided 2026-12-04) ═══
+               Admins and superusers. Reminders go to the managers of a location that has not submitted;
+               FW2's to the people picked here. Drawn by prRender() from ?action=backroom-reminders. -->
+          <div class="ad-tool" data-tool="page-reminders" hidden>
+            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
+            <div><span class="ad-scope">Bargain Lane</span><h2 class="ad-h2">Page reminders</h2>
+              <p class="ad-lede">Reminders people get while a page is waiting on them. Backroom Inventory is the first page here.</p></div>
+            <div class="ad-panel" id="rmd-panel">
+              <div class="ad-bar"><span class="ad-ptitle">Backroom Inventory · count reminders</span>
+                <div class="ad-right"><span id="rmd-state" class="ad-grant" hidden></span></div></div>
+              <div class="ad-body" id="rmd-body"><p class="ad-note">Loading…</p></div>
+            </div>
+            <div class="ad-panel" id="rmd-sends-panel" hidden>
+              <div class="ad-bar"><span class="ad-ptitle">Recent reminders</span></div>
+              <div class="ad-tbl-wrap" id="rmd-sends"></div>
+            </div>
           </div>
 
           <!-- ═══ Bargain Lane › Data health (the repair console) ═══
@@ -14923,6 +14951,13 @@
           if (upload) upload.checked = d.uploadAlerts !== false;
           const ebayA = el('notif-ebay-alerts-toggle');
           if (ebayA) ebayA.checked = d.ebayAlerts !== false;
+          // Backroom count: managers and Bargain Lane admins (FW2's reminder), and only once the worker can store
+          // it (null before migration-101, so the switch never posts a value the table can't hold).
+          const brRow = el('notif-backroom-alerts-row'), brT = el('notif-backroom-alerts-toggle');
+          const brShow = typeof d.backroomAlerts === 'boolean' && !!currentUser && !isAssociate(currentUser)
+            && (currentUser.role === 'superuser' || ((currentUser.role === 'manager' || currentUser.role === 'admin') && userBusinesses(currentUser).some(b => b.id === 'bl')));
+          if (brRow) brRow.classList.toggle('hidden', !brShow);
+          if (brT) brT.checked = d.backroomAlerts !== false;
           // Interval summary radio
           const interval = d.intervalSummary || 'off';
           const radio = document.querySelector(`input[name="interval-summary"][value="${interval}"]`);
@@ -15044,6 +15079,8 @@
     if (upload) body.upload_alerts = upload.checked;
     const ebayA = el('notif-ebay-alerts-toggle');
     if (ebayA) body.ebay_alerts = ebayA.checked;
+    const brRow = el('notif-backroom-alerts-row'), brT = el('notif-backroom-alerts-toggle');
+    if (brT && brRow && !brRow.classList.contains('hidden')) body.backroom_alerts = brT.checked;
     if (intervalRadio) body.interval_summary = intervalRadio.value;
     if (!Object.keys(body).length) return;
     try {
@@ -27644,6 +27681,8 @@
   // Associates only with Bargain Lane, the one business they exist in.
   function adAllowed(tool) {
     if (tool === 'associates') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
+    // Page reminders: admins and superusers in Bargain Lane, as the worker's backroom-reminders actions are.
+    if (tool === 'page-reminders') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
     return adIsSu() || AD_PEOPLE.includes(tool);
   }
   const adIsPhone = () => window.matchMedia('(max-width: 1023.98px)').matches;
@@ -27696,6 +27735,7 @@
     }
     // People's list is fetched once per visit, not again for each of its two tools.
     if (AD_PEOPLE.includes(tool) && !AD_PEOPLE.includes(adShown) && typeof loadUsers === 'function') loadUsers();
+    if (tool === 'page-reminders' && adShown !== 'page-reminders') rmdLoad();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -27725,7 +27765,8 @@
     document.querySelectorAll('#ad-rail .ad-item[data-tool]').forEach(b => { if (!b.dataset.biz) b.classList.toggle('ad-off', !adAllowed(b.dataset.tool)); });
     document.querySelectorAll('#ad-rail .ad-search, #ad-rail .ad-legend').forEach(n => n.classList.toggle('ad-off', !su));
     const sub = document.querySelector('#page-admin-settings h1 + p');
-    if (sub) sub.textContent = su ? "People, hub settings and each business's data tools" : 'People in the businesses you administer';
+    if (sub) sub.textContent = su ? "People, hub settings and each business's data tools"
+      : adAllowed('page-reminders') ? 'People and page reminders in the businesses you administer' : 'People in the businesses you administer';
     if (su) adRenderAudience();
     adFilter();
     adRenderSide();
@@ -27817,6 +27858,193 @@
     const none = el('ad-nomatch');
     if (none) { none.hidden = any; none.textContent = `No tool matches “${q}”.`; }
   }
+
+  // ── Admin › Page reminders: Backroom Inventory's count reminders ─────────────────────────────
+  // One panel drawn from ?action=backroom-reminders; every control is read back by rmdCollect(), and Save
+  // is off until that differs from what was loaded. The worker validates everything again.
+  const RMD_DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const RMD_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let rmdData = null, rmdSaved = null, rmdBusy = false;
+  const rmdYmdDate = (ymd) => new Date(ymd + 'T12:00:00Z');
+  const rmdDay = (ymd) => { const d = rmdYmdDate(ymd); return `${RMD_DOW[d.getUTCDay()].slice(0, 3)}, ${RMD_MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+  const rmdClock = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const rmdAddDays = (ymd, n) => { const d = rmdYmdDate(ymd); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const rmdDayName = (offset) => rmdData ? RMD_DOW[(((rmdData.deadline.dow + offset) % 7) + 7) % 7] : '';
+  function rmdStatusText(d) {
+    const ip = d.inPlay || {};
+    if (!ip.due) return '';
+    const miss = ip.missing || [];
+    return miss.length ? `Not in yet for the count due ${rmdDay(ip.due)}: ${miss.map(m => m.label).join(', ')}.`
+      : `Every location is in for the count due ${rmdDay(ip.due)}.`;
+  }
+  function rmdKindLabel(due, kind) {
+    const m = /^(d(-?\d+)|late(\d+))@(\d\d:\d\d)$/.exec(String(kind || ''));
+    if (!m) return escapeHtml(kind || '');
+    const off = m[2] !== undefined ? Number(m[2]) : Number(m[3]);
+    const day = RMD_DOW[rmdYmdDate(rmdAddDays(due, off)).getUTCDay()].slice(0, 3);
+    return `${day} ${rmdClock(m[4])}${m[3] !== undefined ? ' · overdue' : ''}`;
+  }
+  async function rmdLoad() {
+    const body = el('rmd-body');
+    if (!body) return;
+    body.innerHTML = '<p class="ad-note">Loading…</p>';
+    el('rmd-sends-panel').hidden = true;
+    el('rmd-state').hidden = true;
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=backroom-reminders`, { credentials: 'include' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      rmdData = d;
+      rmdSaved = JSON.stringify({ enabled: d.enabled, times: d.times, overdueTime: d.overdueTime, emailMode: d.emailMode, skips: d.skips, fw2Recipients: d.fw2Recipients });
+      rmdRender();
+    } catch (e) {
+      body.innerHTML = `<div class="ad-warnbox"><b>Couldn't load reminders.</b> ${escapeHtml(e.message || String(e))}</div>
+        <div class="ad-row"><button type="button" class="ad-btn" data-rmd="retry">Try again</button></div>`;
+    }
+  }
+  // Draws `draw` (the edits on screen, when a time is added or removed) or else what is saved.
+  function rmdRender(draw) {
+    const d = rmdData, body = el('rmd-body');
+    if (!d || !body) return;
+    const saved = JSON.parse(rmdSaved), s = draw || saved;
+    const opts = (sel) => [...Array(d.opensDaysBefore + 1).keys()].map(i => -d.opensDaysBefore + i).map(off =>
+      `<option value="${off}"${off === sel ? ' selected' : ''}>${rmdDayName(off)}${off === 0 ? ' (due)' : off === -d.opensDaysBefore ? ' (opens)' : ''}</option>`).join('');
+    const timeRow = (t, i) => `<div class="ad-row" data-rmd-time="${i}">
+        <label class="ad-field"><span>Day</span><select class="ad-sel" data-rmd-day aria-label="Reminder ${i + 1} day">${opts(t.day)}</select></label>
+        <label class="ad-field"><span>Time</span><input type="time" class="ad-in" data-rmd-at value="${escapeHtml(t.time)}" aria-label="Reminder ${i + 1} time"></label>
+        <button type="button" class="ad-btn ad-small" data-rmd="remove" data-i="${i}" aria-label="Remove reminder ${i + 1}">Remove</button></div>`;
+    const people = d.people || [];
+    const seg = (name, v, label) => `<button type="button" data-v="${v}" aria-pressed="${s[name] === v}">${label}</button>`;
+    body.innerHTML = `
+      ${d.migrated ? '' : '<div class="ad-warnbox"><b>Not set up yet.</b> Reminders need migration-101. You can choose the settings now; they can be switched on once it has run.</div>'}
+      <p class="ad-note">Managers get a reminder while their store's count is missing: by push, or by email if they have no device with notifications on. A store that has submitted, or is switched off in Backroom › Setup, gets nothing. The count is due ${escapeHtml(rmdDayName(0))} by ${rmdClock(d.deadline.time)}.</p>
+      <p class="ad-note" id="rmd-status">${escapeHtml(rmdStatusText(d))}</p>
+      <div class="ad-field"><span id="rmd-on-l">Reminders</span>
+        <div class="ad-seg" role="group" aria-labelledby="rmd-on-l" data-rmd-seg="enabled">
+          <button type="button" data-v="on" aria-pressed="${s.enabled}"${!d.migrated && !s.enabled ? ' disabled' : ''}>On</button><button type="button" data-v="off" aria-pressed="${!s.enabled}">Off</button></div></div>
+      <div class="ad-field"><span>Before the deadline</span>
+        <div id="rmd-times" style="display:flex;flex-direction:column;gap:8px">${s.times.map(timeRow).join('') || '<p class="ad-note">No reminders before the deadline.</p>'}</div>
+        <button type="button" class="ad-drop" data-rmd="add" style="align-self:flex-start"${s.times.length >= 4 ? ' hidden' : ''}>+ Add a time</button></div>
+      <div class="ad-field"><span>While it's overdue</span>
+        <div class="ad-row" style="align-items:center">
+          <label style="display:inline-flex;align-items:center;gap:8px;min-height:36px;font-size:14px;cursor:pointer"><input type="checkbox" id="rmd-late-on"${s.overdueTime ? ' checked' : ''} class="w-4 h-4 accent-[#3BB54A]"> Every day until it's in, at</label>
+          <input type="time" class="ad-in" id="rmd-late-at" value="${escapeHtml(s.overdueTime || '10:00')}" aria-label="Overdue reminder time"${s.overdueTime ? '' : ' disabled'}></div>
+        <p class="ad-note">From the day after the deadline until the next count opens.</p></div>
+      <div class="ad-field"><span id="rmd-mail-l">Email</span>
+        <div class="ad-seg" role="group" aria-labelledby="rmd-mail-l" data-rmd-seg="emailMode">
+          ${seg('emailMode', 'nopush', 'If no push')}${seg('emailMode', 'all', 'Always')}${seg('emailMode', 'off', 'Never')}</div>
+        <p class="ad-note"><b>If no push:</b> only people with no device that took the push. <b>Always:</b> email as well as push.</p></div>
+      <div class="ad-field"><span id="rmd-fw2-l">FW2's reminder goes to</span>
+        <div class="ad-chips" role="group" aria-labelledby="rmd-fw2-l" id="rmd-fw2">${people.map(p =>
+          `<button type="button" class="ad-chip" data-rmd-person="${escapeHtml(p.id)}" aria-pressed="${s.fw2Recipients.includes(p.id)}">${escapeHtml(p.name || p.email)}</button>`).join('') || '<span class="ad-note">No admins or superusers with an email.</span>'}</div>
+        <p class="ad-note">FW2 has no store manager. Only admins and superusers count it.</p></div>
+      <div class="ad-field"><span id="rmd-skip-l">Skip a week</span>
+        <div class="ad-chips" role="group" aria-labelledby="rmd-skip-l" id="rmd-skips">${(d.dues || []).map(due =>
+          `<button type="button" class="ad-chip" data-rmd-skip="${escapeHtml(due)}" aria-pressed="${s.skips.includes(due)}">${escapeHtml(rmdDay(due))}</button>`).join('')}</div>
+        <p class="ad-note">A skipped week gets no reminders, overdue ones included.</p></div>
+      <div class="ad-row" style="align-items:center">
+        <span class="ad-act"><button type="button" class="ad-btn ad-primary" data-rmd="save" disabled>Save</button><span class="ad-tag ad-save">Saves changes</span></span>
+        <span class="ad-act"><button type="button" class="ad-btn" data-rmd="test">Send me a test</button><span class="ad-tag ad-ro">Read-only</span></span>
+        <span id="rmd-msg" class="text-sm" role="status" aria-live="polite"></span></div>`;
+    const st = el('rmd-state');
+    st.hidden = false;
+    st.innerHTML = saved.enabled ? '<b>On</b>' : '<b>Off</b> · nothing sends';
+    rmdRenderSends();
+    rmdSync();
+  }
+  function rmdRenderSends() {
+    const rows = (rmdData && rmdData.sends) || [], panel = el('rmd-sends-panel');
+    panel.hidden = !rows.length;
+    if (!rows.length) return;
+    const when = (iso) => { try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (_) { return iso; } };
+    el('rmd-sends').innerHTML = `<table class="ad-tbl"><thead><tr><th style="text-align:left">Sent</th><th style="text-align:left">Location</th><th style="text-align:left">Reminder</th><th style="text-align:right">People</th><th style="text-align:right">Push</th><th style="text-align:right">Email</th></tr></thead><tbody>${
+      rows.map(r => `<tr style="border-bottom:1px solid var(--ad-hair)"><td style="padding:8px 12px;white-space:nowrap">${escapeHtml(when(r.at))}</td><td style="padding:8px 12px">${escapeHtml(r.label || r.store)}</td>
+        <td style="padding:8px 12px;white-space:nowrap">${rmdKindLabel(r.due, r.kind)}</td><td style="padding:8px 12px;text-align:right">${r.recipients ?? '—'}</td>
+        <td style="padding:8px 12px;text-align:right">${r.push ?? '—'}</td><td style="padding:8px 12px;text-align:right">${r.email ?? '—'}${r.failed ? ` <span style="color:var(--ad-bad)">· ${r.failed} failed</span>` : ''}</td></tr>`).join('')}</tbody></table>`;
+  }
+  function rmdCollect() {
+    const pressed = (sel) => { const b = document.querySelector(`#rmd-body ${sel} [aria-pressed="true"]`); return b ? b.dataset.v : null; };
+    const times = [...document.querySelectorAll('#rmd-times [data-rmd-time]')].map(r => ({ day: Number(r.querySelector('[data-rmd-day]').value), time: r.querySelector('[data-rmd-at]').value }));
+    return {
+      enabled: pressed('[data-rmd-seg="enabled"]') === 'on',
+      times,
+      overdueTime: el('rmd-late-on').checked ? (el('rmd-late-at').value || null) : null,
+      emailMode: pressed('[data-rmd-seg="emailMode"]') || 'nopush',
+      skips: [...document.querySelectorAll('#rmd-skips [aria-pressed="true"]')].map(b => b.dataset.rmdSkip).sort(),
+      fw2Recipients: [...document.querySelectorAll('#rmd-fw2 [aria-pressed="true"]')].map(b => b.dataset.rmdPerson),
+    };
+  }
+  // Save is on only when something changed and every time is filled in.
+  function rmdSync() {
+    const save = document.querySelector('#rmd-body [data-rmd="save"]');
+    if (!save) return;
+    const c = rmdCollect();
+    const norm = (x) => JSON.stringify({ ...x, times: [...x.times].sort((a, b) => a.day - b.day || a.time.localeCompare(b.time)), fw2Recipients: [...x.fw2Recipients].sort(), skips: [...x.skips].sort() });
+    const complete = c.times.every(t => /^\d\d:\d\d$/.test(t.time)) && (!el('rmd-late-on').checked || /^\d\d:\d\d$/.test(el('rmd-late-at').value));
+    save.disabled = rmdBusy || !complete || norm(c) === norm(JSON.parse(rmdSaved));
+    el('rmd-late-at').disabled = !el('rmd-late-on').checked;
+    const add = document.querySelector('#rmd-body [data-rmd="add"]');
+    if (add) add.hidden = c.times.length >= 4;
+  }
+  function rmdMsg(text, bad) {
+    const m = el('rmd-msg');
+    if (!m) return;
+    m.textContent = text;
+    m.style.color = bad ? 'var(--ad-bad)' : 'var(--ad-dim)';
+  }
+  async function rmdSave() {
+    if (rmdBusy) return;
+    const body = rmdCollect();
+    rmdBusy = true; rmdSync(); rmdMsg('Saving…');
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=backroom-reminders-save`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      rmdSaved = JSON.stringify({ enabled: d.enabled, times: d.times, overdueTime: d.overdueTime, emailMode: d.emailMode, skips: d.skips, fw2Recipients: d.fw2Recipients });
+      rmdBusy = false;
+      rmdRender();
+      rmdMsg(d.enabled ? 'Saved. Reminders are on.' : 'Saved. Reminders are off.');
+    } catch (e) {
+      rmdBusy = false; rmdSync();
+      rmdMsg(`Not saved: ${e.message || e}`, true);   // the edits stay on screen
+    }
+  }
+  async function rmdTest() {
+    const btn = document.querySelector('#rmd-body [data-rmd="test"]');
+    if (btn) btn.disabled = true;
+    rmdMsg('Sending a test to your devices…');
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=backroom-reminders-test`, { method: 'POST', credentials: 'include' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      rmdMsg(d.devices === 1 ? 'Sent to your device. It should arrive in a few seconds.' : `Sent to ${d.pushed} of your ${d.devices} devices.`);
+    } catch (e) { rmdMsg(e.message || String(e), true); }
+    if (btn) btn.disabled = false;
+  }
+  (function rmdWire() {
+    const panel = document.getElementById('rmd-panel');
+    if (!panel) return;
+    panel.addEventListener('click', (e) => {
+      const t = e.target.closest('button');
+      if (!t || t.disabled || !panel.contains(t)) return;
+      const segBox = t.closest('[data-rmd-seg]');
+      if (segBox) { segBox.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === t))); rmdSync(); return; }
+      if (t.dataset.rmdPerson || t.dataset.rmdSkip) { t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); rmdSync(); return; }
+      const act = t.dataset.rmd;
+      if (act === 'retry') return rmdLoad();
+      if (act === 'save') return rmdSave();
+      if (act === 'test') return rmdTest();
+      if (act === 'add' || act === 'remove') {
+        // Redraw the list from what is on screen, so the other edits stay.
+        const c = rmdCollect();
+        if (act === 'add') c.times.push({ day: 0, time: '12:00' }); else c.times.splice(Number(t.dataset.i), 1);
+        rmdRender(c);
+        if (act === 'add') { const ins = panel.querySelectorAll('#rmd-times [data-rmd-at]'); if (ins.length) ins[ins.length - 1].focus(); }
+      }
+    });
+    panel.addEventListener('input', () => rmdSync());
+    panel.addEventListener('change', () => rmdSync());
+  })();
 
   // Switches inside a tool: an element with data-ad-show="seg:value …" shows when every named
   // switch is on that value.
