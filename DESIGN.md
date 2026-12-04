@@ -256,7 +256,9 @@ V1 "comfortable" density:
   `#nav-settings`) start `.hidden` and are revealed by app logic.
   Admin is hub-level and no business sidebar links to it: Landing's
   header button (`#lp-admin`) is the only door — a gear for the
-  superuser (all of Admin), Users for an admin (Admin › People). On
+  superuser (all of Admin), Users for an admin (Admin › People, and
+  Bargain Lane › Page reminders since 2026-12-04: an admin's Bargain
+  Lane group holds only that tool, each tool gated by `adAllowed`). On
   Admin the sidebar is Admin's own (`#ad-side`, shown by
   `#sidebar.ad-mode`): Back to Hub, then every group as a collapsible
   heading (the Inventory/Marketing dropdown pattern), one open at a

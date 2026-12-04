@@ -5840,6 +5840,10 @@ const ACTION_BUSINESS = new Map([
   ["backroom-summary-settings", "bl"],
   ["backroom-summary-preview", "bl"],
   ["backroom-summary-send", "bl"],
+  // Phase 3: Admin › Page reminders (admins and superusers).
+  ["backroom-reminders", "bl"],
+  ["backroom-reminders-save", "bl"],
+  ["backroom-reminders-test", "bl"],
   // Inventory Receiver. A different operation from Bin Dump — see the route block —
   // but the same business: Bargain Lane's own dock.
   ["truck-approvers", "bl"],
@@ -11614,6 +11618,227 @@ async function processBackroomSummary(env, now) {
   return sendBackroomSummary(env, { due, raw, off, kind: "auto", reason: allIn ? "all_in" : "fallback", now });
 }
 
+// ── Phase 3: count reminders (decided 2026-12-04, docs/plans/backroom-inventory.md) ──
+// The managers of a location that has not submitted get a reminder at each set time; FW2 has no manager, so its
+// reminder goes to the admins and superusers picked in Admin › Page reminders (R3). Push, or email when the
+// person has no push device ("all": both; "off": push only). Seeded OFF: nothing sends until an admin saves it
+// on. Each (location, count, reminder) is CLAIMED in reminder_sends before anything goes, so an overlapping or
+// retried minute never sends twice. Associates (decision C) and executives never get one.
+const BACKROOM_REMINDER_DEFAULTS = Object.freeze({ times: [{ day: 0, time: "10:00" }, { day: 0, time: "18:00" }], overdue_time: "10:00", email_mode: "nopush" });
+const BACKROOM_REMINDER_LOOKBACK_MS = 10 * 60 * 1000;   // a tick that ran late still sends; later than this, it is skipped
+const BACKROOM_REMINDER_MAX_TIMES = 4;
+const BACKROOM_REMINDER_ALERT_KEY = "backroom-reminders:alert";
+const BACKROOM_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// Who FW2's reminder may go to, checked again at every send: the summary's rule (active, an email, still in
+// Bargain Lane) and an admin or superuser, the only people who may count FW2.
+const BACKROOM_FW2_PEOPLE = `${BACKROOM_SUMMARY_PEOPLE} AND role IN ('admin', 'superuser')`;
+const backroomNoTable = (e) => /no such table/i.test(String(e && e.message));
+function backroomReminderSettings(raw) {
+  const r = raw && raw.reminders && typeof raw.reminders === "object" && !Array.isArray(raw.reminders) ? raw.reminders : {};
+  const D = BACKROOM_REMINDER_DEFAULTS;
+  const times = Array.isArray(r.times)
+    ? r.times.filter(t => t && Number.isInteger(t.day) && t.day <= 0 && t.day >= -6 && BACKROOM_HHMM.test(String(t.time)))
+        .map(t => ({ day: t.day, time: String(t.time) })).slice(0, BACKROOM_REMINDER_MAX_TIMES)
+    : D.times.map(t => ({ ...t }));
+  return {
+    enabled: r.enabled === true,
+    times,
+    overdue_time: r.overdue_time === null ? null : BACKROOM_HHMM.test(String(r.overdue_time)) ? String(r.overdue_time) : D.overdue_time,
+    email_mode: ["nopush", "all", "off"].includes(r.email_mode) ? r.email_mode : D.email_mode,
+    skips: Array.isArray(r.skips) ? [...new Set(r.skips.map(String).filter(x => BACKROOM_YMD.test(x)))].sort() : [],
+    fw2_recipients: Array.isArray(r.fw2_recipients) ? [...new Set(r.fw2_recipients.filter(x => typeof x === "string" && x.trim()).map(x => x.trim()))] : [],
+    // When an admin last saved them. A reminder whose time is before this is not sent: moving 10:00 to 10:03 at
+    // 10:04, or switching on at 10:08, must not fire inside the look-back (review, 2026-12-04).
+    saved_at: Number.isFinite(Date.parse(r.saved_at)) ? Date.parse(r.saved_at) : 0,
+  };
+}
+// The reminders for count `due`, in Unix ms: each set time inside the open window (day 0 = the due day), then the
+// overdue time on every day after the deadline until the next count opens (Tue–Sat for a Monday count).
+function backroomReminderSlots(due, s, rs) {
+  const w = backroomWindow(due, s), out = [];
+  for (const t of rs.times) {
+    const at = etWallClockToUtc(`${addDaysYmd(due, t.day)}T${t.time}`).getTime();
+    if (at >= w.opensAt && at <= w.dueAt) out.push({ kind: `d${t.day}@${t.time}`, at, late: false, day: t.day });
+  }
+  if (rs.overdue_time) for (let k = 1; k <= 7; k++) {
+    const at = etWallClockToUtc(`${addDaysYmd(due, k)}T${rs.overdue_time}`).getTime();
+    if (at > w.dueAt && at < w.nextOpensAt) out.push({ kind: `late${k}@${rs.overdue_time}`, at, late: true, day: k });
+  }
+  return out;
+}
+const backroomClock12 = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+function backroomReminderText(store, due, slot, s) {
+  const label = backroomLabel(store), by = backroomClock12(s.due_time);
+  if (slot.late) return { title: `Backroom count overdue — ${label}`,
+    body: `${label}'s backroom count was due ${backroomDay(due)} at ${by}. Submit it now and it shows as Late.` };
+  if (slot.day === 0) return { title: `Backroom count due tonight — ${label}`,
+    body: `${label} hasn't submitted this week's backroom count. It's due by ${by} tonight.` };
+  return { title: `Backroom count due ${backroomDay(due)} — ${label}`,
+    body: `The backroom count for ${label} is open. It's due ${backroomDay(due)} by ${by}.` };
+}
+function backroomReminderHtml(t, store) {
+  const e = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const why = backroomIsLocation(store) ? `an admin picked you for ${e(backroomLabel(store))}'s reminders` : `you manage ${e(backroomLabel(store))}`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(t.title)}</title></head>
+<body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#14110a"><div style="max-width:520px;margin:0 auto;background:#ffffff;padding:24px">
+<h1 style="font-size:18px;margin:0 0 10px">${e(t.title)}</h1>
+<p style="font-size:14px;line-height:1.5;margin:0 0 18px">${e(t.body)}</p>
+<p style="margin:0 0 18px"><a href="https://www.retjghub.com/" style="background:#1f7a3a;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:bold;display:inline-block">Open Backroom Inventory</a></p>
+<p style="font-size:12px;color:#4a5868;margin:0">You get this because ${why}. Turn it off in the Hub app: Settings › Notifications › Backroom count.</p>
+</div></body></html>`;
+}
+// The active managers who hold Bargain Lane, with their grants, so canAccessStore answers for each store. Not
+// associates (decision C): pin_hash, not the role, is what makes an associate (migration-061).
+async function backroomReminderManagers(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.email, u.role, u.stores, CASE WHEN u.pin_hash IS NOT NULL THEN 1 ELSE 0 END AS is_associate,
+            g.business_id, g.role AS grant_role, g.units
+       FROM users u LEFT JOIN user_grants g ON g.user_id = u.id
+      WHERE u.status = 'active' AND u.role = 'manager'`).all();
+  const byId = new Map();
+  for (const r of results || []) {
+    if (!byId.has(r.id)) {
+      // 🛑 Parsed, never the raw string: '["BL14"]'.includes('BL1') is true (truckReviewRecipients).
+      let stores = null;
+      try { stores = r.stores ? JSON.parse(r.stores) : null; } catch (_) { stores = null; }
+      byId.set(r.id, { id: r.id, email: r.email, role: r.role, stores, is_associate: r.is_associate, grants: [] });
+    }
+    if (r.business_id) {
+      let units = null;
+      try { units = r.units ? JSON.parse(r.units) : null; } catch (_) { units = null; }
+      byId.get(r.id).grants.push({ business_id: r.business_id, role: r.grant_role, units });
+    }
+  }
+  return [...byId.values()].filter(u => !u.is_associate && canAccessBusiness(u, "bl"));
+}
+// Each person's switches and devices, for everyone a run might reach, in two reads.
+async function backroomReminderReach(env, ids) {
+  const list = JSON.stringify(ids), prefs = new Map();
+  let rows;
+  try {
+    rows = (await env.DB.prepare("SELECT user_id, push_enabled, backroom_alerts FROM notification_preferences WHERE user_id IN (SELECT value FROM json_each(?))").bind(list).all()).results;
+  } catch (e) {
+    if (!/no such column/i.test(String(e && e.message))) throw e;
+    rows = (await env.DB.prepare("SELECT user_id, push_enabled, 1 AS backroom_alerts FROM notification_preferences WHERE user_id IN (SELECT value FROM json_each(?))").bind(list).all()).results;
+  }
+  for (const r of rows || []) prefs.set(r.user_id, r);
+  const subs = (await env.DB.prepare("SELECT user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id IN (SELECT value FROM json_each(?))").bind(list).all()).results || [];
+  return { prefs, subs, gone: new Set() };
+}
+// One location's reminder: claim it, then push to each person's devices and email by the mode.
+async function backroomRemindLocation(env, { store, due, slot, s, people, reach, mode, now }) {
+  const claim = await env.DB.prepare(
+    `INSERT INTO reminder_sends (page, store, due_date, kind, claimed_at) VALUES ('backroom', ?, ?, ?, ?)
+     ON CONFLICT (page, store, due_date, kind) DO NOTHING RETURNING id`).bind(store, due, slot.kind, new Date(now).toISOString()).first();
+  if (!claim) return null;
+  const t = backroomReminderText(store, due, slot, s);
+  const payload = JSON.stringify({ title: t.title, body: t.body, tag: `backroom-${store}-${due}`, url: "/index.html#backroom" });
+  let pushN = 0, emailN = 0, failed = 0;
+  const detail = {};
+  for (const p of people) {
+    const pr = reach.prefs.get(p.id);
+    if (pr && Number(pr.backroom_alerts) === 0) { detail[p.id] = "off"; continue; }
+    let delivered = 0, pushErr = 0;
+    if (pr && Number(pr.push_enabled) === 1 && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+      for (const sub of reach.subs.filter(x => x.user_id === p.id && !reach.gone.has(x.endpoint))) {
+        try {
+          const r = await sendWebPush(env, sub, payload);
+          if (r.ok) delivered++;
+          else if (r.expired) {
+            reach.gone.add(sub.endpoint);
+            await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run().catch(() => {});
+          }
+        } catch (e) { pushErr++; console.error("backroom reminder push:", (e && e.message) || e); }
+      }
+    }
+    pushN += delivered;
+    let mailed = false;
+    if ((mode === "all" || (mode === "nopush" && !delivered)) && p.email && String(p.email).includes("@")) {
+      const r = await resendSend(env, { from: BACKROOM_SUMMARY_FROM, to: [p.email], subject: t.title, html: backroomReminderHtml(t, store) },
+        `backroom-reminder:${due}:${store}:${slot.kind}:${p.id}`);
+      if (r.ok) { emailN++; mailed = true; } else failed++;
+    }
+    // A device that throws (not 404/410) is a failure only if nothing else reached the person: a broken phone
+    // whose owner got the email must not page the superusers at every reminder (review, 2026-12-04).
+    if (pushErr && !delivered && !mailed) failed++;
+    detail[p.id] = `${delivered} push${mailed ? " + email" : ""}${pushErr ? ` (${pushErr} device error)` : ""}`;
+  }
+  await env.DB.prepare("UPDATE reminder_sends SET finished_at = ?, recipients = ?, push_n = ?, email_n = ?, failed = ?, detail = ? WHERE id = ?")
+    .bind(new Date().toISOString(), people.length, pushN, emailN, failed, JSON.stringify(detail), claim.id).run();
+  return { store, kind: slot.kind, recipients: people.length, push: pushN, email: emailN, failed };
+}
+// The minute cron. Cheap exits first: off, no reminder due this minute, nothing missing.
+async function processBackroomReminders(env, now) {
+  if (backroomIsStaging(env)) return { skipped: "staging" };
+  if (!env.DB) return { skipped: "no DB" };
+  let raw = {};
+  try {
+    const r = await env.DB.prepare("SELECT json FROM page_settings WHERE page = 'backroom'").first();
+    if (!r) return { skipped: "no settings" };
+    raw = JSON.parse(r.json) || {};
+  } catch (e) {
+    if (backroomNoTable(e)) return { skipped: "not migrated" };
+    if (e instanceof SyntaxError) return { skipped: "settings unreadable" };
+    throw e;
+  }
+  const rs = backroomReminderSettings(raw);
+  if (!rs.enabled) return { skipped: "off" };
+  const s = backroomSettingsFrom(raw), off = backroomOffPeriods(raw);
+  // The count in play, and the one before it: a reminder just before the next count opened still counts.
+  const inPlay = backroomSummaryDue(now, s), due = [];
+  for (const d of [addDaysYmd(inPlay, -7), inPlay]) {
+    if (rs.skips.includes(d)) continue;
+    const w = backroomWindow(d, s);
+    for (const slot of backroomReminderSlots(d, s, rs)) {
+      if (slot.at > now || slot.at <= now - BACKROOM_REMINDER_LOOKBACK_MS || slot.at < rs.saved_at) continue;
+      // A late tick still says only what is true now: "due tonight" not after the deadline, "overdue" not once the
+      // next count has opened (a time near midnight plus a tick a few minutes late).
+      if (slot.late ? now >= w.nextOpensAt : now > w.dueAt) continue;
+      due.push({ d, slot });
+    }
+  }
+  if (!due.length) return { skipped: "no reminder now" };
+  try { await env.DB.prepare("SELECT 1 FROM reminder_sends LIMIT 1").first(); }
+  catch (e) { if (backroomNoTable(e)) return { skipped: "not migrated" }; throw e; }
+  const sent = [];
+  let managers = null, fw2 = null, reach = null;
+  for (const { d, slot } of due) {
+    const expected = backroomAllLocations().filter(st => backroomExpected(st, d, off));
+    if (!expected.length) continue;
+    const { results } = await env.DB.prepare(
+      "SELECT store FROM backroom_submissions WHERE due_date = ? AND store IN (SELECT value FROM json_each(?))").bind(d, JSON.stringify(expected)).all();
+    const inSet = new Set((results || []).map(r => r.store));
+    const missing = expected.filter(st => !inSet.has(st));
+    if (!missing.length) continue;
+    if (!managers) {
+      managers = await backroomReminderManagers(env);
+      fw2 = rs.fw2_recipients.length ? ((await env.DB.prepare(`SELECT id, email FROM users WHERE id IN (SELECT value FROM json_each(?)) AND ${BACKROOM_FW2_PEOPLE}`)
+        .bind(JSON.stringify(rs.fw2_recipients)).all()).results || []) : [];
+      reach = await backroomReminderReach(env, [...new Set(managers.map(u => u.id).concat(fw2.map(u => u.id)))]);
+    }
+    for (const st of missing) {
+      const people = backroomIsLocation(st) ? fw2 : managers.filter(u => canAccessStore(u, st));
+      if (!people.length) continue;
+      const r = await backroomRemindLocation(env, { store: st, due: d, slot, s, people, reach, mode: rs.email_mode, now });
+      if (r) sent.push({ due: d, ...r });
+    }
+  }
+  if (!sent.length) return { skipped: "nothing to send" };
+  const failed = sent.reduce((a, r) => a + r.failed, 0);
+  // `error` is what cronJobProblem reads: a failed push or email raises the superusers' job alert.
+  return { sent, ...(failed ? { error: `${failed} backroom reminder(s) failed` } : {}) };
+}
+// A throw alerts the superusers at most once an hour: this runs 1,440 times a day.
+async function backroomRemindersThrew(env, e) {
+  try {
+    if (env.SALES_SNAPSHOTS) {
+      if (await env.SALES_SNAPSHOTS.get(BACKROOM_REMINDER_ALERT_KEY)) { console.error("backroom-reminders threw (alerted within the hour):", (e && e.message) || e); return null; }
+      await env.SALES_SNAPSHOTS.put(BACKROOM_REMINDER_ALERT_KEY, new Date().toISOString(), { expirationTtl: 3600 });
+    }
+  } catch (_) { /* the alert below still goes */ }
+  return superviseCronJob(env, "backroom-reminders", Promise.reject(e));
+}
+
 // Each branch tests url.searchParams.get("action") as every other handler does: scripts/test-associate.mjs
 // finds a page action's handler by that text and checks its requirePage against ACTION_PAGE.
 async function handleBackroom(request, url, env, currentUser, isAdminSecret, corsJson, now) {
@@ -12164,6 +12389,92 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const r = await sendBackroomSummary(env, { due, raw, off, kind: "manual", reason: "manual", byUser: currentUser.id, now });
     if (!r.sent) return out({ ok: false, code: "NOT_SENT", ...r, error: r.error || "Nothing was sent" }, 502);
     return out({ ok: true, ...r });
+  }
+
+  // ── Admin › Page reminders: Backroom Inventory's count reminders (admins and superusers, R2) ──
+  const reminderActions = ["backroom-reminders", "backroom-reminders-save", "backroom-reminders-test"];
+  if (reminderActions.includes(url.searchParams.get("action")) && !backroomIsAdmin(currentUser)) {
+    return out({ error: "Only admins and superusers manage reminders", code: "ADMIN_ONLY" }, 403);
+  }
+  const remindersMigrated = async () => {
+    try { await env.DB.prepare("SELECT 1 FROM reminder_sends LIMIT 1").first(); return true; }
+    catch (e) { if (backroomNoTable(e)) return false; throw e; }
+  };
+  if (url.searchParams.get("action") === "backroom-reminders" && method === "GET") {
+    const rs = backroomReminderSettings(raw), up = backroomUpcomingDue(now, s), inPlay = backroomSummaryDue(now, s);
+    const migrated = await remindersMigrated();
+    const expected = backroomAllLocations().filter(st => backroomExpected(st, inPlay, off));
+    const [people, subs, sends] = await Promise.all([
+      env.DB.prepare(`SELECT id, name, email, role FROM users WHERE ${BACKROOM_FW2_PEOPLE} ORDER BY LOWER(COALESCE(NULLIF(name, ''), email))`).all(),
+      env.DB.prepare("SELECT store FROM backroom_submissions WHERE due_date = ? AND store IN (SELECT value FROM json_each(?))").bind(inPlay, JSON.stringify(expected)).all(),
+      migrated ? env.DB.prepare("SELECT * FROM reminder_sends WHERE page = 'backroom' ORDER BY id DESC LIMIT 20").all() : Promise.resolve({ results: [] }),
+    ]);
+    const inSet = new Set((subs.results || []).map(r => r.store));
+    return out({
+      ok: true, page: "backroom", label: "Backroom Inventory", migrated,
+      enabled: rs.enabled, times: rs.times, overdueTime: rs.overdue_time, emailMode: rs.email_mode,
+      // From the count in play (the late one, Tue–Sat), not the upcoming one: a week skipped while it is overdue
+      // stays on screen, so the next save keeps it (review, 2026-12-04).
+      skips: rs.skips.filter(d => d >= inPlay), fw2Recipients: rs.fw2_recipients,
+      deadline: { dow: s.due_dow, time: s.due_time }, opensDaysBefore: s.opens_days_before,
+      due: up, dues: [...Array(8).keys()].map(i => addDaysYmd(inPlay, 7 * i)),
+      inPlay: { due: inPlay, state: backroomState(backroomWindow(inPlay, s), now),
+        missing: expected.filter(st => !inSet.has(st)).map(st => ({ store: st, label: backroomLabel(st) })) },
+      people: (people.results || []).map(p => ({ id: p.id, name: p.name || null, email: p.email, role: p.role })),
+      sends: (sends.results || []).map(r => ({ store: r.store, label: backroomLabel(r.store), due: r.due_date, kind: r.kind, at: r.claimed_at,
+        recipients: r.recipients, push: r.push_n, email: r.email_n, failed: r.failed })),
+    });
+  }
+  if (url.searchParams.get("action") === "backroom-reminders-save" && method === "POST") {
+    const b = await readBody();
+    const bad = (error) => out({ error, code: "BAD_BODY" }, 400);
+    if (!b || typeof b.enabled !== "boolean") return bad("enabled is true or false");
+    const up = backroomUpcomingDue(now, s), w = backroomWindow(up, s);
+    if (!Array.isArray(b.times) || b.times.length > BACKROOM_REMINDER_MAX_TIMES) return bad(`times is a list of up to ${BACKROOM_REMINDER_MAX_TIMES}`);
+    const times = [];
+    for (const t of b.times) {
+      if (!t || !Number.isInteger(t.day) || !BACKROOM_HHMM.test(String(t.time))) return bad("each time is {day, time: \"HH:MM\"}");
+      // Inside the open window: not before the count opens, not after its deadline (an overdue time does that).
+      const at = etWallClockToUtc(`${addDaysYmd(up, t.day)}T${t.time}`).getTime();
+      if (t.day > 0 || at < w.opensAt || at > w.dueAt) return bad("each reminder must fall between the count opening and its deadline");
+      if (!times.some(x => x.day === t.day && x.time === t.time)) times.push({ day: t.day, time: String(t.time) });
+    }
+    times.sort((a, c) => a.day - c.day || a.time.localeCompare(c.time));
+    if (b.overdueTime !== null && !BACKROOM_HHMM.test(String(b.overdueTime))) return bad("overdueTime is HH:MM, or null for none");
+    if (!["nopush", "all", "off"].includes(b.emailMode)) return bad("emailMode is nopush, all or off");
+    const inPlay = backroomSummaryDue(now, s);
+    if (!Array.isArray(b.skips) || b.skips.length > 52 || b.skips.some(d => !backroomIsDue(String(d), s) || String(d) < inPlay)) return bad("skips are due dates from the count in play on");
+    if (!Array.isArray(b.fw2Recipients) || b.fw2Recipients.length > 50 || b.fw2Recipients.some(x => typeof x !== "string" || !x.trim())) return bad("fw2Recipients is a list of user ids");
+    const fw2 = [...new Set(b.fw2Recipients.map(x => x.trim()))];
+    if (fw2.length) {
+      const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE id IN (SELECT value FROM json_each(?)) AND ${BACKROOM_FW2_PEOPLE}`).bind(JSON.stringify(fw2)).first();
+      if (!n || n.n !== fw2.length) return bad("FW2's reminder can go only to active admins and superusers in Bargain Lane with an email");
+    }
+    if (b.enabled && !(await remindersMigrated())) return out({ error: "Reminders aren't set up yet (migration-101)", code: "NOT_MIGRATED" }, 503);
+    const stored = { enabled: b.enabled, times, overdue_time: b.overdueTime, email_mode: b.emailMode,
+      skips: [...new Set(b.skips.map(String))].sort(), fw2_recipients: fw2, saved_at: new Date(now).toISOString() };
+    // One json_set: the photo switch, location switches and summary settings ride along unchanged.
+    const res = await env.DB.prepare(
+      `UPDATE page_settings SET json = json_set(json, '$.reminders', json(?)), updated_by = ?, updated_at = ? WHERE page = 'backroom'`)
+      .bind(JSON.stringify(stored), currentUser.email || currentUser.id, new Date(now).toISOString()).run();
+    if (!res.meta || !res.meta.changes) return out({ error: "Backroom Inventory's settings row is missing (migration-097)", code: "NOT_MIGRATED" }, 503);
+    return out({ ok: true, enabled: stored.enabled, times, overdueTime: stored.overdue_time, emailMode: stored.email_mode, skips: stored.skips, fw2Recipients: fw2 });
+  }
+  if (url.searchParams.get("action") === "backroom-reminders-test" && method === "POST") {
+    if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return out({ error: "Push isn't configured on the server", code: "NO_PUSH" }, 500);
+    const { results: devs } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").bind(currentUser.id).all();
+    if (!devs || !devs.length) return out({ error: "You have no device with notifications on. Turn them on in Settings › Notifications first.", code: "NO_DEVICE" }, 409);
+    const payload = JSON.stringify({ title: "Test — Backroom count due tonight — Coliseum",
+      body: "This is how a reminder looks. Managers get one like it while their store's count is missing.", tag: "backroom-reminder-test", url: "/index.html#backroom" });
+    let pushed = 0;
+    for (const d of devs) {
+      try {
+        const r = await sendWebPush(env, d, payload);
+        if (r.ok) pushed++;
+        else if (r.expired) await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(d.endpoint).run().catch(() => {});
+      } catch (e) { console.error("backroom reminder test push:", (e && e.message) || e); }
+    }
+    return out({ ok: pushed > 0, pushed, devices: devs.length, ...(pushed ? {} : { code: "NOT_SENT", error: "No device took the test" }) }, pushed ? 200 : 502);
   }
 
   // ── Photos: one count's list ──
@@ -28939,7 +29250,15 @@ export default {
         // Default ON, matching the column default — a user who has never opened
         // Settings must still be told when the bot fails an auto-action.
         const ebayAlerts         = prefRow ? !!prefRow.ebay_alerts         : true;
-        return new Response(JSON.stringify({ ok: true, deviceCount: cnt, maxDevices: 5, dailySummary, weeklyDigest, intervalSummary, supplyNotifications, uploadAlerts, ebayAlerts }), { headers: corsJson });
+        // Backroom count reminders (migration-101). Read on its own, so Settings still loads before the
+        // migration has run: then the column is missing, this is null, and the page hides the switch (and so
+        // never posts a value the table can't hold yet). On by default, like the column.
+        let backroomAlerts = true;
+        try {
+          const br = await env.DB.prepare("SELECT backroom_alerts FROM notification_preferences WHERE user_id = ?").bind(currentUser.id).first();
+          if (br) backroomAlerts = !!br.backroom_alerts;
+        } catch (e) { if (/no such column/i.test(String(e && e.message))) backroomAlerts = null; else throw e; }
+        return new Response(JSON.stringify({ ok: true, deviceCount: cnt, maxDevices: 5, dailySummary, weeklyDigest, intervalSummary, supplyNotifications, uploadAlerts, ebayAlerts, backroomAlerts }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
       }
@@ -29004,6 +29323,7 @@ export default {
         if (typeof body.supply_notifications === 'boolean') fields.supply_notifications = body.supply_notifications ? 1 : 0;
         if (typeof body.upload_alerts === 'boolean') fields.upload_alerts = body.upload_alerts ? 1 : 0;
         if (typeof body.ebay_alerts === 'boolean') fields.ebay_alerts = body.ebay_alerts ? 1 : 0;
+        if (typeof body.backroom_alerts === 'boolean') fields.backroom_alerts = body.backroom_alerts ? 1 : 0;
         if (!Object.keys(fields).length) return new Response(JSON.stringify({ error: "Nothing to update" }), { status: 400, headers: corsJson });
         const now = new Date().toISOString();
         // Persist chosen values even on a first-ever insert: a bare INSERT with
@@ -37422,6 +37742,9 @@ export default {
       // nothing — and a throw alerts the superusers at most once an hour (it runs 1,440 times a day).
       ctx.waitUntil(processBackroomSummary(env, Date.now())
         .then(r => (r && !r.skipped ? superviseCronJob(env, "backroom-summary", r) : r), e => backroomSummaryThrew(env, e)));
+      // Backroom count reminders (Phase 3): the same shape, its own waitUntil and its own hourly alert.
+      ctx.waitUntil(processBackroomReminders(env, Date.now())
+        .then(r => (r && !r.skipped ? superviseCronJob(env, "backroom-reminders", r) : r), e => backroomRemindersThrew(env, e)));
       // Its own waitUntil, like the two above: a retail lookup that throws must not take
       // the sale scheduler down with it.
       ctx.waitUntil(retailDrainQueue(env)

@@ -1,3 +1,16 @@
+## A new tool's prLoad() and #pr-panel were already taken, and nothing said so (2026-12-04)
+
+**What happened:** Admin › Page reminders was built with a `pr` prefix. index.html already had a `prLoad()` and an
+`id="pr-panel"` (another tool). The later function declaration silently replaced the earlier one, so the new tool
+called the other tool's loader and sat on "Loading…", and `getElementById('pr-panel')` returned the other tool's panel,
+so the new one's clicks went nowhere. No error, no failing test: the browser check found it only by timing out.
+
+**Rules:**
+1. Before naming new page code, grep the prefix: `grep -c "function <prefix>[A-Z]\|id=\"<prefix>-" index.html` must be 0.
+   Two letters are not a namespace in a 40k-line file; this page has used `pr`, `bk`, `ad`, `sr`, `ct`…
+2. `scripts/test-index-unique-names.mjs` now fails on a function declared twice in one script or an `id="…"` written
+   twice. It keeps a KNOWN list of three ids already duplicated on main; don't add to it to make a test pass.
+
 ## A fake API accepts any query shape; the real one doesn't (2026-11-30)
 
 Slice 2's "is this lost draft in Buffer?" search put `sort` OUTSIDE `posts(input: …)`. The fake Buffer in

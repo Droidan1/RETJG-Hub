@@ -24,7 +24,7 @@
 //      tool and every theme — never a screenshot;
 //  10. People (phase 2): Users draws a chip per business grant, filters by business and by email,
 //      and its dialogs open from inside Admin; the old 'users' page id opens the Users tool, even on
-//      a phone; an admin sees People and nothing else, and cannot be sent anywhere else;
+//      a phone; an admin sees People and Bargain Lane › Page reminders only, and cannot be sent anywhere else;
 //  11. the announcement's audience: Whole hub or businesses, shown back from the saved one, and the
 //      push sends exactly what is picked.
 let chromium;
@@ -191,7 +191,7 @@ const TOOLS = ['users', 'associates', 'announcement', 'health', 'manual', 'compa
   await page.click('#ad-side [data-ad-group="bl"]');
   eq([await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')),
     await page.$$eval('#ad-side [data-ad-sub="bl"] .nav-item', ns => ns.filter(n => n.getClientRects().length).map(n => n.dataset.adTool))],
-    ['true', ['health', 'manual', 'compare', 'costs', 'categories', 'repull', 'stickers']], 'opening Bargain Lane shows its seven tools');
+    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'categories', 'repull', 'stickers']], 'opening Bargain Lane shows its eight tools');
   const fitOpen = await page.$eval('#ad-side', n => [n.scrollHeight, n.clientHeight]);
   eq(await page.$eval('#ad-side [data-ad-group="people"]', h => h.getAttribute('aria-expanded')), 'false', '…which shuts People: one group open at a time');
   ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 900px-tall window too (${fitOpen[0]} ≤ ${fitOpen[1]})`);
@@ -381,8 +381,8 @@ const TOOLS = ['users', 'associates', 'announcement', 'health', 'manual', 'compa
   console.log('\n[People, admin]');
   const { ctx, page, errs } = await open({ role: 'admin', businesses: BUSINESSES.filter(b => b.id !== 'ecom') });
   eq(await page.evaluate(() => currentPage), 'admin-settings', 'an admin can open Admin Settings');
-  eq(await page.$$eval('#ad-side .nav-item', bs => bs.map(b => b.dataset.adTool || b.dataset.adGroup || 'hub')), ['hub', 'people', 'users', 'associates'],
-    "…and Admin's sidebar is Hub and People, nothing else");
+  eq(await page.$$eval('#ad-side .nav-item', bs => bs.map(b => b.dataset.adTool || b.dataset.adGroup || 'hub')), ['hub', 'people', 'users', 'associates', 'bl', 'page-reminders'],
+    "…and Admin's sidebar is Hub, People, and Bargain Lane holding only Page reminders (2026-12-04)");
   ok(!(await shown(page, '#ad-legend-top')), '…with no legend for tools they cannot open');
   await page.waitForFunction(() => !/Loading/.test(document.getElementById('users-tbody').textContent));
   eq(await page.$eval('#users-scope', n => n.textContent), 'Bargain Lane, Live Sales', 'the scope names their businesses');
@@ -510,7 +510,7 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await page.fill('#ad-q', 'zzz');
   ok(await shown(page, '#ad-nomatch') && (await rows()).length === 0, 'nothing matching says so');
   await page.fill('#ad-q', '');
-  eq((await rows()).length, 12, 'clearing the box brings all twelve rows back');
+  eq((await rows()).length, 13, 'clearing the box brings all thirteen rows back');
   for (const t of TOOLS) {
     await page.click(`#ad-rail .ad-item[data-tool="${t}"]`);
     await page.waitForTimeout(60);

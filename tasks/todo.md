@@ -1,3 +1,37 @@
+# Backroom Inventory, Phase 3: count reminders (2026-12-04) — branch `claude/backroom-reminders`, migration-101
+
+**Ask:** Brian: "Start on the reminders" (docs/plans/backroom-inventory.md, Phase 3; its admin summary was replaced
+by Phase 3a's weekly email). Decided 2026-12-04:
+- R1 times: Monday 10:00 AM and 6:00 PM (the due day), then 10:00 AM every day Tue–Sat while the count is missing;
+  admins can change them. The deadline stays Monday 11:59 PM: no deadline editor in this PR, so the 🛑 "a due-day
+  change must not re-key the past" trap is not opened.
+- R2 settings live in a new **Admin › Page reminders** tool (Backroom Inventory its first page), shown to admins and
+  superusers who reach Bargain Lane.
+- R3 FW2 has no manager: its reminder goes to people picked in that tool (admins and superusers only).
+- From the plan: managers only (C), push, or email when they have no push device (7; "all" / "off" too), a week can
+  be skipped (8), off locations get nothing (3a switch), seeded OFF, a claimed row per (store, count, reminder) so a
+  retried minute never sends twice, staging never sends, Settings › Notifications "Backroom count" opt-out.
+
+- [x] migration-101: `reminder_sends` (claim row, UNIQUE (page, store, due_date, kind), '' never NULL) +
+      `notification_preferences.backroom_alerts`
+- [x] scripts/test-backroom-reminders.mjs through worker.fetch + the real minute cron: 91/0 (54 fail on main)
+- [x] worker: settings, `processBackroomReminders` on the minute cron, `backroom-reminders` GET / `-save` POST /
+      `-test` POST (admin + superuser), notification prefs `backroom_alerts`
+- [x] index.html: Admin › Page reminders tool; Settings › Notifications switch; sw v341 + fixture; DESIGN.md §3.1
+- [x] 🔑 found building it: the page already had a prLoad() and an id="pr-panel" (another tool), so the later
+      function won and getElementById wired clicks to the other panel, silently. New
+      scripts/test-index-unique-names.mjs fails on a function declared twice in one script or an id written twice
+      (sr-store, ct-legend, ct-chart were already duplicated on main: listed as KNOWN)
+- [x] fresh-eyes review: no double send, recipients right. Fixed, each with a test (worker test now 114/0):
+      a week skipped while overdue vanished from the tool and the next save wiped it (GET now from the count in
+      play); moving a time / switching on inside the 10-minute look-back fired it (reminders.saved_at); a broken
+      (403) device paged superusers at every reminder even when the email landed; a late tick near midnight said
+      "due tonight" after the deadline. Left: Settings hides every switch where push is unsupported (pre-existing)
+- [x] browser-backroom.mjs §12: 540/0 (was 458); browser-admin-page.mjs 164/0 (an admin's sidebar now has
+      Bargain Lane › Page reminders); npm test 14,659 assertions across 158 suites, all passed
+- [x] PR (Brian: "Yes, push + PR")
+- [ ] migration-101 staging + prod, worker deploy, Brian switches it on in Admin › Page reminders
+
 # Home Slides: the best photo size, under the upload button (2026-12-04) — branch `claude/home-slides-size-guide`
 
 **Ask:** Brian: "Put that guidance in the Home Slides upload screen" (after asking the best size for a hero image).
