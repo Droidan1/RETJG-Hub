@@ -1,3 +1,16 @@
+# Backroom Inventory: the note label follows the note (2026-12-04) — branch `claude/backroom-note-label`
+
+**Ask:** Brian: "Yes, fix it" — found while taking the SOP's screenshots: on a phone, typing a note left the row's link
+reading "Add note" until the form redrew (`bkCatRow` set it at draw time; `bkSyncForm` only toggled the icon, which
+phones hide).
+
+- [x] browser-backroom.mjs §2-4: the label reads "Note" as soon as a note is typed, and "Add note" again when it is
+      cleared to spaces; the icon's title follows. Fails on main ("Add note / Add a note"; 459 passed, 1 failed)
+- [x] index.html: `bkSyncForm` sets the link text and the icon's title; `bkCatRow` treats a spaces-only note as none,
+      as the icon already did. sw.js v339 + shell-cache fixture
+- [x] browser-backroom.mjs after the fix: 460/0; npm test: all suites passed
+- [ ] PR (Brian: "Yes, fix it")
+
 # Backroom Inventory Phase 3a, PR 2: the weekly summary email (2026-12-04) — branch `claude/backroom-summary-email`
 
 **Ask:** Brian: "Yes, start PR 2". "Weekly Backroom Inventory Summary — WkNN" to the people a superuser picks, as soon
@@ -15,8 +28,9 @@ as every location has counted, else Tuesday 8:00 AM ET (plan, Phase 3a "PR 2 —
       iframe dialog), Send now (uiConfirm; NOT_SENT / TOO_SOON read back). sw v338 + fixture. DESIGN.md §4.8
 - [x] browser-backroom.mjs §11a–g: 458/0 in real Chrome (was 350; the new script on the old page fails all 9 new
       sections); npm test 14,529 assertions across 156 suites, all passed
-- [ ] PR (Brian's OK)
-- [ ] Owed by Brian before Tue Dec 8 8:00 AM ET: migration-100 (staging, prod), worker deploy, pick recipients in Setup,
+- [x] PR #438 (Brian's OK), merged 3b27602. LIVE 2026-12-04: migration-100 staging + prod; worker 52c62c3d (1530.58 KiB =
+      dry run), 3 clean passes; page v338. Brian switched South Bend off and picked 4 recipients
+- [x] Owed by Brian before Tue Dec 8 8:00 AM ET: migration-100 (staging, prod), worker deploy, pick recipients in Setup,
       South Bend switched off (else the count is never "all in" and the email names it at 8:00 AM)
 
 # Backroom Inventory Phase 3a, PR 1: FW2 + the location switch (2026-12-03) — branch `claude/backroom-locations`

@@ -35094,14 +35094,14 @@
   }
   function bkCatRow(c, kid, lastOf, ro, cam) {
     const id = String(c.id), f = bkState.form, last = lastOf(id), name = c.name;
-    const note = f.notes[id] || '', open = f.open.has(id) || !!note.trim();
+    const note = f.notes[id] || '', has = !!note.trim(), open = f.open.has(id) || has;
     const dis = ro ? ' disabled' : '';
     return `<div class="bk-cr${kid ? ' kid' : ''}" data-bk-row="${bkEsc(id)}" data-bk-last="${last == null ? '' : last}">
-      <span class="bk-nm">${bkEsc(name)}<span class="bk-meta"><span data-bk-meta>Last ${last == null ? '—' : last}</span>${ro && !note ? '' : `<button type="button" class="bk-link" data-bk-note="${bkEsc(id)}">${note ? 'Note' : 'Add note'}</button>`}</span></span>
+      <span class="bk-nm">${bkEsc(name)}<span class="bk-meta"><span data-bk-meta>Last ${last == null ? '—' : last}</span>${ro && !note ? '' : `<button type="button" class="bk-link" data-bk-note="${bkEsc(id)}">${has ? 'Note' : 'Add note'}</button>`}</span></span>
       <span class="bk-last bk-num">${last == null ? '—' : last}</span>
       <span class="bk-stp" data-bk-stp><button type="button" data-bk-step="-1" aria-label="One fewer ${bkEsc(name)}"${dis}>−</button><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${bkEsc(f.vals[id])}" placeholder="—" aria-label="${bkEsc(name)} pallets" data-bk-in="${bkEsc(id)}"${dis}><button type="button" data-bk-step="1" aria-label="One more ${bkEsc(name)}"${dis}>+</button></span>
       <span class="bk-chg bk-num" data-bk-chg></span>
-      ${ro && !note ? '<span class="bk-fill"></span>' : `<button type="button" class="bk-nbtn${note ? ' has' : ''}" data-bk-note="${bkEsc(id)}" aria-label="Note for ${bkEsc(name)}" title="${note ? 'Note' : 'Add a note'}">${bkSvg('note')}</button>`}
+      ${ro && !note ? '<span class="bk-fill"></span>' : `<button type="button" class="bk-nbtn${has ? ' has' : ''}" data-bk-note="${bkEsc(id)}" aria-label="Note for ${bkEsc(name)}" title="${has ? 'Note' : 'Add a note'}">${bkSvg('note')}</button>`}
       ${cam ? `<button type="button" class="bk-nbtn bk-cam" data-bk-photo="${bkEsc(id)}" aria-label="Take a photo of ${bkEsc(name)}" title="Take a photo">${bkSvg('cam')}<span class="bk-n" data-bk-camn hidden></span></button>` : ''}
     </div>${open ? `<div class="bk-note-row"><label for="bk-n-${bkEsc(id)}">Note</label><input type="text" id="bk-n-${bkEsc(id)}" class="bk-inp" maxlength="200" value="${bkEsc(note)}" placeholder="Anything the office should know" data-bk-notein="${bkEsc(id)}"${dis}></div>` : ''}`;
   }
@@ -35119,8 +35119,13 @@
       const d = v !== '' && last != null ? bkFmtD(Number(v) - last) : '';
       row.querySelector('[data-bk-chg]').textContent = d;
       row.querySelector('[data-bk-meta]').textContent = `Last ${last == null ? '—' : last}${d ? ' · ' + d : ''}`;
-      const nb = row.querySelector('.bk-nbtn');
-      if (nb) nb.classList.toggle('has', !!(f.notes[id] || '').trim());
+      // The note's label and icon follow it as it is typed: the phone shows the "Add note" / "Note" link
+      // (the icon is hidden there), the desktop the icon and its title.
+      const has = !!(f.notes[id] || '').trim();
+      const nb = row.querySelector('.bk-nbtn[data-bk-note]');
+      if (nb) { nb.classList.toggle('has', has); nb.title = has ? 'Note' : 'Add a note'; }
+      const nl = row.querySelector('.bk-link[data-bk-note]');
+      if (nl) nl.textContent = has ? 'Note' : 'Add note';
     }
     // 🔑 A group's subtotal and change appear only once EVERY category under it is entered:
     // half a group set against last week's whole one reads as a drop that never happened.
