@@ -664,6 +664,15 @@ await section('2-4. count form (manager, phone)', async () => {
   check(await val('5') === '42' && await tot() === '50', 'Log and back: still there (second render)');
   await page.locator('#bk-pane-count [data-bk-note="8"]:visible').first().click();
   await page.fill('#bk-n-8', 'Three are "gaylords"');
+  // The row's label follows the note as it is typed, not only on the next redraw (found 2026-12-04, SOP shots).
+  const noteLabel = () => page.evaluate(() => (document.querySelector('#bk-pane-count [data-bk-row="8"] .bk-link[data-bk-note]') || {}).textContent);
+  const noteTitle = () => page.evaluate(() => (document.querySelector('#bk-pane-count [data-bk-row="8"] .bk-nbtn[data-bk-note]') || {}).title);
+  let nl = await noteLabel(), nt = await noteTitle();
+  check(nl === 'Note' && nt === 'Note', `typing a note turns "Add note" into "Note" at once (${nl} / ${nt})`);
+  await page.fill('#bk-n-8', '   ');
+  nl = await noteLabel(); nt = await noteTitle();
+  check(nl === 'Add note' && nt === 'Add a note', `clearing it (spaces only) turns it back to "Add note" (${nl} / ${nt})`);
+  await page.fill('#bk-n-8', 'Three are "gaylords"');
   // Submit: the sheet says the total and the blanks.
   await page.click('[data-bk-act="submit"]');
   const sheet = await answer(page, true);
