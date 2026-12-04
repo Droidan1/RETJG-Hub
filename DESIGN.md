@@ -758,6 +758,20 @@ name, one `inkDim` line saying what its state means ("Off from the count due Mon
 on the panel). Off asks first through `uiConfirm`; the row redraws from the server's answer, every switch is
 disabled while one saves, and a refusal is printed under its row in the bad-text colour. The legend shows both.
 
+**Checklist + email preview variant (Backroom Inventory, Setup › Weekly summary email, superusers only, 2026-12-04)**:
+a status line for the count in play, then a checklist of people. Each person is a real checkbox inside its own
+`<label>`: the name (else the email), the email in `inkDim`, and the role at the right, on a 48px row. "N picked" is
+on the head. The checked box is `accent-color` brand, and the unchecked one takes the page's `color-scheme` (trap 4).
+Ticking a box repaints only the count and Save, never the panel, and the draft survives a Setup redraw. Save is the
+one primary and stays off until something changes. Preview and Send now are secondary. Send now asks first through
+`uiConfirm`, and every outcome is printed under its own buttons. **Preview** opens a dialog (`role="dialog"`,
+`aria-modal`, labelled by the subject) in the theme's panel, holding the email in an `<iframe sandbox="">`: the
+attribute is present and EMPTY, so the email runs no script and follows no link. Its html goes in through the
+`srcdoc` property. The frame is fixed white in every theme, because the email is judged as a mail app shows it (the
+lightbox's reasoning, reversed). Focus starts on Close and stays inside, Escape closes it, and focus goes back to
+Preview. It sits at z-70, under uiConfirm. On a phone the email scrolls inside the frame, and the page never scrolls
+sideways.
+
 **Token literals for `<style>` blocks**
 
 

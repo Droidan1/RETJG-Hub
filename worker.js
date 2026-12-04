@@ -5836,6 +5836,10 @@ const ACTION_BUSINESS = new Map([
   ["backroom-photo-delete", "bl"],
   ["backroom-settings", "bl"],
   ["backroom-location", "bl"],
+  ["backroom-summary", "bl"],
+  ["backroom-summary-settings", "bl"],
+  ["backroom-summary-preview", "bl"],
+  ["backroom-summary-send", "bl"],
   // Inventory Receiver. A different operation from Bin Dump — see the route block —
   // but the same business: Bargain Lane's own dock.
   ["truck-approvers", "bl"],
@@ -11382,6 +11386,234 @@ async function purgeBackroomPhotos(env, now) {
   return outcome;
 }
 
+// ── Backroom Inventory, Phase 3a: the weekly summary email ───────────────────
+// docs/plans/backroom-inventory.md, "PR 2 — API contract". "Weekly Backroom Inventory Summary — WkNN", laid out
+// like the hand-made email it replaces (E1), to the people a superuser picks (E2), as soon as every expected
+// location has counted or at the fallback time the day after the deadline (E3). On a cron the recipient list
+// IS the access control (cron-bypasses-request-gates): whoever is on it sees every location.
+const BACKROOM_SUMMARY_FALLBACK = "08:00";
+// An automatic send that missed its moment (an outage) still goes for this long after the fallback time —
+// but no longer, so saving recipients midweek doesn't fire off a stale week. "Send now" is always there.
+const BACKROOM_SUMMARY_GRACE_MS = 12 * 3600 * 1000;
+const BACKROOM_SUMMARY_FROM = "RETJG HUB <noreply@retjghub.com>";
+const BACKROOM_SUMMARY_ALERT_KEY = "backroom-summary:alert";
+// 🛑 Staging runs this cron too, with LIVE Resend credentials: the automatic send never runs there, and a
+// "Send now" from staging says so in its subject. Gated on API_ORIGIN, as processSaleSchedules is
+// (env.name is undefined at runtime, so gating on it would fail open).
+const backroomIsStaging = (env) => !!(env && env.API_ORIGIN && String(env.API_ORIGIN).includes("staging"));
+// Who may be on the list, checked again at every send: active, with an email, and still in Bargain Lane
+// (a superuser, or a 'bl' grant). Someone moved out of the business stops getting every location's counts
+// even if nobody unticks them. The same rule fills the picker and validates a save.
+const BACKROOM_SUMMARY_PEOPLE = `status = 'active' AND email IS NOT NULL AND email != ''
+  AND (role = 'superuser' OR EXISTS (SELECT 1 FROM user_grants g WHERE g.user_id = users.id AND g.business_id = 'bl'))`;
+async function backroomSummaryThrew(env, e) {
+  try {
+    if (env.SALES_SNAPSHOTS) {
+      if (await env.SALES_SNAPSHOTS.get(BACKROOM_SUMMARY_ALERT_KEY)) {
+        console.error("backroom-summary threw (alerted within the hour):", (e && e.message) || e);
+        return null;
+      }
+      await env.SALES_SNAPSHOTS.put(BACKROOM_SUMMARY_ALERT_KEY, new Date().toISOString(), { expirationTtl: 3600 });
+    }
+  } catch (_) { /* the alert below still goes */ }
+  return superviseCronJob(env, "backroom-summary", Promise.reject(e));
+}
+function backroomSummarySettings(raw) {
+  const ids = Array.isArray(raw && raw.summary_recipients) ? raw.summary_recipients : [];
+  return {
+    recipients: [...new Set(ids.filter(x => typeof x === "string" && x.trim()).map(x => x.trim()))],
+    fallbackTime: raw && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.summary_fallback_time)) ? String(raw.summary_fallback_time) : BACKROOM_SUMMARY_FALLBACK,
+  };
+}
+// The count the summary is about right now: the upcoming one once it has opened, else the one before it
+// (in its late window) until the next count opens.
+function backroomSummaryDue(now, s) {
+  const up = backroomUpcomingDue(now, s);
+  return now >= backroomWindow(up, s).opensAt ? up : addDaysYmd(up, -7);
+}
+const backroomFallbackAt = (due, sum) => etWallClockToUtc(`${addDaysYmd(due, 1)}T${sum.fallbackTime}`).getTime();
+const backroomExpected = (st, due, off) => !backroomIsOff(off, st, due) && !backroomNotYet(st, due);
+// The fiscal week that ended before the due date: Saturday Nov 28 for the Monday Nov 30 count (E7).
+const backroomWeekSat = (due) => addDaysYmd(due, -(((backroomDow(due) + 1) % 7) || 7));
+const BACKROOM_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const BACKROOM_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const backroomDay = (ymd) => `${BACKROOM_DOW[backroomDow(ymd)]}, ${BACKROOM_MON[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`;
+const backroomSummarySubject = (env, d) => `${backroomIsStaging(env) ? "[STAGING] " : ""}Weekly Backroom Inventory Summary — ${d.weekLabel}`;
+const backroomHtmlEsc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Everything the email shows, read once. Pure reads: nothing here writes.
+async function backroomSummaryData(env, due, off) {
+  // Before the stores' first counted week nothing was expected: "—", not "no count".
+  const firstDue = await backroomFirstDue(env);
+  const weeks = [-21, -14, -7, 0].map(d => addDaysYmd(due, d)), prev = weeks[2];
+  const locs = backroomAllLocations();
+  const wl = JSON.stringify(weeks), ll = JSON.stringify(locs), sats = JSON.stringify(weeks.map(backroomWeekSat));
+  const [subsRes, rowsRes, cats, wkRes] = await Promise.all([
+    env.DB.prepare(`SELECT store, due_date FROM backroom_submissions
+                     WHERE due_date IN (SELECT value FROM json_each(?)) AND store IN (SELECT value FROM json_each(?))`).bind(wl, ll).all(),
+    env.DB.prepare(`SELECT store, due_date, category_id, pallets FROM backroom_counts
+                     WHERE due_date IN (SELECT value FROM json_each(?)) AND store IN (SELECT value FROM json_each(?))`).bind(wl, ll).all(),
+    backroomCategoriesFor(env, due, due),
+    // The fiscal week number is the budget calendar's (daily_sales.week), never computed here.
+    env.DB.prepare(`SELECT date, week FROM daily_sales WHERE date IN (SELECT value FROM json_each(?)) AND week IS NOT NULL`).bind(sats).all()
+      .catch(() => ({ results: [] })),
+  ]);
+  const subs = new Set((subsRes.results || []).map(r => r.store + "|" + r.due_date));
+  const cells = new Map();
+  for (const r of rowsRes.results || []) {
+    const k = r.store + "|" + r.due_date;
+    if (!cells.has(k)) cells.set(k, {});
+    cells.get(k)[r.category_id] = r.pallets;
+  }
+  // daily_sales.week is per store and may be an integer, a REAL ("49.0") or text: a whole number reads "Wk49",
+  // anything else as it is, and the label most stores carry wins (a whole number on a tie), so one stray
+  // override can't rename the week.
+  const wkVotes = new Map();
+  for (const r of wkRes.results || []) {
+    const n = Number(r.week), name = Number.isInteger(n) && n > 0 ? `Wk${n}` : String(r.week).trim();
+    if (!name) continue;
+    const v = wkVotes.get(r.date) || new Map();
+    v.set(name, (v.get(name) || 0) + 1);
+    wkVotes.set(r.date, v);
+  }
+  const wkBySat = new Map([...wkVotes].map(([date, v]) => [date, [...v].sort((a, b) => b[1] - a[1] || (/^Wk\d+$/.test(b[0]) ? 1 : 0) - (/^Wk\d+$/.test(a[0]) ? 1 : 0))[0][0]]));
+  const wkName = (d, long) => {
+    const sat = backroomWeekSat(d), w = wkBySat.get(sat);
+    if (w) return w;
+    return long ? `Week ending ${backroomDay(sat)}` : `w/e ${BACKROOM_MON[Number(sat.slice(5, 7)) - 1]} ${Number(sat.slice(8, 10))}`;
+  };
+  // A location's total for a count — null when it did not submit, never 0.
+  const total = (st, d) => subs.has(st + "|" + d) ? Object.values(cells.get(st + "|" + d) || {}).reduce((a, b) => a + b, 0) : null;
+  const sumOf = (sts, d) => sts.reduce((a, st) => a + total(st, d), 0);
+  const expectedOn = (st, d) => !!firstDue && d >= firstDue && backroomExpected(st, d, off);
+  const counted = locs.filter(st => subs.has(st + "|" + due));
+  const both = counted.filter(st => subs.has(st + "|" + prev));
+  return {
+    due, prev, weekLabel: wkName(due, true),
+    // A week nobody counted totals null ("—"), never 0.
+    weeks: weeks.map(d => { const c = locs.filter(st => subs.has(st + "|" + d)); return { due: d, label: wkName(d, false), total: c.length ? sumOf(c, d) : null }; }),
+    // A location that counted in these weeks or is expected for this count. A store switched off with
+    // nothing counted (South Bend) is left out rather than shown as a row of "no count".
+    rows: locs.filter(st => weeks.some(d => subs.has(st + "|" + d)) || expectedOn(st, due)).map(st => ({
+      store: st, label: backroomLabel(st),
+      weeks: weeks.map(d => ({ total: total(st, d), expected: expectedOn(st, d) })),
+    })),
+    counted: counted.map(st => ({ store: st, label: backroomLabel(st), total: total(st, due), prevTotal: total(st, prev) })),
+    missing: locs.filter(st => expectedOn(st, due) && !subs.has(st + "|" + due)).map(st => ({ store: st, label: backroomLabel(st) })),
+    total: sumOf(counted, due),
+    // Like-for-like: the change compares only the locations that counted BOTH weeks (E4).
+    likeNow: sumOf(both, due), likePrev: sumOf(both, prev), likeAll: both.length === counted.length,
+    categories: cats.map(c => ({ name: c.name, values: counted.map(st => (cells.get(st + "|" + due) || {})[c.id] || 0) }))
+      .filter(c => c.values.some(v => v > 0)),
+  };
+}
+
+function backroomSummaryHtml(d) {
+  const e = backroomHtmlEsc;
+  const TH = "border:1px solid #ccd4dd;padding:6px 8px;background:#b8d6f0;font-weight:bold";
+  const TD = "border:1px solid #ccd4dd;padding:6px 8px";
+  const C = `${TD};text-align:center`;
+  const pct = (a, b) => (a == null || b == null || !b) ? "—" : (() => { const p = (a - b) / b * 100; return `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(1)}%`; })();
+  const sgn = (n) => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
+  const nc = '<span style="color:#8a5a00">no count</span>';
+  const head = `<p style="margin:0 0 14px;color:#4a5868">Count due ${e(backroomDay(d.due))}</p>`;
+  const note = d.missing.length
+    ? `<p style="background:#fff4e0;border:1px solid #f0c987;border-radius:6px;padding:10px 12px"><strong>Not counted:</strong> ${e(d.missing.map(m => m.label).join(", "))} had not submitted this count. ${d.missing.length === 1 ? "It shows" : "They show"} as <em>no count</em> and ${d.missing.length === 1 ? "is" : "are"} left out of every total and change.</p>`
+    : "";
+  const headline = d.counted.length
+    ? `<p>All locations: <b>${d.total} pallets</b> (${pct(d.likeNow, d.likePrev)} from prior week${d.likeAll ? "" : ", comparing only the locations that counted both weeks"})</p>`
+    : `<p><b>No location had counted.</b></p>`;
+  const trend = d.rows.map(r => `<tr><td style="${TD}">${e(r.label)}</td>${r.weeks.map(w => `<td style="${C}">${w.total != null ? w.total : w.expected ? nc : "—"}</td>`).join("")}<td style="${C}">${pct(r.weeks[3].total, r.weeks[2].total)}</td></tr>`).join("")
+    + `<tr style="font-weight:bold"><td style="${TD}">Total pallets</td>${d.weeks.map(w => `<td style="${C}">${w.total != null ? w.total : "—"}</td>`).join("")}<td style="${C}">${d.counted.length ? pct(d.likeNow, d.likePrev) : "—"}${d.likeAll ? "" : "*"}</td></tr>`;
+  const cols = d.counted;
+  const catRows = d.categories.map(c => `<tr><td style="${TD}">${e(c.name)}</td>${c.values.map(v => `<td style="${C}">${v || "–"}</td>`).join("")}<td style="${C};font-weight:bold">${c.values.reduce((a, b) => a + b, 0)}</td></tr>`).join("");
+  const foot = cols.length ? `<tr style="font-weight:bold"><td style="${TD}">Total pallets</td>${cols.map(c => `<td style="${C}">${c.total}</td>`).join("")}<td style="${C}">${d.total}</td></tr>`
+    + `<tr><td style="${TD}">Total pallets last week</td>${cols.map(c => `<td style="${C}">${c.prevTotal != null ? c.prevTotal : nc}</td>`).join("")}<td style="${C}">${d.likePrev}</td></tr>`
+    + `<tr><td style="${TD}">Change in pallets</td>${cols.map(c => `<td style="${C}">${c.prevTotal != null ? sgn(c.total - c.prevTotal) : "—"}</td>`).join("")}<td style="${C}">${sgn(d.likeNow - d.likePrev)}</td></tr>` : "";
+  const detail = cols.length
+    ? `<h3>Current Category Detail</h3><p style="margin-top:0">${e(d.weekLabel)} vs. the week before. Categories no location had are left out; – means none.</p>
+<table style="border-collapse:collapse;font-size:13px;width:100%"><tr><th style="${TH};text-align:left">Category</th>${cols.map(c => `<th style="${TH};text-align:center">${e(c.label)}</th>`).join("")}<th style="${TH};text-align:center">Total</th></tr>${catRows}${foot}</table>`
+    : `<p>No location has submitted this count yet.</p>`;
+  return `<!doctype html><html><body style="margin:0;padding:16px;background:#ffffff">
+<div style="font-family:Arial,sans-serif;color:#1b293a;max-width:680px">
+<h2 style="margin:0 0 6px">Weekly Backroom Inventory Summary — ${e(d.weekLabel)}</h2>${head}${note}${headline}
+<h3>Four-Week Pallet Trend</h3>
+<table style="border-collapse:collapse;font-size:13px;width:100%"><tr><th style="${TH};text-align:left">Location</th>${d.weeks.map(w => `<th style="${TH};text-align:center">${e(w.label)}</th>`).join("")}<th style="${TH};text-align:center">Δ%</th></tr>${trend}</table>
+${d.likeAll ? "" : `<p style="font-size:12px;color:#4a5868;margin:6px 0 0">* The total's change compares only the locations that counted both weeks.</p>`}
+${detail}
+<p style="margin:22px 0 6px"><a href="https://www.retjghub.com/" style="background:#1f7a3a;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:bold;display:inline-block">Open Backroom Inventory</a></p>
+<p style="font-size:12px;color:#4a5868">Sent by RETJG HUB to the people a superuser picked in Backroom Inventory › Setup.</p>
+</div></body></html>`;
+}
+
+// One send: the auto one claims its row first (INSERT OR IGNORE against the partial unique index) and stops
+// if another tick got there; a manual one always adds a row. Then one Resend call per recipient, because one
+// suppressed address fails a whole multi-recipient send (resend memory).
+async function sendBackroomSummary(env, { due, raw, off, kind, reason, byUser, now }) {
+  const sum = backroomSummarySettings(raw);
+  const d = await backroomSummaryData(env, due, off);
+  let subject = backroomSummarySubject(env, d);
+  // Already sent for this count (by either path): this one says so (E8).
+  if (await env.DB.prepare("SELECT 1 FROM backroom_summary_sends WHERE due_date = ? AND sent > 0 LIMIT 1").bind(due).first()) subject += " (Updated)";
+  const at = new Date(now).toISOString();
+  // ON CONFLICT … DO NOTHING ignores ONLY the claim's own conflict (another tick got there); any other
+  // constraint failure throws and alerts, where OR IGNORE would have passed it off as "already claimed".
+  const row = await env.DB.prepare(
+    `INSERT INTO backroom_summary_sends (due_date, kind, reason, by_user, subject, claimed_at, missing)
+     VALUES (?, ?, ?, ?, ?, ?, ?)${kind === "auto" ? " ON CONFLICT (due_date) WHERE kind = 'auto' DO NOTHING" : ""} RETURNING id`).bind(due, kind, reason, byUser || null, subject, at,
+    JSON.stringify(d.missing.map(m => m.store))).first();
+  if (!row) return { skipped: "already claimed", due };
+  const { results: people } = await env.DB.prepare(
+    `SELECT id, email FROM users WHERE id IN (SELECT value FROM json_each(?)) AND ${BACKROOM_SUMMARY_PEOPLE}`)
+    .bind(JSON.stringify(sum.recipients)).all();
+  const html = backroomSummaryHtml(d), detail = {};
+  let sent = 0, failed = 0;
+  for (const p of people || []) {
+    const r = await resendSend(env, { from: BACKROOM_SUMMARY_FROM, to: [p.email], subject, html }, `backroom-summary:${due}:${row.id}:${p.id}`);
+    if (r.ok) { sent++; detail[p.id] = "ok"; } else { failed++; detail[p.id] = String(r.error || (r.skipped ? "skipped" : "failed")).slice(0, 200); }
+  }
+  await env.DB.prepare(`UPDATE backroom_summary_sends SET finished_at = ?, recipients = ?, sent = ?, failed = ?, detail = ? WHERE id = ?`)
+    .bind(new Date().toISOString(), (people || []).length, sent, failed, JSON.stringify(detail), row.id).run();
+  // `error` is what cronJobProblem reads: a failed recipient pushes the superusers' job-failure alert.
+  return { id: row.id, due, subject, kind, reason, recipients: (people || []).length, sent, failed, missing: d.missing.map(m => m.label),
+    ...(failed ? { error: `${failed} of ${(people || []).length} summary email(s) failed` } : !(people || []).length ? { error: "no saved recipient is an active person with an email" } : {}) };
+}
+
+// The minute cron. Cheap exits first: no recipients, already sent, still waiting.
+async function processBackroomSummary(env, now) {
+  if (backroomIsStaging(env)) return { skipped: "staging" };
+  if (!env.DB) return { skipped: "no DB" };
+  let raw = {};
+  try {
+    const r = await env.DB.prepare("SELECT json FROM page_settings WHERE page = 'backroom'").first();
+    if (!r) return { skipped: "no settings" };
+    raw = JSON.parse(r.json) || {};
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return { skipped: "not migrated" };
+    if (e instanceof SyntaxError) return { skipped: "settings unreadable" };
+    throw e;
+  }
+  const sum = backroomSummarySettings(raw);
+  if (!sum.recipients.length) return { skipped: "no recipients" };
+  const s = backroomSettingsFrom(raw), off = backroomOffPeriods(raw);
+  const due = backroomSummaryDue(now, s);
+  try {
+    if (await env.DB.prepare("SELECT 1 FROM backroom_summary_sends WHERE due_date = ? AND kind = 'auto'").bind(due).first()) return { skipped: "sent", due };
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return { skipped: "not migrated" };
+    throw e;
+  }
+  const fallbackAt = backroomFallbackAt(due, sum);
+  if (now > fallbackAt + BACKROOM_SUMMARY_GRACE_MS) return { skipped: "too late", due };
+  const expected = backroomAllLocations().filter(st => backroomExpected(st, due, off));
+  if (!expected.length) return { skipped: "nothing expected", due };
+  const { results } = await env.DB.prepare(
+    "SELECT store FROM backroom_submissions WHERE due_date = ? AND store IN (SELECT value FROM json_each(?))").bind(due, JSON.stringify(expected)).all();
+  const allIn = (results || []).length === expected.length;
+  if (!allIn && now < fallbackAt) return { skipped: "waiting", due };
+  return sendBackroomSummary(env, { due, raw, off, kind: "auto", reason: allIn ? "all_in" : "fallback", now });
+}
+
 // Each branch tests url.searchParams.get("action") as every other handler does: scripts/test-associate.mjs
 // finds a page action's handler by that text and checks its requirePage against ACTION_PAGE.
 async function handleBackroom(request, url, env, currentUser, isAdminSecret, corsJson, now) {
@@ -11858,6 +12090,80 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     if (periods.length) off[store] = periods; else delete off[store];
     const pl = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off);
     return out({ ok: true, locations: pl.locations });
+  }
+
+  // ── Setup › Weekly summary email: superusers only (E2) ──
+  const summaryActions = ["backroom-summary", "backroom-summary-settings", "backroom-summary-preview", "backroom-summary-send"];
+  if (summaryActions.includes(url.searchParams.get("action"))) {
+    if (!currentUser || currentUser.role !== "superuser") return out({ error: "Only superusers manage the weekly summary email", code: "SUPERUSER_ONLY" }, 403);
+    try { await env.DB.prepare("SELECT 1 FROM backroom_summary_sends LIMIT 1").first(); }
+    catch (e) {
+      if (/no such table/i.test(String(e && e.message))) return out({ error: "The weekly summary email isn't set up yet (migration-100)", code: "NOT_MIGRATED" }, 503);
+      throw e;
+    }
+  }
+  const sum = backroomSummarySettings(raw);
+  const summaryDueParam = () => {
+    const d = String(url.searchParams.get("due") || "").trim();
+    return d ? (backroomIsDue(d, s) ? d : null) : backroomSummaryDue(now, s);
+  };
+  if (url.searchParams.get("action") === "backroom-summary" && method === "GET") {
+    const due = backroomSummaryDue(now, s), fallbackAt = backroomFallbackAt(due, sum);
+    const expected = backroomAllLocations().filter(st => backroomExpected(st, due, off));
+    const [people, subs, auto, sends] = await Promise.all([
+      env.DB.prepare(`SELECT id, name, email, role FROM users WHERE ${BACKROOM_SUMMARY_PEOPLE}
+                       ORDER BY LOWER(COALESCE(NULLIF(name, ''), email))`).all(),
+      env.DB.prepare("SELECT store FROM backroom_submissions WHERE due_date = ? AND store IN (SELECT value FROM json_each(?))").bind(due, JSON.stringify(expected)).all(),
+      env.DB.prepare("SELECT * FROM backroom_summary_sends WHERE due_date = ? AND kind = 'auto'").bind(due).first(),
+      env.DB.prepare("SELECT * FROM backroom_summary_sends ORDER BY id DESC LIMIT 5").all(),
+    ]);
+    const inSet = new Set((subs.results || []).map(r => r.store));
+    const sendOut = (r) => ({ id: r.id, due: r.due_date, kind: r.kind, reason: r.reason, subject: r.subject, at: r.claimed_at,
+      finishedAt: r.finished_at, recipients: r.recipients, sent: r.sent, failed: r.failed });
+    return out({
+      ok: true, recipients: sum.recipients, fallbackTime: sum.fallbackTime,
+      people: (people.results || []).map(p => ({ id: p.id, name: p.name || null, email: p.email, role: p.role })),
+      due, fallbackAt: new Date(fallbackAt).toISOString(),
+      expected: expected.map(st => ({ store: st, label: backroomLabel(st), counted: inSet.has(st) })),
+      sent: auto ? sendOut(auto) : null, sends: (sends.results || []).map(sendOut),
+    });
+  }
+  if (url.searchParams.get("action") === "backroom-summary-settings" && method === "POST") {
+    const body = await readBody();
+    if (!body || !Array.isArray(body.recipients) || body.recipients.some(x => typeof x !== "string" || !x.trim()) || body.recipients.length > 200) {
+      return out({ error: "recipients is a list of user ids", code: "BAD_BODY" }, 400);
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.fallbackTime))) return out({ error: "fallbackTime is HH:MM", code: "BAD_BODY" }, 400);
+    const ids = [...new Set(body.recipients.map(x => x.trim()))];
+    const ok = await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE id IN (SELECT value FROM json_each(?))
+                                     AND ${BACKROOM_SUMMARY_PEOPLE}`).bind(JSON.stringify(ids)).first();
+    if (!ok || ok.n !== ids.length) return out({ error: "Every recipient must be an active Bargain Lane person with an email address", code: "BAD_RECIPIENT" }, 400);
+    // One json_set: the due day, photo switch and location switches ride along unchanged.
+    const res = await env.DB.prepare(
+      `UPDATE page_settings SET json = json_set(json, '$.summary_recipients', json(?), '$.summary_fallback_time', ?), updated_by = ?, updated_at = ?
+        WHERE page = 'backroom'`).bind(JSON.stringify(ids), body.fallbackTime, currentUser.email || currentUser.id, new Date(now).toISOString()).run();
+    if (!res.meta || !res.meta.changes) return out({ error: "Backroom Inventory's settings row is missing (migration-097)", code: "NOT_MIGRATED" }, 503);
+    return out({ ok: true, recipients: ids, fallbackTime: body.fallbackTime });
+  }
+  if (url.searchParams.get("action") === "backroom-summary-preview" && method === "GET") {
+    const due = summaryDueParam();
+    if (!due) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    const d = await backroomSummaryData(env, due, off);
+    return out({ ok: true, due, subject: backroomSummarySubject(env, d), html: backroomSummaryHtml(d) });
+  }
+  if (url.searchParams.get("action") === "backroom-summary-send" && method === "POST") {
+    const body = (await readBody()) || {};
+    const d0 = String(body.due || "").trim();
+    const due = d0 ? (backroomIsDue(d0, s) ? d0 : null) : backroomSummaryDue(now, s);
+    if (!due) return out({ error: "That is not a due date", code: "BAD_DUE" }, 400);
+    if (!sum.recipients.length) return out({ error: "Pick at least one person to send it to, and save, first", code: "NO_RECIPIENTS" }, 409);
+    // A double tap or a retried POST would otherwise send twice (each send has its own idempotency keys).
+    const recent = await env.DB.prepare("SELECT 1 FROM backroom_summary_sends WHERE due_date = ? AND kind = 'manual' AND claimed_at > ? LIMIT 1")
+      .bind(due, new Date(now - 60000).toISOString()).first();
+    if (recent) return out({ error: "It was sent less than a minute ago. Wait a minute before sending it again.", code: "TOO_SOON" }, 409);
+    const r = await sendBackroomSummary(env, { due, raw, off, kind: "manual", reason: "manual", byUser: currentUser.id, now });
+    if (!r.sent) return out({ ok: false, code: "NOT_SENT", ...r, error: r.error || "Nothing was sent" }, 502);
+    return out({ ok: true, ...r });
   }
 
   // ── Photos: one count's list ──
@@ -37111,6 +37417,11 @@ export default {
       ctx.waitUntil(syncBufferPosts(env, new Date(), "recent")
         .then(r => { if (r.checked || r.expired) console.log("buffer-sync:", JSON.stringify(r)); })
         .catch(e => console.error("buffer-sync threw:", (e && e.stack) || e)));
+      // Backroom Inventory's weekly summary email (Phase 3a): its own waitUntil, so a Resend outage can't
+      // touch the jobs around it. Supervised only when it did something or threw — the quiet minutes log
+      // nothing — and a throw alerts the superusers at most once an hour (it runs 1,440 times a day).
+      ctx.waitUntil(processBackroomSummary(env, Date.now())
+        .then(r => (r && !r.skipped ? superviseCronJob(env, "backroom-summary", r) : r), e => backroomSummaryThrew(env, e)));
       // Its own waitUntil, like the two above: a retail lookup that throws must not take
       // the sale scheduler down with it.
       ctx.waitUntil(retailDrainQueue(env)

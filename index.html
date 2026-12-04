@@ -4536,6 +4536,57 @@
         #page-backroom .bk-legend .bk-tg-tr::after{top:2px;left:2px;width:14px;height:14px}
         #page-backroom .bk-legend .bk-tg-tr.on::after{transform:translateX(12px)}
         @media (prefers-reduced-motion:reduce){#page-backroom .bk-tg-tr,#page-backroom .bk-tg-tr::after{transition:none}}
+        /* Setup › Weekly summary email (PR 2, superusers only): a status line, a checklist of people (a real checkbox
+           in its own label, a 48px row), the fallback time, Save, Preview / Send now, and the last five sends. The
+           unchecked box is UA-drawn and follows the page's color-scheme (§4.8 trap 4); the checked one is brand. */
+        #page-backroom .bk-sum-sec{padding:12px 18px 14px;border-top:1px solid var(--bk-hair);background:var(--bk-panel);color:var(--bk-ink)}
+        #page-backroom .bk-sum-h{display:flex;align-items:baseline;gap:10px;font-size:13px;font-weight:600;color:var(--bk-ink);margin-bottom:8px}
+        #page-backroom .bk-sum-n{margin-left:auto;font-size:12px;font-weight:500;color:var(--bk-dim);font-variant-numeric:tabular-nums}
+        #page-backroom .bk-sum-list{border:1px solid var(--bk-hair);border-radius:10px;overflow:hidden}
+        #page-backroom .bk-sum-p{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px;border-bottom:1px solid var(--bk-hair);
+          background:var(--bk-panel);color:var(--bk-ink);cursor:pointer;transition:background-color .15s}
+        #page-backroom .bk-sum-p:last-child{border-bottom:0}
+        #page-backroom .bk-sum-p:hover{background:var(--bk-panelHi)}
+        #page-backroom .bk-sum-p input{width:20px;height:20px;margin:0;flex-shrink:0;accent-color:var(--bk-brand);cursor:pointer}
+        #page-backroom .bk-sum-p input:disabled{cursor:not-allowed}
+        #page-backroom .bk-sum-p input:focus-visible{outline:2px solid var(--bk-brand);outline-offset:2px}
+        #page-backroom .bk-sum-pw{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+        #page-backroom .bk-sum-pn{font-size:14px;font-weight:500;color:var(--bk-ink);overflow-wrap:anywhere}
+        #page-backroom .bk-sum-pe{font-size:12px;color:var(--bk-dim);overflow-wrap:anywhere}
+        #page-backroom .bk-sum-pr{font-size:12px;font-weight:500;color:var(--bk-dim);flex-shrink:0}
+        #page-backroom .bk-sum-note{font-size:12px;color:var(--bk-dim);line-height:1.5;margin-top:8px}
+        #page-backroom .bk-sum-tl{display:block;font-size:12px;font-weight:500;color:var(--bk-dim);margin-bottom:5px}
+        #page-backroom .bk-sum-trow{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+        #page-backroom .bk-sum-trow .bk-inp{width:150px}
+        #page-backroom .bk-sum-hint{font-size:12px;color:var(--bk-dim);line-height:1.5}
+        #page-backroom .bk-sum-acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+        #page-backroom .bk-sum-acts .bk-btn{min-height:40px}
+        #page-backroom .bk-sum-msg{flex-basis:100%;font-size:13px;line-height:1.5;color:var(--bk-ink);margin-top:6px}
+        #page-backroom .bk-sum-msg:focus{outline:none}
+        #page-backroom .bk-sum-msg b{font-weight:600}
+        #page-backroom .bk-sum-msg.ok b{color:var(--bk-good)}
+        #page-backroom .bk-sum-msg.bad{color:var(--bk-badText)}
+        #page-backroom .bk-sum-send{display:flex;flex-direction:column;gap:2px;padding:9px 0;border-bottom:1px solid var(--bk-hair)}
+        #page-backroom .bk-sum-send:last-child{border-bottom:0}
+        #page-backroom .bk-sum-sj{font-size:14px;font-weight:500;color:var(--bk-ink);overflow-wrap:anywhere}
+        #page-backroom .bk-sum-sm{font-size:12px;color:var(--bk-dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+        #page-backroom .bk-sum-sm .bk-sum-f{color:var(--bk-badText);font-weight:500}
+        #page-backroom .bk-sum-none{font-size:13px;color:var(--bk-dim)}
+        #page-backroom .bk-sum-sec .bk-strip{margin-bottom:0}
+        /* The Preview: an accessible dialog in the theme's own panel, holding the email in an iframe with an EMPTY
+           sandbox (no scripts, no navigation, no forms). The frame is fixed white in every theme: the email is judged
+           as a mail app shows it, the way the lightbox is fixed dark for a photograph. It scrolls inside; the page
+           never scrolls sideways. z-70, under uiConfirm. */
+        #page-backroom .bk-pv{position:fixed;inset:0;z-index:70;background:rgba(5,7,12,.6);display:flex;align-items:center;justify-content:center;
+          padding:calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + 12px);overscroll-behavior:contain}
+        #page-backroom .bk-pv-box{width:100%;max-width:760px;height:100%;max-height:960px;min-width:0;display:flex;flex-direction:column;overflow:hidden;
+          background:var(--bk-panel);color:var(--bk-ink);border:1px solid var(--bk-border);border-radius:14px}
+        #page-backroom .bk-pv-top{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--bk-panelHi);border-bottom:1px solid var(--bk-hair)}
+        #page-backroom .bk-pv-cap{flex:1;min-width:0}
+        #page-backroom .bk-pv-k{display:block;font-size:12px;font-weight:500;color:var(--bk-dim)}
+        #page-backroom .bk-pv-t{margin:2px 0 0;font-size:15px;font-weight:600;line-height:1.35;color:var(--bk-ink);overflow-wrap:anywhere}
+        #page-backroom .bk-pv-top .bk-btn{min-height:40px;flex-shrink:0}
+        #page-backroom .bk-pv-f{flex:1;min-height:0;width:100%;border:0;display:block;background:#ffffff}
         /* The lightbox: fixed dark in every theme, as Inventory Receiver's viewer is — a photograph judged
            against a light surround reads differently. z-70: over the sticky header and the phone's bar,
            under uiConfirm's overlay, so "Delete this photo?" lands on top of it. */
@@ -4660,7 +4711,8 @@
           #page-backroom .bk-cnt-ph .bk-cr{grid-template-columns:minmax(0,1fr) auto 40px}
           #page-backroom .bk-cr .bk-nbtn.bk-cam{display:grid;width:40px;height:40px}
           #page-backroom .bk-cnt-ph .bk-cr.grp .bk-sub{grid-column:2 / 4}
-          #page-backroom .bk-ph-sec,#page-backroom .bk-gal,#page-backroom .bk-ph-set,#page-backroom .bk-loc{padding-left:12px;padding-right:12px}
+          #page-backroom .bk-ph-sec,#page-backroom .bk-gal,#page-backroom .bk-ph-set,#page-backroom .bk-loc,#page-backroom .bk-sum-sec{padding-left:12px;padding-right:12px}
+          #page-backroom .bk-sum-acts .bk-btn{min-height:44px}
           #page-backroom .bk-ph-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
           #page-backroom .bk-ps-row{flex-direction:column;gap:8px;padding:12px}
           #page-backroom .bk-ps-name{width:auto}
@@ -4700,6 +4752,8 @@
            bkDrawLb owns whole. Inside the page so it hides with it, as Inventory Receiver's viewer does. -->
       <input type="file" id="bk-photo-file" accept="image/*" multiple hidden>
       <div id="bk-lb" class="bk-lb" role="dialog" aria-modal="true" aria-label="Photo" hidden></div>
+      <!-- Setup › Weekly summary email's Preview (PR 2): bkOpenPv owns it whole. Labelled by the subject it shows. -->
+      <div id="bk-pv" class="bk-pv" role="dialog" aria-modal="true" aria-labelledby="bk-pv-t" hidden></div>
     </div><!-- end #page-backroom -->
 
     <!-- ══ Mark Out of Stock ══════════════════════════════════════════════
@@ -34609,7 +34663,7 @@
   const BK_ET = 'America/New_York';
   const bkState = {
     tab: null, store: '',
-    seq: { count: 0, log: 0, all: 0, weeks: 0, setup: 0, gal: 0, allph: 0 },
+    seq: { count: 0, log: 0, all: 0, weeks: 0, setup: 0, gal: 0, allph: 0, sum: 0 },
     // This week: the last backroom-count answer, and the form drawn from it.
     count: null, countErr: null, form: null, submitting: false, submitErr: null, flash: '',
     // The last window seen (due + opensAt). One schedule covers every store, so Setup reads the
@@ -34629,6 +34683,10 @@
     allPh: null,                                   // All stores › Photos: { due, by: { store: {photos, gone, err} } }
     phReqSaving: false, phReqMsg: null,            // Setup › Photos
     locSaving: '', locErr: null,                   // Setup › Locations: the one being switched, the last refusal
+    // Setup › Weekly summary email (superusers): the last backroom-summary answer, the draft over it
+    // ({rcp: Set of ids, time: "HH:MM"}), what is in flight ('save' | 'preview' | 'send'), the last outcome
+    // of each kind, the subject the preview gave (for Send now's question), and the open preview.
+    sum: null, sumErr: null, sumEd: null, sumBusy: '', sumSetMsg: null, sumMailMsg: null, sumSubj: null, pv: null,
   };
 
   // Quote-safe from the first template (lessons: "Fixing the escape at the source…"):
@@ -34778,8 +34836,10 @@
     // so are uploads still on their way (bkState.ups), which finish whether or not anyone watches.
     Object.assign(bkState, { count: null, countErr: null, log: null, logErr: null, all: null, allErr: null,
       allWeeks: null, allWeeksErr: null, cats: null, catsErr: null, submitErr: null, flash: '',
-      photosOff: false, phMsg: null, gal: null, galErr: null, galDue: '', allPh: null, phReqMsg: null, locErr: null });
+      photosOff: false, phMsg: null, gal: null, galErr: null, galDue: '', allPh: null, phReqMsg: null, locErr: null,
+      sum: null, sumErr: null, sumSetMsg: null, sumMailMsg: null, sumSubj: null });
     bkCloseLb(false);
+    bkClosePv(false);
     bkUpsGc();
     bkSetTab(tabs.includes(bkState.tab) ? bkState.tab : tabs[0]);
   }
@@ -34803,7 +34863,12 @@
     if (tab === 'count') { bkRenderCount(); if (!bkState.count && !bkState.countErr) bkLoadCount(); }
     if (tab === 'log') { bkRenderLog(); if (!bkState.log && !bkState.logErr) bkLoadLog(); }
     if (tab === 'all') { bkRenderAll(); if (!bkState.all && !bkState.allErr) bkLoadAll(); else if (bkState.allView === 'weeks' && !bkState.allWeeks && !bkState.allWeeksErr) bkLoadWeeks(); }
-    if (tab === 'setup') { bkRenderSetup(); if (!bkState.cats && !bkState.catsErr) bkLoadSetup(); }
+    if (tab === 'setup') {
+      bkRenderSetup();
+      if (!bkState.cats && !bkState.catsErr) bkLoadSetup();
+      // Superusers only: nobody else's page asks (the worker answers 403 SUPERUSER_ONLY anyway).
+      if (bkIsSuper() && !bkState.sum && !bkState.sumErr) bkLoadSum();
+    }
   }
 
   // The picker belongs to This week and Log; All stores and Setup are about every store.
@@ -35462,8 +35527,9 @@
           <button type="button" class="bk-btn bk-primary" data-bk-ed="save"${dirty && !ed.saving ? '' : ' disabled'}>${ed.saving ? 'Saving…' : 'Save categories'}</button></div>`}
         <div class="bk-legend"><span class="bk-lg"><span class="bk-sw edit"></span>Added or put back, not saved yet</span><span class="bk-lg"><span class="bk-sw rm"></span>Removing, not saved yet</span>
           <span class="bk-lg">${fromChip}saved, and starts with the count due ${bkEsc(bkMonDay(ed.eff))}</span><span class="bk-lg">A group goes when its last category does.</span></div>
-      </div>` + bkPhotoSetupHtml(ro) + '<div data-bk-locs></div>';
+      </div>` + bkPhotoSetupHtml(ro) + '<div data-bk-locs></div><div data-bk-sumbox></div>';
     bkRenderLocs();
+    bkRenderSum();
   }
 
   // Setup › Locations (Phase 3a): switch a location's weekly count off (South Bend closing) or on.
@@ -35518,6 +35584,250 @@
     // The switch was redrawn under the person's finger (and disabled while it saved): give its focus back.
     const btn = el('bk-pane-setup').querySelector(`[data-bk-loc="${CSS.escape(store)}"]`);
     if (btn && (!document.activeElement || document.activeElement === document.body)) btn.focus({ preventScroll: true });
+  }
+
+  // ── Setup › Weekly summary email (PR 2, migration-100): superusers only ──
+  // docs/plans/backroom-inventory.md "PR 2 — the email". Who gets "Weekly Backroom Inventory Summary — WkNN",
+  // when it falls back, where the count in play stands, Preview (sends nothing) and Send now. Its own render
+  // target inside Setup ([data-bk-sumbox], trap 7), drawn from bkState, so a Setup redraw (the categories'
+  // Add, the photo switch) keeps unsaved ticks. The worker owns every rule — who is expected, when it sends,
+  // the subject — and this panel only reads them back.
+  const bkIsSuper = () => !!currentUser && currentUser.role === 'superuser';
+  const BK_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const bkSumWhen = t => `${bkDayShort(bkEtYmd(t))}, ${bkEtTime(t)}`;   // Mon, Dec 7, 3:12 PM (Eastern)
+  const bkHm = hm => { const [h, m] = hm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const bkAnd = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+  const bkSentence = v => { const t = String(v == null ? '' : v).trim(); return /[.!?]$/.test(t) ? t : t + '.'; };
+  const BK_SUM_HOW = { all_in: 'Everyone in', fallback: 'Fallback', manual: 'Sent by hand' };
+  // Saved ids the page can still show: one deactivated since (or without an email now) can't be ticked.
+  const bkSumLive = j => { const ids = new Set(j.people.map(p => p.id)); return j.recipients.filter(id => ids.has(id)); };
+  const bkSumEdFrom = j => ({ rcp: new Set(bkSumLive(j)), time: j.fallbackTime });
+  function bkSumDirty() {
+    const j = bkState.sum, ed = bkState.sumEd;
+    if (!j || !ed) return false;
+    const saved = new Set(j.recipients);
+    return ed.time !== j.fallbackTime || ed.rcp.size !== saved.size || [...ed.rcp].some(id => !saved.has(id));
+  }
+
+  async function bkLoadSum() {
+    if (!bkIsSuper()) return;
+    const seq = ++bkState.seq.sum;
+    try {
+      const j = await bkCall({ action: 'backroom-summary' });
+      bkNeed(j, Array.isArray(j.recipients) && Array.isArray(j.people) && Array.isArray(j.expected) && Array.isArray(j.sends)
+        && /^\d{4}-\d{2}-\d{2}$/.test(j.due) && typeof j.fallbackTime === 'string' && !!j.fallbackAt);
+      if (seq !== bkState.seq.sum) return;
+      // An unsaved draft (against what was on screen) survives a re-read; a clean one follows the server.
+      const keep = !!bkState.sumEd && bkSumDirty();
+      bkState.sum = j; bkState.sumErr = null;
+      if (!keep) bkState.sumEd = bkSumEdFrom(j);
+    } catch (e) {
+      if (seq !== bkState.seq.sum) return;
+      bkState.sum = null; bkState.sumErr = e;
+    }
+    if (bkState.tab === 'setup') bkRenderSum();
+  }
+
+  // The one sentence about the count in play: sent (how, and to how many), or what it waits on and when it
+  // falls back, or why it won't go at all.
+  function bkSumStatus(j) {
+    const missing = j.expected.filter(x => !x.counted).map(x => x.label || bkLabel(x.store)), s = j.sent;
+    if (s) {
+      if (!s.finishedAt) return `<b>Started sending ${bkEsc(bkSumWhen(s.at))}</b>, and it hasn't finished. Recent sends shows what went.`;
+      const n = Number(s.sent) || 0, f = Number(s.failed) || 0;
+      return `<b>Sent ${bkEsc(bkSumWhen(s.at))} to ${bkPlural(n, 'person', 'people')}${f ? ` (${f} failed)` : ''}</b> — `
+        + (s.reason === 'fallback' ? `at the fallback${missing.length ? `; ${bkEsc(bkAnd(missing))} hadn't counted` : ''}.` : 'everyone had counted.');
+    }
+    if (!bkSumLive(j).length) return "<b>Nobody is picked, so it won't send.</b>";
+    if (!j.expected.length) return "<b>Not sent.</b> No location is due to count this week, so it won't send on its own.";
+    if (!missing.length) return '<b>Not sent yet.</b> Everyone has counted, so it goes within a minute.';
+    if (Date.parse(j.fallbackAt) <= Date.now()) return `<b>Not sent.</b> Its fallback time, ${bkEsc(bkSumWhen(j.fallbackAt))}, has passed with ${bkEsc(bkAnd(missing))} not counted. Send now sends it.`;
+    return `<b>Not sent yet.</b> Waiting on ${bkEsc(bkAnd(missing))}. It goes when everyone has counted, or ${bkEsc(bkSumWhen(j.fallbackAt))} at the latest.`;
+  }
+  const bkSumMsgHtml = (m, kind) => m ? `<div class="bk-sum-msg ${m.ok ? 'ok' : 'bad'}" data-bk-summsg="${kind}" role="${m.ok ? 'status' : 'alert'}" tabindex="-1">${m.html}</div>` : '';
+  const bkSumStateText = () => { const ed = bkState.sumEd; return !bkSumDirty() ? 'No changes.' : BK_HHMM.test(ed.time) ? 'Not saved yet.' : 'Pick a time to send at.'; };
+
+  function bkRenderSum() {
+    const box = el('bk-pane-setup').querySelector('[data-bk-sumbox]');
+    if (!box) return;
+    if (!bkIsSuper()) { box.innerHTML = ''; return; }
+    const err = bkState.sumErr, j = bkState.sum;
+    const bar = lbl => `<div class="bk-bar"><span class="bk-ttl">Weekly summary email</span>${lbl ? `<span class="bk-lbl">${lbl}</span>` : ''}</div>`;
+    if (err && err.code === 'NOT_MIGRATED') {
+      box.innerHTML = `<div class="bk-panel">${bar('')}<div class="bk-status pb">The weekly summary email isn't set up yet: its database change (migration-100) hasn't run.</div></div>`;
+      return;
+    }
+    if (err) { box.innerHTML = `<div class="bk-panel">${bar('')}<div class="bk-sum-sec">${bkFailHtml('the weekly summary email', err, 'sum')}</div></div>`; return; }
+    if (!j) { box.innerHTML = bkLoadingHtml('Weekly summary email'); return; }
+    if (!bkState.sumEd) bkState.sumEd = bkSumEdFrom(j);
+    // Drawn again under a finger (an outcome landing): focus goes back to the control that had it.
+    const a = document.activeElement, had = a && box.contains(a) ? (a.dataset.bkSuma ? `[data-bk-suma="${a.dataset.bkSuma}"]`
+      : a.dataset.bkSumrcp ? `[data-bk-sumrcp="${CSS.escape(a.dataset.bkSumrcp)}"]` : a.matches('[data-bk-sumtime]') ? '[data-bk-sumtime]' : '') : '';
+    const ed = bkState.sumEd, busy = bkState.sumBusy, dis = busy ? ' disabled' : '';
+    const saved = bkSumLive(j).length, stale = j.recipients.length - saved, dirty = bkSumDirty();
+    const people = j.people.map(p => {
+      const role = p.role ? String(p.role).charAt(0).toUpperCase() + String(p.role).slice(1) : '';
+      return `<label class="bk-sum-p"><input type="checkbox" data-bk-sumrcp="${bkEsc(p.id)}"${ed.rcp.has(p.id) ? ' checked' : ''}${dis}>
+          <span class="bk-sum-pw"><span class="bk-sum-pn">${bkEsc(p.name || p.email)}</span>${p.name ? `<span class="bk-sum-pe">${bkEsc(p.email)}</span>` : ''}</span>
+          ${role ? `<span class="bk-sum-pr">${bkEsc(role)}</span>` : ''}</label>`;
+    }).join('');
+    const sends = j.sends.map(x => {
+      const counts = !x.finishedAt ? "Didn't finish" : !Number(x.recipients) ? 'Nobody to send to'
+        : `${Number(x.sent) || 0} sent${Number(x.failed) ? ` · <span class="bk-sum-f">${Number(x.failed)} failed</span>` : ''}`;
+      return `<div class="bk-sum-send"><span class="bk-sum-sj">${bkEsc(x.subject || 'Weekly Backroom Inventory Summary')}</span>
+          <span class="bk-sum-sm">${bkEsc(bkSumWhen(x.at))} · ${bkEsc(BK_SUM_HOW[x.reason] || 'Sent')} · ${counts}</span></div>`;
+    }).join('');
+    box.innerHTML = `<div class="bk-panel">${bar(`The count due ${bkEsc(bkDayShort(j.due))}`)}
+      <div class="bk-status pb bk-sum-st" role="status">${bkSumStatus(j)}</div>
+      <div class="bk-sum-sec">
+        <div class="bk-sum-h"><span id="bk-sum-to">Send it to</span><span class="bk-sum-n" data-bk-sumn aria-live="polite">${ed.rcp.size} picked</span></div>
+        ${people ? `<div class="bk-sum-list" role="group" aria-labelledby="bk-sum-to">${people}</div>` : '<div class="bk-sum-none">Nobody active has an email address yet.</div>'}
+        ${stale ? `<div class="bk-sum-note">${stale === 1 ? '1 saved person is' : `${stale} saved people are`} no longer active with an email address, so won't get it. Save to take them off the list.</div>` : ''}
+      </div>
+      <div class="bk-sum-sec">
+        <label class="bk-sum-tl" for="bk-sum-time">If anyone hasn't counted, send at</label>
+        <div class="bk-sum-trow"><input type="time" id="bk-sum-time" class="bk-inp" data-bk-sumtime value="${bkEsc(ed.time)}" required aria-describedby="bk-sum-th"${dis}>
+          <span class="bk-sum-hint" id="bk-sum-th">the day after the deadline, Eastern time</span></div>
+      </div>
+      <div class="bk-foot-acts"><span class="bk-tot-d" data-bk-sumstate>${bkSumStateText()}</span>
+        <button type="button" class="bk-btn bk-primary" data-bk-suma="save"${dirty && BK_HHMM.test(ed.time) && !busy ? '' : ' disabled'}>${busy === 'save' ? 'Saving…' : 'Save'}</button>
+        ${bkSumMsgHtml(bkState.sumSetMsg, 'set')}</div>
+      <div class="bk-sum-sec">
+        <div class="bk-sum-h">This week's email</div>
+        <div class="bk-sum-acts">
+          <button type="button" class="bk-btn bk-ghost" data-bk-suma="preview"${dis}>${busy === 'preview' ? 'Loading preview…' : 'Preview'}</button>
+          <button type="button" class="bk-btn bk-ghost" data-bk-suma="send"${busy || !saved ? ' disabled' : ''}>${busy === 'send' ? 'Sending…' : 'Send now'}</button>
+        </div>
+        <div class="bk-sum-hint">Preview shows the email as it stands and sends nothing. Send now sends it straight away to the ${saved ? bkPlural(saved, 'person', 'people') : 'people'} saved above${saved ? '' : ' (nobody yet)'}.</div>
+        ${bkSumMsgHtml(bkState.sumMailMsg, 'mail')}
+      </div>
+      <div class="bk-sum-sec">
+        <div class="bk-sum-h">Recent sends</div>
+        ${sends || '<div class="bk-sum-none">Nothing sent yet.</div>'}
+      </div>
+      <div class="bk-legend"><span class="bk-lg">Everyone in: sent as soon as every location had counted</span>
+        <span class="bk-lg">Fallback: sent at the fallback time, naming who hadn't counted</span><span class="bk-lg">Sent by hand: Send now</span></div></div>`;
+    if (had) { const n = box.querySelector(had); if (n && !n.disabled) n.focus({ preventScroll: true }); }
+  }
+  // A tick or a time: repaint the count, the Save button and its line in place. Never a redraw, which
+  // would take the focus (and a half-typed time) out from under the person.
+  function bkSumEdited() {
+    const box = el('bk-pane-setup').querySelector('[data-bk-sumbox]'), ed = bkState.sumEd;
+    if (!box || !ed) return;
+    bkState.sumSetMsg = null;
+    const m = box.querySelector('[data-bk-summsg="set"]'); if (m) m.remove();
+    const n = box.querySelector('[data-bk-sumn]'); if (n) n.textContent = `${ed.rcp.size} picked`;
+    const sv = box.querySelector('[data-bk-suma="save"]'); if (sv) sv.disabled = !bkSumDirty() || !BK_HHMM.test(ed.time) || !!bkState.sumBusy;
+    const t = box.querySelector('[data-bk-sumstate]'); if (t) t.textContent = bkSumStateText();
+  }
+  // After an outcome lands, focus goes to what it says, unless the person has moved on to something else.
+  function bkSumFocusMsg(kind) {
+    const a = document.activeElement;
+    if (a && a !== document.body) return;
+    const m = el('bk-pane-setup').querySelector(`[data-bk-sumbox] [data-bk-summsg="${kind}"]`);
+    if (m) m.focus({ preventScroll: true });
+  }
+
+  async function bkSumSave() {
+    const j = bkState.sum, ed = bkState.sumEd;
+    if (!j || !ed || bkState.sumBusy || !bkSumDirty() || !BK_HHMM.test(ed.time)) return;
+    // In the list's own order, so the same choice always posts the same body.
+    const body = { recipients: j.people.filter(p => ed.rcp.has(p.id)).map(p => p.id), fallbackTime: ed.time };
+    bkState.sumBusy = 'save'; bkState.sumSetMsg = null;
+    bkRenderSum();
+    let ok = false;
+    try {
+      const r = await bkCall({ action: 'backroom-summary-settings' }, body);
+      bkNeed(r, Array.isArray(r.recipients) && typeof r.fallbackTime === 'string');
+      ok = true;
+      bkState.sumSetMsg = { ok: true, html: `<b>Saved.</b> It goes to ${bkPlural(r.recipients.length, 'person', 'people')}; if anyone hasn't counted, at ${bkEsc(bkHm(r.fallbackTime))} the day after the deadline.` };
+    } catch (e) {
+      // The edits stay, and the worker's sentence says why (its NOT_MIGRATED names its own migration).
+      bkState.sumSetMsg = { ok: false, html: `<b>Not saved.</b> ${bkEsc(bkSentence(e.code === 'NOT_MIGRATED' && e.said ? e.said : e.message || e))} <span class="bk-dim">Your changes are still here.</span>` };
+    }
+    bkState.sumBusy = '';
+    if (ok) { bkState.sumEd = null; await bkLoadSum(); }   // the re-read draws what was saved
+    else if (bkState.tab === 'setup') bkRenderSum();
+    bkSumFocusMsg('set');
+  }
+
+  async function bkSumPreview() {
+    const j = bkState.sum;
+    if (!j || bkState.sumBusy) return;
+    bkState.sumBusy = 'preview'; bkState.sumMailMsg = null;
+    bkRenderSum();
+    let pv = null;
+    try {
+      const r = await bkCall({ action: 'backroom-summary-preview', due: j.due });
+      bkNeed(r, typeof r.subject === 'string' && typeof r.html === 'string');
+      pv = r; bkState.sumSubj = { due: j.due, subject: r.subject };
+    } catch (e) {
+      bkState.sumMailMsg = { ok: false, html: `<b>Couldn't load the preview.</b> ${bkEsc(bkSentence(e.message || e))}` };
+    }
+    bkState.sumBusy = '';
+    if (bkState.tab !== 'setup') return;
+    bkRenderSum();
+    if (pv && !el('page-backroom').classList.contains('hidden')) bkOpenPv(pv); else bkSumFocusMsg('mail');
+  }
+  // The preview dialog (#bk-pv, outside every pane). 🛑 sandbox="" — present and EMPTY: the email runs no
+  // script, opens no link, submits no form. Its html is set as the srcdoc PROPERTY, so it is never parsed as
+  // part of this page.
+  function bkOpenPv(r) {
+    const box = el('bk-pv');
+    bkState.pv = { subject: r.subject };
+    box.innerHTML = `<div class="bk-pv-box">
+        <div class="bk-pv-top"><div class="bk-pv-cap"><span class="bk-pv-k">Preview · nothing is sent from here</span>
+          <h2 class="bk-pv-t" id="bk-pv-t">${bkEsc(r.subject)}</h2></div>
+          <button type="button" class="bk-btn bk-ghost" data-bk-pvx="close">Close</button></div>
+        <iframe class="bk-pv-f" sandbox="" title="The email, as it would be sent" referrerpolicy="no-referrer"></iframe></div>`;
+    box.querySelector('iframe').srcdoc = r.html;
+    box.hidden = false;
+    box.querySelector('[data-bk-pvx="close"]').focus();
+  }
+  function bkClosePv(refocus = true) {
+    const box = el('bk-pv'), was = !!bkState.pv;
+    bkState.pv = null;
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+    if (refocus && was) { const b = el('bk-pane-setup').querySelector('[data-bk-sumbox] [data-bk-suma="preview"]'); if (b) b.focus(); }
+  }
+
+  async function bkSumSend() {
+    const j = bkState.sum;
+    if (!j || bkState.sumBusy) return;
+    const n = bkSumLive(j).length;
+    if (!n) return;
+    bkState.sumBusy = 'send'; bkState.sumMailMsg = null;
+    bkRenderSum();
+    // The subject it goes out under, for the question: the preview's (which sends nothing), plus " (Updated)"
+    // when this count was already sent, as the worker adds it. Without one, it says "this week's summary".
+    let subject = bkState.sumSubj && bkState.sumSubj.due === j.due ? bkState.sumSubj.subject : '';
+    if (!subject) {
+      try { const r = await bkCall({ action: 'backroom-summary-preview', due: j.due }); if (typeof r.subject === 'string') { subject = r.subject; bkState.sumSubj = { due: j.due, subject }; } }
+      catch (e) { /* the question names it "this week's summary" */ }
+    }
+    if (subject && ((j.sent && Number(j.sent.sent) > 0) || j.sends.some(x => x.due === j.due && Number(x.sent) > 0))) subject += ' (Updated)';
+    const ok = await uiConfirm(`It goes to ${bkPlural(n, 'person', 'people')} as ${subject ? `“${subject}”` : "this week's summary"}.`
+      + (bkSumDirty() ? " Your unsaved changes to the list aren't used: it goes to the list as saved." : ''),
+      { title: 'Send the summary now?', okText: 'Send' });
+    if (!ok || bkState.sum !== j) {
+      bkState.sumBusy = '';
+      if (bkState.tab === 'setup') { bkRenderSum(); const b = el('bk-pane-setup').querySelector('[data-bk-sumbox] [data-bk-suma="send"]'); if (b && !b.disabled) b.focus(); }
+      return;
+    }
+    try {
+      // The count the panel showed, so a page left open past the next count's opening can't send another.
+      const r = await bkCall({ action: 'backroom-summary-send' }, { due: j.due });
+      const sent = Number(r.sent) || 0, failed = Number(r.failed) || 0;
+      // 🔑 Nothing went is never "Sent to 0" (the worker answers 502 NOT_SENT for it; an older one did not).
+      bkState.sumMailMsg = !sent ? { ok: false, html: `<b>Not sent.</b> ${bkEsc(bkSentence(r.error || 'No email went out'))}` }
+        : { ok: !failed, html: `<b>Sent to ${sent}${failed ? `; ${failed} failed` : ''}.</b>` };
+    } catch (e) {
+      // 502 NOT_SENT, 409 TOO_SOON (sent under a minute ago), 409 NO_RECIPIENTS: the worker's sentence.
+      bkState.sumMailMsg = { ok: false, html: `<b>Not sent.</b> ${bkEsc(bkSentence(e.message || e))}` };
+    }
+    bkState.sumBusy = '';
+    await bkLoadSum();
+    bkSumFocusMsg('mail');
   }
 
   // Setup › Photos: Optional or Required, for every store at once, from the next submit on.
@@ -35988,6 +36298,7 @@
         else if (w === 'setup') { bkState.catsErr = null; bkRenderSetup(); bkLoadSetup(); }
         else if (w === 'gal') { bkState.galErr = null; bkState.gal = null; bkRenderGal(); }
         else if (w === 'allph') { bkState.allPh = null; bkRenderAllPh(); }
+        else if (w === 'sum') { bkState.sumErr = null; bkRenderSum(); bkLoadSum(); }
         return;
       }
       // Photos: the lightbox first, since it sits over everything else on the page.
@@ -36014,6 +36325,14 @@
       }
       if ((b = on('[data-bk-phreq]'))) { if (!b.disabled) bkSetPhotoReq(b.dataset.bkPhreq === '1'); return; }
       if ((b = on('[data-bk-loc]'))) { if (!b.disabled) bkSetLocation(b.dataset.bkLoc, b.getAttribute('aria-checked') !== 'true'); return; }
+      // Setup › Weekly summary email, and its Preview (Close, or a click on the backdrop around it).
+      if (t.id === 'bk-pv' || on('[data-bk-pvx]')) { bkClosePv(); return; }
+      if ((b = on('[data-bk-suma]'))) {
+        if (b.disabled) return;
+        const a = b.dataset.bkSuma;
+        if (a === 'save') bkSumSave(); else if (a === 'preview') bkSumPreview(); else if (a === 'send') bkSumSend();
+        return;
+      }
       if ((b = on('[data-bk-go]'))) { bkSetTab(b.dataset.bkGo); return; }
       // This week
       if ((b = on('[data-bk-step]'))) { const row = b.closest('[data-bk-row]'); if (row && !b.disabled) bkStep(row.dataset.bkRow, Number(b.dataset.bkStep)); return; }
@@ -36071,6 +36390,7 @@
         bkSetVal(t.dataset.bkIn, v);
         return;
       }
+      if (t.matches('[data-bk-sumtime]')) { if (bkState.sumEd && !bkState.sumBusy) { bkState.sumEd.time = String(t.value || '').slice(0, 5); bkSumEdited(); } return; }
       if (t.matches('[data-bk-notein]')) {
         const f = bkState.form;
         if (!f || !bkState.count || !bkState.count.canEdit) return;
@@ -36082,6 +36402,14 @@
     page.addEventListener('change', e => {
       const t = e.target;
       if (t.id === 'bk-photo-file') { bkPhotoFiles(t); return; }
+      if (t.matches('[data-bk-sumrcp]')) {
+        const ed = bkState.sumEd;
+        if (!ed || bkState.sumBusy) return;
+        if (t.checked) ed.rcp.add(t.dataset.bkSumrcp); else ed.rcp.delete(t.dataset.bkSumrcp);
+        bkSumEdited();
+        return;
+      }
+      if (t.matches('[data-bk-sumtime]')) { if (bkState.sumEd && !bkState.sumBusy) { bkState.sumEd.time = String(t.value || '').slice(0, 5); bkSumEdited(); } return; }
       if (t.matches('[data-bk-lbcat]')) { bkRetag(t.dataset.bkLbcat, t.value); return; }
       if (t.matches('[data-bk-galdue]')) { bkState.galDue = t.value; bkRenderGal(); return; }
       if (t.matches('[data-bk-alldue]')) { bkState.allDue = t.value; bkState.all = null; bkRenderAll(); bkLoadAll(); return; }
@@ -36100,6 +36428,16 @@
       if ([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(d => d.style.zIndex === '99999')) return;
       if (e.key === 'Escape') { e.preventDefault(); bkCloseLb(); }
       else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.matches('select,input')) { e.preventDefault(); bkLbStep(e.key === 'ArrowLeft' ? -1 : 1); }
+    });
+    // The summary Preview: Escape closes it, and while it is open (aria-modal) focus stays in it — anything
+    // outside that takes focus hands it back to Close. A uiConfirm on top answers its own keys and focus.
+    const bkPvOpen = () => !!bkState.pv && !el('bk-pv').hidden && !el('page-backroom').classList.contains('hidden')
+      && ![...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(d => d.style.zIndex === '99999');
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && bkPvOpen()) { e.preventDefault(); bkClosePv(); } });
+    document.addEventListener('focusin', e => {
+      if (!bkPvOpen() || el('bk-pv').contains(e.target)) return;
+      const c = el('bk-pv').querySelector('[data-bk-pvx="close"]');
+      if (c) c.focus();
     });
   })();
 
