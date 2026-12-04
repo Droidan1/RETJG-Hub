@@ -22277,6 +22277,9 @@
       + sldStoreNote(f.store)
       + `<div class="sld-field"><span>Photo · pick one</span><div class="sld-photobar"><select id="sld-pstore" class="sld-in" aria-label="Photos from">${pstores}</select>`
       + `<span>${types}</span>${sldUploadBtnHtml()}</div>`
+      // The best size for the site's hero (Brian, 2026-12-04): its box is 16:9 and shows the whole photo; the site's
+      // largest copy is 960 px wide (bargainlane-site webImg); a phone draws it ~280 px wide, so letters need ~80 px at 1920.
+      + `<span class="sld-dim" id="sld-sizenote"><span class="sld-ink">Best photo: landscape 16:9, 1920 × 1080 px.</span> Make it at least 960 px wide or it looks soft on phones; over ${SP_UPLOAD_MAX} px it is shrunk and saved as a JPEG. The whole photo shows, so other shapes get white bars. For graphics with words, use a PNG and keep the letters about 80 px tall.</span>`
       + `<span class="sld-dim" id="sld-upnote">${sldEsc(sldUploadNote())}</span><div id="sld-photos"></div>`
       + '<span class="sld-dim">Retail, bin and event photos only: team and other photos never go on the website.</span></div>'
       + `<div class="sld-row"><label class="sld-field">Starts (${sldEsc(zone)} time)<input type="datetime-local" id="sld-start" class="sld-in" value="${sldEsc(f.startsAt)}"></label>`
