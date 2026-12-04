@@ -29,6 +29,12 @@
 //  10. locations (Phase 3a): FW2 in the Store box of those who may see it and nobody else's, Setup ›
 //      Locations (switch off behind a uiConfirm, on without one, disabled while saving, a refusal said
 //      beside the switch), a switched-off This week, "Off" in All stores › By week, FW2 in every view.
+//  11. the weekly summary email (PR 2): Setup › Weekly summary email for a superuser only (an admin sees
+//      nothing and asks for nothing); the recipient checklist pre-checked from the saved list, the
+//      fallback time, Save off until something changes and then posting exactly {recipients, fallbackTime},
+//      a refusal that keeps the edits; Preview in an accessible dialog whose iframe has an EMPTY sandbox;
+//      Send now behind a uiConfirm (Cancel sends nothing), its result, NO_RECIPIENTS; the status line's
+//      three ways, Recent sends, NOT_MIGRATED, and contrast + 390px in all three themes.
 //
 // BK_SHOTS=<dir> also saves a full-page screenshot of every tab, theme and width there.
 //
@@ -128,6 +134,25 @@ function pageMocks({ who, theme, opts }) {
   };
   Object.assign(M, { off: { ...(opts.off || {}) }, locFail: null, locDelay: 0 });
   const isOff = (st, due) => !!M.off[st] && due >= M.off[st];
+  // The weekly summary email (PR 2): who can be picked (active, with an email), the saved list, the auto
+  // send for this count (if any) and the last sends. One name carries markup, to prove it is drawn as text.
+  const SUM_SUBJ = 'Weekly Backroom Inventory Summary — Wk49';
+  const SUM_PEOPLE = [
+    { id: 'u1', name: 'Avery Q', email: 'avery@example.com', role: 'superuser' },
+    { id: 'u2', name: null, email: 'ops@example.com', role: 'admin' },
+    { id: 'u3', name: 'Casey M', email: 'casey@example.com', role: 'manager' },
+    { id: 'u4', name: 'Drew <b>K</b>', email: 'drew@example.com', role: 'executive' },
+  ];
+  Object.assign(M, { sum: { recipients: (opts.sumRecipients || ['u1', 'u3']).slice(), fallbackTime: '08:00', sent: opts.sumSent || null,
+      sends: (opts.sumSends || []).slice() },
+    sumNotMigrated: !!opts.sumNotMigrated, sumLoadFail: null, sumSaveFail: null, sumPvFail: null, sumSendFail: null, sumSendFailed: 0, sumSendDelay: 0,
+    sumLastSend: null, sumNext: 50,
+    // A whole email document, wider than a phone, with a script that must never run (sandbox="").
+    pvHtml: '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Summary</title></head><body style="margin:0;background:#f4f5f7;font-family:Arial,sans-serif">'
+      + '<div style="width:640px;margin:0 auto;background:#ffffff;padding:20px"><h1 id="bk-email-mark" style="font-size:20px;color:#14110a">Weekly Backroom Inventory Summary</h1>'
+      + '<table style="width:640px;border-collapse:collapse"><tr><td>Coliseum</td><td>12</td><td>Dupont</td><td>9</td></tr></table>'
+      + '<p><a href="https://www.retjghub.com/">Open Backroom Inventory</a></p></div>'
+      + '<script>document.title = "ran"; try { window.top.__bkPvRan = 1 } catch (e) {}</script></body></html>' });
   const locations = () => LOCS.map(st => ({ store: st, label: labelOf(st), on: !M.off[st], offFrom: M.off[st] || null }));
   if (opts.submitted) for (const st of ['BL1', 'BL4']) M.subs[st] = { submission: { by: 'jordan@example.com', role: 'manager', at: '2026-12-07T16:40:00.000Z', late: false, editedBy: null, editedAt: null },
     counts: fullCounts(st, DUE), notes: { 8: 'Three are gaylords' } };
@@ -326,6 +351,52 @@ function pageMocks({ who, theme, opts }) {
             at: c ? addDays(due, -1) + 'T21:05:00.000Z' : null, total: sum(c), prevTotal: sum(pc), counts: c, prevCounts: pc };
         }) });
     }
+    // ── The weekly summary email (PR 2, migration-100): superusers only, methods as the worker matches them ──
+    if (String(action).startsWith('backroom-summary')) {
+      const method = o.method || 'GET', want = { 'backroom-summary': 'GET', 'backroom-summary-settings': 'POST', 'backroom-summary-preview': 'GET', 'backroom-summary-send': 'POST' }[action];
+      if (!want || method !== want) return J({ error: 'Unknown action', code: 'UNKNOWN_ACTION' }, 404);
+      if (role !== 'superuser') return J({ error: 'Only superusers manage the weekly summary email', code: 'SUPERUSER_ONLY' }, 403);
+      if (M.sumNotMigrated) return J({ error: "The weekly summary email isn't set up yet (migration-100)", code: 'NOT_MIGRATED' }, 503);
+      const fail = k => { const f = M[k]; M[k] = null; return J({ error: f.error, code: f.code }, f.status); };
+      const isDue = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T12:00:00Z').getUTCDay() === 1;
+      const expected = LOCS.filter(st => !isOff(st, DUE)).map(st => ({ store: st, label: labelOf(st), counted: !!M.subs[st] }));
+      if (action === 'backroom-summary') {
+        if (M.sumLoadFail) return fail('sumLoadFail');
+        return J({ ok: true, recipients: M.sum.recipients.slice(), fallbackTime: M.sum.fallbackTime, people: SUM_PEOPLE, due: DUE,
+          fallbackAt: '2026-12-08T13:00:00.000Z', expected, sent: M.sum.sent, sends: M.sum.sends.slice(0, 5) });
+      }
+      if (action === 'backroom-summary-settings') {
+        if (M.sumSaveFail) return fail('sumSaveFail');
+        if (!body || !Array.isArray(body.recipients) || body.recipients.some(x => typeof x !== 'string' || !x.trim())) return J({ error: 'recipients is a list of user ids', code: 'BAD_BODY' }, 400);
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.fallbackTime))) return J({ error: 'fallbackTime is HH:MM', code: 'BAD_BODY' }, 400);
+        if (body.recipients.some(id => !SUM_PEOPLE.some(p => p.id === id))) return J({ error: 'Every recipient must be an active person with an email address', code: 'BAD_RECIPIENT' }, 400);
+        M.sum.recipients = [...new Set(body.recipients)]; M.sum.fallbackTime = body.fallbackTime;
+        return J({ ok: true, recipients: M.sum.recipients, fallbackTime: M.sum.fallbackTime });
+      }
+      if (action === 'backroom-summary-preview') {
+        if (M.sumPvFail) return fail('sumPvFail');
+        if (q('due') && !isDue(q('due'))) return J({ error: 'That is not a due date', code: 'BAD_DUE' }, 400);
+        return J({ ok: true, due: q('due') || DUE, subject: SUM_SUBJ, html: M.pvHtml });
+      }
+      // backroom-summary-send
+      const due = body && body.due ? body.due : DUE;
+      if (!isDue(due)) return J({ error: 'That is not a due date', code: 'BAD_DUE' }, 400);
+      if (!M.sum.recipients.length) return J({ error: 'Pick at least one person to send it to, and save, first', code: 'NO_RECIPIENTS' }, 409);
+      // A second Send now for the same count inside 60 s is refused (409 TOO_SOON), by the page's own clock.
+      const now = Date.now(), last = M.sumLastSend;
+      if (last && last.due === due && now - last.t < 60000) return J({ error: 'It was sent less than a minute ago. Wait a minute before sending it again.', code: 'TOO_SOON' }, 409);
+      if (M.sumSendDelay) await new Promise(r => setTimeout(r, M.sumSendDelay));
+      if (M.sumSendFail) return fail('sumSendFail');
+      M.sumLastSend = { due, t: now };
+      const n = M.sum.recipients.length, failed = Math.min(n, M.sumSendFailed || 0);
+      const subject = SUM_SUBJ + (M.sum.sends.some(x => x.due === due && x.sent > 0) || (M.sum.sent && M.sum.sent.sent > 0) ? ' (Updated)' : '');
+      const at = new Date(now).toISOString();
+      M.sum.sends.unshift({ id: M.sumNext++, due, kind: 'manual', reason: 'manual', subject, at, finishedAt: at, recipients: n, sent: n - failed, failed });
+      // Nothing went (every recipient failed): 502 NOT_SENT, never a 200 that reads "Sent to 0".
+      if (failed === n) return J({ ok: false, code: 'NOT_SENT', error: `None of the ${n} emails went out; Resend refused them all`, sent: 0, failed: n, recipients: n, subject }, 502);
+      return J({ ok: true, subject, recipients: n, sent: n - failed, failed, missing: expected.filter(x => !x.counted).map(x => x.label),
+        ...(failed ? { error: `${failed} of ${n} summary email(s) failed` } : {}) });
+    }
     if (action === 'backroom-categories') {
       const eff = '2026-12-14';
       if ((o.method || 'GET') === 'POST') {
@@ -357,6 +428,7 @@ const ADMIN = { authenticated: true, email: 'admin@example.com', name: 'Admin', 
 const EXEC = { authenticated: true, email: 'exec@example.com', name: 'Exec', role: 'executive', stores: ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'], pages: {}, businesses: BL };
 const ASSOC = { authenticated: true, email: 'assoc_usr_0000000000000002@associate.invalid', role: 'staff', name: 'Taylor S',
   associate: true, pages: { backroom: 'edit' }, stores: ['BL4'], businesses: BL };
+const SUPER = { ...ADMIN, email: 'su@example.com', name: 'Su', role: 'superuser' };
 const PHONE = { width: 390, height: 844 }, DESK = { width: 1280, height: 900 };
 
 async function open({ who = MANAGER, theme = 'light', vp = PHONE, opts = {}, ctx: reuse } = {}) {
@@ -1347,6 +1419,304 @@ for (const theme of ['light', 'dark', 'oled']) {
     await contrast(page, `[${theme} 390] all › by week, with Off`, '#bk-pane-all');
     await noSideways(page, `[${theme}] all › by week, with Off`);
     if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-all-weeks-off.png`), fullPage: true });
+    check(!errs.length, `[${theme}] no page errors (${errs.slice(0, 2).join(' | ')})`);
+  });
+}
+
+// ── 11. Setup › Weekly summary email (PR 2): superusers only ─────────────
+const SUM_SUBJ = 'Weekly Backroom Inventory Summary — Wk49';
+const sumOpen = async page => { await tab(page, 'setup'); await page.waitForSelector('[data-bk-sumbox] .bk-sum-st', { timeout: 5000 }); await settle(page); };
+const sumState = page => page.evaluate(() => {
+  const box = document.querySelector('[data-bk-sumbox]'), q = s => box && box.querySelector(s);
+  const t = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : null), dis = s => (q(s) ? q(s).disabled : null);
+  return { status: t(q('.bk-sum-st')), picked: t(q('.bk-sum-n')), time: q('[data-bk-sumtime]') ? q('[data-bk-sumtime]').value : null,
+    people: box ? [...box.querySelectorAll('[data-bk-sumrcp]')].map(i => i.dataset.bkSumrcp) : [],
+    checked: box ? [...box.querySelectorAll('[data-bk-sumrcp]')].filter(i => i.checked).map(i => i.dataset.bkSumrcp) : [],
+    save: dis('[data-bk-suma="save"]'), send: dis('[data-bk-suma="send"]'), preview: dis('[data-bk-suma="preview"]'),
+    setMsg: t(q('[data-bk-summsg="set"]')), mailMsg: t(q('[data-bk-summsg="mail"]')),
+    sends: box ? [...box.querySelectorAll('.bk-sum-send')].map(t) : [], text: t(box),
+    controls: box ? box.querySelectorAll('input,button,select,textarea').length : 0 };
+});
+const sumGets = page => page.evaluate(() => window.__bk.calls.filter(c => c.action === 'backroom-summary').length);
+
+await section('11a. summary: a superuser sees it after Locations; an admin neither sees it nor asks', async () => {
+  let { ctx, page, errs } = await open({ who: ADMIN, vp: DESK });
+  await tab(page, 'setup'); await page.waitForSelector('#bk-pane-setup [data-bk-loc]'); await settle(page);
+  const n = await page.evaluate(() => window.__bk.calls.filter(c => /^backroom-summary/.test(c.action)).length);
+  check(!(await page.$('#bk-pane-setup [data-bk-sumbox] .bk-panel')) && !/Weekly summary email/.test(await text(page, '#bk-pane-setup')) && n === 0,
+    `🛑 an admin's Setup has no summary panel and makes no backroom-summary request (${n})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: SUPER, vp: DESK, opts: { submitted: true } }));
+  await sumOpen(page);
+  const after = await page.evaluate(() => { const a = document.querySelector('#bk-pane-setup [data-bk-locs] .bk-panel'), b = document.querySelector('#bk-pane-setup [data-bk-sumbox] .bk-panel');
+    return !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); });
+  check(/Weekly summary email/.test(await text(page, '[data-bk-sumbox] .bk-bar') || '') && after && await sumGets(page) === 1,
+    "a superuser's Setup has the Weekly summary email panel, after Locations, read once");
+  check(/Mon, Dec 7/.test(await text(page, '[data-bk-sumbox] .bk-bar') || ''), 'its bar names the count in play');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('11b. summary: the checklist, the fallback time, Save, and the second render (superuser, phone)', async () => {
+  const { page, errs } = await open({ who: SUPER, opts: { submitted: true } });
+  const natives = [];
+  page.on('dialog', d => { natives.push(d.type()); d.dismiss().catch(() => {}); });
+  await sumOpen(page);
+  let s = await sumState(page);
+  check(JSON.stringify(s.people) === '["u1","u2","u3","u4"]' && JSON.stringify(s.checked) === '["u1","u3"]' && s.picked === '2 picked',
+    `everyone who can get it is listed, pre-checked from the saved list, "2 picked" (${JSON.stringify([s.people, s.checked, s.picked])})`);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('[data-bk-sumrcp]')].map(i => { const l = i.labels && i.labels[0];
+    l && l.scrollIntoView({ block: 'center' });
+    const r = (l || i).getBoundingClientRect(), hit = l && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { type: i.type, n: i.labels ? i.labels.length : 0, txt: l ? l.textContent.replace(/\s+/g, ' ').trim() : '', h: r.height,
+      fits: r.left >= 0 && r.right <= innerWidth + 1, hit: !!hit && l.contains(hit) }; }));
+  check(rows.length === 4 && rows.every(r => r.type === 'checkbox' && r.n === 1 && r.h >= 44 && r.fits && r.hit),
+    `each person is a real checkbox with its own label, a row ≥ 44px that a tap lands on (${JSON.stringify(rows.map(r => [r.type, r.n, Math.round(r.h), r.fits, r.hit]))})`);
+  check(/Avery Q/.test(rows[0].txt) && /avery@example\.com/.test(rows[0].txt) && /Superuser/.test(rows[0].txt)
+    && /ops@example\.com/.test(rows[1].txt) && /Admin/.test(rows[1].txt) && !/null/.test(rows[1].txt) && /Drew <b>K<\/b>/.test(rows[3].txt),
+    `each row: the name (else the email), the email, the role; a name is text, never markup (${JSON.stringify(rows.map(r => r.txt))})`);
+  const dimEmail = await page.evaluate(() => { const e = document.querySelector('label:has([data-bk-sumrcp="u1"]) .bk-sum-pe'), n = document.querySelector('label:has([data-bk-sumrcp="u1"]) .bk-sum-pn');
+    return !!e && !!n && getComputedStyle(e).color !== getComputedStyle(n).color; });
+  check(dimEmail, 'the email is drawn dim beside the name');
+  const tm = await page.evaluate(() => { const i = document.querySelector('[data-bk-sumtime]');
+    return i && { type: i.type, v: i.value, lbl: i.labels && i.labels[0] ? i.labels[0].textContent.replace(/\s+/g, ' ').trim() : '' }; });
+  check(tm && tm.type === 'time' && tm.v === '08:00' && /If anyone hasn't counted, send at/.test(tm.lbl) && /the day after the deadline, Eastern time/.test(s.text),
+    `the fallback time: <input type="time">, labelled, with its hint (${JSON.stringify(tm)})`);
+  check(s.save === true, 'Save is off until something changes');
+  await page.click('[data-bk-sumrcp="u2"]');
+  s = await sumState(page);
+  check(s.save === false && s.picked === '3 picked', `ticking a box turns Save on and counts it (${s.picked})`);
+  await page.click('label:has([data-bk-sumrcp="u2"]) .bk-sum-pn');
+  s = await sumState(page);
+  check(s.save === true && s.picked === '2 picked' && !s.checked.includes('u2'), 'the label ticks it too, and back at the saved list Save is off again');
+  await page.click('[data-bk-sumrcp="u2"]'); await page.click('[data-bk-sumrcp="u3"]');
+  await page.fill('[data-bk-sumtime]', '07:30');
+  s = await sumState(page);
+  check(s.save === false && /Not saved yet/.test(s.text), 'a change says it is not saved yet');
+  // The second render under a draft: a Setup redraw (the categories' Add) keeps the ticks and the time.
+  await page.click('[data-bk-ed="add"]'); await settle(page);
+  s = await sumState(page);
+  check(JSON.stringify(s.checked) === '["u1","u2"]' && s.time === '07:30' && s.save === false, `a Setup redraw keeps the unsaved ticks and time (${JSON.stringify([s.checked, s.time])})`);
+  await page.click('[data-bk-ed="cancel"]');
+  // A refusal keeps the edits and says the worker's sentence.
+  await page.evaluate(() => { window.__bk.sumSaveFail = { status: 400, code: 'BAD_RECIPIENT', error: 'Every recipient must be an active person with an email address' }; });
+  await page.click('[data-bk-suma="save"]');
+  await page.waitForFunction(() => /Not saved/.test(document.querySelector('[data-bk-summsg="set"]')?.textContent || ''), null, { timeout: 5000 });
+  s = await sumState(page);
+  check(/Not saved\. Every recipient must be an active person with an email address/.test(s.setMsg) && JSON.stringify(s.checked) === '["u1","u2"]' && s.time === '07:30' && s.save === false,
+    `a refusal is said inline and the edits stay (${s.setMsg})`);
+  await page.click('[data-bk-suma="save"]');
+  await page.waitForFunction(() => /^Saved/.test(document.querySelector('[data-bk-summsg="set"]')?.textContent.trim() || ''), null, { timeout: 5000 });
+  const post = (await calls(page, 'backroom-summary-settings')).pop();
+  check(post && post.method === 'POST' && JSON.stringify(post.body) === '{"recipients":["u1","u2"],"fallbackTime":"07:30"}',
+    `Save posts exactly {recipients, fallbackTime} (${JSON.stringify(post && post.body)})`);
+  await page.waitForFunction(n => window.__bk.calls.filter(c => c.action === 'backroom-summary').length > n, 1, { timeout: 5000 });
+  await settle(page);
+  s = await sumState(page);
+  check(JSON.stringify(s.checked) === '["u1","u2"]' && s.time === '07:30' && s.save === true && s.picked === '2 picked' && /Saved/.test(s.setMsg || ''),
+    `…then the panel is read again, and shows what was saved, Save off (${JSON.stringify([s.checked, s.time, s.save])})`);
+  // Away and back: drawn from what is in hand, and still works.
+  await tab(page, 'count'); await tab(page, 'setup'); await page.waitForSelector('[data-bk-sumbox] .bk-sum-st');
+  await page.click('[data-bk-sumrcp="u4"]');
+  s = await sumState(page);
+  check(s.save === false && s.picked === '3 picked', 'after leaving Setup and coming back, the checklist still works');
+  check(!natives.length, `🛑 no native confirm or alert (${natives.join(',')})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('11c. summary: Preview in a sandboxed dialog (superuser, phone)', async () => {
+  const { page, errs } = await open({ who: SUPER, opts: { submitted: true } });
+  await sumOpen(page);
+  await page.click('[data-bk-suma="preview"]');
+  await page.waitForSelector('#bk-pv:not([hidden]) iframe', { timeout: 5000 });
+  await settle(page);
+  const pv = await page.evaluate(() => { const d = document.getElementById('bk-pv'), f = d.querySelector('iframe'), lb = document.getElementById(d.getAttribute('aria-labelledby') || '');
+    const r = f.getBoundingClientRect();
+    return { role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), label: lb && lb.textContent.trim(), has: f.hasAttribute('sandbox'), sandbox: f.getAttribute('sandbox'),
+      same: f.getAttribute('srcdoc') === window.__bk.pvHtml, title: f.getAttribute('title') || '', focus: document.activeElement && document.activeElement.dataset.bkPvx,
+      fit: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.width > 300 && r.height > 300, ran: window.__bkPvRan, txt: d.textContent.replace(/\s+/g, ' ') }; });
+  check(pv.role === 'dialog' && pv.modal === 'true' && pv.label === SUM_SUBJ, `Preview opens a dialog (role, aria-modal) labelled by the subject (${JSON.stringify([pv.role, pv.modal, pv.label])})`);
+  check(pv.has && pv.sandbox === '', `🛑 the email sits in an iframe whose sandbox attribute is present and EMPTY: no scripts, no navigation (${JSON.stringify(pv.sandbox)})`);
+  check(pv.same && /email/i.test(pv.title) && pv.ran === undefined, 'its srcdoc is the email the worker built, the frame has a title, and the email\'s script did not run');
+  check(pv.focus === 'close' && pv.fit && /Nothing is sent/i.test(pv.txt), `focus lands on Close, the frame fits the phone, and the dialog says nothing is sent (${JSON.stringify([pv.focus, pv.fit])})`);
+  check((await calls(page, 'backroom-summary-preview')).length === 1 && !(await calls(page, 'backroom-summary-send')).length, 'Preview asks for the preview and sends nothing');
+  await noSideways(page, 'the Preview dialog');
+  // Focus stays in the dialog.
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab');
+  check(await page.evaluate(() => document.getElementById('bk-pv').contains(document.activeElement)), 'Tab keeps focus inside the dialog');
+  await page.focus('#bk-pv [data-bk-pvx="close"]');
+  await page.keyboard.press('Escape'); await settle(page);
+  let after = await page.evaluate(() => ({ hidden: document.getElementById('bk-pv').hidden, f: document.activeElement && document.activeElement.dataset.bkSuma }));
+  check(after.hidden && after.f === 'preview', `Escape closes it and focus returns to Preview (${JSON.stringify(after)})`);
+  // The second time: Close, and a click on the backdrop.
+  await page.click('[data-bk-suma="preview"]'); await page.waitForSelector('#bk-pv:not([hidden]) iframe');
+  await page.click('#bk-pv [data-bk-pvx="close"]'); await settle(page);
+  after = await page.evaluate(() => ({ hidden: document.getElementById('bk-pv').hidden, f: document.activeElement && document.activeElement.dataset.bkSuma }));
+  check(after.hidden && after.f === 'preview', 'opened again, Close shuts it and focus returns to Preview');
+  // A refusal: said under the buttons, no dialog.
+  await page.evaluate(() => { window.__bk.sumPvFail = { status: 500, error: 'D1 is having a moment' }; });
+  await page.click('[data-bk-suma="preview"]');
+  await page.waitForFunction(() => /D1 is having a moment/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+  check(await page.evaluate(() => document.getElementById('bk-pv').hidden) && /Couldn't load the preview/.test((await sumState(page)).mailMsg || ''), "a failed preview is said inline, and no dialog opens");
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('11d. summary: Send now behind a uiConfirm, its result, and NO_RECIPIENTS (superuser, desktop)', async () => {
+  let { ctx, page, errs } = await open({ who: SUPER, vp: DESK, opts: { submitted: true } });
+  const natives = [];
+  page.on('dialog', d => { natives.push(d.type()); d.dismiss().catch(() => {}); });
+  await sumOpen(page);
+  let s = await sumState(page);
+  check(s.send === false && /Nothing sent yet\./.test(s.text), 'Send now is on with people saved, and Recent sends says nothing is sent yet');
+  await page.click('[data-bk-suma="send"]');
+  const no = await answer(page, false);
+  check(/Send the summary now\?/.test(no || '') && /It goes to 2 people as “Weekly Backroom Inventory Summary — Wk49”\./.test(no || '') && /Send$/.test(no || ''),
+    `Send now asks first, in a uiConfirm, naming the people and the subject (${(no || '').slice(0, 140)})`);
+  check(!(await calls(page, 'backroom-summary-send')).length, '…and Cancel posts nothing');
+  await page.click('[data-bk-suma="send"]'); await answer(page, true);
+  await page.waitForFunction(() => /Sent to/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+  let post = (await calls(page, 'backroom-summary-send')).pop();
+  check(post && post.method === 'POST' && JSON.stringify(post.body) === '{"due":"2026-12-07"}', `Send posts the count it showed (${JSON.stringify(post && post.body)})`);
+  await page.waitForFunction(() => window.__bk.calls.filter(c => c.action === 'backroom-summary').length >= 2, null, { timeout: 5000 });
+  await settle(page);
+  s = await sumState(page);
+  check(s.mailMsg === 'Sent to 2.', `…and says "Sent to 2." (${s.mailMsg})`);
+  check(s.sends.length === 1 && /Weekly Backroom Inventory Summary — Wk49/.test(s.sends[0]) && /Sent by hand/.test(s.sends[0]) && /2 sent/.test(s.sends[0]) && /Mon, Dec 7, 2:00 PM/.test(s.sends[0]),
+    `the panel is read again: Recent sends has it, sent by hand (${s.sends[0]})`);
+  // Straight away again: the subject now says Updated, and the worker's 409 TOO_SOON is read back.
+  await page.click('[data-bk-suma="send"]');
+  const again = await answer(page, true);
+  check(/“Weekly Backroom Inventory Summary — Wk49 \(Updated\)”/.test(again || ''), `a second send for the count says it is an update (${(again || '').slice(0, 140)})`);
+  await page.waitForFunction(() => /Not sent/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+  check((await sumState(page)).mailMsg === 'Not sent. It was sent less than a minute ago. Wait a minute before sending it again.',
+    `409 TOO_SOON within a minute reads the worker's sentence back (${(await sumState(page)).mailMsg})`);
+  // A minute and a half later, with one recipient failing: every action waits while it sends, then who failed.
+  await page.clock.setFixedTime(new Date('2026-12-07T19:01:30.000Z'));
+  await page.evaluate(() => { window.__bk.sumSendFailed = 1; window.__bk.sumSendDelay = 1500; });
+  await page.click('[data-bk-suma="send"]'); await answer(page, true);
+  await page.waitForTimeout(250);
+  s = await sumState(page);
+  check(s.send === true && s.preview === true && /Sending/.test(s.text), `while it sends, Send now and Preview are disabled (${JSON.stringify([s.send, s.preview])})`);
+  await page.waitForFunction(() => /failed/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+  check((await sumState(page)).mailMsg === 'Sent to 1; 1 failed.', `…and "Sent to 1; 1 failed." (${(await sumState(page)).mailMsg})`);
+  // Every recipient failing: 502 NOT_SENT, said as not sent — never "Sent to 0".
+  await page.clock.setFixedTime(new Date('2026-12-07T19:03:00.000Z'));
+  await page.evaluate(() => { window.__bk.sumSendFailed = 2; window.__bk.sumSendDelay = 0; });
+  await page.click('[data-bk-suma="send"]'); await answer(page, true);
+  await page.waitForFunction(() => /Not sent/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+  s = await sumState(page);
+  check(s.mailMsg === 'Not sent. None of the 2 emails went out; Resend refused them all.' && !/Sent to 0/.test(s.text),
+    `502 NOT_SENT reads "Not sent." and the worker's sentence, never "Sent to 0" (${s.mailMsg})`);
+  await page.clock.setFixedTime(new Date('2026-12-07T19:05:00.000Z'));
+  // Unsaved ticks are not who it goes to, and the dialog says so.
+  await page.click('[data-bk-sumrcp="u4"]');
+  await page.click('[data-bk-suma="send"]');
+  const draft = await answer(page, false);
+  check(/It goes to 2 people/.test(draft || '') && /unsaved/i.test(draft || ''), `with unsaved ticks, it goes to the saved list, and says so (${(draft || '').slice(0, 160)})`);
+  // Emptied elsewhere after this page loaded: the worker's 409 NO_RECIPIENTS sentence.
+  await page.evaluate(() => { window.__bk.sum.recipients = []; });
+  await page.click('[data-bk-suma="send"]'); await answer(page, true);
+  await page.waitForFunction(() => /Not sent/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+  check(/Not sent\. Pick at least one person to send it to, and save, first/.test((await sumState(page)).mailMsg || ''), "409 NO_RECIPIENTS reads the worker's sentence back");
+  check(!natives.length, `🛑 no native confirm or alert (${natives.join(',')})`);
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  // Nobody saved: Send now is off, and ticking someone without saving does not turn it on.
+  ({ ctx, page, errs } = await open({ who: SUPER, vp: DESK, opts: { submitted: true, sumRecipients: [] } }));
+  await sumOpen(page);
+  s = await sumState(page);
+  check(s.send === true && s.picked === '0 picked' && s.status === "Nobody is picked, so it won't send.", `nobody saved: Send now is off and the status says why (${s.status})`);
+  await page.click('[data-bk-sumrcp="u1"]');
+  s = await sumState(page);
+  check(s.send === true && s.save === false, 'ticking someone turns Save on, not Send now (it goes to the saved list)');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('11e. summary: the status line three ways, and Recent sends', async () => {
+  const SENT = { id: 7, due: '2026-12-07', kind: 'auto', subject: SUM_SUBJ, recipients: 2, sent: 2, failed: 0 };
+  const cases = [
+    [{ submitted: true }, 'Not sent yet. Waiting on South Bend, Battle Creek, Indy East and FW2. It goes when everyone has counted, or Tue, Dec 8, 8:00 AM at the latest.', 'not sent: who it waits on, and the fallback'],
+    [{ submitted: true, sumSent: { ...SENT, reason: 'all_in', at: '2026-12-07T20:12:00.000Z', finishedAt: '2026-12-07T20:12:04.000Z' } },
+      'Sent Mon, Dec 7, 3:12 PM to 2 people — everyone had counted.', 'sent when everyone was in'],
+    [{ submitted: true, sumSent: { ...SENT, reason: 'fallback', at: '2026-12-08T13:00:20.000Z', finishedAt: '2026-12-08T13:00:25.000Z' } },
+      "Sent Tue, Dec 8, 8:00 AM to 2 people — at the fallback; South Bend, Battle Creek, Indy East and FW2 hadn't counted.", 'sent at the fallback, naming who had not counted'],
+    [{ submitted: true, sumRecipients: [] }, "Nobody is picked, so it won't send.", 'nobody picked'],
+  ];
+  for (const [opts, want, what] of cases) {
+    const { ctx, page, errs } = await open({ who: SUPER, vp: DESK, opts });
+    await sumOpen(page);
+    const st = (await sumState(page)).status;
+    check(st === want, `status, ${what}: "${st}"`);
+    check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+    await ctx.close();
+  }
+  const { page, errs } = await open({ who: SUPER, vp: DESK, opts: { submitted: true, sumSends: [
+    { id: 9, due: '2026-12-07', kind: 'manual', reason: 'manual', subject: SUM_SUBJ + ' (Updated)', at: '2026-12-07T20:30:00.000Z', finishedAt: '2026-12-07T20:30:03.000Z', recipients: 2, sent: 2, failed: 0 },
+    { id: 8, due: '2026-11-30', kind: 'auto', reason: 'fallback', subject: 'Weekly Backroom Inventory Summary — Wk48', at: '2026-12-01T13:00:10.000Z', finishedAt: '2026-12-01T13:00:14.000Z', recipients: 2, sent: 1, failed: 1 },
+    { id: 7, due: '2026-11-23', kind: 'auto', reason: 'all_in', subject: 'Weekly Backroom Inventory Summary — Wk47', at: '2026-11-24T02:10:00.000Z', finishedAt: '2026-11-24T02:10:03.000Z', recipients: 2, sent: 2, failed: 0 },
+  ] } });
+  await sumOpen(page);
+  const r = (await sumState(page)).sends;
+  check(r.length === 3 && /Wk49 \(Updated\)/.test(r[0]) && /Mon, Dec 7, 3:30 PM/.test(r[0]) && /Sent by hand/.test(r[0]) && /2 sent/.test(r[0]) && !/failed/.test(r[0]),
+    `Recent sends, newest first: date, subject, how, counts (${r[0]})`);
+  check(/Wk48/.test(r[1]) && /Fallback/.test(r[1]) && /1 sent · 1 failed/.test(r[1]) && /Tue, Dec 1, 8:00 AM/.test(r[1]), `a fallback send with a failure (${r[1]})`);
+  check(/Wk47/.test(r[2]) && /Everyone in/.test(r[2]) && /Mon, Nov 23, 9:10 PM/.test(r[2]), `an all-in send (${r[2]})`);
+  check(/Everyone in/.test(await text(page, '[data-bk-sumbox] .bk-legend') || '') && /Fallback/.test(await text(page, '[data-bk-sumbox] .bk-legend') || ''), 'the legend says what each "how" means');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+await section('11f. summary: not set up yet, and a failed load', async () => {
+  let { ctx, page, errs } = await open({ who: SUPER, vp: DESK, opts: { sumNotMigrated: true } });
+  await tab(page, 'setup');
+  await page.waitForFunction(() => /migration-100/.test(document.querySelector('[data-bk-sumbox]')?.textContent || ''), null, { timeout: 5000 });
+  let s = await sumState(page);
+  check(/The weekly summary email isn't set up yet: its database change \(migration-100\) hasn't run\./.test(s.text) && s.controls === 0,
+    `NOT_MIGRATED: the panel says so, with no controls (${s.controls} controls)`);
+  check(!!(await page.$('#bk-pane-setup [data-bk-loc]')), '…and the rest of Setup works as before');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+  ({ ctx, page, errs } = await open({ who: SUPER, vp: DESK }));
+  await page.evaluate(() => { window.__bk.sumLoadFail = { status: 500, error: 'D1 is having a moment' }; });
+  await tab(page, 'setup');
+  await page.waitForSelector('[data-bk-sumbox] [data-bk-retry="sum"]', { timeout: 5000 });
+  check(/Couldn't load the weekly summary email\. D1 is having a moment/.test((await sumState(page)).text), 'a failed load says so, with Retry');
+  await page.click('[data-bk-sumbox] [data-bk-retry="sum"]');
+  await page.waitForSelector('[data-bk-sumbox] .bk-sum-st', { timeout: 5000 });
+  check((await sumState(page)).people.length === 4, '…and Retry loads it');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+for (const theme of ['light', 'dark', 'oled']) {
+  await section(`11g. paint: weekly summary email [${theme} 390]`, async () => {
+    const { page, errs } = await open({ who: SUPER, theme, opts: { submitted: true, sumSends: [
+      { id: 8, due: '2026-11-30', kind: 'auto', reason: 'fallback', subject: 'Weekly Backroom Inventory Summary — Wk48', at: '2026-12-01T13:00:10.000Z', finishedAt: '2026-12-01T13:00:14.000Z', recipients: 2, sent: 1, failed: 1 }] } });
+    await sumOpen(page);
+    // Every message on screen: a refused save (bad text) and a failed send (bad text) beside the panel's own.
+    await page.click('[data-bk-sumrcp="u4"]');
+    await page.evaluate(() => { window.__bk.sumSaveFail = { status: 400, code: 'BAD_RECIPIENT', error: 'Every recipient must be an active person with an email address' };
+      window.__bk.sumSendFail = { status: 500, error: 'Resend is having a moment' }; });
+    await page.click('[data-bk-suma="save"]');
+    await page.waitForFunction(() => /Not saved/.test(document.querySelector('[data-bk-summsg="set"]')?.textContent || ''), null, { timeout: 5000 });
+    await page.click('[data-bk-suma="send"]'); await answer(page, true);
+    await page.waitForFunction(() => /Not sent/.test(document.querySelector('[data-bk-summsg="mail"]')?.textContent || ''), null, { timeout: 5000 });
+    await settle(page);
+    await contrast(page, `[${theme} 390] Setup › Weekly summary`, '[data-bk-sumbox]');
+    await noSideways(page, `[${theme}] Setup › Weekly summary`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-setup-summary.png`), fullPage: true });
+    // 🛑 trap 4: the unchecked box is UA-drawn and follows color-scheme, so it must be the theme's.
+    const cs = await page.evaluate(() => getComputedStyle(document.querySelector('[data-bk-sumrcp="u2"]')).colorScheme);
+    check(cs === (theme === 'light' ? 'light' : 'dark'), `[${theme}] the checkboxes take the theme's color-scheme (${cs})`);
+    await page.focus('[data-bk-sumrcp="u1"]'); await page.keyboard.press('Tab');
+    const fv = await page.evaluate(() => { const a = document.activeElement; return { id: a && a.dataset.bkSumrcp, fv: !!a && a.matches(':focus-visible'), ol: a ? getComputedStyle(a).outlineStyle : '' }; });
+    check(fv.id === 'u2' && fv.fv && fv.ol === 'solid', `[${theme}] Tab moves down the checklist with a visible focus ring (${JSON.stringify(fv)})`);
+    const type = await page.evaluate(() => [...document.querySelectorAll('[data-bk-sumbox] *')]
+      .filter(n => [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()))
+      .map(n => ({ t: n.textContent.trim().slice(0, 24), fs: parseFloat(getComputedStyle(n).fontSize), fw: Number(getComputedStyle(n).fontWeight) }))
+      .filter(x => x.fs < 11 || x.fw > 600));
+    check(!type.length, `[${theme}] the panel's text is ≥ 11px and ≤ 600 weight (${JSON.stringify(type.slice(0, 3))})`);
+    await page.click('[data-bk-suma="preview"]'); await page.waitForSelector('#bk-pv:not([hidden]) iframe'); await settle(page);
+    await contrast(page, `[${theme} 390] the Preview dialog`, '#bk-pv', 3);
+    await noSideways(page, `[${theme}] the Preview dialog`);
+    if (process.env.BK_SHOTS) await page.screenshot({ path: path.join(process.env.BK_SHOTS, `${theme}-390-summary-preview.png`) });
     check(!errs.length, `[${theme}] no page errors (${errs.slice(0, 2).join(' | ')})`);
   });
 }

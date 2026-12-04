@@ -1,3 +1,24 @@
+# Backroom Inventory Phase 3a, PR 2: the weekly summary email (2026-12-04) — branch `claude/backroom-summary-email`
+
+**Ask:** Brian: "Yes, start PR 2". "Weekly Backroom Inventory Summary — WkNN" to the people a superuser picks, as soon
+as every location has counted, else Tuesday 8:00 AM ET (plan, Phase 3a "PR 2 — API contract").
+
+- [x] migration-100: `backroom_summary_sends` + a partial unique index (one automatic send per count)
+- [x] worker: `backroomSummaryData` / `backroomSummaryHtml` (pure), `sendBackroomSummary` (claim via ON CONFLICT DO NOTHING,
+      one Resend call per person), `processBackroomSummary` on the minute cron (12 h grace after the fallback), four
+      superuser actions. WkNN from `daily_sales.week` (majority label), else "Week ending Sat, Dec 5"
+- [x] fresh-eyes review fixed: staging never sends on its own ([STAGING] on a manual send); throws alert once an hour
+      (KV); recipients re-checked at every send (active, email, superuser or a 'bl' grant); a week nobody counted is
+      "—" not 0; Send now: 409 TOO_SOON within a minute, 502 NOT_SENT when nobody got it; week label by majority
+- [x] tests: test-backroom-summary 107/0 (fails on main; the staging, access and alert checks fail with their fixes undone)
+- [x] index.html: Setup › Weekly summary email (superusers): recipients, fallback time, status, Preview (sandboxed
+      iframe dialog), Send now (uiConfirm; NOT_SENT / TOO_SOON read back). sw v338 + fixture. DESIGN.md §4.8
+- [x] browser-backroom.mjs §11a–g: 458/0 in real Chrome (was 350; the new script on the old page fails all 9 new
+      sections); npm test 14,529 assertions across 156 suites, all passed
+- [ ] PR (Brian's OK)
+- [ ] Owed by Brian before Tue Dec 8 8:00 AM ET: migration-100 (staging, prod), worker deploy, pick recipients in Setup,
+      South Bend switched off (else the count is never "all in" and the email names it at 8:00 AM)
+
 # Backroom Inventory Phase 3a, PR 1: FW2 + the location switch (2026-12-03) — branch `claude/backroom-locations`
 
 **Ask:** Brian: James wants a weekly Backroom Inventory Summary email "sent after all stores on monday complete
@@ -13,7 +34,8 @@ switch (no migration), so FW2 can count and South Bend is not due from the Dec 7
       sw.js v337 + shell-cache fixture. DESIGN.md §4.8 switch-list variant
 - [x] tests: test-backroom-locations 75/0 (fails on main); browser-backroom.mjs §10a–d 350/0 in real Chrome (was 272;
       new script on the old page: 9 fail); npm test: 14421 assertions across 155 suites, all passed
-- [ ] fresh-eyes review; PR (Brian's OK)
+- [x] fresh-eyes review; PR #437 (Brian's OK), merged dc695c4. LIVE 2026-12-03: worker 824eec80 (1509.12 KiB = dry
+      run), 3 clean passes; page sw v337
 - [x] worker review (fresh eyes): 1 bug (switching off after counting hid the count) + 3 risks fixed; tests for
       each gap (test-backroom-locations 75/0; 4 of them fail with the fixes undone)
 - [ ] Owed by Brian: FW2's past weeks, Oct 5 → Nov 30 (lists start at the stores' first week; FW2 can no longer

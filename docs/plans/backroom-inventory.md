@@ -179,8 +179,51 @@ from the count due Dec 7. Contract:
   never turn a store's weeks Missed. Lists still start at the stores' first week (Oct 5 in prod), so FW2 weeks
   before that would be stored but not shown: backfill FW2 from Oct 5, as the stores were.
 
-**PR 2 — the email (migration-100).** Built after PR 1: `backroom_summary_sends`, the minute-cron check, Setup's
-recipient picker, fallback time, Preview and Send now. Its contract is written when PR 1 is merged.
+**PR 1 shipped 2026-12-03** (#437, worker 824eec80).
+
+**PR 2 — the email (migration-100) — API contract (fixed 2026-12-04).**
+- **Settings** in `page_settings.backroom.json`: `summary_recipients` (user ids) and `summary_fallback_time`
+  ("HH:MM", default "08:00", on the day after the due date, Eastern). Both are written by superusers only.
+- **`backroom_summary_sends`** (migration-100) logs every send. The automatic one claims its row first: an
+  `INSERT OR IGNORE` against a partial unique index on `due_date WHERE kind = 'auto'`, so only one is ever sent.
+- **The minute cron** (`processBackroomSummary`, through `superviseCronJob`) looks at the count in play: the
+  upcoming one once it has opened, else the one before it, until the next count opens. It sends when:
+  - every expected location has submitted ("all in"), or
+  - the fallback time has passed, naming who is missing.
+
+  Expected locations are the open stores and FW2, minus any switched off for that count and FW2 before its
+  `from`. It does nothing while migration-100 is missing, no recipient is saved, or nothing is expected.
+- **Recipients** are resolved at send time to active users with an email. One Resend call goes to each, with
+  idempotency key `backroom-summary:<due>:<send id>:<user id>`.
+- **The email** (`backroomSummaryData` + `backroomSummaryHtml`, pure) has subject "Weekly Backroom Inventory
+  Summary — WkNN". It has:
+  - **The four-week trend:** every location expected that week or counted in it, then a total row and a
+    like-for-like Δ%.
+  - **The category detail** for the count: one column per location that counted, plus a total. Categories
+    no location has are left out, and 0 shows as "–".
+  - **Footer rows:** total, last week, change. "No count" is never 0 and never in a total.
+  - **A note** naming locations that had not counted.
+  - WkNN is `daily_sales.week` on the Saturday before the due date, or else "Week ending Sat, Dec 5".
+    Every name is HTML-escaped (categories are admin-edited).
+- **Actions** (superuser only, classified `bl`, not page actions):
+  - `backroom-summary` GET: settings, candidate people (active, with an email), the count in play, its status
+    (sent? who is missing? when the fallback is), and the last 5 sends.
+  - `backroom-summary-settings` POST `{recipients, fallbackTime}`: every id must be an active user; one
+    `json_set`.
+  - `backroom-summary-preview` GET `?due=`: `{subject, html}`, and sends nothing.
+  - `backroom-summary-send` POST `{due?}`: sends now to the saved list. The subject adds " (Updated)" when the
+    count was already sent (E8).
+- **The page:** Setup › Weekly summary email (superusers only) has the recipient checklist, the fallback time,
+  a status line, Preview (a sandboxed iframe) and Send now (`uiConfirm`).
+- **From the review (2026-12-04):**
+  - 🛑 Staging runs the minute cron with live Resend credentials, so the automatic send is skipped when
+    `API_ORIGIN` contains "staging", and a manual send there is subjected "[STAGING] …".
+  - Recipients are re-checked at every send (active, with an email, and a superuser or holding a 'bl' grant), and the
+    same rule fills the picker and validates a save.
+  - A throw alerts the superusers at most once an hour (KV `backroom-summary:alert`).
+  - A week nobody counted totals "—", never 0, and weeks before the stores' first count read "—".
+  - Send now answers 409 `TOO_SOON` within a minute of the last one, and 502 `NOT_SENT` when nobody got it.
+  - The claim uses `ON CONFLICT (due_date) WHERE kind = 'auto' DO NOTHING`, so any other constraint failure throws.
 
 ### Phase 3: Page reminders + summary + email (migration-099) — reminders only; its summary is replaced by Phase 3a (E1)
 
