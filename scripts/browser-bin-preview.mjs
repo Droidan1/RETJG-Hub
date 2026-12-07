@@ -188,6 +188,11 @@ async function openBP(page) {
   await page.evaluate(() => window.navigateToPage('bin-preview'));
   await page.waitForTimeout(600);
 }
+// Website › Store Settings (2026-12-07): the store page settings card, moved off Store Preview (id bin-preview).
+async function openSS(page) {
+  await page.evaluate(() => window.navigateToPage('store-settings'));
+  await page.waitForTimeout(600);
+}
 const row = (page, id) => text(page, `#bp-list tr[data-id="${id}"]`);
 
 // Contrast against the real composited ground (browser-submit-photo-targets.mjs's measure).
@@ -236,9 +241,15 @@ for (const dark of [true, false]) {
   await section(`1 ${t}`, async () => {
     const { page, errs } = await open(ADMIN, { dark });
     check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
-    check(await page.evaluate(() => { const e = document.getElementById('nav-bin-preview'); return !!e && !e.classList.contains('hidden'); }), `[${t}] an admin has Website › Bin Preview in the sidebar`);
+    check(await page.evaluate(() => { const e = document.getElementById('nav-bin-preview'); return !!e && !e.classList.contains('hidden'); }), `[${t}] an admin has Website › Store Preview in the sidebar`);
+    // Renamed (Brian, 2026-12-07): Bin Preview → Store Preview, its id unchanged.
+    check(await page.evaluate(() => document.querySelector('#nav-bin-preview .nav-label').textContent.trim()) === 'Store Preview', `[${t}] the sidebar names it Store Preview`);
+    check(await page.evaluate(() => { const e = document.getElementById('nav-store-settings'); return !!e && !e.classList.contains('hidden') && e.textContent.trim() === 'Store Settings'; }), `[${t}] and an admin has Website › Store Settings beside it`);
     await openBP(page);
     check(await shown(page, '#page-bin-preview'), `[${t}] the page opens`);
+    check(await page.evaluate(() => document.querySelector('#page-bin-preview h1').textContent.trim()) === 'Store Preview', `[${t}] titled Store Preview`);
+    check(await page.evaluate(() => !document.querySelector('#page-bin-preview #bp-settings') && !/Store page settings/.test(document.getElementById('page-bin-preview').textContent)),
+      `[${t}] 🛑 Store Preview keeps the previews and has no store page settings`);
     check(await page.evaluate(() => document.getElementById('bp-store').value) === 'BL4', `[${t}] it opens on Dupont (BL4), the pilot store`);
     const ids = await page.evaluate(() => [...document.querySelectorAll('#bp-list tr[data-id]')].map(r => +r.dataset.id));
     check(JSON.stringify(ids) === '[36,38,39,41,40]', `[${t}] "Open" lists every preview still in play, latest sale first, not the pulled one (${JSON.stringify(ids)})`);
@@ -255,7 +266,6 @@ for (const dark of [true, false]) {
       check(legend.includes(w), `[${t}] the legend explains "${w}"`);
     check(/1 waiting for review/.test(await text(page, '#bp-list .bp-status')), `[${t}] the status line counts what needs a reviewer`);
     await readable(page, '#bp-list', t);
-    await readable(page, '#bp-settings', t);
     // Second render: switch filter, switch store and back.
     await page.click('#bp-list [data-filter="all"]'); await settle(page);
     check((await page.evaluate(() => document.querySelectorAll('#bp-list tr[data-id]').length)) === 6, `[${t}] "All" adds the pulled preview`);
@@ -270,6 +280,17 @@ for (const dark of [true, false]) {
     check(/Fresh bins Friday/.test(await text(page, '#bp-detail .bp-phone')), `[${t}] and its caption`);
     await readable(page, '#bp-detail', t);
     await shot(page, `bp-desktop-${t}`);
+    // Store Settings: its own page, its own store picker, the card readable in both themes.
+    await openSS(page);
+    check(await shown(page, '#page-store-settings') && !(await shown(page, '#page-bin-preview')), `[${t}] Store Settings opens as its own page`);
+    check(await page.evaluate(() => document.querySelector('#page-store-settings h1').textContent.trim()) === 'Store Settings', `[${t}] titled Store Settings`);
+    check(await page.evaluate(() => document.getElementById('sst-store').value) === 'BL4', `[${t}] it opens on the store Store Preview showed (Dupont)`);
+    check(/Store page settings · Bargain Lane Dupont|Store page settings · Dupont/.test(await text(page, '#bp-settings .bp-bar')), `[${t}] with Dupont's settings card`);
+    await readable(page, '#bp-settings', t);
+    await page.selectOption('#sst-store', 'BL2'); await settle(page);
+    check(/South Bend/.test(await text(page, '#bp-settings .bp-bar')) && await page.evaluate(() => window.__calls.filter(a => a === 'store-settings').length) >= 2,
+      `[${t}] its picker loads another store's settings`);
+    await shot(page, `ss-desktop-${t}`);
     check(errs.length === 0, `[${t}] no page errors ${JSON.stringify(errs.slice(0, 2))}`);
   });
 
@@ -285,17 +306,24 @@ for (const dark of [true, false]) {
     const wide2 = await page.evaluate(() => document.documentElement.scrollWidth);
     check(wide2 <= 390, `[${t}] phone: still no sideways scroll with a preview open (${wide2}px)`);
     // The panels clip (overflow:hidden), so a control too wide for a phone is cut off, not scrolled to.
-    const clipped = await page.evaluate(() => ['bp-detail', 'bp-settings'].flatMap(id => {
+    const clippedIn = (ids) => page.evaluate((ids) => ids.flatMap(id => {
       const box = document.getElementById(id).getBoundingClientRect();
       return [...document.querySelectorAll(`#${id} button, #${id} input, #${id} select, #${id} textarea`)]
         .filter(e => e.getClientRects().length && (e.getBoundingClientRect().right > box.right + 1 || e.getBoundingClientRect().left < box.left - 1))
         .map(e => `${id}: ${(e.textContent || e.dataset.path || e.id).trim().slice(0, 24)}`);
-    }));
+    }), ids);
+    const clipped = await clippedIn(['bp-detail']);
     check(!clipped.length, `[${t}] phone: no control is cut off at the panel edge ${JSON.stringify(clipped.slice(0, 4))}`);
     await readable(page, '#bp-list', t);
     await readable(page, '#bp-detail', t);
-    await readable(page, '#bp-settings', t);
     await shot(page, `bp-phone-${t}`);
+    await openSS(page);
+    const wide3 = await page.evaluate(() => document.documentElement.scrollWidth);
+    check(wide3 <= 390, `[${t}] phone: Store Settings does not scroll sideways (${wide3}px)`);
+    const clipped2 = await clippedIn(['bp-settings']);
+    check(!clipped2.length, `[${t}] phone: no Store Settings control is cut off at the panel edge ${JSON.stringify(clipped2.slice(0, 4))}`);
+    await readable(page, '#bp-settings', t);
+    await shot(page, `ss-phone-${t}`);
     check(errs.length === 0, `[${t}] phone: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
   });
 }
@@ -392,7 +420,7 @@ await section('5 new', async () => {
 // ── 6. Settings: only what changed is sent; going public asks first ───────────
 await section('6 settings', async () => {
   const { page } = await open(SUPER, { dark: true });
-  await openBP(page);
+  await openSS(page);
   await page.fill('#bp-settings [data-tier="fri:1"] input[data-k="price"]', '8'); await settle(page);
   check(await page.evaluate(() => document.querySelector('#bp-settings [data-tier="fri:1"] input[data-k="price"]').classList.contains('bp-dirty')), 'a changed price is marked as changed');
   await page.check('#bp-public');
@@ -422,7 +450,7 @@ await section('6 settings', async () => {
 await section('8a quotes in stored text', async () => {
   const { page } = await open(SUPER, { dark: true });
   await page.evaluate(() => { window.__st.settings.profile.displayName = 'Lane "Dupont" x" data-pwned="1'; });
-  await openBP(page);
+  await openSS(page);
   const v = await page.evaluate(() => document.querySelector('#bp-settings input[data-path="profile.displayName"]').value);
   check(v === 'Lane "Dupont" x" data-pwned="1', `🛑 a store name with quotes shows whole in its field (${v})`);
   check(!(await page.evaluate(() => document.querySelector('[data-pwned]'))), '🛑 and cannot add an attribute of its own');
@@ -457,20 +485,20 @@ await section('8c upload keeps its store', async () => {
 });
 await section('8d settings save once', async () => {
   const { page } = await open(SUPER, { dark: true });
-  await openBP(page);
-  await page.click('#bp-list tr[data-id="41"] .bp-open'); await settle(page);
-  await page.fill('#bp-note', 'Half-typed note');
+  await openSS(page);
   await page.fill('#bp-settings input[data-path="profile.phone"]', '(260) 555-0199');
   await page.evaluate(() => { window.__gates['store-settings-save'] = new Promise(r => { window.__openGate = r; }); });
   await page.evaluate(() => { const b = document.querySelector('#bp-settings [data-act="save-settings"]'); b.click(); b.click(); });
   await page.evaluate(() => window.__openGate()); await settle(page);
   check((await posts(page, 'store-settings-save')).length === 1, `🛑 a double click saves once (${(await posts(page, 'store-settings-save')).length})`);
   check(/Saved/.test(await text(page, '#bp-settings .bp-setmsg')), 'and says Saved, not "changed"');
-  check(await page.evaluate(() => document.getElementById('bp-note')?.value) === 'Half-typed note', "saving an unrelated setting keeps a reviewer's half-typed note");
+  // Store Preview reads the settings afresh when it opens, so a time-zone change shows there at once.
+  await openBP(page);
+  check(await page.evaluate(() => window.__calls.filter(a => a === 'store-settings').length) >= 2, 'Store Preview reloads the settings when it opens');
 });
 await section('8e empty first price', async () => {
   const { page } = await open(SUPER, { dark: false });
-  await openBP(page);
+  await openSS(page);
   await page.fill('#bp-settings [data-tier="fri:0"] input[data-k="price"]', '');
   await page.click('#bp-settings [data-act="save-settings"]'); await settle(page);
   check((await posts(page, 'store-settings-save')).length === 0, '🛑 clearing the first of two prices sends nothing');
@@ -478,7 +506,7 @@ await section('8e empty first price', async () => {
 });
 await section('8f holiday entry', async () => {
   const { page } = await open(SUPER, { dark: true });
-  await openBP(page);
+  await openSS(page);
   await page.fill('#bp-ov-date', '2026-12-24'); await page.fill('#bp-ov-note', 'Closing early');
   await page.click('#bp-settings [data-act="add-tier"][data-day="mon"]'); await settle(page);
   check(await page.evaluate(() => [document.getElementById('bp-ov-date').value, document.getElementById('bp-ov-note').value].join('|')) === '2026-12-24|Closing early',
@@ -516,6 +544,10 @@ await section('7 Dupont manager', async () => {
   check(await shown(page, '#page-bin-preview'), 'and the router opens it');
   check(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('#bp-store option')].map(o => o.value))) === '["BL4"]', 'the store picker offers only Dupont');
   check(!(await shown(page, '#bp-settings')), '🛑 no store page settings for a manager');
+  check(await page.evaluate(() => document.getElementById('nav-store-settings').classList.contains('hidden')), '🛑 no Store Settings in a manager\'s sidebar');
+  await openSS(page);
+  check(!(await shown(page, '#page-store-settings')) && await shown(page, '#page-bin-preview'), '🛑 and the router refuses Store Settings to a manager');
+  await openBP(page);
   await page.click('#bp-list tr[data-id="41"] .bp-open'); await settle(page);
   check(!(await page.evaluate(() => document.querySelector('#bp-detail [data-act="approve"], #bp-detail [data-act="reject"]'))), '🛑 no Approve or Send back for a manager');
   check(/Waiting for a Bargain Lane admin/.test(await text(page, '#bp-detail')), 'it says an admin reviews it');
@@ -606,7 +638,8 @@ await section('9 retail, admin review + retail line', async () => {
   const ap = (await posts(page, 'bin-preview-review'))[0];
   check(ap && ap.id === 77 && ap.decision === 'approve' && ap.expectedRevision === 5, `approve sends the revision shown (${JSON.stringify(ap)})`);
   check(/Buffer drafts: none for this preview/.test(await text(page, '#bp-detail')), 'and says when it made no Buffer drafts');
-  // The standing line, in Store page settings.
+  // The standing line, in Website › Store Settings.
+  await openSS(page);
   const line = 'Name-brand home goods and more, new every week';
   await page.fill('#bp-settings [data-path="profile.retailLine"]', line);
   await page.click('#bp-settings [data-act="save-settings"]'); await settle(page); await settle(page);
