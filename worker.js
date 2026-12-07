@@ -10814,8 +10814,10 @@ async function siteAnalyticsAnswer(env, url) {
 // What the Hub's own upload does (?action=photo-upload, Submit Photos and Home Slides' Upload from computer), lifted out
 // unchanged (2026-12-07) so a one-time upload link (/u/<token>) stores a photo the same way. The caller has checked the
 // store and who may use it. → { status, body }: the body photo-upload has always answered.
+// makeThumb (2026-12-07): with no thumbnail sent, make one here (storeServerThumb). Only the two paths with no browser to
+// make one ask for it: the one-time upload link and retjg-mcp's upload_website_photo (the agent door). A Hub upload is unchanged.
 const MARKETING_PHOTO_TYPES = ["retail", "bins", "event", "team", "other"];
-async function storeMarketingPhoto(env, ctx, { store, photoType, note, file, thumb, uploader }) {
+async function storeMarketingPhoto(env, ctx, { store, photoType, note, file, thumb, uploader, makeThumb = false }) {
   const ptypeRaw = String(photoType || "other").trim().toLowerCase();
   const ptype = MARKETING_PHOTO_TYPES.includes(ptypeRaw) ? ptypeRaw : "other";
   const noteText = String(note || "").trim() || null;
@@ -10832,14 +10834,17 @@ async function storeMarketingPhoto(env, ctx, { store, photoType, note, file, thu
   await env.MEDIA.put(key, buf, { httpMetadata: { contentType: ct } });
   // Optional client-generated thumbnail (small JPEG) stored at the derived
   // key; served for grids/peeks. Best-effort — the original is authoritative.
+  let thumbStored = false;
   if (thumb && typeof thumb.arrayBuffer === "function") {
     try {
       const tbuf = await thumb.arrayBuffer();
       if (tbuf.byteLength && tbuf.byteLength <= 512 * 1024) {
         await env.MEDIA.put(thumbKeyOf(key), tbuf, { httpMetadata: { contentType: "image/jpeg" } });
+        thumbStored = true;
       }
     } catch (_) { /* thumb is optional */ }
   }
+  if (!thumbStored && makeThumb) await storeServerThumb(env, key, buf);
   const res = await env.DB.prepare(
     `INSERT INTO marketing_photos (store, photo_type, r2_key, content_type, bytes, uploader, note, status, created_at)
      VALUES (?,?,?,?,?,?,?, 'new', ?)`
@@ -10862,6 +10867,24 @@ async function storeMarketingPhoto(env, ctx, { store, photoType, note, file, thu
     }
   }
   return { status: 200, body: { ok: true, id, store, photo_type: ptype, r2_key: key, bytes, url: `?action=photo&id=${id}`, auto_draft: autoDraft } };
+}
+
+// A thumbnail made here for an upload with no browser to make one: what the Hub's page sends (index.html spDownscale,
+// SP_PREVIEW_MAX 320 px long edge, JPEG, quality 0.72), EXIF rotation applied by Images. Best-effort, like the page's: on
+// any failure (no binding, the month's free transformations used up) the grid serves the original, as for older photos.
+async function storeServerThumb(env, key, buf) {
+  if (!env.IMAGES || typeof env.IMAGES.input !== "function") return false;
+  try {
+    const out = await env.IMAGES.input(new Response(buf).body).transform({ width: 320, height: 320, fit: "scale-down" })
+      .output({ format: "image/jpeg", quality: 72 });
+    const tbuf = await out.response().arrayBuffer();
+    if (!tbuf || !tbuf.byteLength || tbuf.byteLength > 512 * 1024) return false;
+    await env.MEDIA.put(thumbKeyOf(key), tbuf, { httpMetadata: { contentType: "image/jpeg" } });
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ server_thumb_failed: String((e && e.message) || e).slice(0, 200) }));
+    return false;
+  }
 }
 
 // ── One-time photo upload links (website MCP, 2026-12-07, migration-102) ─────────────────────────────────────────────
@@ -11014,7 +11037,7 @@ Hub's photo library, where Claude can use it.</p><form method="post" enctype="mu
   if (!claim.meta || claim.meta.changes !== 1) return gone("A photo was already added with it, or it has just expired.");
   let r;
   try {
-    r = await storeMarketingPhoto(env, ctx, { store: row.store, photoType: row.photo_type, note: row.note, file, thumb: null, uploader: row.created_by });
+    r = await storeMarketingPhoto(env, ctx, { store: row.store, photoType: row.photo_type, note: row.note, file, thumb: null, uploader: row.created_by, makeThumb: true });
   } catch (e) {
     r = { status: 500, body: { error: "The photo could not be stored" } };
   }
@@ -24777,6 +24800,8 @@ export default {
         const r = await storeMarketingPhoto(env, ctx, {
           store, photoType: form.get("photo_type"), note: form.get("note"), file: form.get("photo"), thumb: form.get("thumb"),
           uploader: (currentUser && currentUser.email) || null,
+          // retjg-mcp's upload_website_photo (the agent door) sends no thumbnail; a Hub upload is unchanged.
+          makeThumb: agentWrite,
         });
         return new Response(JSON.stringify(r.body), { status: r.status, headers: corsJson });
       } catch (e) {

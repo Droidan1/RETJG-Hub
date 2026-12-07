@@ -512,6 +512,55 @@ await section('iPhone HEIC through the upload link', async () => {
   mainEnv.IMAGES = realImages;
 });
 
+// ── 11c. Server-made thumbnails (Brian, 2026-12-07) ────────────────────────
+// The Hub's page sends a 320 px JPEG thumbnail with every upload (index.html spDownscale); the two new paths have no
+// browser to make one, so the worker makes it with the Images binding: same size, JPEG, quality 72.
+const THUMB = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, ...Array(60).fill(5)]);
+let thumbCalls = [], failThumb = false;
+mainEnv.IMAGES = { input() {
+  let t = {};
+  const h = { transform(o) { t = o; return h; },
+    async output(o) {
+      thumbCalls.push({ transform: t, output: o });
+      if (t.width === 320 && failThumb) throw new Error('IMAGES_TRANSFORM_ERROR 9422');
+      return { response: () => new Response(t.width === 320 ? THUMB : CONVERTED, { headers: { 'Content-Type': o.format } }) };
+    } };
+  return h;
+} };
+const thumbOf = (key) => String(key).replace(/\.[a-z0-9]+$/i, '') + '.thumb.jpg';   // worker.js thumbKeyOf
+const r2bytes = async (key) => { const o = await mainEnv.MEDIA.get(key); return o ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null; };
+await section('server thumbnails', async () => {
+  // From a link (upload_website_photo → the agent door → photo-upload).
+  thumbCalls = [];
+  const viaUrl = await confirmed('upload_website_photo', { storeId: 'BL1', photoType: 'event', url: 'https://photos.example.com/bins.jpg' });
+  const a = photoRow(viaUrl.photoId);
+  eq((await r2bytes(thumbOf(a.r2_key)))?.length, THUMB.length, 'from a link: a thumbnail is stored beside the photo');
+  const tc = thumbCalls.find(c => c.transform.width === 320);
+  eq([tc?.transform, tc?.output], [{ width: 320, height: 320, fit: 'scale-down' }, { format: 'image/jpeg', quality: 72 }], 'the page\'s own size: 320 px long edge, JPEG, quality 72');
+  // Through the upload link: a JPEG, and an iPhone HEIC (converted, then thumbnailed).
+  const mk = await tool('create_website_photo_upload_link', { storeId: 'BL1', photoType: 'retail' });
+  await page(mk.link, { method: 'POST', file: new Blob([JPEG], { type: 'image/jpeg' }) });
+  const b = photoRow((await tool('check_website_photo_upload', { linkId: mk.linkId })).photoId);
+  eq((await r2bytes(thumbOf(b.r2_key)))?.length, THUMB.length, 'through the upload link: a thumbnail too');
+  const mk2 = await tool('create_website_photo_upload_link', { storeId: 'BL1', photoType: 'retail' });
+  await page(mk2.link, { method: 'POST', file: new Blob([HEIC], { type: 'image/heic' }) });
+  const c = photoRow((await tool('check_website_photo_upload', { linkId: mk2.linkId })).photoId);
+  eq([c?.content_type, (await r2bytes(thumbOf(c.r2_key)))?.length], ['image/jpeg', THUMB.length], 'an iPhone photo: converted, and thumbnailed');
+  // Best-effort: a failed thumbnail never fails the upload (grids fall back to the original, as before).
+  failThumb = true;
+  const mk3 = await tool('create_website_photo_upload_link', { storeId: 'BL4', photoType: 'event' });
+  const up = await page(mk3.link, { method: 'POST', file: new Blob([JPEG], { type: 'image/jpeg' }) });
+  const d = photoRow((await tool('check_website_photo_upload', { linkId: mk3.linkId })).photoId);
+  ok(up.status === 200 && d && !(await r2bytes(thumbOf(d.r2_key))), 'a failed thumbnail: the photo is still added, with no thumbnail');
+  failThumb = false;
+  // The Hub's own upload is unchanged: its page sends the thumbnail, and one sent without is not made here.
+  const n = thumbCalls.length;
+  const form = new FormData(); form.append('store', 'BL1'); form.append('photo_type', 'retail'); form.append('photo', new Blob([JPEG], { type: 'image/jpeg' }), 'p.jpg');
+  const hub = await (await main.fetch(new Request('https://api.retjghub.com/?action=photo-upload', { method: 'POST', headers: { Cookie: 'session=sess-u-admin' }, body: form }), mainEnv, ctx)).json();
+  ok(hub.ok && !(await r2bytes(thumbOf(hub.r2_key))) && thumbCalls.length === n, 'a Hub upload without a thumbnail: unchanged (none made, no Images call)');
+  mainEnv.IMAGES = realImages;
+});
+
 // ── 12. The future: every website action is in the MCP ─────────────────────
 // The actions worker.js routes to a handleSite*Action handler, from its source.
 function routedSiteActions(src) {
