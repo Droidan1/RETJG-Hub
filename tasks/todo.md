@@ -30,7 +30,8 @@ Assumptions (Brian can overrule):
 - [x] scripts/test-mcp-website.mjs 126/0 end to end (fails 45 ways on main's worker.js); read-through differential
       for the 4 reads (532/0); completeness check proves it catches a new action and a new handler; pins updated
 - [x] CLAUDE.md "Website work" rule; ORIENT.md; npm test 14,851 assertions across 159 suites, all passed
-- [ ] PR; deploy asks (main worker first: inert until the MCP calls it; then retjg-mcp; then the CLI)
+- [x] PR #443 (Brian: "push + PR"). Deploy after merge: main worker first (inert until the MCP calls it), then
+      retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI
 
 **Review (fresh eyes, 2026-12-07):**
 - 🛑 Fixed: a repeated confirm of a NEW slide or preview made a second one (two approved slides on the home page in
