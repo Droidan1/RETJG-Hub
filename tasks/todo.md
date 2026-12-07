@@ -45,7 +45,10 @@ preview or slide." Claude cannot pass a chat-attached photo's bytes to a tool, o
       where to look; a redirect to http is refused and `from` names the final host; comments now say "site reviewer", not
       "agent door only". Tests for each (test-mcp-website 172/0; the sniff and length guards each fail tests when removed);
       npm test 15,011 assertions across 160 suites, all passed
-- [ ] PR; deploy: migration-102 (Brian) → main worker → retjg-mcp
+- [x] PR #446 merged 498564b. LIVE 2026-12-07: migration-102 on staging + prod (10 columns, read-only check); worker
+      df9d7bba (1574.08 KiB = dry run; /u/ 404 page, 3 clean passes); retjg-mcp f4ec038b (440.42 KiB = dry run; 1.10.0, 50
+      tools, an unknown-link status check through the door, 3 clean passes). The worker went out ~5 min before the prod
+      migration (/u/ said "not set up"; nothing could make a link until the MCP deploy). ⚠️ Not yet tried from a real phone
 
 # Website in the MCP: Analytics too (2026-12-07) — branch `claude/mcp-website-analytics`
 
