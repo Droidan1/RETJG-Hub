@@ -12,6 +12,26 @@ iPhone photos work." The page took only JPEG/PNG/WebP by their bytes and assumed
 - [x] npm test 15,021 assertions across 160 suites, all passed; lesson extended (a device behavior I never tried)
 - [ ] PR; deploy the main worker only (no migration, MCP unchanged); Brian retries from his iPhone
 
+# Website › Analytics: Directions taps per store (2026-12-07) — branch `claude/analytics-directions`
+
+**Ask:** Brian: "Add tracking for Directions taps on the store pages and show them on the Analytics page". Site half:
+bargainlane-site branch `directions-taps` (26a5f97): the Directions link carries `ping="/t/directions/<slug>"`, the site
+counts a real ping (live, from that store's own page) as one Analytics Engine point, dataset `bargainlane_site_events`
+(blobs ["directions", slug]); privacy page says so. This half reads them.
+
+- [x] worker: `saDirections()` asks the Analytics Engine SQL API (same CF_ANALYTICS_TOKEN: Account Analytics Read) for the
+      range's taps by store, `SUM(_sample_interval)`, alongside the visit numbers; a store not on the site is left out; a
+      store with taps but no views still gets its row. Its failing never fails the page: taps null ("—"), kept 60 s
+- [x] page: Store pages gets a Directions column and "N Directions taps" in its note; footnote says when counting began
+      and that Firefox / some ad blockers send no ping. sw.js v344 + shell-cache fixture
+- [x] test-site-analytics 125/0 (the new checks failed first); browser-site-analytics 114/0; npm test 160 suites pass
+- [x] Fresh-eyes review, no blocker (its real-Chrome probe: the ping is POST text/ping, Ping-From is the whole page
+      address, and without connect-src Chrome blocks it). Taken: SQL errors logged from the answer's text (plain-text
+      rejections were lost); the Store page views card never names a store with only taps; KV key v2 (no "—" for 10 min
+      after the deploy); the SQL's blob2 pinned. Site: a lost count is logged. Tests 127/0, 115/0, 160 suites
+- 🔑 Checked live 2026-12-07: the SQL API answers 200 with no rows for the dataset before its first write (no error)
+- [ ] Deploy order (Brian): site first (counting starts), Hub worker, then merge this PR. Either order is safe: no taps
+      yet reads as 0 per store, and an old site sends no pings
 # Website in the MCP: photo upload (2026-12-07) — branch `claude/mcp-website-photo-upload`, migration-102
 
 **Ask:** Brian: "Add photo upload to the website MCP tools so Claude can put a new photo into the library for a

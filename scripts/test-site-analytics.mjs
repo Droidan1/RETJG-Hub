@@ -70,8 +70,26 @@ add('2026-09-08T17:00:00Z', '/', 'www.google.com', 'mobile', 'iOS', 7);   // the
 
 // ── Cloudflare's GraphQL API, faked over E. ─────────────────────────────────
 let calls = [], sampleNext = 0, failNext = null, inpNull = false;
+// Directions taps (2026-12-07): the site's Analytics Engine points, [utc, store slug], read through its SQL API.
+const TAPS = [['2026-12-07T15:00:00Z', 'dupont'], ['2026-12-07T15:05:00Z', 'dupont'], ['2026-12-05T18:00:00Z', 'coliseum'],
+  ['2026-12-05T18:30:00Z', 'south-bend'], ['2026-11-20T18:00:00Z', 'dupont']];
+const SQL_URL = 'https://api.cloudflare.com/client/v4/accounts/9a0cbd2e181e46f35f173cfd2ea2037b/analytics_engine/sql';
+let sqlCalls = [], sqlFail = null;
 const groupBy = (rows, key) => { const m = new Map(); for (const e of rows) { const k = key(e); const o = m.get(k) || { count: 0, visits: 0 }; o.count++; o.visits += e.visit ? 1 : 0; m.set(k, o); } return m; };
 globalThis.fetch = async (url, init = {}) => {
+  if (String(url) === SQL_URL) {
+    const sql = String(init.body);
+    sqlCalls.push({ auth: (init.headers || {}).authorization, sql, method: init.method });
+    if (sqlFail) { const f = sqlFail; sqlFail = null; if (f === 'throw') throw new TypeError('network down');
+      if (f === 'text') return new Response('Unknown function toDateTimeX', { status: 400 });   // a rejection in plain text
+      return new Response('{"errors":[{"message":"bad"}]}', { status: 500 }); }
+    const [lo, hi] = [...sql.matchAll(/toDateTime\((\d+)\)/g)].map(m => Number(m[1]) * 1000);
+    const by = {};
+    for (const [t, slug] of TAPS) { const ms = Date.parse(t); if (ms >= lo && ms <= hi) by[slug] = (by[slug] || 0) + 1; }
+    // UInt64 comes back quoted in Analytics Engine's JSON.
+    return new Response(JSON.stringify({ meta: [{ name: 'store', type: 'String' }, { name: 'taps', type: 'UInt64' }],
+      data: Object.entries(by).map(([store, taps]) => ({ store, taps: String(taps) })), rows: Object.keys(by).length }), { status: 200 });
+  }
   if (String(url) !== 'https://api.cloudflare.com/client/v4/graphql') throw new Error('unexpected fetch ' + url);
   const body = JSON.parse(init.body), f = body.variables.f, v = body.variables.v;
   calls.push({ auth: (init.headers || {}).authorization, f, v: v || null, query: body.query, account: body.variables.a });
@@ -99,7 +117,7 @@ async function call({ user = 'u-admin', range, method = 'GET', e = env, secret }
   let json = null; try { json = JSON.parse(text); } catch (_) {}
   return { status: r.status, body: json, text };
 }
-const fresh = () => { env.SALES_SNAPSHOTS = kvNamespace(); calls = []; };
+const fresh = () => { env.SALES_SNAPSHOTS = kvNamespace(); calls = []; sqlCalls = []; };
 const inRange = (lo, hi = NOW) => E.filter(e => e.t >= Date.parse(lo) && e.t <= hi);
 
 await section('who may read it', async () => {
@@ -184,7 +202,10 @@ await section('7 days: one call, the right filter, the page\'s numbers', async (
   eq(b.hours.length, 24, '24 hours');
   eq(b.hours[22], 1, 'that visit is in the 10 PM hour');
   eq(b.hours.reduce((s, x) => s + x, 0), b.totals.visits, 'the hours add up to the visits');
-  eq(b.stores, [{ slug: 'battle-creek', name: 'Battle Creek', views: 2, visits: 2 }, { slug: 'coliseum', name: 'Coliseum', views: 2, visits: 0 }], 'store pages, named from their address, most viewed first');
+  // + Directions taps (2026-12-07): each store row carries its taps; a store with taps but no views in the range still has
+  // a row (Dupont here); South Bend's taps (not on the site) are no row at all.
+  eq(b.stores, [{ slug: 'battle-creek', name: 'Battle Creek', views: 2, visits: 2, directions: 0 }, { slug: 'coliseum', name: 'Coliseum', views: 2, visits: 0, directions: 1 },
+    { slug: 'dupont', name: 'Dupont', views: 0, visits: 0, directions: 2 }], 'store pages, named from their address, most viewed first');
   eq(b.finder, 1, 'Find your store');
   eq(b.otherViews, 3, 'old addresses, bots and a store address the site has no page for: one line');
   ok(!b.pages.some(p => /south-bend/i.test(p.path)), 'an unknown store address is not a page of its own');
@@ -263,6 +284,41 @@ await section('a speed figure Cloudflare has no value for', async () => {
   const v = (await call({ range: '7d' })).body.vitals;
   inpNull = false;
   eq([v.inpMs, v.lcpMs], [null, 932], 'no tap figure: null (the page shows a dash, never "0 ms · Good")');
+});
+
+await section('Directions taps, from the site\'s Analytics Engine points', async () => {
+  fresh();
+  const b = (await call({ range: '7d' })).body;
+  eq(sqlCalls.length, 1, 'one SQL call');
+  const q = sqlCalls[0];
+  eq([q.method, q.auth], ['POST', `Bearer ${TOKEN}`], 'POSTed with the same read-only token');
+  // blob1 is the event ("directions"), blob2 the store slug (bargainlane-site writes blobs ["directions", slug]).
+  ok(/^SELECT blob2 AS store, SUM\(_sample_interval\) AS taps FROM bargainlane_site_events WHERE blob1 = 'directions' AND /.test(q.sql),
+    `the site's dataset, Directions only, by store (blob2), counted with the sample interval (${q.sql})`);
+  eq([...q.sql.matchAll(/toDateTime\((\d+)\)/g)].map(m => new Date(Number(m[1]) * 1000).toISOString()),
+    [ET_MIDNIGHT['2026-12-01'], new Date(Math.floor(NOW / 1000) * 1000).toISOString()], 'over the same range');
+  eq(b.directions, { total: 3, stores: { dupont: 2, coliseum: 1 } }, 'the taps by store: South Bend (not on the site) and older taps left out');
+  for (const [range, want] of [['today', { total: 2, stores: { dupont: 2 } }], ['30d', { total: 4, stores: { dupont: 3, coliseum: 1 } }]]) {
+    eq((await call({ range })).body.directions, want, `${range}: its own range`);
+  }
+  fresh(); sqlFail = 'throw';
+  let r = await call({ range: '7d' });
+  eq([r.status, r.body.directions, r.body.stores.every(s => s.directions === null)], [200, null, true], 'the taps failing: the page still answers, the taps unknown (null, never 0)');
+  eq(calls.length, 1, 'and the visit numbers came as usual');
+  await call({ range: '7d' });
+  eq(sqlCalls.length, 1, 'kept a minute, like a sampled answer');
+  NOW += 61e3;
+  r = await call({ range: '7d' });
+  eq([sqlCalls.length, r.body.directions && r.body.directions.total], [2, 3], 'after a minute: asked again');
+  NOW -= 61e3;
+  fresh(); sqlFail = '500';
+  eq((await call({ range: '7d' })).body.directions, null, 'an error answer: the same');
+  const logged = [], realError = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  try { fresh(); sqlFail = 'text'; eq((await call({ range: '7d' })).body.directions, null, 'a rejection in plain text: the same'); }
+  finally { console.error = realError; }
+  ok(logged.some(l => /site_analytics_directions_error/.test(l) && /Unknown function toDateTimeX/.test(l)), `and the log says why, from the answer's text (${JSON.stringify(logged)})`);
+  ok(!(await call({ range: 'today' })).text.includes(TOKEN), 'the token never reaches the page');
 });
 
 await section('Cloudflare failing', async () => {
