@@ -158,10 +158,10 @@ for (const dark of [true, false]) {
     check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
     const s = await sidebar(page);
     check(s.websiteAfterMarketing, `[${t}] Website is a top-level group right after Marketing (${JSON.stringify(s.groups)})`);
-    eq(s.website, ['bin-preview', 'home-slides'], `[${t}] 🛑 Website holds exactly Bin Preview then Home Slides`);
+    eq(s.website, ['bin-preview', 'home-slides', 'site-analytics'], `[${t}] 🛑 Website holds exactly Bin Preview, Home Slides, then Analytics (2026-12-07)`);
     eq(s.marketing, ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'], `[${t}] 🛑 Marketing no longer lists them, and keeps the rest in order`);
     check(s.websiteShown && s.marketingShown, `[${t}] a superuser sees both groups`);
-    eq(s.websiteKids, ['bin-preview', 'home-slides'], `[${t}] and both Website pages`);
+    eq(s.websiteKids, ['bin-preview', 'home-slides', 'site-analytics'], `[${t}] and all three Website pages`);
     const head = await page.evaluate(() => {
       const w = document.getElementById('nav-website'), m = document.getElementById('nav-marketing');
       const pick = e => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(), svg = e.querySelector('.nav-icon svg').getBoundingClientRect();
@@ -187,7 +187,7 @@ for (const dark of [true, false]) {
     eq(await navState(page, 'nav-bin-preview').then(x => [x.open, x.chev]), [false, ''], `[${t}] and a second click closes it`);
 
     // ── 2. Each item opens its page, with Website expanded and the item active ──
-    for (const [id, pg] of [['nav-bin-preview', 'bin-preview'], ['nav-home-slides', 'home-slides']]) {
+    for (const [id, pg] of [['nav-bin-preview', 'bin-preview'], ['nav-home-slides', 'home-slides'], ['nav-site-analytics', 'site-analytics']]) {
       await page.evaluate(() => window.toggleWebsiteMenu(true));
       await page.click(`#${id}`); await page.waitForTimeout(600);
       eq(await visiblePages(page), [`page-${pg}`], `[${t}] clicking ${pg} opens its page`);
@@ -212,8 +212,8 @@ for (const dark of [true, false]) {
       .map(s => [s.querySelector('h2').textContent, [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page)]));
     const titles = secs.map(x => x[0]);
     check(titles.indexOf('Website') === titles.indexOf('Marketing') + 1, `[${t}] phone: a Website section right after Marketing (${JSON.stringify(titles)})`);
-    eq((secs.find(x => x[0] === 'Website') || [])[1], ['bin-preview', 'home-slides'], `[${t}] phone: with Bin Preview then Home Slides`);
-    check(!(secs.find(x => x[0] === 'Marketing') || [, []])[1].some(p => p === 'bin-preview' || p === 'home-slides'), `[${t}] phone: and not under Marketing`);
+    eq((secs.find(x => x[0] === 'Website') || [])[1], ['bin-preview', 'home-slides', 'site-analytics'], `[${t}] phone: with Bin Preview, Home Slides, then Analytics`);
+    check(!(secs.find(x => x[0] === 'Marketing') || [, []])[1].some(p => p === 'bin-preview' || p === 'home-slides' || p === 'site-analytics'), `[${t}] phone: and not under Marketing`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${t}] phone: no sideways scroll`);
     await readable(page, '#menu-list', `${t} phone menu`);
     if (SHOTS) {
@@ -231,7 +231,7 @@ for (const dark of [true, false]) {
 
 // ── 4. Who sees what: same audience as before the move ─────────────────────
 for (const [who, web, kids, label] of [
-  ['admin', true, ['bin-preview', 'home-slides'], 'an admin sees Website with both pages'],
+  ['admin', true, ['bin-preview', 'home-slides', 'site-analytics'], 'an admin sees Website with all three pages'],
   ['pilot', true, ['bin-preview'], 'a Dupont (pilot) manager sees Website with Bin Preview only'],
   ['manager', false, [], 'a manager outside the pilot sees no Website header at all'],
 ]) {
@@ -247,6 +247,8 @@ for (const [who, web, kids, label] of [
       eq(await visiblePages(page), ['page-bin-preview'], '🛑 the pilot manager still reaches Bin Preview, from Website');
       await page.evaluate(() => window.navigateToPage('home-slides')); await page.waitForTimeout(400);
       check(!(await visiblePages(page)).includes('page-home-slides'), '🛑 but the router still refuses them Home Slides');
+      await page.evaluate(() => window.navigateToPage('site-analytics')); await page.waitForTimeout(400);
+      check(!(await visiblePages(page)).includes('page-site-analytics'), '🛑 and Analytics');
       await readable(page, '#nav-website-group', 'light pilot');
     }
     if (who === 'manager') {
@@ -289,7 +291,7 @@ await section('5 business', async () => {
 });
 
 // ── 6. Deep links keep working: the page key and the hash are unchanged ─────
-for (const pg of ['bin-preview', 'home-slides']) {
+for (const pg of ['bin-preview', 'home-slides', 'site-analytics']) {
   await section(`6 #${pg}`, async () => {
     const { page } = await open('admin', { dark: false, hash: '#' + pg });
     await page.waitForTimeout(800);

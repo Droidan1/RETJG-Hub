@@ -1194,6 +1194,10 @@
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="m3 13 5-4 4 3 3-2 6 4"/><circle cx="9" cy="20" r="1"/><circle cx="12" cy="20" r="1"/><circle cx="15" cy="20" r="1"/></svg></span>
               <span class="nav-label">Home Slides</span>
             </div>
+            <div id="nav-site-analytics" class="nav-item nav-subitem hidden" data-page="site-analytics" onclick="navigateToPage('site-analytics')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
+              <span class="nav-label">Analytics</span>
+            </div>
           </div>
         </div>
         <!-- Merchandising. Its own group rather than an item because it is the section
@@ -5870,6 +5874,98 @@
         <div id="sld-detail" class="sld-panel hidden"></div>
       </div>
     </div><!-- end #page-home-slides -->
+
+    <!-- Website › Analytics (Brian, 2026-12-07): bargainlane.com's visitors, from Cloudflare Web Analytics through
+         ?action=site-analytics. Built from the preview Brian reviewed ("Build it"). The same people as Home Slides. -->
+    <div id="page-site-analytics" class="hidden">
+      <style>
+        /* Home Slides' tokens (light literals = opl-*, dark = op-* and accent-green), set on the page so nothing inherits
+           a colour (DESIGN.md §4.8 trap 3). Bars are the brand green; status chips carry an icon and a word. */
+        #page-site-analytics{--wa-panel:#ffffff;--wa-panelHi:#fafaf6;--wa-ink:#14110a;--wa-dim:#6b6453;
+          --wa-hair:rgba(20,16,8,.10);--wa-border:rgba(20,16,8,.18);--wa-fill:#15803d;--wa-track:rgba(20,16,8,.07);
+          --wa-good:#166534;--wa-goodBg:rgba(34,197,94,.12);--wa-goodB:rgba(22,101,52,.35);
+          --wa-warn:#92400e;--wa-warnBg:rgba(245,158,11,.14);--wa-warnB:rgba(245,158,11,.55);
+          --wa-bad:#c0392b;--wa-badBg:rgba(192,57,43,.08);--wa-badB:rgba(192,57,43,.45);
+          color:var(--wa-ink)}
+        .dark #page-site-analytics{--wa-panel:rgb(var(--op-panel));--wa-panelHi:rgb(var(--op-panelHi));--wa-ink:rgb(var(--op-ink));
+          --wa-dim:rgb(var(--op-inkDim));--wa-hair:rgba(255,255,255,.09);--wa-border:rgba(255,255,255,.16);
+          --wa-fill:rgb(var(--accent-green));--wa-track:rgba(255,255,255,.07);
+          --wa-good:#22c55e;--wa-goodBg:rgba(34,197,94,.14);--wa-goodB:rgba(34,197,94,.45);        /* op-good: never retints */
+          --wa-warn:#f59e0b;--wa-warnBg:rgba(245,158,11,.16);--wa-warnB:rgba(245,158,11,.5);
+          --wa-bad:#f87171;--wa-badBg:rgba(239,68,68,.12);--wa-badB:rgba(248,113,113,.5)}
+        #page-site-analytics .hidden{display:none!important}
+        #page-site-analytics .wa-dim{margin:0;font-size:12px;line-height:1.5;color:var(--wa-dim)}
+        #page-site-analytics .wa-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px}
+        #page-site-analytics .wa-seg{display:inline-flex}
+        #page-site-analytics .wa-seg button{appearance:none;font:inherit;font-size:12px;font-weight:600;min-height:36px;padding:0 12px;cursor:pointer;
+          border:1px solid var(--wa-border);background:var(--wa-panel);color:var(--wa-dim)}
+        #page-site-analytics .wa-seg button:first-child{border-radius:9px 0 0 9px}
+        #page-site-analytics .wa-seg button:last-child{border-radius:0 9px 9px 0}
+        #page-site-analytics .wa-seg button+button{border-left:0}
+        #page-site-analytics .wa-seg button[aria-pressed="true"]{color:var(--wa-ink);background:var(--wa-panelHi);border-color:var(--wa-dim)}
+        #page-site-analytics .wa-seg button:focus-visible,#page-site-analytics .wa-btn:focus-visible,#page-site-analytics summary:focus-visible{outline:2px solid rgb(var(--accent-green) / .7);outline-offset:2px}
+        #page-site-analytics .wa-btn{appearance:none;font:inherit;font-size:12px;font-weight:600;min-height:36px;padding:0 12px;border-radius:9px;cursor:pointer;
+          border:1px solid var(--wa-border);background:var(--wa-panel);color:var(--wa-ink)}
+        #page-site-analytics .wa-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}
+        #page-site-analytics .wa-kpi,#page-site-analytics .wa-panel{background:var(--wa-panel);border:1px solid var(--wa-border);border-radius:14px;min-width:0}
+        #page-site-analytics .wa-kpi{padding:14px 16px}
+        #page-site-analytics .wa-kpi-l{margin:0;font-size:12px;font-weight:600;color:var(--wa-dim)}
+        #page-site-analytics .wa-kpi-v{margin:4px 0 2px;font-size:28px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
+        #page-site-analytics .wa-kpi-s{margin:0;font-size:12px;color:var(--wa-dim)}
+        #page-site-analytics .wa-panel{overflow:hidden}
+        #page-site-analytics .wa-bar{background:var(--wa-panelHi);border-bottom:1px solid var(--wa-hair);padding:12px 16px;display:flex;align-items:baseline;
+          justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
+        #page-site-analytics .wa-bar h2{margin:0;font-size:13px;font-weight:600;color:var(--wa-ink)}
+        #page-site-analytics .wa-body{padding:14px 16px}
+        #page-site-analytics .wa-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+        #page-site-analytics .wa-gap{margin-top:16px}
+        #page-site-analytics .wa-msg{padding:22px 18px;font-size:13px;color:var(--wa-dim)}
+        #page-site-analytics .wa-msg p{margin:0 0 10px}
+        /* Columns: one series, so no legend; a tooltip on each; values on top when there's room. */
+        #page-site-analytics .wa-cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:end;gap:2px;height:180px}
+        #page-site-analytics .wa-col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+        #page-site-analytics .wa-col i{display:block;width:min(56px,72%);min-height:2px;background:var(--wa-fill);border-radius:4px 4px 0 0}
+        #page-site-analytics .wa-col.part i{background:repeating-linear-gradient(135deg,var(--wa-fill) 0 4px,transparent 4px 7px);outline:1.5px solid var(--wa-fill);outline-offset:-1.5px}
+        #page-site-analytics .wa-col b{font-size:12px;font-weight:600;margin-bottom:4px;font-variant-numeric:tabular-nums}
+        #page-site-analytics .wa-many .wa-col i{width:80%}
+        #page-site-analytics .wa-axis{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;border-top:1px solid var(--wa-border);padding-top:6px}
+        #page-site-analytics .wa-axis span{font-size:11px;line-height:1.35;color:var(--wa-dim);text-align:center;white-space:nowrap;overflow:visible}
+        #page-site-analytics .wa-hours{height:110px}
+        #page-site-analytics table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+        #page-site-analytics th{font-size:11px;font-weight:600;color:var(--wa-dim);text-align:right;padding:0 0 8px;white-space:nowrap}
+        #page-site-analytics th:first-child,#page-site-analytics td:first-child{text-align:left}
+        #page-site-analytics td{padding:7px 0;border-top:1px solid var(--wa-hair);text-align:right;white-space:nowrap;color:var(--wa-ink)}
+        #page-site-analytics td:first-child{white-space:normal}
+        #page-site-analytics td+td,#page-site-analytics th+th{padding-left:12px}
+        #page-site-analytics td.wa-share{width:34%;padding-right:4px}
+        #page-site-analytics .wa-track{display:block;height:8px;border-radius:999px;background:var(--wa-track);overflow:hidden}
+        #page-site-analytics .wa-fill{display:block;height:100%;background:var(--wa-fill);border-radius:999px}
+        #page-site-analytics tr.wa-muted td{color:var(--wa-dim)}
+        #page-site-analytics .wa-vitals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+        #page-site-analytics .wa-vital-v{margin:4px 0 6px;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+        #page-site-analytics .wa-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px 2px 6px;border-radius:999px;
+          border:1px solid var(--wa-border);color:var(--wa-ink);margin-bottom:6px;white-space:nowrap}
+        #page-site-analytics .wa-chip svg{width:12px;height:12px;fill:currentColor}
+        #page-site-analytics .wa-c-good{background:var(--wa-goodBg);border-color:var(--wa-goodB);color:var(--wa-good)}
+        #page-site-analytics .wa-c-warn{background:var(--wa-warnBg);border-color:var(--wa-warnB);color:var(--wa-warn)}
+        #page-site-analytics .wa-c-bad{background:var(--wa-badBg);border-color:var(--wa-badB);color:var(--wa-bad)}
+        #page-site-analytics summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--wa-dim);margin-top:10px}
+        #page-site-analytics .wa-note{margin-top:18px}
+        @media (max-width:1279px){#page-site-analytics .wa-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}#page-site-analytics .wa-two{grid-template-columns:minmax(0,1fr)}}
+        @media (max-width:759px){#page-site-analytics .wa-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#page-site-analytics .wa-kpi-v{font-size:24px}
+          #page-site-analytics .wa-vitals{grid-template-columns:minmax(0,1fr)}#page-site-analytics td.wa-share{width:28%}
+          #page-site-analytics .wa-hours-axis span:nth-child(6n+4){visibility:hidden}}
+      </style>
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-6xl mx-auto min-w-0">
+          <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Website Analytics</h1>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Who visits bargainlane.com, what they look at, and how they found it. From Cloudflare, updated every 10 minutes.</p>
+        </div>
+      </div>
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        <div id="wa-root"></div>
+      </div>
+    </div><!-- end #page-site-analytics -->
 
     <div id="page-content" class="hidden">
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -14615,7 +14711,7 @@
         && !(page === 'supply-request' && pageLevel('supply-request') >= 1)) return;
 
     // Guard admin-only pages
-    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides'];
+    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-analytics'];
     // Bin Preview: the sidebar's rule exactly (admins, superusers, managers of a pilot store).
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
     // Price Scan is the one Merchandising page a MANAGER uses — they price items on the
@@ -14812,6 +14908,9 @@
     }
     if (page === 'home-slides') {
       if (typeof initHomeSlides === 'function') initHomeSlides();
+    }
+    if (page === 'site-analytics') {
+      if (typeof initSiteAnalytics === 'function') initSiteAnalytics();
     }
     if (page === 'content') {
       if (typeof initContent === 'function') initContent();
@@ -22089,6 +22188,161 @@
   function sldTake(j) {
     sld.slides = j.slides || []; sld.stores = j.stores || {};
     sld.chainTz = j.chainTimezone || 'America/New_York'; sld.max = j.maxOnSite || 5;
+  }
+
+  // ── Website › Analytics (Brian, 2026-12-07) ──
+  // bargainlane.com's visitors from Cloudflare, through ?action=site-analytics (worker.js siteAnalyticsAnswer: asked in
+  // weeks so nothing is sampled, cached 10 min). Read-only, the same people as Home Slides. The sections are the preview
+  // Brian reviewed: the five numbers, visits by day, store pages, sources, top pages, devices, busiest hours, site speed.
+  const wa = { range: '7d', seq: 0, byRange: {}, err: null, code: null, loading: false, wired: false };
+  const WA_RANGES = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days']];
+  const waEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const waN = n => Number(n || 0).toLocaleString('en-US');
+  const waPct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+  const waPctS = (a, b) => (a && waPct(a, b) === 0 ? '&lt;1' : String(waPct(a, b)));   // never "0%" for something that happened
+  const WA_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const WA_SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const WA_WKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const waDay = (d, short) => (short ? WA_SHORT : WA_DAY).format(new Date(d + 'T12:00:00Z'));
+  // An axis label: "Tue" over "Dec 1" (seven of them fit a phone that way), or "Dec 1" alone when the labels are sparse.
+  const waAxis = (d, short) => short ? waEsc(waDay(d, true)) : `${waEsc(WA_WKDAY.format(new Date(d + 'T12:00:00Z')))}<br>${waEsc(waDay(d, true))}`;
+  const waHour = h => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
+  const WA_TICK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 11.2 3.2 8l1.1-1.1 2.1 2.1 5.3-5.3L12.8 4.8Z"/></svg>';
+  const WA_WARN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1Zm-.8 4.5v4h1.6V6Zm0 5v1.6h1.6V11Z"/></svg>';
+
+  function waErr(j, r) {
+    switch (j && j.code) {
+      case 'UNCLASSIFIED_ACTION': return "Website Analytics isn't switched on: the server half of this update is missing.";
+      case 'REVIEWER_ONLY':       return 'Only a Bargain Lane admin can see website analytics.';
+      case 'NO_BUSINESS_ACCESS':  return "Your account can't see Bargain Lane.";
+      case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
+    }
+    if (j && j.error === 'NOT_CONFIGURED') return "Website analytics isn't set up yet: the server needs its Cloudflare analytics token (CF_ANALYTICS_TOKEN).";
+    if (j && j.error === 'UPSTREAM') return "Cloudflare didn't answer. Try again in a minute.";
+    if (r.status === 401) return 'Your session has expired. Sign in again.';
+    if (r.ok) return "The server's answer was cut off.";
+    return (j && (j.message || j.error)) || `The server answered ${r.status}.`;
+  }
+  // One worker call. Never throws: { j } when the worker said ok, else { err, code, status }.
+  async function waApi(range) {
+    let r;
+    try { r = await fetch(`${WORKER_BASE}?action=site-analytics&range=${encodeURIComponent(range)}`, { credentials: 'include', cache: 'no-store' }); }
+    catch (e) { return { err: "Couldn't reach the server.", code: null, status: 0 }; }
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && j.ok) return { j };
+    return { err: waErr(j, r), code: (j && (j.code || j.error)) || null, status: r.status };
+  }
+
+  function initSiteAnalytics() {
+    const root = el('wa-root');
+    if (!root) return;
+    if (!wa.wired) {
+      wa.wired = true;
+      root.addEventListener('click', e => {
+        const b = e.target.closest('button[data-wa-range]');
+        if (b && b.dataset.waRange !== wa.range) { wa.range = b.dataset.waRange; waLoad(); return; }
+        if (e.target.closest('button[data-wa-retry]')) waLoad(true);
+      });
+    }
+    waLoad();
+  }
+  window.initSiteAnalytics = initSiteAnalytics;
+
+  async function waLoad(again) {
+    const range = wa.range, seq = ++wa.seq;
+    wa.err = null; wa.code = null;
+    wa.loading = again || !wa.byRange[range];   // a range seen before shows at once, then refreshes quietly
+    waRender();
+    const r = await waApi(range);
+    if (seq !== wa.seq) return;   // another range was picked meanwhile
+    wa.loading = false;
+    if (r.err) { if (!wa.byRange[range] || again) { wa.err = r.err; wa.code = r.code; } }
+    else wa.byRange[range] = r.j;
+    waRender();
+  }
+
+  function waRender() {
+    const root = el('wa-root');
+    if (!root) return;
+    const d = wa.byRange[wa.range];
+    const seg = `<div class="wa-seg" role="group" aria-label="Range">${WA_RANGES.map(([k, l]) =>
+      `<button type="button" data-wa-range="${k}" aria-pressed="${k === wa.range}">${l}</button>`).join('')}</div>`;
+    const updated = d && d.generatedAt ? new Date(d.generatedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) : '';
+    const status = wa.loading ? 'Loading…' : d ? `Updated ${updated} Eastern` : '';
+    const est = d && d.sampled ? `<span class="wa-chip wa-c-warn" title="Cloudflare sampled part of this answer, so its numbers are estimates">${WA_WARN}Estimated</span>` : '';
+    const tools = `<div class="wa-tools">${seg}<p class="wa-dim" aria-live="polite">${est} ${waEsc(status)}</p></div>`;
+    if (wa.err) {
+      root.innerHTML = tools + `<div class="wa-panel"><div class="wa-msg" role="alert"><p>${waEsc(wa.err)}</p>`
+        + (wa.code === 'NOT_CONFIGURED' || wa.code === 'REVIEWER_ONLY' ? '' : '<button type="button" class="wa-btn" data-wa-retry>Try again</button>') + '</div></div>';
+      return;
+    }
+    if (!d) { root.innerHTML = tools + '<div class="wa-panel"><div class="wa-msg">Loading the numbers from Cloudflare…</div></div>'; return; }
+    if (!d.totals || !d.totals.views) { root.innerHTML = tools + '<div class="wa-panel"><div class="wa-msg">No visits in this range yet.</div></div>'; return; }
+    root.innerHTML = tools + waBody(d);
+  }
+
+  function waBody(d) {
+    const T = d.totals, days = d.days || [], hours = d.hours || Array(24).fill(0);
+    const bar = (v, max) => `<span class="wa-track"><span class="wa-fill" style="width:${Math.max(1.5, max ? v / max * 100 : 0).toFixed(1)}%"></span></span>`;
+    const kpi = (l, v, s) => `<div class="wa-kpi"><p class="wa-kpi-l">${l}</p><p class="wa-kpi-v">${v}</p><p class="wa-kpi-s">${s}</p></div>`;
+    const panel = (title, note, inner, cls = '') => `<section class="wa-panel ${cls}"><div class="wa-bar"><h2>${title}</h2>${note ? `<p class="wa-dim">${note}</p>` : ''}</div><div class="wa-body">${inner}</div></section>`;
+    const table = (heads, rows) => `<table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    // The five numbers.
+    const fullDays = days.slice(0, -1).filter(x => x.visits || x.views), perDay = fullDays.length ? Math.round(fullDays.reduce((s, x) => s + x.visits, 0) / fullDays.length) : null;
+    const storeViews = (d.stores || []).reduce((s, x) => s + x.views, 0), top = (d.stores || [])[0];
+    const google = ((d.sources || []).find(s => s.name === 'Google') || {}).visits || 0;
+    const dev = d.devices || {}, devAll = (dev.phone || 0) + (dev.computer || 0) + (dev.tablet || 0);
+    const osOf = n => ((d.os || []).find(o => o.name === n) || {}).views || 0;
+    const kpis = `<div class="wa-kpis">${[
+      kpi('Visits', waN(T.visits), wa.range === 'today' ? 'so far today' : perDay != null ? `about ${waN(perDay)} a day` : 'today so far'),
+      kpi('Page views', waN(T.views), T.visits ? `${(T.views / T.visits).toFixed(1)} pages a visit` : '&nbsp;'),
+      kpi('Store page views', waN(storeViews), top ? `${waEsc(top.name)} the most` : 'none yet'),
+      kpi('Found us on Google', `${waPct(google, T.visits)}%`, `${waN(google)} of the visits`),
+      kpi('On a phone', `${waPct(dev.phone || 0, devAll)}%`, `iPhone ${waPct(osOf('iPhone / iPad'), devAll)}% · Android ${waPct(osOf('Android'), devAll)}%`),
+    ].join('')}</div>`;
+    // Visits by day: values on the columns when there's room, a label every few days when there isn't.
+    const maxDay = Math.max(1, ...days.map(x => x.visits)), many = days.length > 14, every = days.length > 45 ? 14 : days.length > 14 ? 7 : 1;
+    const today = days.length ? days[days.length - 1].day : '';
+    const cols = `<div class="wa-cols${many ? ' wa-many' : ''}" role="img" aria-label="${waEsc('Visits by day: ' + days.map(x => `${waDay(x.day)} ${x.visits}`).join(', '))}">${days.map(x =>
+      `<div class="wa-col${x.day === today ? ' part' : ''}" title="${waEsc(`${waDay(x.day)}: ${waN(x.visits)} visits, ${waN(x.views)} page views${x.day === today ? ' (so far)' : ''}`)}">${many ? '' : `<b>${waN(x.visits)}</b>`}<i style="height:${(x.visits / maxDay * (many ? 100 : 82)).toFixed(1)}%"></i></div>`).join('')}</div>`
+      + `<div class="wa-axis">${days.map((x, i) => `<span>${(days.length - 1 - i) % every ? '' : waAxis(x.day, many)}</span>`).join('')}</div>`;
+    const byDay = panel('Visits by day', 'Striped: today so far', cols);
+    // Store pages and sources.
+    const stores = d.stores || [], maxStore = stores.length ? stores[0].views : 0;
+    const storePanel = panel('Store pages', `${waN(d.finder)} views of Find your store`, stores.length
+      ? table(['Store', 'Share', 'Views', '<span title="Visits that arrived on this page from outside the site">Landed here</span>'],
+        stores.map(s => `<tr><td>${waEsc(s.name)}</td><td class="wa-share">${bar(s.views, maxStore)}</td><td>${waN(s.views)}</td><td>${waN(s.visits)}</td></tr>`))
+      : '<p class="wa-dim">No store page views in this range.</p>');
+    const src = d.sources || [], maxSrc = src.length ? src[0].visits : 0;
+    const srcPanel = panel('How people found the site', 'Visits', table(['Source', 'Share', 'Visits', '%'],
+      src.map(s => `<tr><td${s.more ? ` title="${waEsc(s.more.join(', '))}"` : ''}>${waEsc(s.more ? `Other (${s.more.length} sites)` : s.name)}</td><td class="wa-share">${bar(s.visits, maxSrc)}</td><td>${waN(s.visits)}</td><td>${waPctS(s.visits, T.visits)}%</td></tr>`)));
+    // Top pages and devices.
+    const pages = d.pages || [], maxPage = pages.length ? pages[0].views : 0;
+    const pagePanel = panel('Top pages', 'Page views', table(['Page', 'Share', 'Views', 'Landed here'],
+      [...pages.map(p => `<tr><td>${waEsc(p.name)}</td><td class="wa-share">${bar(p.views, maxPage)}</td><td>${waN(p.views)}</td><td>${waN(p.visits)}</td></tr>`),
+        d.otherViews ? `<tr class="wa-muted"><td title="Addresses the site doesn't have (old WordPress and Shopify links, scanners): they showed the not-found page">Other addresses and bots</td><td class="wa-share"></td><td>${waN(d.otherViews)}</td><td></td></tr>` : '']));
+    const devPanel = panel('Devices', 'Share of page views', table(['Device', 'Share', '%'],
+      [['Phone', dev.phone || 0], ['Computer', dev.computer || 0], ['Tablet', dev.tablet || 0]].map(([k, v]) => `<tr><td>${k}</td><td class="wa-share">${bar(v, devAll)}</td><td>${waPctS(v, devAll)}%</td></tr>`))
+      + '<div class="wa-gap"></div>' + table(['System', 'Share', '%'], (d.os || []).map(o => `<tr><td>${waEsc(o.name)}</td><td class="wa-share">${bar(o.views, devAll)}</td><td>${waPctS(o.views, devAll)}%</td></tr>`)));
+    // Busiest hours.
+    const maxHour = Math.max(1, ...hours), peak = hours.indexOf(Math.max(...hours));
+    const hourPanel = panel('Busiest hours', `Visits by hour of day, Eastern${Math.max(...hours) ? ` · busiest ${waHour(peak)}` : ''}`,
+      `<div class="wa-cols wa-hours wa-many" role="img" aria-label="${waEsc('Visits by hour, Eastern: ' + hours.map((v, h) => `${waHour(h)} ${v}`).join(', '))}">${hours.map((v, h) =>
+        `<div class="wa-col" title="${waEsc(`${waHour(h)}: ${waN(v)} visits`)}"><i style="height:${(v / maxHour * 100).toFixed(1)}%"></i></div>`).join('')}</div>`
+      + `<div class="wa-axis wa-hours-axis">${hours.map((_, h) => `<span>${h % 3 ? '' : waHour(h).replace(' ', '')}</span>`).join('')}</div>`
+      + `<details><summary>Show as a table</summary>${table(['Hour', 'Visits'], hours.map((v, h) => `<tr><td>${waHour(h)}</td><td>${waN(v)}</td></tr>`))}</details>`, 'wa-gap');
+    // Site speed: what 3 in 4 visitors got or better, against Google's "good" lines.
+    const v = d.vitals || {};
+    const grade = (x, good, ok) => (x == null ? null : x <= good ? ['good', 'Good', WA_TICK] : x <= ok ? ['warn', 'Needs work', WA_WARN] : ['bad', 'Slow', WA_WARN]);
+    const vital = (name, val, g, line) => `<div><p class="wa-kpi-l">${name}</p><p class="wa-vital-v">${val}</p>${g ? `<span class="wa-chip wa-c-${g[0]}">${g[2]}${g[1]}</span>` : ''}<p class="wa-dim">${line}</p></div>`;
+    const speed = v.samples ? panel('Site speed', 'What 3 in 4 visitors got or better', `<div class="wa-vitals">${[
+      // A figure Cloudflare had no value for is a dash with no chip, never "0 ms · Good".
+      vital('Page shows its main content', v.lcpMs == null ? '—' : `${(v.lcpMs / 1000).toFixed(1)} s`, grade(v.lcpMs, 2500, 4000), 'Good is under 2.5 s'),
+      vital('Responds to a tap', v.inpMs == null ? '—' : `${Math.round(v.inpMs)} ms`, grade(v.inpMs, 200, 500), 'Good is under 200 ms'),
+      vital('Content jumping while loading', v.cls == null ? '—' : Number(v.cls).toFixed(2), grade(v.cls, 0.1, 0.25), 'Good is under 0.10'),
+    ].join('')}</div>`, 'wa-gap') : '';
+    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out.</p>';
+    return kpis + byDay + `<div class="wa-two">${storePanel}${srcPanel}</div><div class="wa-two">${pagePanel}${devPanel}</div>` + hourPanel + speed + note;
   }
 
   function initHomeSlides() {
@@ -43455,6 +43709,7 @@
     'nav-website-sub': 'bl',
     'nav-bin-preview': 'bl',
     'nav-home-slides': 'bl',
+    'nav-site-analytics': 'bl',
     'nav-submit-photos': 'bl',
     'nav-merch-group': 'bl',
     'nav-merch': 'bl',
@@ -44019,10 +44274,12 @@
     // Home Slides (slice 4b): reviewers make and approve them. The worker's isSiteReviewer also needs an admin's
     // Bargain Lane grant to be admin; the client can't see grants, so that refusal is said on the page.
     el('nav-home-slides').classList.toggle('hidden', !isAdmin);
-    // Both live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
-    // them rather than restated, so a manager with neither sees no empty Website header.
-    el('nav-website-group').classList.toggle('hidden',
-      el('nav-bin-preview').classList.contains('hidden') && el('nav-home-slides').classList.contains('hidden'));
+    // Website › Analytics (2026-12-07): the same people as Home Slides (the worker asks the same isSiteReviewer).
+    el('nav-site-analytics').classList.toggle('hidden', !isAdmin);
+    // All three live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
+    // them rather than restated, so a manager with none sees no empty Website header.
+    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-home-slides', 'nav-site-analytics']
+      .every(id => el(id).classList.contains('hidden')));
     el('nav-submit-photos').classList.remove('hidden');              // Submit Photos: all users
     // Flow Calendar admin editor: only admins/superusers see the Edit toggle.
     fcCanEdit = isAdmin;

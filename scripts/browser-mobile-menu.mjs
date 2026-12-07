@@ -56,7 +56,8 @@ const STORE = ['dashboard', 'weekly-summary', 'discounts', 'labor', 'supply-requ
 // Website (Brian, 2026-12-02): Bin Preview and Home Slides left Marketing for a group of their own.
 // Bin Preview is admins', superusers' and the pilot store's managers' (Dupont); Home Slides is reviewers' only.
 const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'];
-const WEBSITE = ['bin-preview', 'home-slides'];
+// + Analytics (2026-12-07): bargainlane.com's visitors, the same people as Home Slides.
+const WEBSITE = ['bin-preview', 'home-slides', 'site-analytics'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 // Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver.

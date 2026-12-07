@@ -37,6 +37,10 @@ export const WEBSITE_EXPOSED = {
 };
 export const WEBSITE_NOT_EXPOSED = {
   'bin-preview-photos': 'the same rows as site-slide-photos for bins and retail; get_website_photos reads that one',
+  // Website › Analytics (2026-12-07): visitor numbers read live from Cloudflare with their own token, session only for
+  // now (handleSiteAnalyticsAction refuses a request with no user, the reporting key's included). A get_website_analytics
+  // read would be its own change: Brian's call.
+  'site-analytics': "bargainlane.com's visitor numbers from Cloudflare (Website › Analytics); session only, not a reporting read yet",
 };
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];  // worker.js SITE_WEEKDAYS

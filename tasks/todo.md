@@ -1,3 +1,37 @@
+# Website › Analytics: a Hub page for bargainlane.com's visitors (2026-12-07) — branch `claude/website-analytics`
+
+**Ask:** Brian: "Can we add a new page within the Hub app for website analytics. Before we build this build a preview of
+this page for me to review" → preview (real numbers, both themes, phone + desktop) → "Build it". Same sections as the
+preview: visits / page views / store page views / found on Google / on a phone; visits by day; store pages; how people
+found the site; top pages; devices; busiest hours (Eastern); site speed (p75 LCP / INP / CLS). Ranges Today, 7, 30, 90 days.
+
+Source: Cloudflare Web Analytics (RUM) through the GraphQL Analytics API — `rumPageloadEventsAdaptiveGroups` +
+`rumWebVitalsEventsAdaptiveGroups`, account-level, filtered to the bargainlane.com site tag; limits read 2026-12-07:
+93 days a query, 184 days kept, 10,000 rows a page. Headless test traffic (our own browser checks) left out.
+
+- [x] worker: `?action=site-analytics&range=today|7d|30d|90d` (GET, isSiteReviewer like Home Slides, classified "bl"),
+      shaped by `siteAnalyticsView()`; KV 10 min per range; no token → 503 NOT_CONFIGURED; GraphQL error → 502, never
+      cached. Days and hours in Eastern from hourly groups. 🛑 Found while building: Cloudflare SAMPLES 1 in 10 any query
+      over 7 days (a store's 92 views came back as 50), and now and then samples part of a short one too (today's total
+      at 1 in 100 once, exact a minute later) → counts asked in Eastern weeks ≤ 7 days and added up; every part asks
+      avg.sampleInterval; a sampled week is asked again once; still sampled → `sampled` ("Estimated" on the page), kept 60 s
+- [x] scripts/test-site-analytics.mjs through `worker.fetch` against a fake Cloudflare that adds up a fixed event list per
+      window: who may call it, ranges, weeks meet with no gap or overlap, shaping, cache, sampled retry, not configured,
+      upstream errors, the token never in a response. 25 failed before the worker change; 99/0 after
+- [x] index.html: Website › Analytics nav item (after Home Slides; NAV_BUSINESS 'bl'; applyRoleUI isAdmin; the Website
+      group's audience now the union of three), router adminOnly + init hook, page (Home Slides' tokens, both themes),
+      sw.js v343 + shell-cache fixture. browser-website-nav / browser-mobile-menu list the third Website page
+- [x] scripts/browser-site-analytics.mjs: phone + desktop, light + dark, contrast measured, ranges, states (not set up,
+      Cloudflare failing, reviewer-only, empty, estimated), manager refused, deep link, hours table, axis labels never
+      overlap (they did on a phone at first). 108/0; browser-website-nav 103/0; browser-mobile-menu 189/0
+- [x] wrangler.toml: `SITE_ANALYTICS_SITE_TAG` in [vars] and [env.staging.vars]; secret `CF_ANALYTICS_TOKEN` documented
+- [x] npm test: 14761 assertions across 159 suites, all passed (test-pages-polish caught a weight 700: now 600)
+- [x] Fresh-eyes review (subagent), all fixed with a test that failed first: the week holding November's clock change
+      was 169 h (pieces are now exactly 7 days from the first midnight; the test's "< 7 days + 1 h" hid it); any
+      /stores/<slug> counted as a store, even "not found" ones like South Bend (now a known-slug map → Other addresses);
+      a missing speed figure read "0 ms · Good" (now null → a dash). + a 5-minute cache check and the X-Snapshot-Secret 403.
+      Real Cloudflare through the worker's own code: every range exact, no piece over 168 h
+- [ ] Blocked on Brian: create the token + `wrangler secret put`; deploy the worker before merging the page
 # Website in the MCP: view and edit what the Hub builds for the site (2026-12-07) — branch `claude/mcp-website`
 
 **Ask:** Brian: "Add the website to the MCP. I want to be able to view and edit anything that is built for the

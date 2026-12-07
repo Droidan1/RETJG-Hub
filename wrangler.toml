@@ -41,6 +41,7 @@ crons = ["55 3 * * *", "* * * * *", "0 11 * * 1", "0 * * * *", "30 10 * * *"]
 #   bash scripts/migrate-secrets.sh      # one-time move of existing values
 #   npx wrangler secret put BL1_API_TOKEN [--env staging]   # to rotate one
 #   npx wrangler secret put WHATNOT_API_TOKEN   # Whatnot Seller API PAT (wn_pat_tk_…), read-only scopes (migration-084)
+#   npx wrangler secret put CF_ANALYTICS_TOKEN  # Cloudflare API token with Account Analytics: Read ONLY (Website › Analytics)
 # Merchant IDs stay here on purpose: they are account identifiers, not
 # credentials (they appear in Clover URLs and on receipts), and keeping them
 # visible documents which store maps to which account.
@@ -54,6 +55,9 @@ BL14_MERCHANT_ID = "1RBVSDGEQYA21"
 # was relocated when Wyoming closed and Indy opened. Keep in sync with BL12.
 BL16_MERCHANT_ID = "1AEWTY5Q9A3G1"
 VAPID_SUBJECT = "mailto:noreply@retjghub.com"
+# Website › Analytics: bargainlane.com's Cloudflare Web Analytics site tag. An identifier, not a credential (the token
+# that reads it is the CF_ANALYTICS_TOKEN secret); without the token the page says it isn't set up.
+SITE_ANALYTICS_SITE_TAG = "58ec9671b2d9499aa98d52bfb09a9f69"
 
 # KV namespace for storing daily sales snapshots
 # Create with: npx wrangler kv:namespace create SALES_SNAPSHOTS
@@ -117,6 +121,8 @@ BL14_MERCHANT_ID = "1RBVSDGEQYA21"
 # was relocated when Wyoming closed and Indy opened. Keep in sync with BL12.
 BL16_MERCHANT_ID = "1AEWTY5Q9A3G1"
 VAPID_SUBJECT = "mailto:noreply@retjghub.com"
+# The live site's analytics, read-only (needs its own `--env staging` CF_ANALYTICS_TOKEN to show anything).
+SITE_ANALYTICS_SITE_TAG = "58ec9671b2d9499aa98d52bfb09a9f69"
 # Env-aware hosts (worker.js falls back to prod literals when unset).
 APP_ORIGIN = "https://staging.retjghub.com"
 API_ORIGIN = "https://api-staging.retjghub.com"
