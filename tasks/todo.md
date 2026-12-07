@@ -1,3 +1,17 @@
+# Upload link: iPhone photos (2026-12-07) — branch `claude/upload-link-heic`
+
+**Ask:** Brian: "I tried the upload link from my iPhone and it said that isn't a photo the website can show — fix it so
+iPhone photos work." The page took only JPEG/PNG/WebP by their bytes and assumed the iPhone would convert HEIC; it sent HEIC.
+
+- [x] scripts/test-mcp-website.mjs §11b: an iPhone HEIC photo through the link is added, stored as the converted JPEG
+      (content type, bytes, R2, .jpeg key); a failed conversion or no Images binding stores nothing, keeps the link
+      usable and says how to send a JPEG; a refused file is logged by its first bytes. Failed before the fix (4)
+- [x] worker.js: `accept="image/*"`; a HEIC/HEIF file ("ftyp" at byte 4) is converted with the Images binding
+      (Cloudflare docs: HEIC is an input format; .input() up to 20 MB) to JPEG, at most 4096 px a side, quality 85;
+      `photo_link_refused` logs the declared type, first 12 bytes as text and size (never the token)
+- [x] npm test 15,021 assertions across 160 suites, all passed; lesson extended (a device behavior I never tried)
+- [ ] PR; deploy the main worker only (no migration, MCP unchanged); Brian retries from his iPhone
+
 # Website › Analytics: Directions taps per store (2026-12-07) — branch `claude/analytics-directions`
 
 **Ask:** Brian: "Add tracking for Directions taps on the store pages and show them on the Analytics page". Site half:

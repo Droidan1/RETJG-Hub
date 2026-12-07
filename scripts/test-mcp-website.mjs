@@ -472,6 +472,46 @@ await section('upload link', async () => {
   ok(stuck.status === 'unknown' && /get_website_photos/.test(stuck.next), 'a link stuck after its claim reads "unknown" and says where to look');
 });
 
+// ── 11b. iPhone photos (Brian, 2026-12-07: from his iPhone the link said "that isn't a photo the website can show") ──
+// An iPhone sends its photo as HEIC unless it converts it, so the page converts HEIC to JPEG with the Images binding.
+const ascii = (t) => [...t].map(c => c.charCodeAt(0));
+const HEIC = new Uint8Array([0, 0, 0, 0x18, ...ascii('ftypheic'), 0, 0, 0, 0, ...ascii('mif1heic'), ...Array(400).fill(3)]);
+const CONVERTED = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, ...Array(300).fill(9)]);
+let imagesCalls = [], failImages = false;
+const realImages = mainEnv.IMAGES;
+mainEnv.IMAGES = { input(src) {
+  imagesCalls.push(['input']);
+  const h = { transform(o) { imagesCalls.push(['transform', o]); return h; },
+    async output(o) { imagesCalls.push(['output', o]); if (failImages) throw new Error('IMAGES_TRANSFORM_ERROR'); return { response: () => new Response(CONVERTED, { headers: { 'Content-Type': o.format } }) }; } };
+  return h;
+} };
+await section('iPhone HEIC through the upload link', async () => {
+  const mk = await tool('create_website_photo_upload_link', { storeId: 'BL1', photoType: 'retail' });
+  ok(/accept="image\/\*"/.test((await page(mk.link)).text), 'the page offers every photo on the phone (accept image/*)');
+  const n0 = count('marketing_photos');
+  const up = await page(mk.link, { method: 'POST', file: new Blob([HEIC], { type: 'image/heic' }) });
+  ok(up.status === 200 && up.text.includes('Photo added'), 'an iPhone HEIC photo → added');
+  const st = await tool('check_website_photo_upload', { linkId: mk.linkId });
+  const pr = photoRow(st.photoId);
+  eq([count('marketing_photos') - n0, pr?.content_type, pr?.bytes], [1, 'image/jpeg', CONVERTED.length], 'stored as the JPEG it was converted to');
+  const obj = await mainEnv.MEDIA.get(pr.r2_key);
+  eq(obj ? new Uint8Array(await new Response(obj.body).arrayBuffer())[3] : null, 0xdb, 'R2 holds the converted bytes');
+  ok(/\.jpeg$/.test(pr.r2_key), 'under a .jpeg key');
+  ok(imagesCalls.some(c => c[0] === 'output' && c[1].format === 'image/jpeg'), 'converted by the Images binding to JPEG');
+  // Conversion fails (or there is no binding): nothing stored, the link stays usable, and the page says what to do instead.
+  failImages = true;
+  const mk2 = await tool('create_website_photo_upload_link', { storeId: 'BL1', photoType: 'retail' });
+  const bad = await page(mk2.link, { method: 'POST', file: new Blob([HEIC], { type: 'image/heic' }) });
+  ok(bad.status === 400 && /Most Compatible|Photo Library/.test(bad.text), 'a conversion that fails → the page says how to send a JPEG');
+  eq([(await tool('check_website_photo_upload', { linkId: mk2.linkId })).status, count('marketing_photos') - n0], ['waiting', 1], 'nothing stored; the link is still usable');
+  failImages = false;
+  mainEnv.IMAGES = undefined;
+  const nob = await page(mk2.link, { method: 'POST', file: new Blob([HEIC], { type: 'image/heic' }) });
+  ok(nob.status === 400 && /Most Compatible|Photo Library/.test(nob.text), 'no Images binding → the same advice, not a crash');
+  ok(logs.some(l => l.includes('"photo_link_refused"') && l.includes('ftypheic')), 'a refused file is logged by its first bytes, for diagnosis (never the token)');
+  mainEnv.IMAGES = realImages;
+});
+
 // ── 12. The future: every website action is in the MCP ─────────────────────
 // The actions worker.js routes to a handleSite*Action handler, from its source.
 function routedSiteActions(src) {

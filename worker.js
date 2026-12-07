@@ -10869,8 +10869,9 @@ async function storeMarketingPhoto(env, ctx, { store, photoType, note, file, thu
 // person opens on their phone or computer: one photo, store and type preset, 15 minutes. 🛑 The token in the link is the
 // whole credential: 32 random bytes, only its SHA-256 kept, spent by one conditional UPDATE. This code never logs it (the
 // runtime's own request log, e.g. wrangler tail, shows the URL: acceptable for a 15-minute, one-photo token).
-// Only JPEG, PNG or WebP, checked by the file's first bytes: what Home Slides' own uploader takes, the formats the site
-// can show. (A phone converts a HEIC photo to JPEG for a page that accepts only these.)
+// Stored as JPEG, PNG or WebP, checked by the file's first bytes: what Home Slides' own uploader takes, the formats the site
+// can show. 🛑 An iPhone often sends its photo as HEIC (Brian's first try, 2026-12-07, was refused), so a HEIC/HEIF photo is
+// converted to JPEG with the Images binding (photoLinkToJpeg); a file that still isn't one of the three is refused.
 const PHOTO_LINK_TTL_MS = 15 * 60 * 1000;
 const PHOTO_LINK_PATH = /^\/u\/([A-Za-z0-9_-]{43})$/;
 async function photoLinkHash(token) {
@@ -10885,6 +10886,25 @@ function photoLinkView(r, nowIso) {
     : r.expires_at <= nowIso ? "expired" : "waiting";
   return { linkId: r.id, status, store: r.store, photoType: r.photo_type, note: r.note, expiresAt: r.expires_at,
     usedAt: r.used_at, photoId: r.photo_id || null };
+}
+// A HEIC/HEIF photo (an ISO media file: "ftyp" at byte 4), the iPhone's own format. The Images binding reads HEIC.
+function photoLinkIsHeif(u8) { return [..."ftyp"].every((c, k) => u8[4 + k] === c.charCodeAt(0)); }
+// The first bytes as text, for a log line about a refused file ("....ftypheic"): never its contents beyond that.
+function photoLinkHead(u8) { return [...u8.slice(0, 12)].map(b => (b >= 32 && b < 127 ? String.fromCharCode(b) : ".")).join(""); }
+// The photo as a JPEG (at most 4096 px a side, EXIF rotation applied by Images), or null when it can't be converted:
+// no binding, a format Images can't read, the month's free transformations used up.
+async function photoLinkToJpeg(env, file) {
+  if (!env.IMAGES || typeof env.IMAGES.input !== "function") return null;
+  try {
+    const out = await env.IMAGES.input(file.stream()).transform({ width: 4096, height: 4096, fit: "scale-down" })
+      .output({ format: "image/jpeg", quality: 85 });
+    const bytes = await out.response().arrayBuffer();
+    if (!bytes || !bytes.byteLength || photoLinkSniff(new Uint8Array(bytes.slice(0, 16))) !== "image/jpeg") return null;
+    return new File([bytes], "photo.jpeg", { type: "image/jpeg" });
+  } catch (e) {
+    console.error(JSON.stringify({ photo_link_convert_failed: String((e && e.message) || e).slice(0, 200) }));
+    return null;
+  }
 }
 // JPEG, PNG or WebP by the first bytes (mcp/website.mjs sniffImage is the same rule for upload_website_photo).
 function photoLinkSniff(u8) {
@@ -10960,7 +10980,7 @@ button{font:inherit;font-weight:600;padding:.7rem 1.4rem;border:0;border-radius:
   const what = { retail: "retail", bins: "bin", event: "event" }[row.photo_type] || "store";
   if (request.method === "GET") {
     return page(200, "Add a photo", `<h1>Add a ${what} photo for ${where}</h1><p>Pick one photo from your phone or computer. It goes into the
-Hub's photo library, where Claude can use it.</p><form method="post" enctype="multipart/form-data"><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
+Hub's photo library, where Claude can use it.</p><form method="post" enctype="multipart/form-data"><input type="file" name="photo" accept="image/*" required>
 <button type="submit">Upload photo</button></form>`);
   }
   // A browser's form always says its size; without one the body would be read whole before any check.
@@ -10969,8 +10989,23 @@ Hub's photo library, where Claude can use it.</p><form method="post" enctype="mu
   if (len > 16 * 1024 * 1024) return page(413, "Upload link", "<h1>That photo is too large</h1><p>The limit is 15 MB. Go back and pick a smaller one.</p>");
   let file;
   try { file = (await request.formData()).get("photo"); } catch (_) { file = null; }
-  const kind = file && typeof file.arrayBuffer === "function" ? photoLinkSniff(new Uint8Array(await file.slice(0, 16).arrayBuffer())) : null;
-  if (!kind) return page(400, "Upload link", "<h1>That isn't a photo the website can show</h1><p>Go back and pick a JPEG, PNG or WebP photo.</p>");
+  const head = file && typeof file.arrayBuffer === "function" ? new Uint8Array(await file.slice(0, 16).arrayBuffer()) : new Uint8Array(0);
+  let kind = photoLinkSniff(head);
+  const refused = () => console.log(JSON.stringify({ photo_link_refused: row.id, declared: String((file && file.type) || "").slice(0, 40),
+    head: photoLinkHead(head), bytes: file && typeof file.size === "number" ? file.size : null }));
+  if (!kind && photoLinkIsHeif(head)) {
+    const jpeg = await photoLinkToJpeg(env, file);
+    if (!jpeg) {
+      refused();
+      return page(400, "Upload link", "<h1>That photo couldn't be converted</h1><p>On an iPhone, pick it from Photo Library (not Browse), "
+        + "or set Settings › Camera › Formats to Most Compatible, then open the link again and pick it.</p>");
+    }
+    file = jpeg; kind = "image/jpeg";
+  }
+  if (!kind) {
+    refused();
+    return page(400, "Upload link", "<h1>That isn't a photo the website can show</h1><p>Go back and pick a JPEG, PNG, WebP or iPhone (HEIC) photo.</p>");
+  }
   // Filed as what its bytes are, not what the browser called it.
   if (file.type !== kind) file = new File([file], "photo." + kind.split("/")[1], { type: kind });
   // Claim the link before storing: one conditional UPDATE, so two sends can never both store a photo.
