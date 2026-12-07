@@ -10,7 +10,8 @@ iPhone photos work." The page took only JPEG/PNG/WebP by their bytes and assumed
       (Cloudflare docs: HEIC is an input format; .input() up to 20 MB) to JPEG, at most 4096 px a side, quality 85;
       `photo_link_refused` logs the declared type, first 12 bytes as text and size (never the token)
 - [x] npm test 15,021 assertions across 160 suites, all passed; lesson extended (a device behavior I never tried)
-- [ ] PR; deploy the main worker only (no migration, MCP unchanged); Brian retries from his iPhone
+- [x] PR #448 merged f093508. LIVE 2026-12-07: worker ce60a976 (1577.63 KiB = dry run; deployments status 100% ×4,
+      22:56–22:59 UTC). ✅ Brian's iPhone upload through a new link worked (his report)
 
 # Website › Analytics: Directions taps per store (2026-12-07) — branch `claude/analytics-directions`
 
