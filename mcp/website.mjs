@@ -203,7 +203,7 @@ async function previewWindow(store, kind, saleDate, given, read) {
 const SAVE_PREVIEW = {
   name: 'save_website_preview',
   title: 'Make or edit a website photo preview',
-  description: 'Make a photo preview for a store\'s page on the Bargain Lane website, or edit one, as Website › Bin Preview does. '
+  description: 'Make a photo preview for a store\'s page on the Bargain Lane website, or edit one, as Website › Store Preview does. '
     + 'kind bins = the sale day\'s bin photos; retail = "New on the shelves", shown for a week from saleDate. photoIds come from '
     + 'get_website_photos (that store\'s bins or retail photos). then draft (default) saves a draft; submit also sends it for review; '
     + 'approve also approves it, so it goes on the site in its window (startsAt/endsAt in store time, or the store\'s default: for '
@@ -340,7 +340,7 @@ const PREVIEW_OPS = ['submit', 'approve', 'reject', 'reschedule', 'pull', 'check
 const CHANGE_PREVIEW = {
   name: 'change_website_preview',
   title: 'Submit, approve, reject, reschedule or pull a website preview',
-  description: 'Move one website photo preview along, as Website › Bin Preview\'s buttons do. op: submit (a draft, for review); '
+  description: 'Move one website photo preview along, as Website › Store Preview\'s buttons do. op: submit (a draft, for review); '
     + 'approve (a submitted one: on the site in its window, startsAt/endsAt in store time or the store\'s default; note optional); '
     + 'reject (a submitted one, with note saying why, so the store can fix it); reschedule (an approved one: new startsAt and endsAt); '
     + 'pull (an approved one comes off the site at once and its Buffer drafts are removed from Buffer; reason required); '
@@ -451,7 +451,7 @@ const ADDRESS_MAX = { street: 120, city: 60, state: 2, zip: 10 };
 const UPDATE_STORE = {
   name: 'update_website_store',
   title: 'Change a store\'s website page',
-  description: 'Change a store\'s page on the Bargain Lane website, as Website › Bin Preview\'s store settings do: public (true puts the '
+  description: 'Change a store\'s page on the Bargain Lane website, as Website › Store Settings does: public (true puts the '
     + 'page on the site, false takes it off), the profile (displayName, address {street, city, state, zip}, phone, mapsUrl, retailLine: '
     + 'the line shown when no retail highlight is live), weekly hours, bin price tiers per weekday, previewDefaults '
     + '{startDaysBefore 0-3, startTime HH:MM} and tz. Only what you give changes: profile fields, weekdays and previewDefaults keys '
@@ -570,7 +570,7 @@ async function updateStore(args, { read, write }) {
 const STORE_DAY = {
   name: 'set_website_store_day',
   title: 'Set a store\'s hours or bin prices for one day (holiday)',
-  description: 'Set one day\'s exception on a store\'s website page, as Website › Bin Preview\'s overrides do: closed (a holiday), '
+  description: 'Set one day\'s exception on a store\'s website page, as Website › Store Settings\' holidays do: closed (a holiday), '
     + 'special hours (open and close, HH:MM), special bin price tiers, and a short note shown with it; or remove: true to go back '
     + 'to the regular week. It REPLACES that day\'s whole exception, so give everything it should say. The preview shows the '
     + 'regular day and any exception already set.' + PROTOCOL,

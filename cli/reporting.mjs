@@ -1115,7 +1115,7 @@ export const QUERIES = [
   // ── Website (2026-12-07): what the Hub builds for the Bargain Lane site ──
   {
     name: 'get_website_store', cli: 'website-store', title: "A store's website page",
-    description: "One store's page on the Bargain Lane website, as Website › Bin Preview's store settings show it: public (is the "
+    description: "One store's page on the Bargain Lane website, as Website › Store Settings shows it: public (is the "
       + 'page on), display name, address, phone, maps link, retail line, weekly hours, bin price tiers per weekday, preview window '
       + 'defaults, time zone and revision; plus its day overrides (holiday closures, special hours or prices) from today on.',
     args: [req('storeId')],
@@ -1124,7 +1124,7 @@ export const QUERIES = [
   },
   {
     name: 'get_website_previews', cli: 'website-previews', title: 'Website previews (bins and retail)',
-    description: 'Website › Bin Preview: the photo previews stores make for the site, newest sale date first. kind bins = the sale '
+    description: 'Website › Store Preview: the photo previews stores make for the site, newest sale date first. kind bins = the sale '
       + 'day\'s bin photos; retail = "New on the shelves" highlights. Each has its photos, caption, status (draft, submitted, approved, '
       + 'rejected, pulled), phase (scheduled, live, expired once approved), window, revision, who did what, and its Buffer social drafts.',
     args: [opt('storeId'), opt('previewStatus'), opt('previewKind'), opt('limit')],

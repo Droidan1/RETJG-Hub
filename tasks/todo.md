@@ -1,3 +1,24 @@
+# Website: Bin Preview → Store Preview, store settings on their own page (2026-12-07) — branch `claude/store-preview-settings`
+
+**Ask:** Brian: "rename the Bin preview page to 'store preview' and within that page, keep the previews card and remove
+the store page settings, then add a new page for the store paid settings." ("paid" = page; he named it **Store Settings**.)
+
+Decided:
+- Visible name only: the page keeps its id `bin-preview` (links, notifications, tests); the sidebar, title and every
+  mention of the PAGE say Store Preview. Content Studio's "Bin Preview" post type is a different thing and stays.
+- Store Settings = the moved card (page on/off, details, hours, bin prices, preview window, holidays) with its own store
+  picker; admins and superusers only, as the card was. Store Preview still reads the settings it needs (time zone,
+  default window), so it shows the right times.
+- Same look: the page shares Bin Preview's page-scoped styles (the `#page-bin-preview` scope widened to both pages).
+
+- [x] index.html: rename; new nav item + page + router + role rule; card moved with its own state (`sst`)
+- [x] text that named "Bin Preview › Store page settings" (Home Slides) → Website › Store Settings; MCP/CLI descriptions
+- [x] browser checks: bin-preview 245/0 (settings sections on the new page; none on Store Preview; a manager is refused
+      Store Settings; AA contrast in both themes, desktop and phone), website-nav 114/0, mobile-menu 190/0 (searching
+      "store" now also finds the two Store pages, by design); sw v345 + fixture
+- [x] npm test 15,045 assertions across 160 suites, all passed
+- [ ] PR; deploy: Pages on merge (page); retjg-mcp for the descriptions (worker unchanged)
+
 # Server-made thumbnails for agent and upload-link photos (2026-12-07) — branch `claude/server-thumbnails`
 
 **Ask:** Brian: "Make server-side thumbnails for photos added through upload_website_photo and the upload link, using the

@@ -54,10 +54,11 @@ const BL = { id: 'bl', name: 'Bargain Lane' }, ECOM = { id: 'ecom', name: 'E-Com
 // Discounts & Returns (2026-11-12) sits after the Retail Summary for everyone who may see money.
 const STORE = ['dashboard', 'weekly-summary', 'discounts', 'labor', 'supply-request'];
 // Website (Brian, 2026-12-02): Bin Preview and Home Slides left Marketing for a group of their own.
-// Bin Preview is admins', superusers' and the pilot store's managers' (Dupont); Home Slides is reviewers' only.
+// Store Preview (id bin-preview, Bin Preview until 2026-12-07) is admins', superusers' and the pilot store's managers'
+// (Dupont); Store Settings, Home Slides and Analytics are reviewers' only.
 const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'];
 // + Analytics (2026-12-07): bargainlane.com's visitors, the same people as Home Slides.
-const WEBSITE = ['bin-preview', 'home-slides', 'site-analytics'];
+const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 // Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver.
@@ -279,7 +280,10 @@ for (const key of Object.keys(EXPECT)) {
   await page.fill('#menu-search', 'rec');
   eq(await menuState(page), [['Inventory', ['inventory-receiver']]], 'search "rec" leaves only Inventory Receiver');
   await page.fill('#menu-search', 'store');
-  eq((await menuState(page)).map(s => s[0]), ['Store'], 'a section name finds its whole section');
+  // Since 2026-12-07 two Website pages are named Store… (Store Preview, Store Settings): they match too, on their own.
+  const st = await menuState(page);
+  eq(st.map(s => s[0]), ['Store', 'Website'], 'a section name finds its whole section, and pages named with it');
+  eq((st.find(s => s[0] === 'Website') || [])[1], ['bin-preview', 'store-settings'], '...Website only its two Store pages, not the whole section');
   await page.fill('#menu-search', 'zzz');
   eq(await menuState(page), [], 'no match hides every section');
   check(await page.$eval('#menu-empty', e => !e.hidden && e.textContent.includes('zzz')), '...and says nothing matches');
