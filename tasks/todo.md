@@ -1,3 +1,17 @@
+# Server-made thumbnails for agent and upload-link photos (2026-12-07) — branch `claude/server-thumbnails`
+
+**Ask:** Brian: "Make server-side thumbnails for photos added through upload_website_photo and the upload link, using the
+Images binding, so Hub grids don't load the full image."
+
+- [x] scripts/test-mcp-website.mjs §11c (failed 4 ways first): from a link, through the upload link, and an iPhone HEIC
+      (converted, then thumbnailed) each leave a thumbnail beside the photo; the page's own spec (320 px long edge, JPEG,
+      quality 72: index.html spDownscale); a failed thumbnail still adds the photo; a Hub upload without one is unchanged
+- [x] worker.js: `storeServerThumb` (Images binding, best-effort); `storeMarketingPhoto(…, makeThumb)` only when no thumb
+      was sent, asked for by the upload link and by photo-upload when it came through the agent door (`agentWrite`)
+- [x] npm test 15,042 assertions across 160 suites, all passed (a first run hit a flaky, pre-existing
+      test-price-scan.mjs:431, random noise decoded as a barcode; passes 3/3 on this branch and on main)
+- [ ] PR; deploy the main worker only
+
 # Upload link: iPhone photos (2026-12-07) — branch `claude/upload-link-heic`
 
 **Ask:** Brian: "I tried the upload link from my iPhone and it said that isn't a photo the website can show — fix it so
