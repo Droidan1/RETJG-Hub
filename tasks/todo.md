@@ -17,7 +17,9 @@ Decided:
       Store Settings; AA contrast in both themes, desktop and phone), website-nav 114/0, mobile-menu 190/0 (searching
       "store" now also finds the two Store pages, by design); sw v345 + fixture
 - [x] npm test 15,045 assertions across 160 suites, all passed
-- [ ] PR; deploy: Pages on merge (page); retjg-mcp for the descriptions (worker unchanged)
+- [x] PR #450 merged d069587. LIVE 2026-12-07: Pages deploy ok (www.retjghub.com serves sw v345 and #page-store-settings,
+      3 checks 23:53–23:55 UTC); retjg-mcp 95913140 (440.41 KiB = dry run; 50 tools, the new names, no "Bin Preview", 3 clean
+      passes). Worker unchanged
 
 # Server-made thumbnails for agent and upload-link photos (2026-12-07) — branch `claude/server-thumbnails`
 
