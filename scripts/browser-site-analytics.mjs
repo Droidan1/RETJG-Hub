@@ -253,6 +253,12 @@ await section('3 states', async () => {
   const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
     return { taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
   eq([sp.taps, sp.note], [['—', '—', '—', '—'], '97 views of Find your store'], 'taps that could not be read: a dash, never 0, and no total');
+  // A store with taps but no views yet (just after midnight, its page opened before): the card never names it (review).
+  await page.evaluate(() => { window.__answers['7d'] = { ...window.__answers['7d'], stores: [{ slug: 'dupont', name: 'Dupont', views: 0, visits: 0, directions: 2 }],
+    directions: { total: 2, stores: { dupont: 2 } } }; });
+  await page.click('#wa-root button[data-wa-range="7d"]'); await settle(page);
+  eq(await page.evaluate(() => { const k = [...document.querySelectorAll('#wa-root .wa-kpi')][2]; return [k.querySelector('.wa-kpi-v').textContent, k.querySelector('.wa-kpi-s').textContent]; }),
+    ['0', 'none yet'], 'no store page views: "none yet", never "Dupont the most"');
   check(errs.length === 0, `states: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
 });
 

@@ -22289,7 +22289,8 @@
     const table = (heads, rows) => `<table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
     // The five numbers.
     const fullDays = days.slice(0, -1).filter(x => x.visits || x.views), perDay = fullDays.length ? Math.round(fullDays.reduce((s, x) => s + x.visits, 0) / fullDays.length) : null;
-    const storeViews = (d.stores || []).reduce((s, x) => s + x.views, 0), top = (d.stores || [])[0];
+    // The most viewed store with views at all: a store with only Directions taps in the range is never "the most" (review).
+    const storeViews = (d.stores || []).reduce((s, x) => s + x.views, 0), top = (d.stores || []).find(x => x.views > 0);
     const google = ((d.sources || []).find(s => s.name === 'Google') || {}).visits || 0;
     const dev = d.devices || {}, devAll = (dev.phone || 0) + (dev.computer || 0) + (dev.tablet || 0);
     const osOf = n => ((d.os || []).find(o => o.name === n) || {}).views || 0;

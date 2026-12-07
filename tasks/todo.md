@@ -11,6 +11,11 @@ counts a real ping (live, from that store's own page) as one Analytics Engine po
 - [x] page: Store pages gets a Directions column and "N Directions taps" in its note; footnote says when counting began
       and that Firefox / some ad blockers send no ping. sw.js v344 + shell-cache fixture
 - [x] test-site-analytics 125/0 (the new checks failed first); browser-site-analytics 114/0; npm test 160 suites pass
+- [x] Fresh-eyes review, no blocker (its real-Chrome probe: the ping is POST text/ping, Ping-From is the whole page
+      address, and without connect-src Chrome blocks it). Taken: SQL errors logged from the answer's text (plain-text
+      rejections were lost); the Store page views card never names a store with only taps; KV key v2 (no "—" for 10 min
+      after the deploy); the SQL's blob2 pinned. Site: a lost count is logged. Tests 127/0, 115/0, 160 suites
+- 🔑 Checked live 2026-12-07: the SQL API answers 200 with no rows for the dataset before its first write (no error)
 - [ ] Deploy order (Brian): site first (counting starts), Hub worker, then merge this PR. Either order is safe: no taps
       yet reads as 0 per store, and an old site sends no pings
 

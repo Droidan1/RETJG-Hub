@@ -80,7 +80,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (String(url) === SQL_URL) {
     const sql = String(init.body);
     sqlCalls.push({ auth: (init.headers || {}).authorization, sql, method: init.method });
-    if (sqlFail) { const f = sqlFail; sqlFail = null; if (f === 'throw') throw new TypeError('network down'); return new Response('{"errors":[{"message":"bad"}]}', { status: 500 }); }
+    if (sqlFail) { const f = sqlFail; sqlFail = null; if (f === 'throw') throw new TypeError('network down');
+      if (f === 'text') return new Response('Unknown function toDateTimeX', { status: 400 });   // a rejection in plain text
+      return new Response('{"errors":[{"message":"bad"}]}', { status: 500 }); }
     const [lo, hi] = [...sql.matchAll(/toDateTime\((\d+)\)/g)].map(m => Number(m[1]) * 1000);
     const by = {};
     for (const [t, slug] of TAPS) { const ms = Date.parse(t); if (ms >= lo && ms <= hi) by[slug] = (by[slug] || 0) + 1; }
@@ -290,7 +292,9 @@ await section('Directions taps, from the site\'s Analytics Engine points', async
   eq(sqlCalls.length, 1, 'one SQL call');
   const q = sqlCalls[0];
   eq([q.method, q.auth], ['POST', `Bearer ${TOKEN}`], 'POSTed with the same read-only token');
-  ok(/FROM bargainlane_site_events\b/.test(q.sql) && /blob1 = 'directions'/.test(q.sql) && /SUM\(_sample_interval\)/.test(q.sql), `the site's dataset, Directions only, counted with the sample interval (${q.sql})`);
+  // blob1 is the event ("directions"), blob2 the store slug (bargainlane-site writes blobs ["directions", slug]).
+  ok(/^SELECT blob2 AS store, SUM\(_sample_interval\) AS taps FROM bargainlane_site_events WHERE blob1 = 'directions' AND /.test(q.sql),
+    `the site's dataset, Directions only, by store (blob2), counted with the sample interval (${q.sql})`);
   eq([...q.sql.matchAll(/toDateTime\((\d+)\)/g)].map(m => new Date(Number(m[1]) * 1000).toISOString()),
     [ET_MIDNIGHT['2026-12-01'], new Date(Math.floor(NOW / 1000) * 1000).toISOString()], 'over the same range');
   eq(b.directions, { total: 3, stores: { dupont: 2, coliseum: 1 } }, 'the taps by store: South Bend (not on the site) and older taps left out');
@@ -309,6 +313,11 @@ await section('Directions taps, from the site\'s Analytics Engine points', async
   NOW -= 61e3;
   fresh(); sqlFail = '500';
   eq((await call({ range: '7d' })).body.directions, null, 'an error answer: the same');
+  const logged = [], realError = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  try { fresh(); sqlFail = 'text'; eq((await call({ range: '7d' })).body.directions, null, 'a rejection in plain text: the same'); }
+  finally { console.error = realError; }
+  ok(logged.some(l => /site_analytics_directions_error/.test(l) && /Unknown function toDateTimeX/.test(l)), `and the log says why, from the answer's text (${JSON.stringify(logged)})`);
   ok(!(await call({ range: 'today' })).text.includes(TOKEN), 'the token never reaches the page');
 });
 

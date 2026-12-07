@@ -10683,8 +10683,11 @@ async function saDirections(env, token, sinceMs, now) {
     + ` AND timestamp >= toDateTime(${Math.floor(sinceMs / 1000)}) AND timestamp <= toDateTime(${Math.floor(now / 1000)}) GROUP BY store FORMAT JSON`;
   const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT}/analytics_engine/sql`,
     { method: 'POST', signal: AbortSignal.timeout(10000), headers: { authorization: `Bearer ${token}` }, body: sql });
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !j || !Array.isArray(j.data)) throw new Error(`HTTP ${r.status}: ${JSON.stringify(j && j.errors || '').slice(0, 200)}`);
+  // Its errors can come back as plain text: kept whole in the log, so the reason isn't lost (fresh-eyes review).
+  const text = await r.text().catch(() => '');
+  let j = null;
+  try { j = JSON.parse(text); } catch (_) { /* not JSON: an error in words */ }
+  if (!r.ok || !j || !Array.isArray(j.data)) throw new Error(`HTTP ${r.status}: ${text.slice(0, 300)}`);
   const stores = {};
   for (const row of j.data) {
     const slug = String(row && row.store || ''), n = Number(row && row.taps) || 0;   // UInt64 comes back quoted
@@ -10763,7 +10766,8 @@ async function siteAnalyticsAnswer(env, url) {
   if (!Object.hasOwn(SITE_ANALYTICS_RANGES, range)) return { status: 400, body: { ok: false, error: 'BAD_RANGE', message: 'range must be today, 7d, 30d or 90d' } };
   const token = typeof env.CF_ANALYTICS_TOKEN === 'string' ? env.CF_ANALYTICS_TOKEN.trim() : '', site = String(env.SITE_ANALYTICS_SITE_TAG || '').trim();
   if (!token || !site) return { status: 503, body: { ok: false, error: 'NOT_CONFIGURED', message: 'Website analytics is not set up yet.' } };
-  const key = `site-analytics:v1:${range}`, kv = env.SALES_SNAPSHOTS;
+  // v2 (2026-12-07): the answer carries Directions taps; a v1 copy would show "—" for up to 10 minutes after the deploy.
+  const key = `site-analytics:v2:${range}`, kv = env.SALES_SNAPSHOTS;
   if (kv) { try { const hit = await kv.get(key, 'json'); if (hit && hit.ok) return { status: 200, body: { ...hit, cached: true } }; } catch (_) { /* a cache miss */ } }
   const now = Date.now(), today = saEt(now).day, days = SITE_ANALYTICS_RANGES[range];
   const sinceMs = saEtMidnight(saDayAdd(today, 1 - days));
