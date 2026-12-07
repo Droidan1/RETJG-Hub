@@ -66,6 +66,8 @@ Assumptions (Brian can overrule):
 - [x] CLAUDE.md "Website work" rule; ORIENT.md; npm test 14,851 assertions across 159 suites, all passed
 - [x] PR #443 (Brian: "push + PR"). Deploy after merge: main worker first (inert until the MCP calls it), then
       retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI
+- [x] LIVE 2026-12-07 (merged 18fb726): main worker ed9a8e2a (1552.32 KiB = dry run; door probe 3 clean passes),
+      retjg-mcp f4452c8c (428.99 KiB = dry run; 1.9.0, 46 tools, a website read: 3 clean passes). ⚠️ CLI reinstall owed
 
 **Review (fresh eyes, 2026-12-07):**
 - 🛑 Fixed: a repeated confirm of a NEW slide or preview made a second one (two approved slides on the home page in
