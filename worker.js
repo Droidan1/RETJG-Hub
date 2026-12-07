@@ -5809,6 +5809,9 @@ const ACTION_BUSINESS = new Map([
   ["site-slide-photos", "bl"],
   // Website › Analytics (bargainlane.com's visitors, from Cloudflare). Reviewer-only inside handleSiteAnalyticsAction.
   ["site-analytics", "bl"],
+  // One-time photo upload links (website MCP, 2026-12-07): a site reviewer's (retjg-mcp uses them through the agent door).
+  ["photo-upload-link-create", "bl"],
+  ["photo-upload-link-status", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -10769,6 +10772,191 @@ async function siteAnalyticsAnswer(env, url) {
     ...siteAnalyticsView(saMerge(accs), { today, days }) };
   if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
   return { status: 200, body: { ...body, cached: false } };
+}
+
+// ── A photo into a store's library ────────────────────────────────────────────────────────────────────────────────
+// What the Hub's own upload does (?action=photo-upload, Submit Photos and Home Slides' Upload from computer), lifted out
+// unchanged (2026-12-07) so a one-time upload link (/u/<token>) stores a photo the same way. The caller has checked the
+// store and who may use it. → { status, body }: the body photo-upload has always answered.
+const MARKETING_PHOTO_TYPES = ["retail", "bins", "event", "team", "other"];
+async function storeMarketingPhoto(env, ctx, { store, photoType, note, file, thumb, uploader }) {
+  const ptypeRaw = String(photoType || "other").trim().toLowerCase();
+  const ptype = MARKETING_PHOTO_TYPES.includes(ptypeRaw) ? ptypeRaw : "other";
+  const noteText = String(note || "").trim() || null;
+  if (!file || typeof file.arrayBuffer !== "function") return { status: 400, body: { error: "No photo file" } };
+  const ct = file.type || "application/octet-stream";
+  if (!SAFE_IMAGE_TYPE.test(ct)) return { status: 400, body: { error: "File must be a photo (JPEG, PNG, WebP, GIF, HEIC or AVIF)" } };
+  const buf = await file.arrayBuffer();
+  const bytes = buf.byteLength;
+  if (bytes > 15 * 1024 * 1024) return { status: 400, body: { error: "Image too large (max 15MB)" } };
+  const now = new Date();
+  const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const ext = (ct.split("/")[1] || "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";
+  const key = `marketing/${store}/${ptype}/${ym}/${crypto.randomUUID()}.${ext}`;
+  await env.MEDIA.put(key, buf, { httpMetadata: { contentType: ct } });
+  // Optional client-generated thumbnail (small JPEG) stored at the derived
+  // key; served for grids/peeks. Best-effort — the original is authoritative.
+  if (thumb && typeof thumb.arrayBuffer === "function") {
+    try {
+      const tbuf = await thumb.arrayBuffer();
+      if (tbuf.byteLength && tbuf.byteLength <= 512 * 1024) {
+        await env.MEDIA.put(thumbKeyOf(key), tbuf, { httpMetadata: { contentType: "image/jpeg" } });
+      }
+    } catch (_) { /* thumb is optional */ }
+  }
+  const res = await env.DB.prepare(
+    `INSERT INTO marketing_photos (store, photo_type, r2_key, content_type, bytes, uploader, note, status, created_at)
+     VALUES (?,?,?,?,?,?,?, 'new', ?)`
+  ).bind(store, ptype, key, ct, bytes, uploader || null, noteText, now.toISOString()).run();
+  const id = res.meta && res.meta.last_row_id;
+  // Bin photos build their own post: ensure this store has a draft for the
+  // week and re-sync its photo list. Best-effort and non-blocking — the
+  // upload is the thing that must not fail, and the manager should not wait
+  // on a model call. Only the request that actually creates the draft pays
+  // for a caption; the rest of the burst just re-syncs.
+  // Retail photos do the same for the Friday new-arrivals post (2026-10-21).
+  let autoDraft = null;
+  if (ptype === "bins" || ptype === "retail") {
+    autoDraft = await ensureAutoDraftForPhotos(env, store, now, ptype).catch(e => {
+      console.error("auto-draft failed:", store, ptype, (e && e.message) || e);
+      return null;
+    });
+    if (autoDraft && autoDraft.created) {
+      ctx.waitUntil(fillAutoDraftCaption(env, store, autoDraft.week, ptype));
+    }
+  }
+  return { status: 200, body: { ok: true, id, store, photo_type: ptype, r2_key: key, bytes, url: `?action=photo&id=${id}`, auto_draft: autoDraft } };
+}
+
+// ── One-time photo upload links (website MCP, 2026-12-07, migration-102) ─────────────────────────────────────────────
+// Claude cannot hand a photo from a chat to a tool, so retjg-mcp's create_website_photo_upload_link asks for a link the
+// person opens on their phone or computer: one photo, store and type preset, 15 minutes. 🛑 The token in the link is the
+// whole credential: 32 random bytes, only its SHA-256 kept, spent by one conditional UPDATE. This code never logs it (the
+// runtime's own request log, e.g. wrangler tail, shows the URL: acceptable for a 15-minute, one-photo token).
+// Only JPEG, PNG or WebP, checked by the file's first bytes: what Home Slides' own uploader takes, the formats the site
+// can show. (A phone converts a HEIC photo to JPEG for a page that accepts only these.)
+const PHOTO_LINK_TTL_MS = 15 * 60 * 1000;
+const PHOTO_LINK_PATH = /^\/u\/([A-Za-z0-9_-]{43})$/;
+async function photoLinkHash(token) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+// A link claimed over 2 minutes ago with no photo id never finished its bookkeeping: the photo may or may not be in.
+const PHOTO_LINK_STUCK_MS = 2 * 60 * 1000;
+function photoLinkView(r, nowIso) {
+  const status = r.photo_id ? "uploaded"
+    : r.used_at ? (Date.parse(nowIso) - Date.parse(r.used_at) > PHOTO_LINK_STUCK_MS ? "unknown" : "uploading")
+    : r.expires_at <= nowIso ? "expired" : "waiting";
+  return { linkId: r.id, status, store: r.store, photoType: r.photo_type, note: r.note, expiresAt: r.expires_at,
+    usedAt: r.used_at, photoId: r.photo_id || null };
+}
+// JPEG, PNG or WebP by the first bytes (mcp/website.mjs sniffImage is the same rule for upload_website_photo).
+function photoLinkSniff(u8) {
+  const at = (i, str) => [...str].every((c, k) => u8[i + k] === c.charCodeAt(0));
+  if (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return "image/jpeg";
+  if (u8[0] === 0x89 && at(1, "PNG")) return "image/png";
+  if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  return null;
+}
+
+// POST ?action=photo-upload-link-create {store, photoType, note?} and -status {linkId}: a site reviewer (isSiteReviewer),
+// in practice retjg-mcp through the agent door, acting as its superuser.
+async function handleSitePhotoLinkAction(request, env, url, currentUser, corsJson) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  // 🛑 A signed-in reviewer; never the public X-Snapshot-Secret bypass.
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+  if (request.method !== "POST") return send(405, { error: "Method not allowed" });
+  if (!env.DB) return send(503, { error: "Database unavailable" });
+  let b;
+  try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+  const nowIso = new Date(Date.now()).toISOString();
+  if (action === "photo-upload-link-create") {
+    const bad = siteOnlyKeys(b, ["store", "photoType", "note"]); if (bad) return send(400, { error: bad });
+    if (!ALL_STORES.includes(b.store)) return send(400, { error: "Unknown store" });
+    if (!PUBLIC_PHOTO_TYPES.includes(b.photoType)) return send(400, { error: `photoType is ${PUBLIC_PHOTO_TYPES.join(", ")}` });
+    const note = siteText(b.note, 500);
+    if (note === undefined) return send(400, { error: "note: text up to 500 characters" });
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const expiresAt = new Date(Date.now() + PHOTO_LINK_TTL_MS).toISOString();
+    const res = await env.DB.prepare(
+      `INSERT INTO photo_upload_links (token_hash, store, photo_type, note, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(await photoLinkHash(token), b.store, b.photoType, note || null, currentUser.email, nowIso, expiresAt).run();
+    return send(200, { ok: true, link: `${apiOrigin(env)}/u/${token}`,
+      ...photoLinkView({ id: res.meta.last_row_id, store: b.store, photo_type: b.photoType, note: note || null, expires_at: expiresAt }, nowIso) });
+  }
+  // photo-upload-link-status
+  const bad = siteOnlyKeys(b, ["linkId"]); if (bad) return send(400, { error: bad });
+  if (!Number.isInteger(b.linkId) || b.linkId < 1) return send(400, { error: "linkId is a link id" });
+  const row = await env.DB.prepare("SELECT * FROM photo_upload_links WHERE id = ?").bind(b.linkId).first();
+  if (!row) return send(404, { error: "No such upload link" });
+  return send(200, { ok: true, ...photoLinkView(row, nowIso) });
+}
+
+// GET /u/<token>: a small form to pick one photo. POST: store it. Plain HTML, no script; nothing from the row but the
+// store's name and the photo type reaches the page, and those come from fixed lists.
+async function servePhotoUploadLink(request, env, url, ctx) {
+  const page = (status, title, body) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>${title}</title><style>body{font:16px/1.45 system-ui,-apple-system,sans-serif;max-width:28rem;margin:2.5rem auto;padding:0 1.25rem;color:#1b1f1d}
+h1{font-size:1.3rem;margin:0 0 .5rem}p{margin:.5rem 0 1rem;color:#4a524e}input[type=file]{display:block;margin:1rem 0;font-size:1rem}
+button{font:inherit;font-weight:600;padding:.7rem 1.4rem;border:0;border-radius:.5rem;background:#1f6f43;color:#fff}</style></head>
+<body>${body}</body></html>`, { status, headers: {
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "X-Content-Type-Options": "nosniff" } });
+  const gone = (why) => page(410, "Upload link", `<h1>This upload link can't be used</h1><p>${why} Ask Claude for a new link.</p>`);
+  const m = PHOTO_LINK_PATH.exec(url.pathname);
+  if (!m || !env.DB) return page(404, "Upload link", "<h1>No such upload link</h1><p>Check the link, or ask Claude for a new one.</p>");
+  if (request.method !== "GET" && request.method !== "POST") return page(405, "Upload link", "<h1>Not allowed</h1>");
+  let row;
+  try { row = await env.DB.prepare("SELECT * FROM photo_upload_links WHERE token_hash = ?").bind(await photoLinkHash(m[1])).first(); }
+  catch (_) { return page(503, "Upload link", "<h1>Uploads aren't set up yet</h1><p>Try again later.</p>"); }
+  if (!row) return page(404, "Upload link", "<h1>No such upload link</h1><p>Check the link, or ask Claude for a new one.</p>");
+  const nowIso = new Date(Date.now()).toISOString();
+  if (row.used_at) return gone("A photo was already added with it.");
+  if (row.expires_at <= nowIso) return gone("It has expired (links last 15 minutes).");
+  // Only fixed-list values reach the page: the store's own name (STORE_LABELS) and the type.
+  const where = STORE_LABELS[row.store] || "Bargain Lane";
+  const what = { retail: "retail", bins: "bin", event: "event" }[row.photo_type] || "store";
+  if (request.method === "GET") {
+    return page(200, "Add a photo", `<h1>Add a ${what} photo for ${where}</h1><p>Pick one photo from your phone or computer. It goes into the
+Hub's photo library, where Claude can use it.</p><form method="post" enctype="multipart/form-data"><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
+<button type="submit">Upload photo</button></form>`);
+  }
+  // A browser's form always says its size; without one the body would be read whole before any check.
+  const len = Number(request.headers.get("content-length") || 0);
+  if (!len) return page(411, "Upload link", "<h1>Send the photo from the form</h1><p>Open the link again and pick the photo there.</p>");
+  if (len > 16 * 1024 * 1024) return page(413, "Upload link", "<h1>That photo is too large</h1><p>The limit is 15 MB. Go back and pick a smaller one.</p>");
+  let file;
+  try { file = (await request.formData()).get("photo"); } catch (_) { file = null; }
+  const kind = file && typeof file.arrayBuffer === "function" ? photoLinkSniff(new Uint8Array(await file.slice(0, 16).arrayBuffer())) : null;
+  if (!kind) return page(400, "Upload link", "<h1>That isn't a photo the website can show</h1><p>Go back and pick a JPEG, PNG or WebP photo.</p>");
+  // Filed as what its bytes are, not what the browser called it.
+  if (file.type !== kind) file = new File([file], "photo." + kind.split("/")[1], { type: kind });
+  // Claim the link before storing: one conditional UPDATE, so two sends can never both store a photo.
+  const claim = await env.DB.prepare("UPDATE photo_upload_links SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?")
+    .bind(nowIso, row.id, nowIso).run();
+  if (!claim.meta || claim.meta.changes !== 1) return gone("A photo was already added with it, or it has just expired.");
+  let r;
+  try {
+    r = await storeMarketingPhoto(env, ctx, { store: row.store, photoType: row.photo_type, note: row.note, file, thumb: null, uploader: row.created_by });
+  } catch (e) {
+    r = { status: 500, body: { error: "The photo could not be stored" } };
+  }
+  if (r.status !== 200) {
+    // Not stored: give the link back, so the person can try another photo.
+    await env.DB.prepare("UPDATE photo_upload_links SET used_at = NULL WHERE id = ? AND photo_id IS NULL").bind(row.id).run().catch(() => {});
+    return page(r.status, "Upload link", `<h1>That photo wasn't added</h1><p>${r.status === 400 ? "Pick a JPEG, PNG or WebP photo up to 15 MB." : "Something went wrong. Try again."}</p>`);
+  }
+  // The photo is in. A failed bookkeeping write must not tell the person it failed: the link then reads "unknown".
+  try { await env.DB.prepare("UPDATE photo_upload_links SET photo_id = ? WHERE id = ?").bind(r.body.id, row.id).run(); }
+  catch (e) { console.error(JSON.stringify({ photo_link_record_failed: row.id, photo_id: r.body.id, error: String((e && e.message) || e).slice(0, 200) })); }
+  console.log(JSON.stringify({ photo_link_used: row.id, store: row.store, photo_id: r.body.id }));
+  return page(200, "Photo added", `<h1>Photo added</h1><p>It's in the ${where} ${what} photos. You can close this page and tell Claude it's done.</p>`);
 }
 
 // GET ?action=site-analytics&range=today|7d|30d|90d — the same people as the other Website pages (Home Slides, Bin Preview).
@@ -22892,6 +23080,8 @@ export default {
     // response — so the link is the capability.
     // Covers get the same treatment at /t/, from marketing_thumbnails.
     if (url.pathname.startsWith("/p/") || url.pathname.startsWith("/t/")) return servePublicPhoto(request, env, url);
+    // …and one-time photo upload links (/u/<token>): the token is the whole credential (servePhotoUploadLink).
+    if (url.pathname.startsWith("/u/")) return servePhotoUploadLink(request, env, url, ctx);
     // …and finished store videos at /v/, with Range support (servePublicVideo).
     if (url.pathname.startsWith("/v/")) return servePublicVideo(request, env, url);
     // …and the website's store feed + its approval-checked preview images (servePublicSite).
@@ -23867,6 +24057,8 @@ export default {
     // home slides (save, approve, pull, order). The handlers run unchanged as that superuser (a
     // site reviewer), with their own field lists, revision checks and audit rows. retjg-mcp
     // previews each and writes only on confirm (mcp/website.mjs).
+    // Photos too (same day): photo-upload (multipart, the Hub's own handler, for upload_website_photo) and the
+    // one-time upload links (handleSitePhotoLinkAction).
     //
     // 🛑 Its own key, never MORNING_BRIEFING_KEY: the Chief of Staff tool and the
     // retjg CLI hold that one too, and it stays read-only.
@@ -23881,6 +24073,7 @@ export default {
       ["bin-preview-pull", "POST"], ["bin-preview-social", "POST"], ["store-settings-save", "POST"],
       ["store-override-save", "POST"], ["site-slide-save", "POST"], ["site-slide-approve", "POST"],
       ["site-slide-pull", "POST"], ["site-slide-order", "POST"],
+      ["photo-upload", "POST"], ["photo-upload-link-create", "POST"], ["photo-upload-link-status", "POST"],
     ]);
     const AGENT_POS_STORES = ALL_STORES.filter(s => s !== "BL8");  // BL8 Holland closed for good 2026-07-25
     const AGENT_POS_FIELDS = {
@@ -24005,6 +24198,10 @@ export default {
       return handleSiteSlideAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
     // ── Website › Analytics (2026-12-07): session only, reviewers only, GET ──
+    // ── One-time photo upload links (website MCP, migration-102). A site reviewer; retjg-mcp comes through the agent door. ──
+    if (url.searchParams.get("action") === "photo-upload-link-create" || url.searchParams.get("action") === "photo-upload-link-status") {
+      return handleSitePhotoLinkAction(request, env, url, currentUser, corsJson);
+    }
     if (url.searchParams.get("action") === "site-analytics") {
       return handleSiteAnalyticsAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
@@ -24503,58 +24700,14 @@ export default {
       try {
         const form = await request.formData();
         const store = String(form.get("store") || "").trim().toUpperCase();
-        const ptypeRaw = String(form.get("photo_type") || "other").trim().toLowerCase();
-        const note = String(form.get("note") || "").trim() || null;
-        const file = form.get("photo");
         if (!ALL_STORES.includes(store)) return new Response(JSON.stringify({ error: "Invalid store" }), { status: 400, headers: corsJson });
         const allow = currentUser ? allowedStores(currentUser) : null;
         if (allow && !allow.includes(store)) return new Response(JSON.stringify({ error: "Forbidden for this store" }), { status: 403, headers: corsJson });
-        const TYPES = ["retail", "bins", "event", "team", "other"];
-        const ptype = TYPES.includes(ptypeRaw) ? ptypeRaw : "other";
-        if (!file || typeof file.arrayBuffer !== "function") return new Response(JSON.stringify({ error: "No photo file" }), { status: 400, headers: corsJson });
-        const ct = file.type || "application/octet-stream";
-        if (!SAFE_IMAGE_TYPE.test(ct)) return new Response(JSON.stringify({ error: "File must be a photo (JPEG, PNG, WebP, GIF, HEIC or AVIF)" }), { status: 400, headers: corsJson });
-        const buf = await file.arrayBuffer();
-        const bytes = buf.byteLength;
-        if (bytes > 15 * 1024 * 1024) return new Response(JSON.stringify({ error: "Image too large (max 15MB)" }), { status: 400, headers: corsJson });
-        const now = new Date();
-        const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-        const ext = (ct.split("/")[1] || "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";
-        const key = `marketing/${store}/${ptype}/${ym}/${crypto.randomUUID()}.${ext}`;
-        await env.MEDIA.put(key, buf, { httpMetadata: { contentType: ct } });
-        // Optional client-generated thumbnail (small JPEG) stored at the derived
-        // key; served for grids/peeks. Best-effort — the original is authoritative.
-        const thumbFile = form.get("thumb");
-        if (thumbFile && typeof thumbFile.arrayBuffer === "function") {
-          try {
-            const tbuf = await thumbFile.arrayBuffer();
-            if (tbuf.byteLength && tbuf.byteLength <= 512 * 1024) {
-              await env.MEDIA.put(thumbKeyOf(key), tbuf, { httpMetadata: { contentType: "image/jpeg" } });
-            }
-          } catch (_) { /* thumb is optional */ }
-        }
-        const res = await env.DB.prepare(
-          `INSERT INTO marketing_photos (store, photo_type, r2_key, content_type, bytes, uploader, note, status, created_at)
-           VALUES (?,?,?,?,?,?,?, 'new', ?)`
-        ).bind(store, ptype, key, ct, bytes, (currentUser && currentUser.email) || null, note, now.toISOString()).run();
-        const id = res.meta && res.meta.last_row_id;
-        // Bin photos build their own post: ensure this store has a draft for the
-        // week and re-sync its photo list. Best-effort and non-blocking — the
-        // upload is the thing that must not fail, and the manager should not wait
-        // on a model call. Only the request that actually creates the draft pays
-        // for a caption; the rest of the burst just re-syncs.
-        // Retail photos do the same for the Friday new-arrivals post (2026-10-21).
-        let autoDraft = null;
-        if (ptype === "bins" || ptype === "retail") {
-          autoDraft = await ensureAutoDraftForPhotos(env, store, now, ptype).catch(e => {
-            console.error("auto-draft failed:", store, ptype, (e && e.message) || e);
-            return null;
-          });
-          if (autoDraft && autoDraft.created) {
-            ctx.waitUntil(fillAutoDraftCaption(env, store, autoDraft.week, ptype));
-          }
-        }
-        return new Response(JSON.stringify({ ok: true, id, store, photo_type: ptype, r2_key: key, bytes, url: `?action=photo&id=${id}`, auto_draft: autoDraft }), { headers: corsJson });
+        const r = await storeMarketingPhoto(env, ctx, {
+          store, photoType: form.get("photo_type"), note: form.get("note"), file: form.get("photo"), thumb: form.get("thumb"),
+          uploader: (currentUser && currentUser.email) || null,
+        });
+        return new Response(JSON.stringify(r.body), { status: r.status, headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: corsJson });
       }
