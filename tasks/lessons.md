@@ -415,6 +415,18 @@ it would have kept yesterday live all day for a reason that did not exist.
     a reading rule is a claim, and here all three were wrong in the same way.
 </rules>
 
+### Recurred (2026-12-07, photo upload link): a phone's behavior I never tried, written as fact
+
+The one-time upload page (`/u/<token>`, #446) accepted only JPEG, PNG and WebP, and its comment and PR said "a phone
+converts a HEIC photo to JPEG for a page that accepts only these". I had not tried an iPhone. Brian's first real upload
+from his iPhone was refused ("that isn't a photo the website can show"): it sent HEIC. The page logged nothing about
+refusals, so the bytes it sent could not even be checked afterwards. Fixed by converting HEIC to JPEG with the Images
+binding (Cloudflare's docs confirm HEIC input) and logging each refused file's first bytes.
+
+**The rule:** a claim about how a device or client behaves (a phone's file picker, a browser's encoding, a mail
+client's rendering) is unverified until it has been tried on that device. Until then, handle both outcomes in code,
+and log enough about a refusal to tell which one happened.
+
 ## The third one today: my escalation lost a seven-second race (2026-09-21) · rule 6: re-read a PR's state before pushing to it (recurred 2026-09-25) · rule 7: push only verified work, because a merge can come before the verification (2026-09-28)
 
 Same trap as the entry below, and as 2026-09-18's. This time I did everything that entry
