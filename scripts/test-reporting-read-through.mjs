@@ -63,8 +63,19 @@ for (const s of STORES) for (const [j, date] of days.entries()) {
 }
 
 // The Inventory pages' tables, a few real rows each, and Clover's item list for BL2.
-for (const m of ['002', '011', '015', '058', '062', '063', '064', '065', '078', '084', '089']) db.exec(fs.readFileSync(path.join(repo, `migration-${m}.sql`), 'utf8'));
+for (const m of ['002', '011', '015', '020', '058', '062', '063', '064', '065', '078', '084', '089', '093', '094', '096']) db.exec(fs.readFileSync(path.join(repo, `migration-${m}.sql`), 'utf8'));
 applyMigrationAlters(db, repo);
+// The website (2026-12-07): BL1's page, two of its photos, an approved preview and a slide, so the four
+// website reads compare real payloads.
+db.exec(`INSERT INTO store_settings (store, tz, profile_json, hours_json, bin_prices_json, preview_defaults_json, public, revision, updated_at)
+           VALUES ('BL1', 'America/New_York', '{"displayName":"Coliseum"}', '{"mon":{"open":"09:00","close":"21:00"}}', '{}', '{}', 1, 3, 't');
+         INSERT INTO marketing_photos (id, store, photo_type, r2_key, content_type, bytes, uploader, status, created_at)
+           VALUES (901, 'BL1', 'bins', 'marketing/BL1/bins/2026-10/a.jpeg', 'image/jpeg', 7, 'u', 'new', '2026-10-01T15:00:00Z'),
+                  (902, 'BL1', 'event', 'marketing/BL1/event/2026-10/b.jpeg', 'image/jpeg', 7, 'u', 'new', '2026-10-01T16:00:00Z');
+         INSERT INTO bin_previews (id, store, kind, sale_date, photo_ids, caption, status, starts_at, ends_at, revision, created_by, created_at, updated_at)
+           VALUES (77, 'BL1', 'bins', '2026-10-03', '[901]', 'Fresh bins', 'approved', '2026-10-02T16:00:00.000Z', '2026-10-04T01:00:00.000Z', 3, 'm@x', 't', 't');
+         INSERT INTO site_slides (id, headline, photo_id, starts_at, ends_at, sort, status, revision, created_by, created_at, updated_at)
+           VALUES (55, 'Ready to host', 902, '2026-10-01T13:00:00.000Z', '2099-01-01T00:00:00.000Z', 1, 'approved', 2, 'm@x', 't', 't');`);
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 db.prepare(`INSERT INTO sale_schedules (schedule_group, store, item_id, item_name, discount_kind, discount_value,
   original_price, sale_price, starts_at, ends_at, status, created_at) VALUES ('g1','BL2','I1','Brass lamp','percent',20,1999,1599,?,?,'active',?)`)
@@ -187,6 +198,11 @@ const ACTIONS = {
   'discounts':           '?action=discounts&from=2026-10-01&to=2026-10-03&class=manual&limit=10',
   'returns':             '?action=returns&from=2026-10-01&to=2026-10-03&kind=refund',
   'discount-classes':    '?action=discount-classes&from=2026-10-01&to=2026-10-03',
+  // The website (2026-12-07), with the parameters its pages send
+  'bin-previews':        '?action=bin-previews',
+  'store-settings':      '?action=store-settings&store=BL1',
+  'site-slides':         '?action=site-slides',
+  'site-slide-photos':   '?action=site-slide-photos&store=BL1&type=bins',
 };
 
 const fetchW = (r) => worker.fetch(r, env, ctx);
@@ -234,6 +250,13 @@ for (const [action, q] of Object.entries(ACTIONS)) {
 
 // Not vacuous: the payloads carry the seeded figures, for every store.
 {
+  const bp = await bodyOf(await fetchW(withKey(ACTIONS['bin-previews'])));
+  eq(JSON.stringify(bp?.previews?.map(p => [p.id, p.store, p.status, p.caption])), '[[77,"BL1","approved","Fresh bins"]]', 'bin-previews through the key: the seeded preview, every store');
+  const ss = await bodyOf(await fetchW(withKey(ACTIONS['store-settings'])));
+  eq(JSON.stringify([ss?.settings?.public, ss?.settings?.revision, ss?.settings?.profile?.displayName]), '[true,3,"Coliseum"]', 'store-settings through the key: BL1\'s page');
+  const sl = await bodyOf(await fetchW(withKey(ACTIONS['site-slides'])));
+  eq(JSON.stringify(sl?.slides?.map(x => [x.id, x.status, x.photoStore])), '[[55,"approved","BL1"]]', 'site-slides through the key: the seeded slide');
+  eq(JSON.stringify((await bodyOf(await fetchW(withKey(ACTIONS['site-slide-photos']))))?.photos?.map(x => x.id)), '[901]', 'site-slide-photos through the key: BL1\'s bin photo only');
   const ws = await bodyOf(await fetchW(withKey(ACTIONS['weekly-summary'])));
   eq(ws?.stores?.BL2?.totals?.netSales, bl2Week, 'weekly-summary carries BL2\'s seeded week through the key');
   ok(STORES.every(s => ws?.stores?.[s]), 'weekly-summary through the key covers every store, not a scoped subset');

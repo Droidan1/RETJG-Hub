@@ -152,7 +152,7 @@ const OPEN = ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'];
 // ── 1. Who is offered the tools ────────────────────────────────────────────
 {
   const list = (await rpc('tools/list')).result.tools;
-  eq(list.slice(-3).map(t => t.name), NAMES, 'the static key (with MCP_KEY_USER and AGENT_WRITE_KEY) is offered the three Clover writes');
+  eq(list.map(t => t.name).filter(n => NAMES.includes(n)), NAMES, 'the static key (with MCP_KEY_USER and AGENT_WRITE_KEY) is offered the three Clover writes');
   const ann = Object.fromEntries(list.filter(t => NAMES.includes(t.name)).map(t => [t.name, t.annotations]));
   ok(NAMES.every(n => ann[n]?.readOnlyHint === false && ann[n]?.openWorldHint === true), 'each marked as a write to an outside system');
   eq([ann.delete_clover_item?.destructiveHint, ann.delete_clover_item?.idempotentHint], [true, true], 'delete: destructive, idempotent');

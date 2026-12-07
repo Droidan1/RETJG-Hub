@@ -9990,13 +9990,15 @@ function binPreviewWindow(settings, overrides, saleDate, startsAt, endsAt, kind 
   return { startsAt: s.toISOString(), endsAt: e.toISOString() };
 }
 
-async function handleSitePilotAction(request, env, url, currentUser, corsJson) {
+async function handleSitePilotAction(request, env, url, currentUser, corsJson, readThrough = false) {
   const action = url.searchParams.get("action");
   const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
-  // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that
-  // secret is public, so it reaches none of this.
-  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
   const isRead = action === "bin-previews" || action === "store-settings" || action === "bin-preview-photos";
+  // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that
+  // secret is public, so it reaches none of this. One exception: the reporting key's
+  // read-through (REPORTING_READ_THROUGH, GET only, its key checked), which reads every store
+  // as allowedStores(null) does; it never writes, and no write here is in that set anyway.
+  if (!currentUser && !(readThrough && isRead)) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
   if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
   if (!env.DB) return send(503, { error: "Database unavailable" });
   let b = {};
@@ -10594,15 +10596,18 @@ async function siteSlideList(env, nowIso) {
   };
 }
 
-async function handleSiteSlideAction(request, env, url, currentUser, corsJson) {
+async function handleSiteSlideAction(request, env, url, currentUser, corsJson, readThrough = false) {
   const action = url.searchParams.get("action");
   const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
-  // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that
-  // secret is public, so it reaches none of this.
-  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
-  // Making and approving alike: a superuser, or an admin whose Bargain Lane grant is admin.
-  if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
   const isRead = action === "site-slides" || action === "site-slide-photos";
+  // The reporting key's read-through reads (no user, GET only, key checked); never a write.
+  if (!(readThrough && isRead)) {
+    // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that
+    // secret is public, so it reaches none of this.
+    if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+    // Making and approving alike: a superuser, or an admin whose Bargain Lane grant is admin.
+    if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+  }
   if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
   if (!env.DB) return send(503, { error: "Database unavailable" });
   if (!(await siteHasSlides(env))) {
@@ -22766,6 +22771,12 @@ export default {
     // ticket-sizes joined 2026-11-30 (Brian: how many retail tickets are over $75): the receipt
     // archive per ticket, D1 only. `threshold`, `basis` and `unmapped` are its own; it writes
     // nothing. scripts/test-ticket-sizes.mjs pins it.
+    //
+    // The website's four reads joined 2026-12-07 (Brian: "view and edit anything that is built for
+    // the website" from the MCP): bin/retail previews, a store page's settings and day overrides,
+    // the home slides, and the photo picker's list (`type`). D1 reads; their handlers admit a
+    // read-through GET with no user and refuse it every write (handleSitePilotAction,
+    // handleSiteSlideAction). Their writes go through the agent door below, never this key.
     const REPORTING_READ_THROUGH = new Set([
       "weekly-summary", "weekly-store-detail", "weekly-t13", "category-series", "category-hours",
       "labor", "labor-plan",
@@ -22775,6 +22786,7 @@ export default {
       "item-sales", "item-lines", "live-items", "bin-split", "ticket-sizes",
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
+      "bin-previews", "store-settings", "site-slides", "site-slide-photos",
     ]);
     // 🛑 And only the parameters those handlers read. A read-through
     // request falls through the whole route chain to its handler, so any route
@@ -22785,7 +22797,7 @@ export default {
     const READ_THROUGH_PARAMS = new Set([
       "action", "key", "from", "to", "store", "level", "grain", "week", "year", "end", "endWeek", "weeks",
       "offset", "filter", "months", "limit", "id", "status", "month", "cursor",
-      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped",
+      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped", "type",
     ]);
     const reportingAction = url.searchParams.get("action");
     const reportingKeyGiven = request.headers.has("X-API-Key") || url.searchParams.has("key");
@@ -23657,6 +23669,12 @@ export default {
     // guard, isCloverId and category handling are the page's. retjg-mcp previews every
     // change and writes only on confirm (mcp/writes.mjs).
     //
+    // 2026-12-07: the website's writes too (Brian: view and edit anything built for the website):
+    // previews (save, submit, review, pull, Buffer drafts), store page settings and day overrides,
+    // home slides (save, approve, pull, order). The handlers run unchanged as that superuser (a
+    // site reviewer), with their own field lists, revision checks and audit rows. retjg-mcp
+    // previews each and writes only on confirm (mcp/website.mjs).
+    //
     // 🛑 Its own key, never MORNING_BRIEFING_KEY: the Chief of Staff tool and the
     // retjg CLI hold that one too, and it stays read-only.
     // 🛑 Only these actions, each with its handler's one method, at "/" with no parameter
@@ -23666,6 +23684,10 @@ export default {
     const AGENT_WRITE_ACTIONS = new Map([
       ["supply-request-status", "PATCH"], ["supply-request-fulfillment", "PATCH"],
       ["create-clover-item", "POST"], ["update-clover-item", "POST"], ["delete-clover-item", "POST"],
+      ["bin-preview-save", "POST"], ["bin-preview-submit", "POST"], ["bin-preview-review", "POST"],
+      ["bin-preview-pull", "POST"], ["bin-preview-social", "POST"], ["store-settings-save", "POST"],
+      ["store-override-save", "POST"], ["site-slide-save", "POST"], ["site-slide-approve", "POST"],
+      ["site-slide-pull", "POST"], ["site-slide-order", "POST"],
     ]);
     const AGENT_POS_STORES = ALL_STORES.filter(s => s !== "BL8");  // BL8 Holland closed for good 2026-07-25
     const AGENT_POS_FIELDS = {
@@ -23779,7 +23801,7 @@ export default {
       || url.searchParams.get("action") === "bin-preview-pull" || url.searchParams.get("action") === "store-settings"
       || url.searchParams.get("action") === "store-settings-save" || url.searchParams.get("action") === "store-override-save"
       || url.searchParams.get("action") === "bin-preview-photos" || url.searchParams.get("action") === "bin-preview-social") {
-      return handleSitePilotAction(request, env, url, currentUser, corsJson);
+      return handleSitePilotAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
     // ── Home page hero slides (website pilot slice 4b, migration-096) ──
     // Session only and reviewers only: handleSiteSlideAction refuses the X-Snapshot-Secret bypass.
@@ -23787,7 +23809,7 @@ export default {
     if (url.searchParams.get("action") === "site-slides" || url.searchParams.get("action") === "site-slide-save"
       || url.searchParams.get("action") === "site-slide-approve" || url.searchParams.get("action") === "site-slide-pull"
       || url.searchParams.get("action") === "site-slide-order" || url.searchParams.get("action") === "site-slide-photos") {
-      return handleSiteSlideAction(request, env, url, currentUser, corsJson);
+      return handleSiteSlideAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────

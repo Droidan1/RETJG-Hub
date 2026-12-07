@@ -1,6 +1,7 @@
 // retjg-mcp — an MCP server over the RETJG HUB reporting API. Read-only, except the
-// write tools in mcp/writes.mjs (update_supply_request; create/update/delete_clover_item),
-// offered only to Claude's static-key connector, which acts for MCP_KEY_USER.
+// write tools in mcp/writes.mjs (update_supply_request; create/update/delete_clover_item)
+// and mcp/website.mjs (the website's previews, store pages and home slides), offered only
+// to Claude's static-key connector, which acts for MCP_KEY_USER.
 //
 // Two ways in (phase 2a, 2026-10-13):
 //   - Claude's custom connector sends a fixed `Authorization: Bearer <MCP_KEY>` (phase 1).
@@ -23,6 +24,7 @@ import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, ALLOWED_CLIENT
 // commands come from too, so the two surfaces cannot drift.
 import { QUERIES, READING_RULES, UsageError, QueryError, checkArgs, inputSchema, runQuery } from '../cli/reporting.mjs';
 import { WRITE_TOOLS, runWrite } from './writes.mjs';
+import { WEBSITE_TOOLS, WEBSITE_RUNNERS, WEBSITE_WRITE_ACTIONS } from './website.mjs';
 
 // Two eras of MCP. 2025 clients open with `initialize` and agree one of these
 // (newest first: an unknown requested version is answered with the newest)…
@@ -33,15 +35,17 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor and inventory', version: '1.8.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory and website', version: '1.9.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
 // only, never a shared cache.
 const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
-const INSTRUCTIONS = 'Sales, Retail Summary, labor and inventory data for the Bargain Lane stores in RETJG HUB. '
-  + 'Every tool only reads, except update_supply_request and create/update/delete_clover_item where they are offered; '
-  + 'the clover ones only preview unless called with confirm true, which needs the user\'s yes first. '
+const INSTRUCTIONS = 'Sales, Retail Summary, labor and inventory data for the Bargain Lane stores in RETJG HUB, and what the Hub '
+  + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides). '
+  + 'Every tool only reads, except update_supply_request, create/update/delete_clover_item and the website writes '
+  + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s)) where they are offered; '
+  + 'the clover and website ones only preview unless called with confirm true, which needs the user\'s yes first. '
   + 'Call list_stores for store ids. Dates are YYYY-MM-DD, Eastern time; yesterday is the latest complete day. '
   + 'Before drawing conclusions from the numbers:\n'
   + READING_RULES.map(r => '- ' + r).join('\n');
@@ -262,18 +266,19 @@ async function handle(method, params, env, caller) {
     };
   }
   if (method === 'ping') return {};
-  if (method === 'tools/list') return { tools: canWrite(env, caller) ? [...TOOLS, ...WRITE_TOOLS] : TOOLS };
+  if (method === 'tools/list') return { tools: canWrite(env, caller) ? [...TOOLS, ...WRITE_TOOLS, ...WEBSITE_TOOLS] : TOOLS };
   if (method === 'tools/call') {
     const query = QUERIES.find(q => q.name === params.name);
     // A write tool this caller is not offered is unknown to it, as in tools/list.
-    const writeTool = !query && canWrite(env, caller) && WRITE_TOOLS.find(t => t.name === params.name);
+    const writeTool = !query && canWrite(env, caller) && [...WRITE_TOOLS, ...WEBSITE_TOOLS].find(t => t.name === params.name);
     if (!query && !writeTool) throw new RpcError(-32602, `Unknown tool: ${params.name}`);
     try {
+      const io = {
+        read: (p) => report(env, p),
+        write: (action, body) => agentWrite(env, caller.writeAs, action, body),
+      };
       const out = writeTool
-        ? await runWrite(writeTool.name, params.arguments ?? {}, {
-          read: (p) => report(env, p),
-          write: (action, body) => agentWrite(env, caller.writeAs, action, body),
-        })
+        ? await (WEBSITE_RUNNERS[writeTool.name] ? WEBSITE_RUNNERS[writeTool.name](params.arguments ?? {}, io) : runWrite(writeTool.name, params.arguments ?? {}, io))
         : await runQuery(query, checkArgs(query, params.arguments ?? {}), (p) => report(env, p));
       const text = JSON.stringify(out);
       if (text.length > MAX_RESULT_CHARS) {
@@ -313,6 +318,7 @@ async function report(env, params) {
 const AGENT_METHODS = {
   'supply-request-status': 'PATCH', 'supply-request-fulfillment': 'PATCH',
   'create-clover-item': 'POST', 'update-clover-item': 'POST', 'delete-clover-item': 'POST',
+  ...Object.fromEntries(WEBSITE_WRITE_ACTIONS.map(a => [a, 'POST'])),
 };
 
 // One change through the main worker's agent door (worker.js AGENT_WRITE_ACTIONS),
