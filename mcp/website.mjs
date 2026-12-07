@@ -23,6 +23,7 @@ export const WEBSITE_WRITE_ACTIONS = [
   'bin-preview-save', 'bin-preview-submit', 'bin-preview-review', 'bin-preview-pull', 'bin-preview-social',
   'store-settings-save', 'store-override-save',
   'site-slide-save', 'site-slide-approve', 'site-slide-pull', 'site-slide-order',
+  'photo-upload', 'photo-upload-link-create', 'photo-upload-link-status',
 ];
 // Every website action and the tool that reaches it.
 export const WEBSITE_EXPOSED = {
@@ -35,6 +36,7 @@ export const WEBSITE_EXPOSED = {
   'site-slide-save': 'save_website_slide', 'site-slide-approve': 'save_website_slide, change_website_slide',
   'site-slide-pull': 'change_website_slide', 'site-slide-order': 'order_website_slides',
   'site-analytics': 'get_website_analytics',
+  'photo-upload-link-create': 'create_website_photo_upload_link', 'photo-upload-link-status': 'check_website_photo_upload',
 };
 export const WEBSITE_NOT_EXPOSED = {
   'bin-preview-photos': 'the same rows as site-slide-photos for bins and retail; get_website_photos reads that one',
@@ -845,8 +847,174 @@ async function orderSlides(args, { read, write }) {
   return { order: (out.slides || []).filter(x => x.status !== 'pulled').map(slideBrief) };
 }
 
-export const WEBSITE_TOOLS = [SAVE_PREVIEW, CHANGE_PREVIEW, UPDATE_STORE, STORE_DAY, SAVE_SLIDE, CHANGE_SLIDE, ORDER_SLIDES];
+// ── Photos (2026-12-07): a new photo into a store's library ────────────────
+// Claude cannot hand a photo from a chat to a tool: it passes text. So a photo comes in one of two ways (Brian: both):
+// from a link this worker downloads (upload_website_photo), or through a one-time upload link the person opens
+// (create_website_photo_upload_link, then check_website_photo_upload). Either way the Hub stores it as its own upload
+// does (worker.js storeMarketingPhoto), filed as MCP_KEY_USER. A library photo is not on the site until a preview or
+// slide that uses it is approved.
+const PHOTO_TYPES = ['retail', 'bins', 'event'];      // worker.js PUBLIC_PHOTO_TYPES: the types the site may show
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;              // the Hub's own limit
+const PHOTO_TYPE = { type: 'string', enum: PHOTO_TYPES, description: 'retail, bins or event: a preview takes its own kind (bins or retail); a slide takes any.' };
+const AUTO_DRAFT = 'A bins or retail photo also joins that store\'s auto-drafted social post for the week, as an upload in the Hub does.';
+const photoType = (v) => { if (!PHOTO_TYPES.includes(v)) throw new UsageError(`photoType is ${PHOTO_TYPES.join(', ')}`); return v; };
+
+// The image's real kind, from its first bytes: a Content-Type header can say image/jpeg over an HTML page. Only JPEG,
+// PNG and WebP: what Home Slides' own uploader takes, the formats the site can show (worker.js photoLinkSniff: same rule).
+function sniffImage(u8) {
+  const at = (i, str) => [...str].every((c, k) => u8[i + k] === c.charCodeAt(0));
+  if (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return 'image/jpeg';
+  if (u8[0] === 0x89 && at(1, 'PNG')) return 'image/png';
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return 'image/webp';
+  return null;
+}
+const NOT_A_PHOTO = 'Give a direct link to the image file: a share page (Google Drive, Google Photos, Dropbox, Facebook) is a web page, '
+  + 'not the photo. For a photo on the user\'s phone or computer, use create_website_photo_upload_link instead.';
+// Downloads the photo (this worker runs with global_fetch_strictly_public): https only, at most 15 MB, an image by its bytes.
+async function fetchPhoto(raw) {
+  let u;
+  try { u = new URL(raw); } catch { throw new UsageError('url must be a full https link to the image'); }
+  if (u.protocol !== 'https:' || u.username || u.password) throw new UsageError('url must be an https link, with no user name or password in it');
+  let res;
+  try {
+    res = await fetch(u.href, { redirect: 'follow', signal: AbortSignal.timeout(20000), headers: { 'User-Agent': 'retjg-hub-photo/1.0', Accept: 'image/*' } });
+  } catch (e) { throw new QueryError(`Could not download from ${u.host} (${e.message}). Nothing was uploaded.`); }
+  if (!res.ok) throw new QueryError(`${u.host} answered ${res.status}. Nothing was uploaded. ${NOT_A_PHOTO}`);
+  // A redirect is followed, but the bytes must still come over https; `from` names where they came from.
+  let final;
+  try { final = new URL(res.url || u.href); } catch { final = u; }
+  if (final.protocol !== 'https:') throw new QueryError(`That link redirected to ${final.protocol}//${final.host}, which is not https. Nothing was uploaded.`);
+  if (Number(res.headers.get('content-length') || 0) > MAX_PHOTO_BYTES) throw new QueryError('That photo is over 15 MB, the Hub\'s limit. Nothing was uploaded.');
+  const chunks = [];
+  let total = 0;
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_PHOTO_BYTES) { await reader.cancel().catch(() => {}); throw new QueryError('That photo is over 15 MB, the Hub\'s limit. Nothing was uploaded.'); }
+      chunks.push(value);
+    }
+  } else {
+    const b = new Uint8Array(await res.arrayBuffer());
+    if (b.byteLength > MAX_PHOTO_BYTES) throw new QueryError('That photo is over 15 MB, the Hub\'s limit. Nothing was uploaded.');
+    chunks.push(b); total = b.byteLength;
+  }
+  const bytes = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { bytes.set(c, off); off += c.byteLength; }
+  const type = total ? sniffImage(bytes) : null;
+  if (!type) {
+    const said = String(res.headers.get('content-type') || 'no content type').replace(/[^\w/.+;= -]/g, '').slice(0, 60);
+    throw new QueryError(`That link is not a JPEG, PNG or WebP photo (it sent ${said}). Nothing was uploaded. ${NOT_A_PHOTO}`);
+  }
+  const d = await crypto.subtle.digest('SHA-256', bytes);
+  return { bytes, type, host: final.host, sha256: [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('') };
+}
+
+const UPLOAD_PHOTO = {
+  name: 'upload_website_photo',
+  title: 'Add a photo to a store\'s library from a link',
+  description: 'Download a photo from an https link into one store\'s photo library, as the Hub\'s own upload does, so a website preview '
+    + 'or slide can use it (pass the answer\'s photoId to save_website_preview or save_website_slide). The link must be the image file '
+    + 'itself (JPEG, PNG or WebP, the formats the site shows, up to 15 MB); share pages are refused. For a photo the user has on their phone or '
+    + 'computer, or one they attached in this chat, use create_website_photo_upload_link instead. ' + AUTO_DRAFT + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      storeId: STORE,
+      photoType: PHOTO_TYPE,
+      url: { type: 'string', maxLength: 2000, description: 'https link to the image file itself.' },
+      note: { type: 'string', maxLength: 500, description: 'Optional note kept with the photo in the library.' },
+      ...CONFIRM,
+    },
+    required: ['storeId', 'photoType', 'url'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+};
+async function uploadPhoto(args, { write }) {
+  known(args, UPLOAD_PHOTO);
+  for (const k of UPLOAD_PHOTO.inputSchema.required) if (args[k] == null) throw new UsageError(`${k} is required`);
+  if (typeof args.url !== 'string' || args.url.length > 2000) throw new UsageError('url must be an https link to the image');
+  const a = { store: storeCode(args.storeId), photoType: photoType(args.photoType), url: args.url.trim(), note: text(args.note, 'note', 500), ...confirmOf(args) };
+  const p = await fetchPhoto(a.url);
+  const show = { store: a.store, photoType: a.photoType, from: p.host, type: p.type, sizeKB: Math.round(p.bytes.byteLength / 1024),
+    ...(a.note && { note: a.note }),
+    effect: `It goes into ${a.store}'s ${a.photoType} photos. It is not on the website until a preview or slide that uses it is approved.`
+      + (a.photoType === 'event' ? '' : ' ' + AUTO_DRAFT) };
+  // 🔑 The bytes' hash is in the token: a confirm uploads exactly the file the preview downloaded, or nothing.
+  const early = await gate(UPLOAD_PHOTO.name, a, show, { store: a.store, photoType: a.photoType, url: a.url, note: a.note, sha256: p.sha256 });
+  if (early) return early;
+  const form = new FormData();
+  form.append('store', a.store);
+  form.append('photo_type', a.photoType);
+  if (a.note) form.append('note', a.note);
+  form.append('photo', new Blob([p.bytes], { type: p.type }), `photo.${p.type.split('/')[1]}`);
+  const out = await write('photo-upload', form);
+  log({ tool: UPLOAD_PHOTO.name, store: a.store, photoType: a.photoType, photoId: out.id, from: p.host, bytes: p.bytes.byteLength });
+  return { photoId: out.id, store: a.store, photoType: a.photoType, sizeKB: show.sizeKB,
+    ...(out.auto_draft && { autoDraft: 'added to this week\'s auto-drafted social post' }),
+    next: 'Use photoId with save_website_preview (photoIds) or save_website_slide (photoId).' };
+}
+
+const LINK_TOOL = {
+  name: 'create_website_photo_upload_link',
+  title: 'Make a one-time link to upload a photo',
+  description: 'Make a one-time link the user opens on their phone or computer to add ONE photo to a store\'s library, for a photo '
+    + 'that is not online (on their phone, or attached in this chat, which a tool cannot pass on). The link lasts 15 minutes, takes one '
+    + 'photo, and has the store and photo type set. Give the user the link; when they say it is done, call check_website_photo_upload '
+    + 'with linkId to get the new photoId. It adds nothing by itself, so it needs no confirm. ' + AUTO_DRAFT,
+  inputSchema: {
+    type: 'object',
+    properties: { storeId: STORE, photoType: PHOTO_TYPE, note: { type: 'string', maxLength: 500, description: 'Optional note kept with the photo.' } },
+    required: ['storeId', 'photoType'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+async function createLink(args, { write }) {
+  known(args, LINK_TOOL);
+  for (const k of LINK_TOOL.inputSchema.required) if (args[k] == null) throw new UsageError(`${k} is required`);
+  const store = storeCode(args.storeId), type = photoType(args.photoType), note = text(args.note, 'note', 500);
+  const out = await write('photo-upload-link-create', { store, photoType: type, ...(note && { note }) });
+  log({ tool: LINK_TOOL.name, store, photoType: type, linkId: out.linkId });
+  return { linkId: out.linkId, link: out.link, store, photoType: type, expiresAt: out.expiresAt,
+    tell: 'Give the user this link to open on their phone or computer: it takes one photo and works for 15 minutes. '
+      + 'When they say it is done, call check_website_photo_upload with this linkId.' };
+}
+
+const CHECK_LINK = {
+  name: 'check_website_photo_upload',
+  title: 'Has the user uploaded with their link?',
+  description: 'Whether a one-time upload link from create_website_photo_upload_link has been used: waiting, uploading, uploaded (with '
+    + 'photoId, ready for save_website_preview or save_website_slide), expired (make a new link) or unknown (it started but never '
+    + 'recorded the photo: look with get_website_photos).',
+  inputSchema: {
+    type: 'object',
+    properties: { linkId: { type: 'integer', minimum: 1, description: 'linkId from create_website_photo_upload_link.' } },
+    required: ['linkId'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+async function checkLink(args, { write }) {
+  known(args, CHECK_LINK);
+  const linkId = posInt(args.linkId, 'linkId');
+  const out = await write('photo-upload-link-status', { linkId });
+  const { ok, ...view } = out;
+  return { ...view, ...(view.status === 'expired' && { next: 'Make a new link with create_website_photo_upload_link.' }),
+    ...(view.status === 'waiting' && { next: 'Not used yet. Ask the user to open the link and pick the photo.' }),
+    ...(view.status === 'uploading' && { next: 'The photo is being stored; check again in a moment.' }),
+    ...(view.status === 'unknown' && { next: `The upload started at ${view.usedAt} but never recorded its photo. Look for it with `
+      + `get_website_photos (${view.store}, ${view.photoType}, newest first) before making a new link.` }) };
+}
+
+export const WEBSITE_TOOLS = [SAVE_PREVIEW, CHANGE_PREVIEW, UPDATE_STORE, STORE_DAY, SAVE_SLIDE, CHANGE_SLIDE, ORDER_SLIDES,
+  UPLOAD_PHOTO, LINK_TOOL, CHECK_LINK];
 export const WEBSITE_RUNNERS = {
   save_website_preview: savePreview, change_website_preview: changePreview, update_website_store: updateStore,
   set_website_store_day: setStoreDay, save_website_slide: saveSlide, change_website_slide: changeSlide, order_website_slides: orderSlides,
+  upload_website_photo: uploadPhoto, create_website_photo_upload_link: createLink, check_website_photo_upload: checkLink,
 };

@@ -18,6 +18,34 @@ counts a real ping (live, from that store's own page) as one Analytics Engine po
 - 🔑 Checked live 2026-12-07: the SQL API answers 200 with no rows for the dataset before its first write (no error)
 - [ ] Deploy order (Brian): site first (counting starts), Hub worker, then merge this PR. Either order is safe: no taps
       yet reads as 0 per store, and an old site sends no pings
+# Website in the MCP: photo upload (2026-12-07) — branch `claude/mcp-website-photo-upload`, migration-102
+
+**Ask:** Brian: "Add photo upload to the website MCP tools so Claude can put a new photo into the library for a
+preview or slide." Claude cannot pass a chat-attached photo's bytes to a tool, only text, so Brian chose BOTH ways:
+- **From a link:** `upload_website_photo` (storeId, photoType retail|bins|event, https url, note). retjg-mcp fetches it
+  (`global_fetch_strictly_public`; https only, ≤ 15 MB, an image by its first bytes, not only its Content-Type), previews,
+  and on confirm fetches again: the bytes must hash to what was previewed. Then the Hub's own `photo-upload` handler
+  stores it through the agent door (multipart), as Brian.
+- **A one-time upload link:** `create_website_photo_upload_link` → `https://api.retjghub.com/u/<token>`: one photo, store +
+  type preset, 15 minutes, a plain HTML form (no script) served above the auth gate like /p/. The token is 32 random bytes;
+  D1 keeps only its SHA-256 (migration-102 `photo_upload_links`); a claim is one conditional UPDATE, so a link stores
+  exactly one photo. `check_website_photo_upload` says waiting / uploaded (photoId) / expired.
+- Same store as the Hub's upload (`storeMarketingPhoto`, lifted out of `photo-upload` unchanged): a bins or retail photo
+  starts that week's auto-drafted social post, as an upload in the Hub does. No thumbnail (no browser to make one):
+  grids fall back to the original, as for older photos.
+
+- [x] migration-102 + worker (`storeMarketingPhoto`, door actions, `handleSitePhotoLinkAction`, `/u/<token>`)
+- [x] mcp/website.mjs: the three tools; agentWrite sends multipart (SERVER_INFO 1.10.0; 50 tools with writes)
+- [x] tests: link path end to end (GET/POST /u/, single use, expiry, non-image), URL path (preview writes nothing, a
+      changed file refused, non-image / http / too large refused), existing photo suites unchanged; npm test
+      15,003 assertions across 160 suites, all passed (test-mcp-website 164/0)
+- [x] Fresh-eyes security review: nothing an outsider can exploit. Fixed what it found: JPEG/PNG/WebP only, by the bytes, on
+      both paths (HEIC/AVIF/GIF can't be shown on the site; Home Slides' own uploader refuses them); /u/ refuses a body with no
+      Content-Length; a failed last write no longer shows an error after the photo is in, and the link reads "unknown" with
+      where to look; a redirect to http is refused and `from` names the final host; comments now say "site reviewer", not
+      "agent door only". Tests for each (test-mcp-website 172/0; the sniff and length guards each fail tests when removed);
+      npm test 15,011 assertions across 160 suites, all passed
+- [ ] PR; deploy: migration-102 (Brian) → main worker → retjg-mcp
 
 # Website in the MCP: Analytics too (2026-12-07) — branch `claude/mcp-website-analytics`
 

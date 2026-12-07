@@ -29,7 +29,7 @@ const UP = 'test-briefing-key', MCP = 'test-mcp-key', WK = 'test-agent-write-key
 blockNetwork();
 const main = await loadWorker(repo);
 const { db, env: mainEnv } = makeEnv(repo);
-for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql', 'migration-094.sql', 'migration-096.sql']) {
+for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql', 'migration-094.sql', 'migration-096.sql', 'migration-102.sql']) {
   db.exec(fs.readFileSync(path.join(repo, f), 'utf8'));
 }
 applyMigrationAlters(db, repo);
@@ -354,7 +354,125 @@ await section('slides', async () => {
   NOW = Date.parse('2026-12-02T15:00:00Z');
 });
 
-// ── 10. The future: every website action is in the MCP ─────────────────────
+// ── 10. Photos from a link (upload_website_photo) ──────────────────────────
+// A stub web host. Only these addresses answer; anything else is still blocked.
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, ...Array(200).fill(7)]);
+let changing = 0;
+const blocked = globalThis.fetch;
+globalThis.fetch = async (u, init) => {
+  const s = String(u && u.url || u);
+  const hit = { 'https://photos.example.com/bins.jpg': () => new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } }),
+    'https://photos.example.com/page.jpg': () => new Response('<html>a share page</html>', { headers: { 'Content-Type': 'image/jpeg' } }),
+    'https://photos.example.com/big.jpg': () => new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(16 * 1024 * 1024) } }),
+    'https://photos.example.com/changing.jpg': () => new Response(new Uint8Array([...JPEG, ++changing]), { headers: { 'Content-Type': 'image/jpeg' } }),
+    'https://photos.example.com/anim.gif': () => new Response(new Uint8Array([...'GIF89a'].map(c => c.charCodeAt(0)).concat(Array(50).fill(1))), { headers: { 'Content-Type': 'image/gif' } }),
+    // No Content-Length, 16 MB streamed in 1 MB pieces: the size cap must hold while reading.
+    'https://photos.example.com/endless.jpg': () => { let n = 0; return new Response(new ReadableStream({ pull(c) { if (n++ < 16) c.enqueue(new Uint8Array(1024 * 1024).fill(0xff)); else c.close(); } }), { headers: { 'Content-Type': 'image/jpeg' } }); },
+    // A redirect that ends on plain http (the stub stands in for fetch following it).
+    'https://photos.example.com/to-http.jpg': () => { const r = new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } }); Object.defineProperty(r, 'url', { value: 'http://cdn.example.com/x.jpg' }); return r; },
+  }[s];
+  return hit ? hit() : blocked(u, init);
+};
+const photoRow = (pid) => db.prepare('SELECT * FROM marketing_photos WHERE id = ?').get(pid);
+await section('upload_website_photo', async () => {
+  const args = { storeId: 'BL1', photoType: 'bins', url: 'https://photos.example.com/bins.jpg', note: 'From the supplier' };
+  const n0 = count('marketing_photos'), d0 = doorCalls();
+  const pv = await tool('upload_website_photo', args);
+  eq([pv.from, pv.type, typeof pv.confirmToken], ['photos.example.com', 'image/jpeg', 'string'], 'the preview downloads it and says what it is');
+  ok(/auto-drafted social post/.test(pv.effect), 'and that a bins photo joins the week\'s auto-drafted post');
+  eq([count('marketing_photos'), doorCalls()], [n0, d0], 'the preview stores nothing');
+  const r = await tool('upload_website_photo', { ...args, confirm: true, confirmToken: pv.confirmToken });
+  const row = photoRow(r.photoId);
+  eq([row?.store, row?.photo_type, row?.uploader, row?.note, row?.bytes, row?.content_type], ['BL1', 'bins', 'bhoward@bargainlane.com', 'From the supplier', JPEG.length, 'image/jpeg'],
+    'confirm: in BL1\'s bin photos, filed as the superuser, the bytes it downloaded');
+  ok(!!(await mainEnv.MEDIA.get(row.r2_key)), 'and the file is in R2');
+  const used = await tool('save_website_preview', { storeId: 'BL1', saleDate: '2026-12-26', photoIds: [r.photoId] });
+  ok(used.confirmToken && !used.warnings, 'a preview can use it at once');
+  ok(/https link/.test((await tool('upload_website_photo', { ...args, url: 'http://photos.example.com/bins.jpg' })).text), 'http → refused');
+  ok(/not a JPEG, PNG or WebP photo/.test((await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/page.jpg' })).text), 'an HTML page labelled image/jpeg → refused by its bytes');
+  ok(/not a JPEG, PNG or WebP photo/.test((await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/anim.gif' })).text), 'a GIF → refused (the site shows JPEG, PNG and WebP)');
+  ok(/over 15 MB/.test((await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/big.jpg' })).text), 'over 15 MB by its Content-Length → refused');
+  ok(/over 15 MB/.test((await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/endless.jpg' })).text), 'over 15 MB with no Content-Length → refused while reading');
+  ok(/redirected to http:/.test((await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/to-http.jpg' })).text), 'a redirect to http → refused');
+  ok(/https link/.test((await tool('upload_website_photo', { ...args, url: 'https://user:pw@photos.example.com/bins.jpg' })).text), 'a user name in the link → refused');
+  ok(/photoType/.test((await tool('upload_website_photo', { ...args, photoType: 'team' })).text), 'a team photo → refused (the site never shows those)');
+  ok(/< >/.test((await tool('upload_website_photo', { ...args, note: '<b>x</b>' })).text), 'markup in the note → refused');
+  const n1 = count('marketing_photos');
+  const cpv = await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/changing.jpg' });
+  const cc = await tool('upload_website_photo', { ...args, url: 'https://photos.example.com/changing.jpg', confirm: true, confirmToken: cpv.confirmToken });
+  ok(cc.isError && /no longer what the preview showed/.test(cc.text) && count('marketing_photos') === n1, 'a file that changed since the preview → nothing stored');
+});
+
+// ── 11. A one-time upload link ─────────────────────────────────────────────
+// As a browser sends the form: multipart, with its Content-Length (lengthless: true leaves it off).
+const page = async (link, { method = 'GET', file, lengthless = false } = {}) => {
+  let body, headers = {};
+  if (file) {
+    const form = new FormData(); form.append('photo', file, 'phone.jpg');
+    const enc = new Response(form);
+    body = new Uint8Array(await enc.arrayBuffer());
+    headers = { 'Content-Type': enc.headers.get('content-type'), ...(!lengthless && { 'Content-Length': String(body.byteLength) }) };
+  }
+  const r = await main.fetch(new Request(link, { method, body, headers }), mainEnv, ctx);
+  return { status: r.status, text: await r.text(), headers: r.headers };
+};
+const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+await section('upload link', async () => {
+  const d0 = doorCalls();
+  const mk = await tool('create_website_photo_upload_link', { storeId: 'BL1', photoType: 'bins', note: 'Saturday bins' });
+  ok(/^https:\/\/api\.retjghub\.com\/u\/[A-Za-z0-9_-]{43}$/.test(mk.link || ''), 'a link with a 43-character token');
+  eq(doorCalls() - d0, 1, 'made through the agent door, no confirm needed');
+  const token = mk.link.split('/u/')[1];
+  const row = db.prepare('SELECT * FROM photo_upload_links WHERE id = ?').get(mk.linkId);
+  eq([row?.token_hash === token, row?.token_hash, row?.created_by, row?.expires_at], [false, await sha(token), 'bhoward@bargainlane.com', '2026-12-02T15:15:00.000Z'],
+    'D1 keeps only the token\'s SHA-256; 15 minutes; made by the superuser');
+  eq((await tool('check_website_photo_upload', { linkId: mk.linkId })).status, 'waiting', 'check: waiting');
+  const g = await page(mk.link);
+  ok(g.status === 200 && g.text.includes('Add a bin photo for Coliseum') && g.text.includes('type="file"') && !/<script/i.test(g.text), 'the page: a plain form for a Coliseum bin photo, no script');
+  ok(/default-src 'none'/.test(g.headers.get('content-security-policy') || '') && g.headers.get('cache-control') === 'no-store' && g.headers.get('referrer-policy') === 'no-referrer',
+    'locked down: CSP, no-store, no referrer');
+  const n0 = count('marketing_photos');
+  const bad = await page(mk.link, { method: 'POST', file: new Blob(['not a photo'], { type: 'text/plain' }) });
+  ok(bad.status === 400 && count('marketing_photos') === n0, 'a file that is not a photo → refused, nothing stored');
+  const lie = await page(mk.link, { method: 'POST', file: new Blob(['<html>hi</html>'], { type: 'image/jpeg' }) });
+  ok(lie.status === 400 && count('marketing_photos') === n0, 'an HTML file labelled image/jpeg → refused by its bytes');
+  const gif = await page(mk.link, { method: 'POST', file: new Blob([new Uint8Array([...'GIF89a'].map(c => c.charCodeAt(0)))], { type: 'image/gif' }) });
+  ok(gif.status === 400 && count('marketing_photos') === n0, 'a GIF → refused (JPEG, PNG or WebP only)');
+  const nolen = await page(mk.link, { method: 'POST', file: new Blob([JPEG], { type: 'image/jpeg' }), lengthless: true });
+  ok(nolen.status === 411 && count('marketing_photos') === n0, 'no Content-Length → refused before the body is read');
+  // Over the Hub's 15 MB but under the page's 16 MB: refused after the claim, and the link is given back.
+  const huge = new Uint8Array(15 * 1024 * 1024 + 100); huge.set(JPEG);
+  const hb = await page(mk.link, { method: 'POST', file: new Blob([huge], { type: 'image/jpeg' }) });
+  ok(hb.status === 400 && count('marketing_photos') === n0, 'a photo over 15 MB → refused, nothing stored');
+  eq((await tool('check_website_photo_upload', { linkId: mk.linkId })).status, 'waiting', 'and every refusal leaves the link unused (the claim is given back)');
+  const up = await page(mk.link, { method: 'POST', file: new Blob([JPEG], { type: 'image/jpeg' }) });
+  ok(up.status === 200 && up.text.includes('Photo added'), 'a photo → added');
+  const st = await tool('check_website_photo_upload', { linkId: mk.linkId });
+  const pr = photoRow(st.photoId);
+  eq([st.status, pr?.store, pr?.photo_type, pr?.uploader, pr?.note], ['uploaded', 'BL1', 'bins', 'bhoward@bargainlane.com', 'Saturday bins'], 'check: uploaded, with the photo\'s id; filed in BL1\'s bin photos');
+  const again = await page(mk.link, { method: 'POST', file: new Blob([JPEG], { type: 'image/jpeg' }) });
+  ok(again.status === 410 && count('marketing_photos') === n0 + 1, 'a second photo with the same link → refused: one link, one photo');
+  eq((await page(mk.link)).status, 410, 'and the page says it is used');
+  const ex = await tool('create_website_photo_upload_link', { storeId: 'BL4', photoType: 'event' });
+  NOW += 16 * 60 * 1000;
+  eq([(await page(ex.link)).status, (await page(ex.link, { method: 'POST', file: new Blob([JPEG], { type: 'image/jpeg' }) })).status], [410, 410], 'after 15 minutes the link is dead');
+  eq((await tool('check_website_photo_upload', { linkId: ex.linkId })).status, 'expired', 'check: expired');
+  NOW = Date.parse('2026-12-02T15:00:00Z');
+  eq((await page('https://api.retjghub.com/u/' + 'A'.repeat(43))).status, 404, 'an unknown token → 404');
+  eq((await page('https://api.retjghub.com/u/short')).status, 404, 'a malformed one → 404');
+  ok(!logs.some(l => l.includes(token)), 'the token never reaches the logs');
+  ok(/photoType/.test((await tool('create_website_photo_upload_link', { storeId: 'BL1', photoType: 'other' })).text), 'a link for a type the site never shows → refused');
+  const sec = await main.fetch(new Request('https://api.retjghub.com/?action=photo-upload-link-create', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Snapshot-Secret': mainEnv.SNAPSHOT_SECRET || 'x' }, body: JSON.stringify({ store: 'BL1', photoType: 'bins' }) }), mainEnv, ctx);
+  ok(sec.status === 403 || sec.status === 401, 'the public X-Snapshot-Secret cannot make a link');
+  eq(count('photo_upload_links'), 2, 'only the two links made through the door exist');
+  // A link that started storing and never recorded its photo (a failed last write) says so instead of "uploading" forever.
+  db.prepare("INSERT INTO photo_upload_links (token_hash, store, photo_type, created_by, created_at, expires_at, used_at) VALUES ('x', 'BL1', 'bins', 'b', '2026-12-02T14:50:00.000Z', '2026-12-02T15:05:00.000Z', '2026-12-02T14:55:00.000Z')").run();
+  const stuck = await tool('check_website_photo_upload', { linkId: Number(db.prepare("SELECT id FROM photo_upload_links WHERE token_hash = 'x'").get().id) });
+  ok(stuck.status === 'unknown' && /get_website_photos/.test(stuck.next), 'a link stuck after its claim reads "unknown" and says where to look');
+});
+
+// ── 12. The future: every website action is in the MCP ─────────────────────
 // The actions worker.js routes to a handleSite*Action handler, from its source.
 function routedSiteActions(src) {
   const out = new Set();
