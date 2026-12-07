@@ -95,7 +95,7 @@ const count = (t) => db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 const preview = (pid) => db.prepare('SELECT * FROM bin_previews WHERE id = ?').get(pid);
 const settings = (s) => db.prepare('SELECT * FROM store_settings WHERE store = ?').get(s);
 const slide = (sid) => db.prepare('SELECT * FROM site_slides WHERE id = ?').get(sid);
-const READS = ['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos'];
+const READS = ['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_analytics'];
 const WRITES = ['save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day',
   'save_website_slide', 'change_website_slide', 'order_website_slides'];
 
@@ -140,6 +140,11 @@ await section('reads', async () => {
   const sl = await tool('get_website_slides', {});
   ok(Array.isArray(sl.slides) && sl.slides.length === 0 && sl.stores?.BL1?.public === true && sl.maxOnSite === 5, 'get_website_slides: empty list with each store\'s page state');
   ok((await tool('get_website_photos', { storeId: 'BL1' })).isError, 'photoType is required');
+  // Analytics reads Cloudflare live (its numbers are pinned in test-site-analytics.mjs); with no token here the Hub
+  // says so, and the tool passes that on.
+  const an = await tool('get_website_analytics', { analyticsRange: '30d' });
+  ok(an.isError && /503: NOT_CONFIGURED \(Website analytics is not set up yet\.\)/.test(an.text), 'get_website_analytics reaches the Hub and passes on why it could not answer');
+  ok(upstream.at(-1).url.includes('action=site-analytics') && upstream.at(-1).url.includes('range=30d') && upstream.at(-1).key === UP, 'as a read-through with the range');
 });
 
 // ── 3. The main worker's doors, called directly ────────────────────────────
