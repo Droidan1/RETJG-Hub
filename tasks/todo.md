@@ -32,6 +32,52 @@ Source: Cloudflare Web Analytics (RUM) through the GraphQL Analytics API — `ru
       a missing speed figure read "0 ms · Good" (now null → a dash). + a 5-minute cache check and the X-Snapshot-Secret 403.
       Real Cloudflare through the worker's own code: every range exact, no piece over 168 h
 - [ ] Blocked on Brian: create the token + `wrangler secret put`; deploy the worker before merging the page
+# Website in the MCP: view and edit what the Hub builds for the site (2026-12-07) — branch `claude/mcp-website`
+
+**Ask:** Brian: "Add the website to the MCP. I want to be able to view and edit anything that is built for the
+website right now and in the future within the Hub." Today that is everything the Hub's two website handlers serve:
+`handleSitePilotAction` (bin/retail previews, store page settings, day overrides, Buffer drafts) and
+`handleSiteSlideAction` (home page slides). Content hard-coded in the `bargainlane-site` repo (info pages, rewards)
+is not Hub data and stays out.
+
+Assumptions (Brian can overrule):
+- A1 Reads use the reporting key's read-through (like every other read), so ChatGPT and the `retjg` CLI see them too,
+  and so does every MORNING_BRIEFING_KEY holder (Chief of Staff). Website content is public or about to be; previews
+  carry staff emails (createdBy), as supply requests already do.
+- A2 Writes are Claude's static key only, through the agent door, as MCP_KEY_USER (Brian, a superuser = site reviewer).
+  OAuth stays read-only.
+- A3 Every website write previews first and writes only with confirm + the preview's confirmToken (the Clover rule):
+  these change the public site. One preview can cover save → submit → approve, so "put these photos up" is one yes.
+- A4 Agent text bound for the public site refuses < > and control characters (defence in depth over the site's escaping).
+- A5 No photo upload: tools pick photos already in the library (Submit Photos / Upload from computer).
+- A6 "In the future" = a completeness test: every action routed to a `handleSite*Action` handler must be exposed by an
+  MCP tool (or listed as not exposed, with why), plus a CLAUDE.md rule. A new website action fails `npm test` until
+  the MCP has it.
+
+- [x] worker: 4 website reads join REPORTING_READ_THROUGH (`bin-previews`, `store-settings`, `site-slides`,
+      `site-slide-photos`; param `type`); the two handlers admit a read-through GET with no user
+- [x] worker: 11 website writes join AGENT_WRITE_ACTIONS (POST), run by the handlers unchanged as the superuser
+- [x] cli/reporting.mjs: get_website_store, get_website_previews, get_website_slides, get_website_photos
+      (CLI: website-store / -previews / -slides / -photos)
+- [x] mcp/website.mjs: save_website_preview, change_website_preview, update_website_store, set_website_store_day,
+      save_website_slide, change_website_slide, order_website_slides (preview + confirmToken)
+- [x] scripts/test-mcp-website.mjs 126/0 end to end (fails 45 ways on main's worker.js); read-through differential
+      for the 4 reads (532/0); completeness check proves it catches a new action and a new handler; pins updated
+- [x] CLAUDE.md "Website work" rule; ORIENT.md; npm test 14,851 assertions across 159 suites, all passed
+- [x] PR #443 (Brian: "push + PR"). Deploy after merge: main worker first (inert until the MCP calls it), then
+      retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI
+
+**Review (fresh eyes, 2026-12-07):**
+- 🛑 Fixed: a repeated confirm of a NEW slide or preview made a second one (two approved slides on the home page in
+  the probe): the token hashed no stored state for a create. The store's preview ids / every slide id + revision
+  are in the token now; replay tests fail without it.
+- Fixed: `then: approve` did not check the window first, so a 19-day window saved and submitted before the
+  approve failed. The preview now works out the window (the default by binPreviewWindow's rule), checks it as the
+  Hub does, shows it, and hashes it; tests pin shown == stored for bins and retail.
+- Fixed nits: profile limits now the Hub's (displayName 80, phone charset, ZIP), tiers rounded to cents, a
+  rejected unchanged preview may be saved back to draft, a dead store check removed, error sentence ends.
+- Left, by design (A1): the read-through shows draft slides and staff emails (createdBy, reviewedBy) to every
+  MORNING_BRIEFING_KEY holder and to OAuth admins whose Bargain Lane grant is below admin.
 
 # Settings › Notifications: the account switches show without push (2026-12-04) — branch `claude/notif-prefs-without-push`
 

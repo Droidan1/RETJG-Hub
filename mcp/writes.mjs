@@ -174,7 +174,7 @@ const ITEM_ID_RE = /^[A-Za-z0-9]{1,32}$/;
 // Codes are Clover codes and SKUs: letters, digits and . _ / -. Our cap, not Clover's.
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,39}$/;
 // 🛑 Agent text goes onto the register, receipts and Hub pages: no markup, no control characters.
-const TEXT_BAD = /[<>\u0000-\u001f\u007f]/;
+export const TEXT_BAD = /[<>\u0000-\u001f\u007f]/;
 const PREFER_HIDE = 'Prefer update_clover_item with hidden: true unless this item was created by mistake: '
   + 'hiding takes it off the register and keeps the item, its id and its sales history.';
 const PREVIEW = 'PREVIEW: nothing was changed. Show the user each store\'s change below and ask. Only after they say yes, '
@@ -208,7 +208,7 @@ const short = (got, want) => (got < want
   : undefined);
 
 // The confirm token: a hash of exactly what would be written, and of the values it replaces.
-async function tokenOf(plan) {
+export async function tokenOf(plan) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(plan)));
   return [...new Uint8Array(d)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -221,7 +221,7 @@ async function checkToken(given, plan) {
   }
 }
 
-function known(args, tool) {
+export function known(args, tool) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new UsageError('arguments must be an object');
   const names = Object.keys(tool.inputSchema.properties);
   for (const k of Object.keys(args)) {

@@ -104,6 +104,15 @@ a merge can never put the frontend ahead of its worker.
 
 Approving a PR remains out of scope.
 
+## Website work
+
+Everything the Hub builds for the Bargain Lane website is viewable and editable from the retjg MCP (Brian,
+2026-12-07). A new website action goes in a `handleSite*Action` handler and, in the same PR, gets its MCP
+tool: a read joins `REPORTING_READ_THROUGH` and a `get_website_*` query in `cli/reporting.mjs`; a write joins
+`AGENT_WRITE_ACTIONS` and a tool in `mcp/website.mjs` that previews and writes only on confirm.
+`scripts/test-mcp-website.mjs` fails until the action is in `WEBSITE_EXPOSED` (or `WEBSITE_NOT_EXPOSED`, with
+why). Deploy order: main worker first, then retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI.
+
 ## Destructive Operations (this repo has lost production data three times)
 
 <rules>

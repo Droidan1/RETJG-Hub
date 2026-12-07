@@ -1,0 +1,855 @@
+// The website writes: what the Hub builds for the Bargain Lane site, changed by an agent through
+// the main worker's agent door (worker.js AGENT_WRITE_ACTIONS) and the Website pages' OWN handlers
+// (handleSitePilotAction, handleSiteSlideAction), as MCP_KEY_USER. Brian, 2026-12-07: "view and edit
+// anything that is built for the website right now and in the future within the Hub." The reads
+// are get_website_* in cli/reporting.mjs.
+//
+// 🛑 These change the public website, so every call PREVIEWS: it reads, checks and says what would
+// change, and hands back a confirmToken (a hash of the steps and of the state they replace). A write
+// needs confirm: true and that token; the confirm reads again, and if anything changed since (a
+// revision, a status), nothing is written. One preview may cover several steps (save → submit →
+// approve), so putting photos on the site is one yes.
+// 🛑 The handlers keep their own rules (field lists, revisions, statuses, audit rows). The checks
+// here only make a better preview; the handler's answer is the truth.
+//
+// 🔑 IN THE FUTURE: every action worker.js routes to a handleSite*Action handler must be in
+// WEBSITE_EXPOSED (and so reachable from a tool here or a get_website_* read) or in
+// WEBSITE_NOT_EXPOSED with why. scripts/test-mcp-website.mjs fails until it is.
+import { QUERIES, UsageError, QueryError, runQuery } from '../cli/reporting.mjs';
+import { known, tokenOf, TEXT_BAD } from './writes.mjs';
+
+// The Hub actions these tools take through the agent door, all POST (worker.js AGENT_WRITE_ACTIONS).
+export const WEBSITE_WRITE_ACTIONS = [
+  'bin-preview-save', 'bin-preview-submit', 'bin-preview-review', 'bin-preview-pull', 'bin-preview-social',
+  'store-settings-save', 'store-override-save',
+  'site-slide-save', 'site-slide-approve', 'site-slide-pull', 'site-slide-order',
+];
+// Every website action and the tool that reaches it.
+export const WEBSITE_EXPOSED = {
+  'store-settings': 'get_website_store', 'bin-previews': 'get_website_previews', 'site-slides': 'get_website_slides',
+  'site-slide-photos': 'get_website_photos',
+  'bin-preview-save': 'save_website_preview', 'bin-preview-submit': 'save_website_preview, change_website_preview',
+  'bin-preview-review': 'save_website_preview, change_website_preview', 'bin-preview-pull': 'change_website_preview',
+  'bin-preview-social': 'change_website_preview',
+  'store-settings-save': 'update_website_store', 'store-override-save': 'set_website_store_day',
+  'site-slide-save': 'save_website_slide', 'site-slide-approve': 'save_website_slide, change_website_slide',
+  'site-slide-pull': 'change_website_slide', 'site-slide-order': 'order_website_slides',
+};
+export const WEBSITE_NOT_EXPOSED = {
+  'bin-preview-photos': 'the same rows as site-slide-photos for bins and retail; get_website_photos reads that one',
+  // Website › Analytics (2026-12-07): visitor numbers read live from Cloudflare with their own token, session only for
+  // now (handleSiteAnalyticsAction refuses a request with no user, the reporting key's included). A get_website_analytics
+  // read would be its own change: Brian's call.
+  'site-analytics': "bargainlane.com's visitor numbers from Cloudflare (Website › Analytics); session only, not a reporting read yet",
+};
+
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];  // worker.js SITE_WEEKDAYS
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;                               // worker.js SITE_HM
+const LOCAL = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CHAIN_TZ = 'America/New_York';
+
+const PREVIEW = 'PREVIEW: nothing was changed. Show the user what would change below and ask. Only after they say yes, '
+  + 'call again with the same arguments, confirm: true and this confirmToken.';
+const PROTOCOL = ' Call without confirm first, show the user the preview, and only after they say yes call again with confirm '
+  + 'true and the preview\'s confirmToken. Change only what the user asked for.';
+const CONFIRM = {
+  confirm: { type: 'boolean', description: 'Leave out (or false) to preview: reads, checks and says what would change, writing nothing, '
+    + 'and returns a confirmToken. true (with confirmToken) = do it, only after showing the user the preview and hearing yes.' },
+  confirmToken: { type: 'string', description: 'With confirm true: the confirmToken from the preview the user said yes to. If anything '
+    + 'changed since, nothing is written; preview again.' },
+};
+const STORE = { type: 'string', description: 'Store id, e.g. "BL1" (see list_stores).' };
+const LOCAL_TIME = (what) => ({ type: 'string', pattern: LOCAL.source, description: what });
+const PUBLISHES = { readOnlyHint: false, openWorldHint: true };
+
+// ── Arguments ──────────────────────────────────────────────────────────────
+const isRealDate = (s) => typeof s === 'string' && DATE.test(s) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s;
+function storeCode(v, name = 'storeId') {
+  if (typeof v !== 'string' || !/^BL\d{1,2}$/i.test(v.trim())) throw new UsageError(`${name} must be a store id like "BL1" (see list_stores)`);
+  return v.trim().toUpperCase();
+}
+// Text bound for the public site: trimmed, capped, no markup or control characters. '' and null → null.
+function text(v, name, max) {
+  if (v == null || v === '') return null;
+  if (typeof v !== 'string') throw new UsageError(`${name} must be a string`);
+  const t = v.trim();
+  if (t.length > max) throw new UsageError(`${name} is at most ${max} characters`);
+  if (TEXT_BAD.test(t)) throw new UsageError(`${name} may not contain < > or control characters`);
+  return t || null;
+}
+function posInt(v, name) {
+  if (!Number.isInteger(v) || v < 1) throw new UsageError(`${name} must be a whole number id`);
+  return v;
+}
+function date(v, name) { if (!isRealDate(v)) throw new UsageError(`${name} must be a real date, YYYY-MM-DD`); return v; }
+function hm(v, name) { if (typeof v !== 'string' || !HM.test(v)) throw new UsageError(`${name} must be HH:MM (24-hour)`); return v; }
+function flag(v, name) { if (typeof v !== 'boolean') throw new UsageError(`${name} must be true or false`); return v; }
+function windowArgs(a, { required = false } = {}) {
+  if ((a.startsAt == null) !== (a.endsAt == null)) throw new UsageError('Give both startsAt and endsAt, or neither');
+  if (a.startsAt == null) { if (required) throw new UsageError('startsAt and endsAt are required'); return null; }
+  for (const k of ['startsAt', 'endsAt']) if (typeof a[k] !== 'string' || !LOCAL.test(a[k])) throw new UsageError(`${k} must be YYYY-MM-DDTHH:MM`);
+  return { startsAt: a.startsAt, endsAt: a.endsAt };
+}
+function tiers(v, name) {
+  if (!Array.isArray(v) || v.length > 6) throw new UsageError(`${name} must be a list of up to 6 price tiers, e.g. [{"from":"00:00","price":5}]`);
+  return v.map((t, i) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t) || Object.keys(t).some(k => k !== 'from' && k !== 'price')) {
+      throw new UsageError(`${name}[${i}] is {from, price}`);
+    }
+    hm(t.from, `${name}[${i}].from`);
+    if (typeof t.price !== 'number' || !Number.isFinite(t.price) || t.price < 0 || t.price > 1000) throw new UsageError(`${name}[${i}].price must be dollars, 0 to 1000`);
+    return { from: t.from, price: Math.round(t.price * 100) / 100 };  // as the Hub stores it (siteTiers)
+  });
+}
+function confirmOf(a) {
+  if (a.confirm != null && typeof a.confirm !== 'boolean') throw new UsageError('confirm must be true or false');
+  if (a.confirmToken != null && typeof a.confirmToken !== 'string') throw new UsageError('confirmToken must be the string from the preview');
+  if (a.confirmToken != null && a.confirm !== true) throw new UsageError('confirmToken goes with confirm: true');
+  return { confirm: a.confirm === true, token: a.confirmToken };
+}
+// Arguments this op does not use are refused rather than ignored, so a mistaken call is caught.
+function onlyFor(a, op, allowed) {
+  const extra = Object.keys(a).filter(k => a[k] !== undefined && !allowed.includes(k));
+  if (extra.length) throw new UsageError(`op ${op} does not take: ${extra.join(', ')}`);
+}
+
+// ── Reads (through the reporting read-through: the get_website_* queries) ──
+const Q = Object.fromEntries(['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos']
+  .map(n => [n, QUERIES.find(q => q.name === n)]));
+const readStore = (store, read) => runQuery(Q.get_website_store, { storeId: store }, read);
+const readPreviews = (store, read) => runQuery(Q.get_website_previews, { storeId: store, limit: 200 }, read);
+const readSlides = (read) => runQuery(Q.get_website_slides, {}, read);
+const readPhotos = (store, type, read) => runQuery(Q.get_website_photos, { storeId: store, photoType: type }, read);
+async function findPreview(id, store, read) {
+  const { previews } = await readPreviews(store, read);
+  const p = previews.find(x => x.id === id);
+  if (!p) {
+    throw new QueryError(`No preview #${id} among the newest 200${store ? ` at ${store}` : ''}.`
+      + `${store ? '' : ' Give its storeId to look further back.'} Check the id with get_website_previews.`);
+  }
+  return { p, previews };
+}
+
+// ── Preview, then confirm ──────────────────────────────────────────────────
+const stable = (v) => Array.isArray(v) ? v.map(stable)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k])])) : v;
+const same = (x, y) => JSON.stringify(stable(x ?? null)) === JSON.stringify(stable(y ?? null));
+const log = (o) => console.log(JSON.stringify({ event: 'mcp_website_write', ...o }));
+// show: what the user sees; basis: the steps and the state they replace (the token's input).
+async function gate(tool, c, show, basis) {
+  const token = await tokenOf({ tool, basis });
+  if (!c.confirm) return { preview: PREVIEW, ...show, confirmToken: token };
+  if (c.token !== token) {
+    throw new QueryError('Nothing was written: ' + (c.token
+      ? 'what this would change is no longer what the preview showed (someone changed it since). '
+      : 'confirm true needs the confirmToken from the preview the user said yes to. ')
+      + 'Preview again without confirm, show the user, and confirm with the new token after they say yes.');
+  }
+  return null;
+}
+// A later step failed after an earlier one was saved: say exactly where it stopped.
+const stopped = (what, step, e, next) => new QueryError(`${what}, but ${step} failed: ${String(e.message).replace(/[.\s]*$/, '.')} ${next}`);
+
+// Store-local wall clock for a UTC instant, and back (the slides' times are typed in a zone).
+function toLocal(iso, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+function localToUtcMs(local, tz) {
+  const naive = Date.parse(local + ':00Z');
+  const offset = (ms) => Date.parse(toLocal(new Date(ms).toISOString(), tz) + ':00Z') - Math.floor(ms / 60000) * 60000;
+  return naive - offset(naive - offset(naive));
+}
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+// A preview's window as the Hub will set it, in store time, checked as the Hub checks it, so the user
+// approves times they have seen and a bad window is refused before anything is saved. The default is
+// worker.js binPreviewWindow's rule (siteDay for the day's hours); scripts/test-mcp-website.mjs pins
+// that the times shown here are the times the Hub stores.
+async function previewWindow(store, kind, saleDate, given, read) {
+  const { settings, overrides } = await readStore(store, read);
+  const tz = settings?.tz || CHAIN_TZ;
+  const day = (d) => {
+    const h = settings?.hours?.[WEEKDAYS[new Date(d + 'T00:00:00Z').getUTCDay()]];
+    const o = (overrides || []).find(x => x.date === d);
+    if (o?.closed) return { closed: true };
+    if (o?.open && o?.close) return { open: o.open, close: o.close };
+    return h ? { open: h.open, close: h.close } : { closed: true };
+  };
+  let startsAt, endsAt;
+  if (given) ({ startsAt, endsAt } = given);
+  else if (kind === 'retail') {
+    const first = day(saleDate), lastDate = addDays(saleDate, 6), last = day(lastDate);
+    startsAt = `${saleDate}T${!first.closed && first.open ? first.open : '00:00'}`;
+    endsAt = `${lastDate}T${!last.closed && last.close ? last.close : '23:59'}`;
+  } else {
+    const d = settings?.previewDefaults || {};
+    const before = Number.isInteger(d.startDaysBefore) ? d.startDaysBefore : 1;
+    const sale = day(saleDate);
+    startsAt = `${addDays(saleDate, -before)}T${HM.test(d.startTime || '') ? d.startTime : '12:00'}`;
+    endsAt = `${saleDate}T${!sale.closed && sale.close ? sale.close : '23:59'}`;
+  }
+  for (const t of [startsAt, endsAt]) {
+    if (toLocal(new Date(localToUtcMs(t, tz)).toISOString(), tz) !== t) throw new UsageError(`${t} does not exist in ${tz} (the clocks skip it)`);
+  }
+  const ms = localToUtcMs(endsAt, tz) - localToUtcMs(startsAt, tz);
+  if (ms <= 0) throw new UsageError(`The window must end after it starts (${startsAt} → ${endsAt}, ${tz})`);
+  if (ms > 14 * 864e5) throw new UsageError(`A preview window is at most 14 days (${startsAt} → ${endsAt}, ${tz})`);
+  return { startsAt, endsAt, zone: tz, ...(!given && { from: kind === 'retail' ? 'the default: a week from saleDate' : 'the store\'s default (previewDefaults)' }) };
+}
+
+// ── save_website_preview ───────────────────────────────────────────────────
+const SAVE_PREVIEW = {
+  name: 'save_website_preview',
+  title: 'Make or edit a website photo preview',
+  description: 'Make a photo preview for a store\'s page on the Bargain Lane website, or edit one, as Website › Bin Preview does. '
+    + 'kind bins = the sale day\'s bin photos; retail = "New on the shelves", shown for a week from saleDate. photoIds come from '
+    + 'get_website_photos (that store\'s bins or retail photos). then draft (default) saves a draft; submit also sends it for review; '
+    + 'approve also approves it, so it goes on the site in its window (startsAt/endsAt in store time, or the store\'s default: for '
+    + 'bins, previewDefaults in get_website_store, noon the day before unless changed, to closing on the sale day). Editing a '
+    + 'submitted or rejected preview returns it to draft; only fields given change. An approved preview cannot be edited: pull it '
+    + 'with change_website_preview and make a new one.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      previewId: { type: 'integer', minimum: 1, description: 'Edit this preview (its id in get_website_previews). Leave out to make a new one.' },
+      storeId: { ...STORE, description: 'The store, e.g. "BL1". Required for a new preview; with previewId it narrows the lookup.' },
+      kind: { type: 'string', enum: ['bins', 'retail'], description: 'A new preview\'s kind: bins (default) or retail. It never changes.' },
+      saleDate: { type: 'string', pattern: DATE.source, description: 'The sale day, YYYY-MM-DD (retail: the first day it shows). Required for a new preview.' },
+      photoIds: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 10, description: '1 to 10 different photo ids, in the order to show them. Required for a new preview; replaces the list.' },
+      caption: { type: 'string', maxLength: 500, description: 'The caption, up to 500 characters. "" clears it.' },
+      then: { type: 'string', enum: ['draft', 'submit', 'approve'], description: 'draft (default) = only save; submit = save and send for review; approve = save, submit and approve (on the site in its window).' },
+      startsAt: LOCAL_TIME('With then approve: when it starts showing, store time, YYYY-MM-DDTHH:MM. Give both or neither (neither = the store\'s default).'),
+      endsAt: LOCAL_TIME('With then approve: when it stops showing, store time, YYYY-MM-DDTHH:MM. At most 14 days after startsAt.'),
+      ...CONFIRM,
+    },
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: false, idempotentHint: false },
+};
+
+function checkSavePreview(a) {
+  known(a, SAVE_PREVIEW);
+  const then = a.then == null ? 'draft' : a.then;
+  if (!['draft', 'submit', 'approve'].includes(then)) throw new UsageError('then is draft, submit or approve');
+  const window = windowArgs(a);
+  if (window && then !== 'approve') throw new UsageError('startsAt and endsAt go with then approve');
+  if (a.kind != null && !['bins', 'retail'].includes(a.kind)) throw new UsageError('kind is bins or retail');
+  let photoIds;
+  if (a.photoIds != null) {
+    if (!Array.isArray(a.photoIds) || !a.photoIds.length || a.photoIds.length > 10) throw new UsageError('photoIds: 1 to 10 photo ids');
+    photoIds = a.photoIds.map((x, i) => posInt(x, `photoIds[${i}]`));
+    if (new Set(photoIds).size !== photoIds.length) throw new UsageError('photoIds must all be different');
+  }
+  const out = {
+    id: a.previewId == null ? null : posInt(a.previewId, 'previewId'),
+    store: a.storeId == null ? null : storeCode(a.storeId),
+    kind: a.kind ?? null,
+    saleDate: a.saleDate == null ? undefined : date(a.saleDate, 'saleDate'),
+    photoIds,
+    caption: a.caption === undefined ? undefined : text(a.caption, 'caption', 500),
+    then, window, ...confirmOf(a),
+  };
+  if (!out.id) {
+    for (const k of ['store', 'saleDate', 'photoIds']) if (out[k] == null) throw new UsageError(`${k === 'store' ? 'storeId' : k} is required for a new preview`);
+  } else if (out.kind) throw new UsageError('kind is set when a preview is made and never changes; leave it out with previewId');
+  return out;
+}
+
+const APPROVE_EFFECT = 'Once approved it is on the store\'s page from startsAt to endsAt (if the page is public), and Buffer social '
+  + 'drafts are made for it as the Hub\'s Buffer switch says.';
+
+async function savePreview(args, { read, write }) {
+  const a = checkSavePreview(args);
+  let row = null, store = a.store, previews;
+  if (a.id) {
+    ({ p: row, previews } = await findPreview(a.id, a.store, read));
+    store = row.store;
+    if (!['draft', 'submitted', 'rejected'].includes(row.status)) {
+      throw new QueryError(`Preview #${row.id} is ${row.status} and cannot be edited.`
+        + (row.status === 'approved' ? ' Pull it with change_website_preview (op pull) and make a new one.' : ' Make a new one.'));
+    }
+  } else ({ previews } = await readPreviews(store, read));
+  const kind = row ? row.kind : (a.kind || 'bins');
+  const next = {
+    saleDate: a.saleDate ?? row?.saleDate, photoIds: a.photoIds ?? row?.photoIds,
+    caption: a.caption !== undefined ? a.caption : (row?.caption ?? null),
+  };
+  const changes = {};
+  if (row) for (const k of ['saleDate', 'photoIds', 'caption']) if (!same(row[k], next[k])) changes[k] = { from: row[k] ?? null, to: next[k] };
+  // Unchanged content is not saved again, except a rejected preview, which only a save returns to draft.
+  const same0 = !!row && !Object.keys(changes).length;
+  const doSave = !same0 || row.status === 'rejected';
+  const doSubmit = a.then !== 'draft' && !(same0 && row.status === 'submitted');
+  if (same0 && ((a.then === 'draft' && row.status !== 'rejected') || (a.then === 'submit' && row.status === 'submitted'))) {
+    throw new QueryError(`Nothing would change: preview #${row.id} already has that sale date, photos and caption${a.then === 'submit' ? ' and is submitted' : ''}. Nothing was written.`);
+  }
+  const warnings = [];
+  const library = new Set((await readPhotos(store, kind, read)).photos.map(p => p.id));
+  const unknown = next.photoIds.filter(i => !library.has(i));
+  if (unknown.length) {
+    warnings.push(`Photo ${unknown.join(', ')} is not among ${store}'s newest 200 ${kind} photos (get_website_photos). `
+      + `The Hub refuses any photo that is not one of this store's ${kind} photos.`);
+  }
+  if (a.then === 'approve') {
+    const clash = previews.find(p => p.id !== row?.id && p.store === store && p.kind === kind && p.saleDate === next.saleDate && p.status === 'approved');
+    if (clash) throw new QueryError(`Preview #${clash.id} is already approved for ${store} on ${next.saleDate} (${kind}). Pull it first with change_website_preview (op pull). Nothing was written.`);
+  }
+  const window = a.then === 'approve' ? await previewWindow(store, kind, next.saleDate, a.window, read) : null;
+  const saveBody = { ...(row ? { id: row.id, expectedRevision: row.revision } : { store, kind }),
+    saleDate: next.saleDate, photoIds: next.photoIds, caption: next.caption };
+  const steps = [...(doSave ? ['save as draft'] : []), ...(doSubmit ? ['submit for review'] : []), ...(a.then === 'approve' ? ['approve'] : [])];
+  const show = {
+    store, kind, steps,
+    ...(row ? { previewId: row.id, status: row.status, changes } : { create: next }),
+    ...(window && { window, effect: APPROVE_EFFECT }),
+    ...(warnings.length && { warnings }),
+  };
+  // 🔑 The store's previews are in the token, so a repeated confirm of a NEW preview (a client retry)
+  // finds the one it made and writes nothing, instead of making a second.
+  const early = await gate(SAVE_PREVIEW.name, a, show, { row: row && { id: row.id, revision: row.revision, status: row.status },
+    previews: previews.filter(x => x.store === store).map(x => [x.id, x.revision]), saveBody, steps, window });
+  if (early) return early;
+
+  const done = [];
+  let out = {}, p = row;
+  if (doSave) {
+    out = await write('bin-preview-save', saveBody);
+    p = out.preview;
+    done.push('saved');
+    log({ tool: SAVE_PREVIEW.name, step: 'save', previewId: p.id, store });
+  }
+  if (doSubmit) {
+    try { out = await write('bin-preview-submit', { id: p.id, expectedRevision: p.revision }); p = out.preview; done.push('submitted'); }
+    catch (e) { throw stopped(doSave ? `Saved preview #${p.id} as a draft (revision ${p.revision})` : `Preview #${p.id} is unchanged`, 'submitting it', e, 'Retry with change_website_preview op submit.'); }
+    log({ tool: SAVE_PREVIEW.name, step: 'submit', previewId: p.id, store });
+  }
+  if (a.then === 'approve') {
+    try {
+      out = await write('bin-preview-review', { id: p.id, decision: 'approve', expectedRevision: p.revision, ...(a.window || {}) });
+      p = out.preview; done.push('approved');
+    } catch (e) { throw stopped(`Preview #${p.id} is ${done.length ? done.join(' and ') : 'submitted'} (revision ${p.revision})`, 'approving it', e, 'It is NOT on the site. Retry with change_website_preview op approve.'); }
+    log({ tool: SAVE_PREVIEW.name, step: 'approve', previewId: p.id, store });
+  }
+  return { previewId: p.id, done, preview: p, ...(out.socialDrafts && { socialDrafts: out.socialDrafts }) };
+}
+
+// ── change_website_preview ─────────────────────────────────────────────────
+const PREVIEW_OPS = ['submit', 'approve', 'reject', 'reschedule', 'pull', 'check_buffer', 'resend_buffer'];
+const CHANGE_PREVIEW = {
+  name: 'change_website_preview',
+  title: 'Submit, approve, reject, reschedule or pull a website preview',
+  description: 'Move one website photo preview along, as Website › Bin Preview\'s buttons do. op: submit (a draft, for review); '
+    + 'approve (a submitted one: on the site in its window, startsAt/endsAt in store time or the store\'s default; note optional); '
+    + 'reject (a submitted one, with note saying why, so the store can fix it); reschedule (an approved one: new startsAt and endsAt); '
+    + 'pull (an approved one comes off the site at once and its Buffer drafts are removed from Buffer; reason required); '
+    + 'check_buffer (ask Buffer whether a lost Facebook or Google draft arrived) and resend_buffer (send a draft again once Buffer '
+    + 'refused it or it is known not to be there), with channel.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      previewId: { type: 'integer', minimum: 1, description: 'The preview\'s id in get_website_previews.' },
+      storeId: { ...STORE, description: 'Optional: its store, to look further back than the newest 200 previews.' },
+      op: { type: 'string', enum: PREVIEW_OPS, description: 'What to do (see the description).' },
+      note: { type: 'string', maxLength: 500, description: 'approve: an optional note; reject: why (required), shown to the store.' },
+      reason: { type: 'string', maxLength: 500, description: 'pull: why it comes off the site (required).' },
+      startsAt: LOCAL_TIME('approve (optional) or reschedule (required): when it starts showing, store time, YYYY-MM-DDTHH:MM.'),
+      endsAt: LOCAL_TIME('approve (optional) or reschedule (required): when it stops showing, store time. At most 14 days after startsAt.'),
+      channel: { type: 'string', enum: ['facebook', 'google'], description: 'check_buffer and resend_buffer: which Buffer draft.' },
+      ...CONFIRM,
+    },
+    required: ['previewId', 'op'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: true, idempotentHint: false },
+};
+
+const OP_ARGS = {
+  submit: [], approve: ['note', 'startsAt', 'endsAt'], reject: ['note'], reschedule: ['startsAt', 'endsAt'],
+  pull: ['reason'], check_buffer: ['channel'], resend_buffer: ['channel'],
+};
+function checkChangePreview(a) {
+  known(a, CHANGE_PREVIEW);
+  if (!PREVIEW_OPS.includes(a.op)) throw new UsageError(`op is one of: ${PREVIEW_OPS.join(', ')}`);
+  onlyFor(a, a.op, ['previewId', 'storeId', 'op', 'confirm', 'confirmToken', ...OP_ARGS[a.op]]);
+  const out = {
+    id: posInt(a.previewId, 'previewId'), store: a.storeId == null ? null : storeCode(a.storeId), op: a.op,
+    note: text(a.note, 'note', 500), reason: text(a.reason, 'reason', 500),
+    window: windowArgs(a, { required: a.op === 'reschedule' }), ...confirmOf(a),
+  };
+  if (a.op === 'reject' && !out.note) throw new UsageError('reject needs note: why, so the store can fix it');
+  if (a.op === 'pull' && !out.reason) throw new UsageError('pull needs reason: why it is coming off the site');
+  if (a.op.endsWith('_buffer')) {
+    if (!['facebook', 'google'].includes(a.channel)) throw new UsageError('channel is facebook or google');
+    out.channel = a.channel;
+  }
+  return out;
+}
+
+async function changePreview(args, { read, write }) {
+  const a = checkChangePreview(args);
+  const { p, previews } = await findPreview(a.id, a.store, read);
+  const need = (statuses, what) => {
+    if (!statuses.includes(p.status)) throw new QueryError(`Preview #${p.id} is ${p.status}; only a ${statuses.join(' or ')} preview can be ${what}. Nothing was written.`);
+  };
+  const sd = a.channel ? (p.socialDrafts || []).find(d => d.channel === a.channel) : null;
+  let action, body, effect, win = null;
+  if (a.op === 'submit') {
+    need(['draft'], 'submitted');
+    action = 'bin-preview-submit'; body = { id: p.id, expectedRevision: p.revision }; effect = 'It goes to a reviewer; it is not on the site until approved.';
+  } else if (a.op === 'approve') {
+    need(['submitted'], 'approved');
+    const clash = previews.find(x => x.id !== p.id && x.store === p.store && x.kind === p.kind && x.saleDate === p.saleDate && x.status === 'approved');
+    if (clash) throw new QueryError(`Preview #${clash.id} is already approved for ${p.store} on ${p.saleDate} (${p.kind}). Pull it first (op pull). Nothing was written.`);
+    action = 'bin-preview-review';
+    body = { id: p.id, decision: 'approve', expectedRevision: p.revision, ...(a.note && { note: a.note }), ...(a.window || {}) };
+    win = await previewWindow(p.store, p.kind, p.saleDate, a.window, read);
+    effect = APPROVE_EFFECT;
+  } else if (a.op === 'reject') {
+    need(['submitted'], 'rejected');
+    action = 'bin-preview-review'; body = { id: p.id, decision: 'reject', note: a.note, expectedRevision: p.revision };
+    effect = 'It goes back to the store with your note; they can edit and submit it again.';
+  } else if (a.op === 'reschedule') {
+    need(['approved'], 'rescheduled');
+    action = 'bin-preview-review'; body = { id: p.id, decision: 'reschedule', ...a.window, expectedRevision: p.revision };
+    win = await previewWindow(p.store, p.kind, p.saleDate, a.window, read);
+    effect = `It shows in the new window instead of ${p.startsAt} to ${p.endsAt} (UTC).`;
+  } else if (a.op === 'pull') {
+    need(['approved'], 'pulled');
+    action = 'bin-preview-pull'; body = { id: p.id, reason: a.reason };
+    effect = 'It comes off the site at once and for good (make a new preview to show it again). Its Buffer drafts are removed from Buffer; one Buffer already posted is reported, not deleted.';
+  } else {
+    if (!sd) throw new QueryError(`Preview #${p.id} has no ${a.channel} Buffer draft. Nothing was written.`);
+    if (a.op === 'resend_buffer') {
+      need(['approved'], 'sent to Buffer again');
+      if (!sd.canResend) throw new QueryError(`The ${a.channel} draft is ${sd.status}${sd.remoteState ? ` (${sd.remoteState})` : ''}: send it again only once Buffer refused it or it is known not to be there (check_buffer first). Nothing was written.`);
+    }
+    action = 'bin-preview-social'; body = { id: p.id, channel: a.channel, op: a.op === 'check_buffer' ? 'check' : 'resend' };
+    effect = a.op === 'check_buffer'
+      ? 'Asks Buffer whether the draft arrived. Found: it is marked drafted (and deleted from Buffer if the preview is no longer approved).'
+      : 'Sends a new draft to Buffer, to the channel the Hub\'s Buffer switch names now (test mode: the test channel).';
+  }
+  const show = {
+    previewId: p.id, store: p.store, kind: p.kind, saleDate: p.saleDate, status: p.status, phase: p.phase,
+    window: p.startsAt ? { startsAt: p.startsAt, endsAt: p.endsAt, zone: 'UTC' } : null, caption: p.caption, photoIds: p.photoIds,
+    op: a.op, ...(win && { newWindow: win }), ...(sd && { bufferDraft: sd }), effect,
+  };
+  const early = await gate(CHANGE_PREVIEW.name, a, show,
+    { id: p.id, revision: p.revision, status: p.status, action, body, win, sd: sd && { status: sd.status, remoteState: sd.remoteState, remoteId: sd.remoteId } });
+  if (early) return early;
+  const out = await write(action, body);
+  log({ tool: CHANGE_PREVIEW.name, op: a.op, previewId: p.id, store: p.store });
+  return { previewId: p.id, op: a.op, preview: out.preview, ...(out.socialDrafts && { socialDrafts: out.socialDrafts }) };
+}
+
+// ── update_website_store ───────────────────────────────────────────────────
+const PROFILE_KEYS = ['displayName', 'address', 'phone', 'mapsUrl', 'retailLine'];
+// worker.js siteProfile's limits, so the preview refuses what the Hub would refuse after the yes.
+const PROFILE_MAX = { displayName: 80, phone: 30, mapsUrl: 500, retailLine: 160 };
+const ADDRESS_MAX = { street: 120, city: 60, state: 2, zip: 10 };
+const UPDATE_STORE = {
+  name: 'update_website_store',
+  title: 'Change a store\'s website page',
+  description: 'Change a store\'s page on the Bargain Lane website, as Website › Bin Preview\'s store settings do: public (true puts the '
+    + 'page on the site, false takes it off), the profile (displayName, address {street, city, state, zip}, phone, mapsUrl, retailLine: '
+    + 'the line shown when no retail highlight is live), weekly hours, bin price tiers per weekday, previewDefaults '
+    + '{startDaysBefore 0-3, startTime HH:MM} and tz. Only what you give changes: profile fields, weekdays and previewDefaults keys '
+    + 'are merged into what is there. Weekdays are sun, mon, tue, wed, thu, fri, sat. hours: {"sat": {"open": "10:00", "close": "20:00"}}, '
+    + 'null = closed that day. binPrices: {"fri": [{"from": "00:00", "price": 10}, {"from": "14:00", "price": 8}]}, the first tier '
+    + 'from 00:00, in time order; null removes the day\'s prices. One day\'s exception (a holiday) is set_website_store_day instead.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      storeId: STORE,
+      public: { type: 'boolean', description: 'true = the store\'s page is on the site; false = off.' },
+      profile: { type: 'object', description: 'Profile fields to change (others kept): displayName (80), address {street, city, state (2), zip}, phone, mapsUrl (https), retailLine (160). null clears a field.' },
+      hours: { type: 'object', description: 'Weekdays to change: {open, close} in HH:MM, or null = closed that day. Others kept.' },
+      binPrices: { type: 'object', description: 'Weekdays to change: a list of up to 6 tiers {from HH:MM, price dollars}, first from 00:00; null removes that day\'s prices. Others kept.' },
+      previewDefaults: { type: 'object', description: 'The default bin preview window: startDaysBefore (0-3) and startTime (HH:MM). Keys given change; null removes one.' },
+      tz: { type: 'string', description: 'The store\'s IANA time zone, e.g. "America/Indiana/Indianapolis".' },
+      ...CONFIRM,
+    },
+    required: ['storeId'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: true, idempotentHint: true },
+};
+const plainObject = (v, name) => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw new UsageError(`${name} must be an object`); return v; };
+function weekdayKeys(v, name) {
+  const bad = Object.keys(plainObject(v, name)).filter(k => !WEEKDAYS.includes(k));
+  if (bad.length) throw new UsageError(`${name}: unknown day ${bad.join(', ')} (days are ${WEEKDAYS.join(', ')})`);
+}
+
+function checkUpdateStore(a) {
+  known(a, UPDATE_STORE);
+  const out = { store: storeCode(a.storeId), ...confirmOf(a) };
+  if (a.public != null) out.public = flag(a.public, 'public');
+  if (a.tz != null) { if (typeof a.tz !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(a.tz)) throw new UsageError('tz must be an IANA time zone, e.g. "America/New_York"'); out.tz = a.tz; }
+  if (a.profile != null) {
+    const bad = Object.keys(plainObject(a.profile, 'profile')).filter(k => !PROFILE_KEYS.includes(k));
+    if (bad.length) throw new UsageError(`profile: unknown field ${bad.join(', ')} (fields: ${PROFILE_KEYS.join(', ')})`);
+    out.profile = {};
+    for (const [k, v] of Object.entries(a.profile)) {
+      if (k !== 'address') { out.profile[k] = text(v, `profile.${k}`, PROFILE_MAX[k]); continue; }
+      if (v == null) { out.profile.address = null; continue; }
+      const extra = Object.keys(plainObject(v, 'profile.address')).filter(x => !(x in ADDRESS_MAX));
+      if (extra.length) throw new UsageError(`profile.address: unknown field ${extra.join(', ')}`);
+      out.profile.address = Object.fromEntries(Object.entries(v).map(([x, y]) => [x, text(y, `profile.address.${x}`, ADDRESS_MAX[x])]));
+      if (out.profile.address.zip && !/^\d{5}(-\d{4})?$/.test(out.profile.address.zip)) throw new UsageError('profile.address.zip must be a ZIP code');
+    }
+    if (out.profile.phone && !/^[0-9()+\-. ]+$/.test(out.profile.phone)) throw new UsageError('profile.phone: digits and ( ) + - . only');
+    if (out.profile.mapsUrl && !/^https:\/\/[^\s"'<>]+$/.test(out.profile.mapsUrl)) throw new UsageError('profile.mapsUrl must be an https link');
+  }
+  if (a.hours != null) {
+    weekdayKeys(a.hours, 'hours');
+    out.hours = Object.fromEntries(Object.entries(a.hours).map(([d, h]) => {
+      if (h === null) return [d, null];
+      plainObject(h, `hours.${d}`);
+      if (Object.keys(h).some(k => k !== 'open' && k !== 'close')) throw new UsageError(`hours.${d} is {open, close} or null`);
+      return [d, { open: hm(h.open, `hours.${d}.open`), close: hm(h.close, `hours.${d}.close`) }];
+    }));
+  }
+  if (a.binPrices != null) {
+    weekdayKeys(a.binPrices, 'binPrices');
+    out.binPrices = Object.fromEntries(Object.entries(a.binPrices).map(([d, t]) => [d, t === null ? null : tiers(t, `binPrices.${d}`)]));
+  }
+  if (a.previewDefaults != null) {
+    const pd = plainObject(a.previewDefaults, 'previewDefaults');
+    const extra = Object.keys(pd).filter(k => k !== 'startDaysBefore' && k !== 'startTime');
+    if (extra.length) throw new UsageError(`previewDefaults: unknown field ${extra.join(', ')}`);
+    out.previewDefaults = pd;
+  }
+  if (!['public', 'tz', 'profile', 'hours', 'binPrices', 'previewDefaults'].some(k => out[k] !== undefined)) {
+    throw new UsageError('Give at least one change: public, profile, hours, binPrices, previewDefaults or tz');
+  }
+  return out;
+}
+// Merge a weekday map or previewDefaults: a key with null is removed, others replaced.
+const mergeKeys = (cur, given) => {
+  const out = { ...(cur || {}) };
+  for (const [k, v] of Object.entries(given)) { if (v === null) delete out[k]; else out[k] = v; }
+  return out;
+};
+
+async function updateStore(args, { read, write }) {
+  const a = checkUpdateStore(args);
+  const { settings } = await readStore(a.store, read);
+  const cur = settings || { tz: CHAIN_TZ, profile: {}, hours: {}, binPrices: {}, previewDefaults: {}, public: false, revision: 0 };
+  const next = {};
+  if (a.public !== undefined) next.public = a.public;
+  if (a.tz !== undefined) next.tz = a.tz;
+  if (a.profile) {
+    const p = { ...(cur.profile || {}) };
+    for (const [k, v] of Object.entries(a.profile)) {
+      p[k] = k === 'address' && v ? { ...(cur.profile?.address || {}), ...v } : v;
+    }
+    next.profile = p;
+  }
+  if (a.hours) next.hours = mergeKeys(cur.hours, a.hours);
+  if (a.binPrices) next.binPrices = mergeKeys(cur.binPrices, a.binPrices);
+  if (a.previewDefaults) next.previewDefaults = mergeKeys(cur.previewDefaults, a.previewDefaults);
+  const changes = {};
+  for (const [k, v] of Object.entries(next)) if (!same(cur[k], v)) changes[k] = { from: cur[k] ?? null, to: v };
+  if (!Object.keys(changes).length) throw new QueryError(`Nothing would change: ${a.store}'s page already says that. Nothing was written.`);
+  const body = { store: a.store, expectedRevision: cur.revision, ...Object.fromEntries(Object.keys(changes).map(k => [k, next[k]])) };
+  const show = {
+    store: a.store, ...(!settings && { note: 'This store has no website settings yet; this creates them (its page stays off unless public is true).' }),
+    changes,
+    ...(changes.public && { effect: next.public ? 'The store\'s page goes ON the website at once, with its approved previews and one-store slides.'
+      : 'The store\'s page comes OFF the website at once, with its previews and one-store slides.' }),
+  };
+  const early = await gate(UPDATE_STORE.name, a, show, { store: a.store, revision: cur.revision, body });
+  if (early) return early;
+  const out = await write('store-settings-save', body);
+  log({ tool: UPDATE_STORE.name, store: a.store, changed: Object.keys(changes) });
+  return { store: a.store, changed: Object.keys(changes), settings: out.settings };
+}
+
+// ── set_website_store_day ──────────────────────────────────────────────────
+const STORE_DAY = {
+  name: 'set_website_store_day',
+  title: 'Set a store\'s hours or bin prices for one day (holiday)',
+  description: 'Set one day\'s exception on a store\'s website page, as Website › Bin Preview\'s overrides do: closed (a holiday), '
+    + 'special hours (open and close, HH:MM), special bin price tiers, and a short note shown with it; or remove: true to go back '
+    + 'to the regular week. It REPLACES that day\'s whole exception, so give everything it should say. The preview shows the '
+    + 'regular day and any exception already set.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      storeId: STORE,
+      date: { type: 'string', pattern: DATE.source, description: 'The day, YYYY-MM-DD, store time.' },
+      closed: { type: 'boolean', description: 'true = closed all day (no hours or prices).' },
+      open: { type: 'string', pattern: HM.source, description: 'Special opening time, HH:MM (with close).' },
+      close: { type: 'string', pattern: HM.source, description: 'Special closing time, HH:MM (with open), after open.' },
+      binPrices: { type: 'array', description: 'Special bin price tiers for the day: up to 6 {from HH:MM, price dollars}, the first from 00:00.' },
+      note: { type: 'string', maxLength: 120, description: 'A short note shown with the day, e.g. "Closed for Christmas".' },
+      remove: { type: 'boolean', description: 'true = remove the exception: the regular week applies. Nothing else with it.' },
+      ...CONFIRM,
+    },
+    required: ['storeId', 'date'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: true, idempotentHint: true },
+};
+function checkStoreDay(a) {
+  known(a, STORE_DAY);
+  const out = { store: storeCode(a.storeId), date: date(a.date, 'date'), ...confirmOf(a) };
+  if (a.remove != null && flag(a.remove, 'remove')) {
+    if (['closed', 'open', 'close', 'binPrices', 'note'].some(k => a[k] != null)) throw new UsageError('remove goes alone');
+    out.remove = true;
+    return out;
+  }
+  if (a.closed != null) out.closed = flag(a.closed, 'closed');
+  if ((a.open == null) !== (a.close == null)) throw new UsageError('Give both open and close, or neither');
+  if (a.open != null) {
+    out.open = hm(a.open, 'open'); out.close = hm(a.close, 'close');
+    if (out.close <= out.open) throw new UsageError('close must be after open');
+  }
+  if (a.binPrices != null) out.binPrices = tiers(a.binPrices, 'binPrices');
+  out.note = text(a.note, 'note', 120);
+  if (out.closed && (out.open || out.binPrices)) throw new UsageError('A closed day has no hours or prices');
+  if (!out.closed && !out.open && !out.binPrices && !out.note) throw new UsageError('Give closed, open + close, binPrices or a note (or remove: true)');
+  return out;
+}
+
+async function setStoreDay(args, { read, write }) {
+  const a = checkStoreDay(args);
+  const { settings, overrides } = await readStore(a.store, read);
+  const wd = WEEKDAYS[new Date(a.date + 'T12:00:00Z').getUTCDay()];
+  const regular = { weekday: wd, hours: settings?.hours?.[wd] || 'closed', binPrices: settings?.binPrices?.[wd] || [] };
+  // The read lists exceptions from today (store time) to 120 days ahead; give or take a day at the edges.
+  const today = new Date(Date.now()).toISOString().slice(0, 10);
+  const shown = a.date >= today && a.date <= new Date(Date.now() + 119 * 864e5).toISOString().slice(0, 10);
+  const existing = (overrides || []).find(o => o.date === a.date) || null;
+  if (a.remove && shown && !existing) throw new QueryError(`${a.store} has no exception on ${a.date}; nothing to remove. Nothing was written.`);
+  const body = a.remove ? { store: a.store, date: a.date, remove: true }
+    : { store: a.store, date: a.date, ...(a.closed && { closed: true }), ...(a.open && { open: a.open, close: a.close }),
+      ...(a.binPrices && { binPrices: a.binPrices }), ...(a.note && { note: a.note }) };
+  const before = existing ? { closed: existing.closed, open: existing.open, close: existing.close, binPrices: existing.binPrices, note: existing.note }
+    : (shown ? null : 'not known: only today to 120 days ahead are read. Saving replaces any exception that day already has.');
+  const show = {
+    store: a.store, date: a.date, regular, before,
+    after: a.remove ? 'the regular day' : { closed: !!a.closed, open: a.open ?? null, close: a.close ?? null, binPrices: a.binPrices ?? null, note: a.note ?? null },
+    ...(settings?.public === false && { note: `${a.store}'s page is not public, so the site does not show it yet.` }),
+  };
+  const early = await gate(STORE_DAY.name, a, show, { store: a.store, date: a.date, before, body });
+  if (early) return early;
+  await write('store-override-save', body);
+  log({ tool: STORE_DAY.name, store: a.store, date: a.date, remove: !!a.remove });
+  let after = null;
+  try { after = ((await readStore(a.store, read)).overrides || []).find(o => o.date === a.date) || null; } catch { /* saved; the read-back is a courtesy */ }
+  return { store: a.store, date: a.date, ...(a.remove ? { removed: true } : { saved: true }), ...(shown && { exception: after }) };
+}
+
+// ── save_website_slide ─────────────────────────────────────────────────────
+const SLIDE_TEXT = { headline: 40, line: 90, price: 20, buttonLabel: 24 };
+const SAVE_SLIDE = {
+  name: 'save_website_slide',
+  title: 'Make or edit a website home page slide',
+  description: 'Make a home page hero slide for the Bargain Lane website, or edit one, as Website › Home Slides does: headline (40), '
+    + 'line (90), price (20, as text, e.g. "$5"), a button (buttonLabel 24 and buttonUrl: a site page like "/stores" or an https link to '
+    + 'bargainlane.com, Mylty or BidFTA; both or neither), storeId (one store, or null for every store), photoId (a retail, bins or event '
+    + 'photo from get_website_photos) and its window, startsAt/endsAt as YYYY-MM-DDTHH:MM: Eastern time for an all-store slide, the '
+    + 'store\'s time for a one-store slide; at most 62 days. then draft (default) saves; approve also approves it, so it shows in its '
+    + 'window (the site shows 5 at most, in order). Editing an approved slide takes it OFF the site until it is approved again '
+    + '(then approve does that in the same step); only fields given change, "" or null clears line, price or the button.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      slideId: { type: 'integer', minimum: 1, description: 'Edit this slide (its id in get_website_slides). Leave out to make a new one.' },
+      headline: { type: 'string', maxLength: 40, description: 'The big line, up to 40 characters. Required for a new slide.' },
+      line: { type: 'string', maxLength: 90, description: 'The smaller line, up to 90.' },
+      price: { type: 'string', maxLength: 20, description: 'A price shown on it, as text, e.g. "$5" or "2 for $8".' },
+      buttonLabel: { type: 'string', maxLength: 24, description: 'The button\'s words (with buttonUrl).' },
+      buttonUrl: { type: 'string', maxLength: 500, description: 'Where the button goes: a site path ("/", "/stores", "/stores/dupont") or https on bargainlane.com, start.mylty.co or bidfta.com.' },
+      storeId: { type: ['string', 'null'], description: 'One store\'s slide (its page must be public for it to show), or null for every store. Default for a new slide: every store.' },
+      photoId: { type: 'integer', minimum: 1, description: 'The photo: a retail, bins or event photo id (get_website_photos). Required for a new slide.' },
+      startsAt: LOCAL_TIME('When it starts showing, YYYY-MM-DDTHH:MM (Eastern, or the store\'s time for a one-store slide). Required for a new slide.'),
+      endsAt: LOCAL_TIME('When it stops showing, same zone. Required for a new slide.'),
+      then: { type: 'string', enum: ['draft', 'approve'], description: 'draft (default) = only save; approve = save and approve.' },
+      ...CONFIRM,
+    },
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: false, idempotentHint: false },
+};
+function checkSaveSlide(a) {
+  known(a, SAVE_SLIDE);
+  const then = a.then == null ? 'draft' : a.then;
+  if (!['draft', 'approve'].includes(then)) throw new UsageError('then is draft or approve');
+  const out = { id: a.slideId == null ? null : posInt(a.slideId, 'slideId'), then, ...confirmOf(a) };
+  for (const [k, max] of Object.entries(SLIDE_TEXT)) if (a[k] !== undefined) out[k] = text(a[k], k, max);
+  if (a.buttonUrl !== undefined) {
+    if (a.buttonUrl != null && typeof a.buttonUrl !== 'string') throw new UsageError('buttonUrl must be a string');
+    out.buttonUrl = a.buttonUrl ? text(a.buttonUrl, 'buttonUrl', 500) : null;
+  }
+  if (a.storeId !== undefined) out.store = a.storeId === null ? null : storeCode(a.storeId);
+  if (a.photoId !== undefined) out.photoId = posInt(a.photoId, 'photoId');
+  const w = windowArgs({ startsAt: a.startsAt, endsAt: a.endsAt });
+  if (w) Object.assign(out, w);
+  if (!out.id) for (const k of ['headline', 'photoId', 'startsAt']) if (out[k] == null) throw new UsageError(`${k === 'startsAt' ? 'startsAt and endsAt are' : k + ' is'} required for a new slide`);
+  return out;
+}
+const slideBrief = (s) => ({ id: s.id, headline: s.headline, store: s.store, status: s.status, phase: s.phase, onSite: s.onSite });
+
+async function saveSlide(args, { read, write }) {
+  const a = checkSaveSlide(args);
+  const list = await readSlides(read);
+  let row = null;
+  if (a.id) {
+    row = list.slides.find(s => s.id === a.id);
+    if (!row) throw new QueryError(`No slide #${a.id} in get_website_slides (pulled slides older than 30 days are not listed). Nothing was written.`);
+    if (row.status === 'pulled') throw new QueryError(`Slide #${row.id} was pulled and cannot be edited. Make a new one. Nothing was written.`);
+  }
+  const store = a.store !== undefined ? a.store : (row ? row.store : null);
+  if (store && !list.stores?.[store]) throw new UsageError(`Unknown store "${store}"`);
+  const tz = store ? list.stores[store].timezone : (list.chainTimezone || CHAIN_TZ);
+  const keep = (k) => (a[k] !== undefined ? a[k] : (row ? row[k] ?? null : null));
+  const next = {
+    headline: keep('headline'), line: keep('line'), price: keep('price'), buttonLabel: keep('buttonLabel'), buttonUrl: keep('buttonUrl'),
+    store, photoId: a.photoId ?? row?.photoId,
+    // An edit keeps the same moments; when the store (and so the zone) changes they are re-typed in the new zone.
+    startsAt: a.startsAt ?? toLocal(row?.startsAt, tz), endsAt: a.endsAt ?? toLocal(row?.endsAt, tz),
+  };
+  if (!next.headline) throw new UsageError('headline cannot be empty');
+  if (!next.buttonLabel !== !next.buttonUrl) throw new UsageError('A button needs both buttonLabel and buttonUrl, or neither');
+  const changes = {};
+  if (row) {
+    const was = { ...row, startsAt: toLocal(row.startsAt, tz), endsAt: toLocal(row.endsAt, tz) };
+    for (const k of Object.keys(next)) if (!same(was[k], next[k])) changes[k] = { from: was[k] ?? null, to: next[k] };
+    if (!Object.keys(changes).length && (a.then === 'draft' || row.status === 'approved')) {
+      throw new QueryError(`Nothing would change: slide #${row.id} already says that${row.status === 'approved' ? ' and is approved' : ''}. Nothing was written.`);
+    }
+  }
+  if (a.then === 'approve' && localToUtcMs(next.endsAt, tz) <= Date.now()) {
+    throw new QueryError(`That window has already ended (${next.endsAt}, ${tz}), so it could not be approved. Give a later endsAt. Nothing was written.`);
+  }
+  const body = { ...(row && { id: row.id, revision: row.revision }), ...next };
+  // An unchanged draft is approved as it is, not saved again first.
+  const doSave = !row || Object.keys(changes).length > 0;
+  const effect = row?.status === 'approved'
+    ? (a.then === 'approve' ? 'It leaves the site for a moment and is approved again in the same step.' : 'It comes OFF the site until it is approved again (change_website_slide op approve).')
+    : (a.then === 'approve' ? `Once approved it shows from ${next.startsAt} to ${next.endsAt} (${tz}), if it is among the first ${list.maxOnSite || 5} in order${store ? ` and ${store}'s page is public` : ''}.` : 'A draft is not on the site.');
+  const show = { ...(row ? { slideId: row.id, status: row.status, changes } : { create: next }), zone: tz, then: a.then, effect };
+  // 🔑 Every slide's id and revision are in the token, so a repeated confirm of a NEW slide writes nothing.
+  const early = await gate(SAVE_SLIDE.name, a, show, { row: row && { id: row.id, revision: row.revision, status: row.status },
+    slides: list.slides.map(x => [x.id, x.revision]), body, then: a.then, doSave });
+  if (early) return early;
+
+  const done = [];
+  let out = {}, s = row;
+  if (doSave) {
+    out = await write('site-slide-save', body);
+    s = out.slide;
+    done.push('saved');
+    log({ tool: SAVE_SLIDE.name, step: 'save', slideId: s.id });
+  }
+  if (a.then === 'approve') {
+    try { out = await write('site-slide-approve', { id: s.id, revision: s.revision }); s = out.slide; done.push('approved'); }
+    catch (e) {
+      throw stopped(doSave ? `Saved slide #${s.id} as a draft (revision ${s.revision})` : `Slide #${s.id} is unchanged`, 'approving it', e,
+        `It is NOT on the site${row?.status === 'approved' ? ' (it was before this edit)' : ''}. Retry with change_website_slide op approve.`);
+    }
+    log({ tool: SAVE_SLIDE.name, step: 'approve', slideId: s.id });
+  }
+  return { slideId: s.id, done, slide: s, order: (out.slides || []).filter(x => x.status !== 'pulled').map(slideBrief) };
+}
+
+// ── change_website_slide ───────────────────────────────────────────────────
+const CHANGE_SLIDE = {
+  name: 'change_website_slide',
+  title: 'Approve or pull a website home page slide',
+  description: 'op approve: a draft slide goes on the home page in its window (if among the first 5 in order, and for a one-store '
+    + 'slide if that store\'s page is public). op pull: an approved slide comes off the site at once and for good (reason optional).' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      slideId: { type: 'integer', minimum: 1, description: 'The slide\'s id in get_website_slides.' },
+      op: { type: 'string', enum: ['approve', 'pull'], description: 'approve or pull.' },
+      reason: { type: 'string', maxLength: 500, description: 'pull: why (optional).' },
+      ...CONFIRM,
+    },
+    required: ['slideId', 'op'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: true, idempotentHint: false },
+};
+async function changeSlide(args, { read, write }) {
+  known(args, CHANGE_SLIDE);
+  const id = posInt(args.slideId, 'slideId');
+  if (!['approve', 'pull'].includes(args.op)) throw new UsageError('op is approve or pull');
+  if (args.op === 'approve' && args.reason != null) throw new UsageError('op approve does not take reason');
+  const c = { ...confirmOf(args), reason: text(args.reason, 'reason', 500) };
+  const list = await readSlides(read);
+  const s = list.slides.find(x => x.id === id);
+  if (!s) throw new QueryError(`No slide #${id} in get_website_slides. Nothing was written.`);
+  let action, body, effect;
+  if (args.op === 'approve') {
+    if (s.status !== 'draft') throw new QueryError(`Slide #${id} is ${s.status}; only a draft can be approved. Nothing was written.`);
+    if (Date.parse(s.endsAt) <= Date.now()) throw new QueryError(`Slide #${id}'s window has ended; change its times with save_website_slide first. Nothing was written.`);
+    action = 'site-slide-approve'; body = { id, revision: s.revision };
+    effect = `It shows from ${toLocal(s.startsAt, s.timezone)} to ${toLocal(s.endsAt, s.timezone)} (${s.timezone}) if it is among the first ${list.maxOnSite || 5} in order${s.store ? ` and ${s.store}'s page is public` : ''}.`;
+  } else {
+    if (s.status !== 'approved') throw new QueryError(`Slide #${id} is ${s.status}, not on the site; nothing to pull. Nothing was written.`);
+    action = 'site-slide-pull'; body = { id, ...(c.reason && { reason: c.reason }) };
+    effect = 'It comes off the site at once and for good (make a new slide to show it again).';
+  }
+  const show = { slide: { ...slideBrief(s), startsAt: s.startsAt, endsAt: s.endsAt, zone: 'UTC' }, op: args.op, effect };
+  const early = await gate(CHANGE_SLIDE.name, c, show, { id, revision: s.revision, status: s.status, action, body });
+  if (early) return early;
+  const out = await write(action, body);
+  log({ tool: CHANGE_SLIDE.name, op: args.op, slideId: id });
+  return { slideId: id, op: args.op, slide: out.slide, order: (out.slides || []).filter(x => x.status !== 'pulled').map(slideBrief) };
+}
+
+// ── order_website_slides ───────────────────────────────────────────────────
+const ORDER_SLIDES = {
+  name: 'order_website_slides',
+  title: 'Reorder the website home page slides',
+  description: 'Set the home page slides\' order, first to last (the site shows the first 5 live ones). The ids given take places 1, '
+    + '2, 3…; slides left out keep their old place numbers, so give every slide that is not pulled. The preview shows the order '
+    + 'before and after.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      slideIds: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 50, description: 'Slide ids, first to last.' },
+      ...CONFIRM,
+    },
+    required: ['slideIds'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: false, idempotentHint: true },
+};
+const siteOrder = (slides) => [...slides].sort((x, y) => x.sort - y.sort || String(x.startsAt).localeCompare(String(y.startsAt)) || x.id - y.id);
+async function orderSlides(args, { read, write }) {
+  known(args, ORDER_SLIDES);
+  if (!Array.isArray(args.slideIds) || !args.slideIds.length || args.slideIds.length > 50) throw new UsageError('slideIds: 1 to 50 slide ids, first to last');
+  const ids = args.slideIds.map((x, i) => posInt(x, `slideIds[${i}]`));
+  if (new Set(ids).size !== ids.length) throw new UsageError('slideIds must all be different');
+  const c = confirmOf(args);
+  const list = await readSlides(read);
+  const missing = ids.filter(i => !list.slides.some(s => s.id === i));
+  if (missing.length) throw new QueryError(`No slide ${missing.join(', ')} in get_website_slides. Nothing was written.`);
+  const live = list.slides.filter(s => s.status !== 'pulled');
+  const before = siteOrder(live);
+  const after = siteOrder(live.map(s => (ids.includes(s.id) ? { ...s, sort: ids.indexOf(s.id) + 1 } : s)));
+  if (same(before.map(s => s.id), after.map(s => s.id)) && ids.every((i, k) => live.find(s => s.id === i)?.sort === k + 1)) {
+    throw new QueryError('Nothing would change: the slides are already in that order. Nothing was written.');
+  }
+  const left = live.filter(s => !ids.includes(s.id)).map(s => s.id);
+  const show = { before: before.map(slideBrief), after: after.map(slideBrief),
+    ...(left.length && { warning: `Slides ${left.join(', ')} were left out and keep their old place numbers, so they may sit between the ones given.` }) };
+  const early = await gate(ORDER_SLIDES.name, c, show, { ids, order: list.slides.map(s => [s.id, s.sort]) });
+  if (early) return early;
+  const out = await write('site-slide-order', { ids });
+  log({ tool: ORDER_SLIDES.name, ids });
+  return { order: (out.slides || []).filter(x => x.status !== 'pulled').map(slideBrief) };
+}
+
+export const WEBSITE_TOOLS = [SAVE_PREVIEW, CHANGE_PREVIEW, UPDATE_STORE, STORE_DAY, SAVE_SLIDE, CHANGE_SLIDE, ORDER_SLIDES];
+export const WEBSITE_RUNNERS = {
+  save_website_preview: savePreview, change_website_preview: changePreview, update_website_store: updateStore,
+  set_website_store_day: setStoreDay, save_website_slide: saveSlide, change_website_slide: changeSlide, order_website_slides: orderSlides,
+};

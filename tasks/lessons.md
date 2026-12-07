@@ -1,3 +1,16 @@
+## A confirm token that hashes only the request lets a retry make a second one (2026-12-07)
+
+The website MCP tools (`mcp/website.mjs`) preview every write and write only with the preview's token.
+The token hashed the steps and the state they replace, but for a NEW slide or preview there was no stored
+state to hash, so the same token was valid twice: a client retrying after a timeout put two approved slides
+on the public home page (fresh-eyes probe). The Clover create was safe only by accident: its duplicate-code
+guard refuses the second.
+
+### The rule
+A confirm token must hash state that the write itself changes: for a create, the ids (and revisions) of
+what already exists where the new thing lands. Test it by replaying a confirm, and check the replay test
+fails with that part of the token removed.
+
 ## A new tool's prLoad() and #pr-panel were already taken, and nothing said so (2026-12-04)
 
 **What happened:** Admin › Page reminders was built with a `pr` prefix. index.html already had a `prLoad()` and an
