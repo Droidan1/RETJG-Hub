@@ -54,9 +54,9 @@ function answer(range, extra = {}) {
   return {
     ok: true, range, since: '2026-12-01T05:00:00.000Z', until: '2026-12-07T19:00:00.000Z', generatedAt: '2026-12-07T19:00:00.000Z', cached: false, sampled: false,
     totals: { visits, views }, days, hours,
-    stores: [{ slug: 'coliseum', name: 'Coliseum', views: 61, visits: 9 }, { slug: 'dupont', name: 'Dupont', views: 44, visits: 4 },
-      { slug: 'battle-creek', name: 'Battle Creek', views: 40, visits: 3 }, { slug: 'indy-east', name: 'Indy East', views: 22, visits: 12 }],
-    finder: 97,
+    stores: [{ slug: 'coliseum', name: 'Coliseum', views: 61, visits: 9, directions: 7 }, { slug: 'dupont', name: 'Dupont', views: 44, visits: 4, directions: 3 },
+      { slug: 'battle-creek', name: 'Battle Creek', views: 40, visits: 3, directions: 0 }, { slug: 'indy-east', name: 'Indy East', views: 22, visits: 12, directions: 2 }],
+    finder: 97, directions: { total: 12, stores: { coliseum: 7, dupont: 3, 'indy-east': 2 } },
     sources: [{ name: 'Google', visits: Math.round(visits * 0.48) }, { name: 'Typed in, bookmark or app', visits: Math.round(visits * 0.46) },
       { name: 'Facebook', visits: 9 }, { name: 'Bing', visits: 6 }, { name: 'Yahoo', visits: 3 }, { name: 'example-news.com', visits: 2 },
       { name: 'Instagram', visits: 1 }, { name: 'Other', visits: 2, more: ['reddit.com', 'duckduckgo.com'] }],
@@ -178,6 +178,10 @@ for (const dark of [true, false]) {
       const tables = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#wa-root .wa-panel')].map(p => [p.querySelector('h2').textContent,
         [...p.querySelectorAll('tbody tr')].map(r => r.querySelector('td').textContent.trim())])));
       eq(tables['Store pages'], ['Coliseum', 'Dupont', 'Battle Creek', 'Indy East'], `[${t}] store pages`);
+      // Directions taps (2026-12-07): a column of their own, and the total in the panel's note.
+      const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
+        return { head: [...p.querySelectorAll('th')].map(x => x.textContent), taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
+      eq([sp.head.slice(-1)[0], sp.taps, sp.note], ['Directions', ['7', '3', '0', '2'], '12 Directions taps · 97 views of Find your store'], `[${t}] Directions taps per store, and their total`);
       eq(tables['How people found the site'].slice(-1), ['Other (2 sites)'], `[${t}] sources, the small ones as Other`);
       eq(tables['Top pages'].slice(-1), ['Other addresses and bots'], `[${t}] top pages, then other addresses`);
       eq(await page.evaluate(() => [...document.querySelectorAll('#wa-root .wa-chip')].map(c => c.textContent.trim())), ['Good', 'Good', 'Good'], `[${t}] site speed: three Good chips, each with a word`);
@@ -244,6 +248,11 @@ await section('3 states', async () => {
   await page.click('#wa-root button[data-wa-range="90d"]'); await settle(page);
   const speed = await page.evaluate(() => [...document.querySelectorAll('#wa-root .wa-vitals > div')].map(x => [x.querySelector('.wa-vital-v').textContent, x.querySelectorAll('.wa-chip').length]));
   eq(speed, [['0.9 s', 1], ['—', 0], ['0.00', 1]], 'a speed figure Cloudflare has no value for: a dash and no chip, never "0 ms · Good"');
+  await page.evaluate(() => { const a = window.__answers['30d']; window.__answers['30d'] = { ...a, directions: null, stores: a.stores.map(x => ({ ...x, directions: null })) }; });
+  await page.click('#wa-root button[data-wa-range="30d"]'); await settle(page);
+  const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
+    return { taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
+  eq([sp.taps, sp.note], [['—', '—', '—', '—'], '97 views of Find your store'], 'taps that could not be read: a dash, never 0, and no total');
   check(errs.length === 0, `states: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
 });
 

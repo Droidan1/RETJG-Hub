@@ -10673,7 +10673,27 @@ function saMerge(accs) {
     sampled: accs.some(saSampled) };
 }
 // The page's numbers from one GraphQL answer (`acc` = viewer.accounts[0]), for `days` Eastern days ending `today`.
-function siteAnalyticsView(acc, { today, days }) {
+// Directions taps (Brian, 2026-12-07): the site counts a tap on a live store page's Directions link as one Analytics
+// Engine point (bargainlane-site countDirectionsTap: blobs ["directions", slug], dataset bargainlane_site_events). Read
+// with the same read-only token through the Analytics Engine SQL API; a dataset nobody has written to yet answers no
+// rows. Counted with _sample_interval (Analytics Engine samples heavy writers); a store not on the site is left out.
+const SITE_ANALYTICS_EVENTS = 'bargainlane_site_events';
+async function saDirections(env, token, sinceMs, now) {
+  const sql = `SELECT blob2 AS store, SUM(_sample_interval) AS taps FROM ${SITE_ANALYTICS_EVENTS} WHERE blob1 = 'directions'`
+    + ` AND timestamp >= toDateTime(${Math.floor(sinceMs / 1000)}) AND timestamp <= toDateTime(${Math.floor(now / 1000)}) GROUP BY store FORMAT JSON`;
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT}/analytics_engine/sql`,
+    { method: 'POST', signal: AbortSignal.timeout(10000), headers: { authorization: `Bearer ${token}` }, body: sql });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !Array.isArray(j.data)) throw new Error(`HTTP ${r.status}: ${JSON.stringify(j && j.errors || '').slice(0, 200)}`);
+  const stores = {};
+  for (const row of j.data) {
+    const slug = String(row && row.store || ''), n = Number(row && row.taps) || 0;   // UInt64 comes back quoted
+    if (Object.hasOwn(SITE_ANALYTICS_STORES, slug) && n > 0) stores[slug] = (stores[slug] || 0) + n;
+  }
+  return { total: Object.values(stores).reduce((a, b) => a + b, 0), stores };
+}
+
+function siteAnalyticsView(acc, { today, days, directions = null }) {
   const rows = k => (Array.isArray(acc && acc[k]) ? acc[k] : []);
   const t = rows('total')[0] || {}, views = Number(t.count) || 0, visits = Number(t.sum && t.sum.visits) || 0;
   const dayList = Array.from({ length: days }, (_, i) => saDayAdd(today, i - days + 1));
@@ -10694,6 +10714,12 @@ function siteAnalyticsView(acc, { today, days }) {
     else if (Object.hasOwn(SITE_ANALYTICS_PAGES, p)) { pages.push({ path: p, name: SITE_ANALYTICS_PAGES[p], views: v, visits: vis }); if (p === '/stores') finder = v; }
     else otherViews += v;
   }
+  // Each store's Directions taps (null: the taps couldn't be read, never 0); a store with taps but no views in the range
+  // (its page seen before the range began) still gets its row.
+  if (directions) for (const slug of Object.keys(directions.stores)) {
+    if (!stores.some(x => x.slug === slug)) stores.push({ slug, name: SITE_ANALYTICS_STORES[slug], views: 0, visits: 0 });
+  }
+  for (const x of stores) x.directions = directions ? (directions.stores[x.slug] || 0) : null;
   const rank = (a, b) => b.views - a.views || b.visits - a.visits || a.name.localeCompare(b.name);   // ties: a fixed order
   stores.sort(rank); pages.sort(rank);
   const src = new Map();
@@ -10721,7 +10747,7 @@ function siteAnalyticsView(acc, { today, days }) {
     totals: { visits, views },
     days: dayList.map(d => byDay[d]),
     hours,
-    stores, finder,
+    stores, finder, directions,
     sources,
     pages, otherViews,
     devices: dev,
@@ -10757,6 +10783,11 @@ async function siteAnalyticsAnswer(env, url) {
     if (!acc) throw new Error('no account in the answer');
     return acc;
   };
+  // The Directions taps, alongside: their failing never fails the page (the taps read as unknown, and it's kept a minute).
+  const tapsP = saDirections(env, token, sinceMs, now).catch(e => {
+    console.error(JSON.stringify({ site_analytics_directions_error: String(e && e.message || e).slice(0, 300), range }));
+    return null;
+  });
   let accs;
   // A week with a sampled part is asked once more (Cloudflare's own sampling comes and goes).
   const week = async (f, vitals) => { const a = await ask(f, vitals); return saSampled(a) ? ask(f, vitals) : a; };
@@ -10765,9 +10796,10 @@ async function siteAnalyticsAnswer(env, url) {
     console.error(JSON.stringify({ site_analytics_error: String(e && e.message || e).slice(0, 400), range }));
     return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
   }
+  const directions = await tapsP;
   const body = { ok: true, range, since: new Date(sinceMs).toISOString(), until: new Date(now).toISOString(), generatedAt: new Date(now).toISOString(),
-    ...siteAnalyticsView(saMerge(accs), { today, days }) };
-  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
+    ...siteAnalyticsView(saMerge(accs), { today, days, directions }) };
+  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || !directions ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
   return { status: 200, body: { ...body, cached: false } };
 }
 

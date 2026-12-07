@@ -1,3 +1,19 @@
+# Website › Analytics: Directions taps per store (2026-12-07) — branch `claude/analytics-directions`
+
+**Ask:** Brian: "Add tracking for Directions taps on the store pages and show them on the Analytics page". Site half:
+bargainlane-site branch `directions-taps` (26a5f97): the Directions link carries `ping="/t/directions/<slug>"`, the site
+counts a real ping (live, from that store's own page) as one Analytics Engine point, dataset `bargainlane_site_events`
+(blobs ["directions", slug]); privacy page says so. This half reads them.
+
+- [x] worker: `saDirections()` asks the Analytics Engine SQL API (same CF_ANALYTICS_TOKEN: Account Analytics Read) for the
+      range's taps by store, `SUM(_sample_interval)`, alongside the visit numbers; a store not on the site is left out; a
+      store with taps but no views still gets its row. Its failing never fails the page: taps null ("—"), kept 60 s
+- [x] page: Store pages gets a Directions column and "N Directions taps" in its note; footnote says when counting began
+      and that Firefox / some ad blockers send no ping. sw.js v344 + shell-cache fixture
+- [x] test-site-analytics 125/0 (the new checks failed first); browser-site-analytics 114/0; npm test 160 suites pass
+- [ ] Deploy order (Brian): site first (counting starts), Hub worker, then merge this PR. Either order is safe: no taps
+      yet reads as 0 per store, and an old site sends no pings
+
 # Website in the MCP: Analytics too (2026-12-07) — branch `claude/mcp-website-analytics`
 
 **Ask:** Brian: "Yes, add it": Website › Analytics (#444, bargainlane.com's visitors from Cloudflare) as an MCP read.

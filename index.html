@@ -22309,9 +22309,11 @@
     const byDay = panel('Visits by day', 'Striped: today so far', cols);
     // Store pages and sources.
     const stores = d.stores || [], maxStore = stores.length ? stores[0].views : 0;
-    const storePanel = panel('Store pages', `${waN(d.finder)} views of Find your store`, stores.length
-      ? table(['Store', 'Share', 'Views', '<span title="Visits that arrived on this page from outside the site">Landed here</span>'],
-        stores.map(s => `<tr><td>${waEsc(s.name)}</td><td class="wa-share">${bar(s.views, maxStore)}</td><td>${waN(s.views)}</td><td>${waN(s.visits)}</td></tr>`))
+    // + Directions taps (2026-12-07): each store's taps on its page's Directions button; "—" when they couldn't be read.
+    const taps = d.directions;
+    const storePanel = panel('Store pages', `${taps ? `${waN(taps.total)} Directions taps · ` : ''}${waN(d.finder)} views of Find your store`, stores.length
+      ? table(['Store', 'Share', 'Views', '<span title="Visits that arrived on this page from outside the site">Landed here</span>', '<span title="Taps on the store page\'s Directions button">Directions</span>'],
+        stores.map(s => `<tr><td>${waEsc(s.name)}</td><td class="wa-share">${bar(s.views, maxStore)}</td><td>${waN(s.views)}</td><td>${waN(s.visits)}</td><td>${s.directions == null ? '—' : waN(s.directions)}</td></tr>`))
       : '<p class="wa-dim">No store page views in this range.</p>');
     const src = d.sources || [], maxSrc = src.length ? src[0].visits : 0;
     const srcPanel = panel('How people found the site', 'Visits', table(['Source', 'Share', 'Visits', '%'],
@@ -22341,7 +22343,7 @@
       vital('Responds to a tap', v.inpMs == null ? '—' : `${Math.round(v.inpMs)} ms`, grade(v.inpMs, 200, 500), 'Good is under 200 ms'),
       vital('Content jumping while loading', v.cls == null ? '—' : Number(v.cls).toFixed(2), grade(v.cls, 0.1, 0.25), 'Good is under 0.10'),
     ].join('')}</div>`, 'wa-gap') : '';
-    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out.</p>';
+    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out. Directions taps are counted since December 2026, when counting began; Firefox and some ad blockers don\'t send them.</p>';
     return kpis + byDay + `<div class="wa-two">${storePanel}${srcPanel}</div><div class="wa-two">${pagePanel}${devPanel}</div>` + hourPanel + speed + note;
   }
 
