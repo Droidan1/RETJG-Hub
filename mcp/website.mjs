@@ -34,13 +34,10 @@ export const WEBSITE_EXPOSED = {
   'store-settings-save': 'update_website_store', 'store-override-save': 'set_website_store_day',
   'site-slide-save': 'save_website_slide', 'site-slide-approve': 'save_website_slide, change_website_slide',
   'site-slide-pull': 'change_website_slide', 'site-slide-order': 'order_website_slides',
+  'site-analytics': 'get_website_analytics',
 };
 export const WEBSITE_NOT_EXPOSED = {
   'bin-preview-photos': 'the same rows as site-slide-photos for bins and retail; get_website_photos reads that one',
-  // Website › Analytics (2026-12-07): visitor numbers read live from Cloudflare with their own token, session only for
-  // now (handleSiteAnalyticsAction refuses a request with no user, the reporting key's included). A get_website_analytics
-  // read would be its own change: Brian's call.
-  'site-analytics': "bargainlane.com's visitor numbers from Cloudflare (Website › Analytics); session only, not a reporting read yet",
 };
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];  // worker.js SITE_WEEKDAYS

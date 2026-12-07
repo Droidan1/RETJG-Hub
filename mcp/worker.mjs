@@ -308,7 +308,7 @@ async function report(env, params) {
   const text = await res.text();
   let body = null;
   try { body = JSON.parse(text); } catch {}
-  if (!res.ok) throw new ToolError(`The reporting API answered ${res.status}: ${body?.error || 'no detail'}`);
+  if (!res.ok) throw new ToolError(`The reporting API answered ${res.status}: ${body?.error || 'no detail'}${typeof body?.message === 'string' ? ` (${body.message.slice(0, 200)})` : ''}`);
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ToolError('The reporting API returned an unexpected response.');
   return body;
 }

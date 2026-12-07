@@ -119,6 +119,33 @@ await section('who may read it', async () => {
   eq((await call({ user: 'u-admin', range: '7d', method: 'POST' })).status, 405, 'POST: 405');
 });
 
+// The reporting key (2026-12-07, Brian: "Yes, add it"): the retjg CLI and retjg-mcp's get_website_analytics read it
+// through REPORTING_READ_THROUGH, with no user, as a reviewer sees it.
+await section('the reporting key', async () => {
+  const KEY = 'test-briefing-key';
+  env.MORNING_BRIEFING_KEY = KEY;
+  const keyed = async (q, { method = 'GET', key = KEY } = {}) => {
+    const r = await worker.fetch(new Request('https://api.retjghub.com/?action=site-analytics' + q, { method, headers: { 'X-API-Key': key } }), env, ctx);
+    const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch (_) {}
+    return { status: r.status, body: json };
+  };
+  const strip = (b) => JSON.stringify(b, (k, v) => (k === 'cached' ? undefined : v));
+  fresh();
+  const k = await keyed('&range=7d');
+  fresh();
+  const su = await call({ user: 'u-su', range: '7d' });
+  eq(k.status, 200, 'the key: 200');
+  ok(k.body && k.body.totals && k.body.totals.views > 0, 'with the real numbers');
+  ok(strip(k.body) === strip(su.body), "the key's answer equals a superuser's, field for field");
+  fresh();
+  eq((await keyed('&range=7d', { method: 'POST' })).status, 405, 'the key, POST: 405 (the gate), never the handler');
+  eq((await keyed('&range=7d', { key: 'wrong' })).status, 401, 'a wrong key: 401');
+  eq((await keyed('&range=7d&history_d1=true')).status, 400, 'a parameter no read-through takes (history_d1): 400');
+  eq((await keyed('&range=1y')).body?.error, 'BAD_RANGE', 'an unknown range through the key: BAD_RANGE');
+  eq(calls.length, 0, 'none of those reached Cloudflare');
+  delete env.MORNING_BRIEFING_KEY;
+});
+
 await section('ranges', async () => {
   fresh();
   const bad = await call({ range: '1y' });

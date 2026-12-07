@@ -1,3 +1,17 @@
+# Website in the MCP: Analytics too (2026-12-07) — branch `claude/mcp-website-analytics`
+
+**Ask:** Brian: "Yes, add it": Website › Analytics (#444, bargainlane.com's visitors from Cloudflare) as an MCP read.
+#444 listed `site-analytics` as not exposed, pending his call.
+
+- [x] worker: `site-analytics` joins REPORTING_READ_THROUGH (param `range`); handleSiteAnalyticsAction admits the
+      read-through with no user (GET only, as the gate already forces). Its one write is its own 10-minute KV cache
+- [x] cli/reporting.mjs: get_website_analytics (CLI `website-analytics --range today|7d|30d|90d`); website.mjs: exposed
+- [x] tests: test-site-analytics.mjs: the key's answer equals a superuser's, POST refused, no key → NO_SESSION;
+      test-mcp-website.mjs: the tool, offered to OAuth too; read-through test lists it as opened; tool-count pins
+      (test-site-analytics 112/0, fails 6 ways on main's worker)
+- [x] npm test 14,968 assertions across 160 suites, all passed
+- [ ] PR; deploy (🔑 main now carries #444's worker too, not yet live: deploying main ships it)
+
 # Website › Analytics: a Hub page for bargainlane.com's visitors (2026-12-07) — branch `claude/website-analytics`
 
 **Ask:** Brian: "Can we add a new page within the Hub app for website analytics. Before we build this build a preview of

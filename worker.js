@@ -10772,11 +10772,15 @@ async function siteAnalyticsAnswer(env, url) {
 }
 
 // GET ?action=site-analytics&range=today|7d|30d|90d — the same people as the other Website pages (Home Slides, Bin Preview).
-async function handleSiteAnalyticsAction(request, env, url, currentUser, corsJson) {
+async function handleSiteAnalyticsAction(request, env, url, currentUser, corsJson, readThrough = false) {
   const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
-  // 🛑 A signed-in person only: the X-Snapshot-Secret bypass arrives with no user, and that secret is public.
-  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
-  if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+  // The reporting key's read-through (REPORTING_READ_THROUGH: GET only, its key checked, no user) reads it as a
+  // reviewer would. Otherwise a signed-in reviewer only.
+  if (!readThrough) {
+    // 🛑 A signed-in person only: the X-Snapshot-Secret bypass arrives with no user, and that secret is public.
+    if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+    if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+  }
   if (request.method !== "GET") return send(405, { error: "Method not allowed" });
   const r = await siteAnalyticsAnswer(env, url);
   return send(r.status, r.body);
@@ -22963,6 +22967,9 @@ export default {
     // the home slides, and the photo picker's list (`type`). D1 reads; their handlers admit a
     // read-through GET with no user and refuse it every write (handleSitePilotAction,
     // handleSiteSlideAction). Their writes go through the agent door below, never this key.
+    // site-analytics joined the same day (Brian: "Yes, add it"): bargainlane.com's visitors, read live from
+    // Cloudflare with CF_ANALYTICS_TOKEN (a POST to its GraphQL API that only reads) and kept in its own
+    // 10-minute site-analytics: cache, its one write. `range` is its parameter. scripts/test-site-analytics.mjs pins it.
     const REPORTING_READ_THROUGH = new Set([
       "weekly-summary", "weekly-store-detail", "weekly-t13", "category-series", "category-hours",
       "labor", "labor-plan",
@@ -22972,7 +22979,7 @@ export default {
       "item-sales", "item-lines", "live-items", "bin-split", "ticket-sizes",
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
-      "bin-previews", "store-settings", "site-slides", "site-slide-photos",
+      "bin-previews", "store-settings", "site-slides", "site-slide-photos", "site-analytics",
     ]);
     // 🛑 And only the parameters those handlers read. A read-through
     // request falls through the whole route chain to its handler, so any route
@@ -22983,7 +22990,7 @@ export default {
     const READ_THROUGH_PARAMS = new Set([
       "action", "key", "from", "to", "store", "level", "grain", "week", "year", "end", "endWeek", "weeks",
       "offset", "filter", "months", "limit", "id", "status", "month", "cursor",
-      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped", "type",
+      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped", "type", "range",
     ]);
     const reportingAction = url.searchParams.get("action");
     const reportingKeyGiven = request.headers.has("X-API-Key") || url.searchParams.has("key");
@@ -23999,7 +24006,7 @@ export default {
     }
     // ── Website › Analytics (2026-12-07): session only, reviewers only, GET ──
     if (url.searchParams.get("action") === "site-analytics") {
-      return handleSiteAnalyticsAction(request, env, url, currentUser, corsJson);
+      return handleSiteAnalyticsAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────
