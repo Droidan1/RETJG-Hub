@@ -5807,6 +5807,8 @@ const ACTION_BUSINESS = new Map([
   // Home page hero slides (migration-096). Reviewer-only inside handleSiteSlideAction.
   ["site-slides", "bl"], ["site-slide-save", "bl"], ["site-slide-approve", "bl"], ["site-slide-pull", "bl"], ["site-slide-order", "bl"],
   ["site-slide-photos", "bl"],
+  // Website › Analytics (bargainlane.com's visitors, from Cloudflare). Reviewer-only inside handleSiteAnalyticsAction.
+  ["site-analytics", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -10592,6 +10594,190 @@ async function siteSlideList(env, nowIso) {
     slides: (results || []).map(r => siteSlideView(r, nowIso, tzOf(r.store), sel.off)),
     stores, chainTimezone: SITE_SLIDE_TZ, maxOnSite: SITE_SLIDES_MAX,
   };
+}
+
+// ── Website › Analytics (Brian, 2026-12-07) ────────────────────────────────────────────────────────────────────────
+// bargainlane.com's visitors, from Cloudflare Web Analytics (the beacon the site carries on its live address), read
+// through the GraphQL Analytics API with a read-only token: CF_ANALYTICS_TOKEN, a Cloudflare API token with Account
+// Analytics: Read. Cached in KV 10 minutes a range; no token → 503 NOT_CONFIGURED (the page says so); a GraphQL error
+// → 502, never cached. Limits read 2026-12-07: 93 days a query, 184 days kept, 10,000 rows a page.
+// 🛑 A query longer than 7 days comes back SAMPLED 1 in 10 (avg.sampleInterval 10: 1,560 views for 1,567, a store's 92
+// views as 50), so counts are asked for in pieces of at most 7 days, in parallel, and added up; site speed is a
+// 75th percentile, which can't be added up, so it is one query over the whole range.
+// 🛑 Cloudflare also samples now and then on its own, part of one answer at a time (seen 2026-12-07: today's total at
+// 1 in 100 while its pages in the same answer were exact; the same query exact a minute later). So every part asks for
+// avg.sampleInterval; a week with any part sampled is asked once more; one still sampled marks the answer `sampled`
+// (the page says "estimated") and is kept 60 s instead of 10 min. Our own browser checks run headless and some search
+// bots run the beacon: both are left out (SITE_ANALYTICS_BOTS).
+const SITE_ANALYTICS_RANGES = { today: 1, '7d': 7, '30d': 30, '90d': 90 };   // days, today included
+const SITE_ANALYTICS_TTL = 600;
+const SITE_ANALYTICS_ACCOUNT = '9a0cbd2e181e46f35f173cfd2ea2037b';
+const SITE_ANALYTICS_BOTS = ['ChromeHeadless', 'BingBot', 'Googlebot'];
+// The site's own pages (bargainlane-site src/render.js + src/pages-content.js) and its store pages (src/stores.js: keep in
+// step when a store goes on the site). Anything else the beacon saw was the "not found" page, which carries it too: old
+// WordPress / Shopify addresses, scanners, a store that isn't on the site (South Bend): one line, "Other addresses".
+const SITE_ANALYTICS_STORES = { coliseum: 'Coliseum', dupont: 'Dupont', 'battle-creek': 'Battle Creek', 'indy-east': 'Indy East' };
+const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards',
+  '/about': 'About us', '/faqs': 'FAQs', '/return-policy': 'Return policy', '/gift-cards': 'Gift cards', '/terms': 'Terms', '/privacy': 'Privacy' };
+const SITE_ANALYTICS_QUERY = (vitals) => `query($a:String!,$f:AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject${vitals ? ',$v:AccountRumWebVitalsEventsAdaptiveGroupsFilter_InputObject' : ''}){viewer{accounts(filter:{accountTag:$a}){
+total:rumPageloadEventsAdaptiveGroups(filter:$f,limit:1){count sum{visits} avg{sampleInterval}}
+hours:rumPageloadEventsAdaptiveGroups(filter:$f,limit:10000,orderBy:[datetimeHour_ASC]){count avg{sampleInterval} sum{visits} dimensions{datetimeHour}}
+paths:rumPageloadEventsAdaptiveGroups(filter:$f,limit:500,orderBy:[count_DESC]){count avg{sampleInterval} sum{visits} dimensions{requestPath}}
+refs:rumPageloadEventsAdaptiveGroups(filter:$f,limit:500,orderBy:[count_DESC]){count avg{sampleInterval} sum{visits} dimensions{refererHost}}
+devices:rumPageloadEventsAdaptiveGroups(filter:$f,limit:10,orderBy:[count_DESC]){count avg{sampleInterval} dimensions{deviceType}}
+os:rumPageloadEventsAdaptiveGroups(filter:$f,limit:20,orderBy:[count_DESC]){count avg{sampleInterval} dimensions{userAgentOS}}
+${vitals ? 'vitals:rumWebVitalsEventsAdaptiveGroups(filter:$v,limit:1){count quantiles{largestContentfulPaintP75 interactionToNextPaintP75 cumulativeLayoutShiftP75}}' : ''}
+}}}`;
+
+// Eastern wall clock: "YYYY-MM-DD" and the hour, for an instant; and the instant a given Eastern day starts.
+const SA_ET = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+function saEt(ms) {
+  const p = Object.fromEntries(SA_ET.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, offsetMin: (Date.UTC(+p.year, +p.month - 1, +p.day, Number(p.hour) % 24, +p.minute) - Math.floor(ms / 60000) * 60000) / 60000 };
+}
+// Midnight Eastern of `day`, as an instant: the offset at about 00:30 that day (before a 2 AM clock change).
+function saEtMidnight(day) {
+  const t0 = Date.parse(day + 'T00:00:00Z');
+  return t0 - saEt(t0 + 5 * 3600e3).offsetMin * 60000;
+}
+const saDayAdd = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+// Where a visit came from, by the referring host ("" = typed in, a bookmark or an app). The site's own host is moving
+// between its pages: never a source (Cloudflare counts no visit for it anyway).
+function saSource(host) {
+  const h = String(host || '').toLowerCase();
+  if (/(^|\.)google\.[a-z.]+$|googlequicksearchbox/.test(h)) return 'Google';
+  if (h === '' || /(^|\.)bargainlane\.com$/.test(h)) return 'Typed in, bookmark or app';
+  if (/(^|\.)facebook\.com$|^fb\.me$/.test(h)) return 'Facebook';
+  if (/(^|\.)instagram\.com$/.test(h)) return 'Instagram';
+  if (/(^|\.)bing\.com$/.test(h)) return 'Bing';
+  if (/(^|\.)yahoo\.com$/.test(h)) return 'Yahoo';
+  return h.replace(/^www\./, '');
+}
+
+// One answer from the weeks' answers: counts added up by key; hourly rows simply follow each other; site speed from the
+// one answer that carries it.
+const SA_PARTS = ['total', 'hours', 'paths', 'refs', 'devices', 'os'];
+const saSampled = acc => SA_PARTS.some(k => (Array.isArray(acc && acc[k]) ? acc[k] : []).some(r => Number(r.avg && r.avg.sampleInterval) > 1));
+function saMerge(accs) {
+  const sum = (k, dim) => { const m = new Map();
+    for (const a of accs) for (const r of (Array.isArray(a && a[k]) ? a[k] : [])) {
+      const key = dim ? String(r.dimensions && r.dimensions[dim] || '') : '', o = m.get(key) || { count: 0, sum: { visits: 0 }, dimensions: dim ? { [dim]: key } : {} };
+      o.count += Number(r.count) || 0; o.sum.visits += Number(r.sum && r.sum.visits) || 0; m.set(key, o); }
+    return [...m.values()].sort((x, y) => y.count - x.count); };
+  return { total: sum('total'), hours: accs.flatMap(a => (Array.isArray(a && a.hours) ? a.hours : [])), paths: sum('paths', 'requestPath'),
+    refs: sum('refs', 'refererHost'), devices: sum('devices', 'deviceType'), os: sum('os', 'userAgentOS'),
+    vitals: (accs.find(a => a && Array.isArray(a.vitals)) || {}).vitals || [],
+    sampled: accs.some(saSampled) };
+}
+// The page's numbers from one GraphQL answer (`acc` = viewer.accounts[0]), for `days` Eastern days ending `today`.
+function siteAnalyticsView(acc, { today, days }) {
+  const rows = k => (Array.isArray(acc && acc[k]) ? acc[k] : []);
+  const t = rows('total')[0] || {}, views = Number(t.count) || 0, visits = Number(t.sum && t.sum.visits) || 0;
+  const dayList = Array.from({ length: days }, (_, i) => saDayAdd(today, i - days + 1));
+  const byDay = Object.fromEntries(dayList.map(d => [d, { day: d, visits: 0, views: 0 }])), hours = Array(24).fill(0);
+  for (const r of rows('hours')) {
+    const at = Date.parse(r.dimensions && r.dimensions.datetimeHour);
+    if (!Number.isFinite(at)) continue;
+    const e = saEt(at), v = Number(r.sum && r.sum.visits) || 0;
+    if (byDay[e.day]) { byDay[e.day].visits += v; byDay[e.day].views += Number(r.count) || 0; }
+    hours[e.hour] += v;
+  }
+  const stores = [], pages = [];
+  let finder = 0, otherViews = 0;
+  for (const r of rows('paths')) {
+    const p = String(r.dimensions && r.dimensions.requestPath || ''), v = Number(r.count) || 0, vis = Number(r.sum && r.sum.visits) || 0;
+    const m = /^\/stores\/([a-z0-9-]+)$/.exec(p), store = m && Object.hasOwn(SITE_ANALYTICS_STORES, m[1]) ? SITE_ANALYTICS_STORES[m[1]] : null;
+    if (store) { stores.push({ slug: m[1], name: store, views: v, visits: vis }); pages.push({ path: p, name: `${store} store page`, views: v, visits: vis }); }
+    else if (Object.hasOwn(SITE_ANALYTICS_PAGES, p)) { pages.push({ path: p, name: SITE_ANALYTICS_PAGES[p], views: v, visits: vis }); if (p === '/stores') finder = v; }
+    else otherViews += v;
+  }
+  const rank = (a, b) => b.views - a.views || b.visits - a.visits || a.name.localeCompare(b.name);   // ties: a fixed order
+  stores.sort(rank); pages.sort(rank);
+  const src = new Map();
+  for (const r of rows('refs')) {
+    const vis = Number(r.sum && r.sum.visits) || 0;
+    if (!vis) continue;
+    const k = saSource(r.dimensions && r.dimensions.refererHost);
+    src.set(k, (src.get(k) || 0) + vis);
+  }
+  let sources = [...src].map(([name, n]) => ({ name, visits: n })).sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name));
+  if (sources.length > 8) {   // the seven biggest, then the rest as one line
+    const rest = sources.slice(7);
+    sources = [...sources.slice(0, 7), { name: 'Other', visits: rest.reduce((s, x) => s + x.visits, 0), more: rest.map(x => x.name) }];
+  }
+  const dev = { phone: 0, computer: 0, tablet: 0 };
+  for (const r of rows('devices')) { const k = { mobile: 'phone', desktop: 'computer', tablet: 'tablet' }[r.dimensions && r.dimensions.deviceType]; if (k) dev[k] += Number(r.count) || 0; }
+  const OS = { iOS: 'iPhone / iPad', Android: 'Android', Windows: 'Windows', MacOSX: 'Mac' }, os = new Map(Object.values(OS).map(k => [k, 0]));
+  let osOther = 0;
+  for (const r of rows('os')) { const k = OS[r.dimensions && r.dimensions.userAgentOS]; if (k) os.set(k, os.get(k) + (Number(r.count) || 0)); else osOther += Number(r.count) || 0; }
+  const q = (rows('vitals')[0] || {}), qq = q.quantiles || {};
+  // A figure Cloudflare has no value for (null: page loads but no taps, say) is null, never 0 (which would read "Good").
+  const vit = (x, div) => (x == null || !q.count || !Number.isFinite(Number(x))) ? null : Number(x) / div;
+  return {
+    sampled: !!(acc && acc.sampled),
+    totals: { visits, views },
+    days: dayList.map(d => byDay[d]),
+    hours,
+    stores, finder,
+    sources,
+    pages, otherViews,
+    devices: dev,
+    os: [...[...os].map(([name, n]) => ({ name, views: n })).sort((a, b) => b.views - a.views), { name: 'Other', views: osOther }],
+    vitals: { samples: Number(q.count) || 0, lcpMs: vit(qq.largestContentfulPaintP75, 1000), inpMs: vit(qq.interactionToNextPaintP75, 1000),
+      cls: vit(qq.cumulativeLayoutShiftP75, 1) },
+  };
+}
+
+// The answer for one range: from KV if it's there, else from Cloudflare (then kept 10 min, or 60 s if sampled).
+async function siteAnalyticsAnswer(env, url) {
+  const range = url.searchParams.get('range') || '7d';
+  if (!Object.hasOwn(SITE_ANALYTICS_RANGES, range)) return { status: 400, body: { ok: false, error: 'BAD_RANGE', message: 'range must be today, 7d, 30d or 90d' } };
+  const token = typeof env.CF_ANALYTICS_TOKEN === 'string' ? env.CF_ANALYTICS_TOKEN.trim() : '', site = String(env.SITE_ANALYTICS_SITE_TAG || '').trim();
+  if (!token || !site) return { status: 503, body: { ok: false, error: 'NOT_CONFIGURED', message: 'Website analytics is not set up yet.' } };
+  const key = `site-analytics:v1:${range}`, kv = env.SALES_SNAPSHOTS;
+  if (kv) { try { const hit = await kv.get(key, 'json'); if (hit && hit.ok) return { status: 200, body: { ...hit, cached: true } }; } catch (_) { /* a cache miss */ } }
+  const now = Date.now(), today = saEt(now).day, days = SITE_ANALYTICS_RANGES[range];
+  const sinceMs = saEtMidnight(saDayAdd(today, 1 - days));
+  const filter = (from, to) => ({ siteTag: site, datetime_geq: new Date(from).toISOString(), datetime_leq: new Date(to).toISOString(), userAgentBrowser_notin: SITE_ANALYTICS_BOTS });
+  // Pieces of exactly 7 days from the range's first midnight (see 🛑 above), the last ending now; the first also asks for
+  // the range's site speed. 🛑 Not Eastern midnight to midnight: the week holding November's clock change is 169 hours,
+  // over the 7 days Cloudflare samples at (fresh-eyes review, 2026-12-07). Days are sorted out from the hourly rows anyway.
+  const WEEK = 7 * 864e5, weeks = [];
+  for (let from = sinceMs; from <= now; from += WEEK) weeks.push(filter(from, Math.min(from + WEEK - 1, now)));
+  const ask = async (f, vitals) => {
+    const r = await fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', signal: AbortSignal.timeout(10000),
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: SITE_ANALYTICS_QUERY(vitals), variables: { a: env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT, f, ...(vitals ? { v: filter(sinceMs, now) } : {}) } }) });
+    const res = await r.json().catch(() => null);
+    if (!r.ok || !res || res.errors || !res.data) throw new Error(`HTTP ${r.status}: ${JSON.stringify(res && res.errors || '').slice(0, 300)}`);
+    const acc = res.data.viewer && res.data.viewer.accounts && res.data.viewer.accounts[0];
+    if (!acc) throw new Error('no account in the answer');
+    return acc;
+  };
+  let accs;
+  // A week with a sampled part is asked once more (Cloudflare's own sampling comes and goes).
+  const week = async (f, vitals) => { const a = await ask(f, vitals); return saSampled(a) ? ask(f, vitals) : a; };
+  try { accs = await Promise.all(weeks.map((f, i) => week(f, i === 0))); }
+  catch (e) {
+    console.error(JSON.stringify({ site_analytics_error: String(e && e.message || e).slice(0, 400), range }));
+    return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
+  }
+  const body = { ok: true, range, since: new Date(sinceMs).toISOString(), until: new Date(now).toISOString(), generatedAt: new Date(now).toISOString(),
+    ...siteAnalyticsView(saMerge(accs), { today, days }) };
+  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
+  return { status: 200, body: { ...body, cached: false } };
+}
+
+// GET ?action=site-analytics&range=today|7d|30d|90d — the same people as the other Website pages (Home Slides, Bin Preview).
+async function handleSiteAnalyticsAction(request, env, url, currentUser, corsJson) {
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  // 🛑 A signed-in person only: the X-Snapshot-Secret bypass arrives with no user, and that secret is public.
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+  if (request.method !== "GET") return send(405, { error: "Method not allowed" });
+  const r = await siteAnalyticsAnswer(env, url);
+  return send(r.status, r.body);
 }
 
 async function handleSiteSlideAction(request, env, url, currentUser, corsJson) {
@@ -23788,6 +23974,10 @@ export default {
       || url.searchParams.get("action") === "site-slide-approve" || url.searchParams.get("action") === "site-slide-pull"
       || url.searchParams.get("action") === "site-slide-order" || url.searchParams.get("action") === "site-slide-photos") {
       return handleSiteSlideAction(request, env, url, currentUser, corsJson);
+    }
+    // ── Website › Analytics (2026-12-07): session only, reviewers only, GET ──
+    if (url.searchParams.get("action") === "site-analytics") {
+      return handleSiteAnalyticsAction(request, env, url, currentUser, corsJson);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────
