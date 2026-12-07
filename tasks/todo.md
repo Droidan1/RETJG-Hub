@@ -10,7 +10,9 @@
       test-mcp-website.mjs: the tool, offered to OAuth too; read-through test lists it as opened; tool-count pins
       (test-site-analytics 112/0, fails 6 ways on main's worker)
 - [x] npm test 14,968 assertions across 160 suites, all passed
-- [ ] PR; deploy (🔑 main now carries #444's worker too, not yet live: deploying main ships it)
+- [x] PR #445 merged ee53b16. LIVE 2026-12-07: worker 27399aaa (1564.56 KiB = dry run; key-gate probe 3 clean
+      passes), retjg-mcp ceb8fcb2 (430.08 KiB = dry run; 47 tools, a real 7d analytics read, 3 clean passes), CLI
+      reinstalled (website-analytics). #444 had gone live first in its own session (23c10fcc + CF_ANALYTICS_TOKEN)
 
 # Website › Analytics: a Hub page for bargainlane.com's visitors (2026-12-07) — branch `claude/website-analytics`
 
