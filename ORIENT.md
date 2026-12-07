@@ -87,7 +87,10 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   `update_website_store`, `set_website_store_day`, `save_website_slide`, `change_website_slide`,
   `order_website_slides`) through the same door (POST) to the Website pages' own handlers, with the same
   preview + `confirmToken` rule; one preview can cover save → submit → approve. Their reads are the reporting
-  key's read-through. Every action routed to a `handleSite*Action` handler must be in `WEBSITE_EXPOSED`:
+  key's read-through. Photos (2026-12-07): `upload_website_photo` (retjg-mcp downloads an https link, then the Hub's
+  own `photo-upload` stores it) and `create_website_photo_upload_link` / `check_website_photo_upload` (a one-time
+  `api.retjghub.com/u/<token>` page, 15 minutes, one photo; migration-102 keeps only the token's SHA-256).
+  Every action routed to a `handleSite*Action` handler must be in `WEBSITE_EXPOSED`:
   `scripts/test-mcp-website.mjs` fails until it is. Deploy it
   with `npx wrangler deploy -c <repo>/mcp/wrangler.toml` (dry-run first: ~282 KiB, bindings `API` and
   `OAUTH_KV`). 🛑 A bare `npx wrangler deploy` from the repo root deploys the MAIN worker.

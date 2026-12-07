@@ -96,10 +96,11 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
 {
   const names = (e) => rpc('tools/list', {}, e).then(b => b.result.tools.map(t => t.name));
   const all = await names(env);
-  eq(all.length, 47, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 36 reads and the 11 writes');
+  eq(all.length, 50, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 36 reads and the 14 writes');
   eq(all.slice(36), ['update_supply_request', 'create_clover_item', 'update_clover_item', 'delete_clover_item',
     'save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day', 'save_website_slide',
-    'change_website_slide', 'order_website_slides'], 'the write tools are listed last');
+    'change_website_slide', 'order_website_slides', 'upload_website_photo', 'create_website_photo_upload_link',
+    'check_website_photo_upload'], 'the write tools are listed last');
   const t = (await rpc('tools/list')).result.tools.find(x => x.name === 'update_supply_request');
   eq(t.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, 'and marked as a write');
   ok(!(await names({ ...env, MCP_KEY_USER: undefined })).includes('update_supply_request'), 'no MCP_KEY_USER → not offered');

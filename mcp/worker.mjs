@@ -35,7 +35,7 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory and website', version: '1.9.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory and website', version: '1.10.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
@@ -44,8 +44,10 @@ const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
 const INSTRUCTIONS = 'Sales, Retail Summary, labor and inventory data for the Bargain Lane stores in RETJG HUB, and what the Hub '
   + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides). '
   + 'Every tool only reads, except update_supply_request, create/update/delete_clover_item and the website writes '
-  + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s)) where they are offered; '
-  + 'the clover and website ones only preview unless called with confirm true, which needs the user\'s yes first. '
+  + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s), '
+  + 'upload_website_photo, create_website_photo_upload_link) where they are offered; '
+  + 'the clover and website ones only preview unless called with confirm true, which needs the user\'s yes first '
+  + '(the photo upload link needs no yes: it adds nothing until the user uploads with it). '
   + 'Call list_stores for store ids. Dates are YYYY-MM-DD, Eastern time; yesterday is the latest complete day. '
   + 'Before drawing conclusions from the numbers:\n'
   + READING_RULES.map(r => '- ' + r).join('\n');
@@ -323,15 +325,17 @@ const AGENT_METHODS = {
 
 // One change through the main worker's agent door (worker.js AGENT_WRITE_ACTIONS),
 // as user `userId`; the main worker re-checks that they are an active superuser.
-// AGENT_WRITE_KEY goes upstream only, like REPORTING_API_KEY.
+// AGENT_WRITE_KEY goes upstream only, like REPORTING_API_KEY. A FormData body (a photo for
+// photo-upload) goes as multipart, the way the Hub's page sends it; anything else as JSON.
 async function agentWrite(env, userId, action, body) {
   if (!AGENT_METHODS[action]) throw new ToolError(`No agent write is called ${action}.`);
+  const form = body instanceof FormData;
   let res;
   try {
     res = await env.API.fetch(new Request(`https://api.retjghub.com/?action=${encodeURIComponent(action)}`, {
       method: AGENT_METHODS[action],
-      headers: { 'Content-Type': 'application/json', 'X-Agent-Write-Key': env.AGENT_WRITE_KEY, 'X-Agent-User': userId },
-      body: JSON.stringify(body),
+      headers: { ...(!form && { 'Content-Type': 'application/json' }), 'X-Agent-Write-Key': env.AGENT_WRITE_KEY, 'X-Agent-User': userId },
+      body: form ? body : JSON.stringify(body),
     }));
   } catch (e) {
     throw new ToolError(`RETJG HUB could not be reached: ${e.message}`);
