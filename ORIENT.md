@@ -48,7 +48,7 @@ An installable **PWA sales + labor dashboard** for the Bargain Lane / RETJG reta
 🛑 **Do not reach for a date range.** Re-pulling an *already healthy* old date **loses refunds** that have aged out of Clover's ~90-day window — every unnecessary date is a small permanent loss. That's why `repair-run` refuses `start`/`end` outright.
 
 **Give an agent sales, labor, inventory and supply data** — every question an agent can ask is defined once, in
-`cli/reporting.mjs` (`QUERIES`: thirty-one read-only queries, including `get_bin_split`, `get_live_item_sales` and `get_ticket_sizes` (retail tickets over a dollar amount), the reading rules, and how each answer is
+`cli/reporting.mjs` (`QUERIES`: thirty-five read-only queries, including `get_bin_split`, `get_live_item_sales`, `get_ticket_sizes` (retail tickets over a dollar amount) and the four `get_website_*` reads (store pages, photo previews, home slides, photo ids), the reading rules, and how each answer is
 trimmed; a query with `next` reads every page, run once in `runQuery`). Two surfaces are generated from it, so they cannot drift:
 
 - **CLI** `retjg` (`cli/retjg.mjs`) for agents with a shell (Claude Code, Codex, Muse): `retjg --help`
@@ -82,7 +82,13 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   so a write cannot skip the preview or differ from it; a confirm writes nothing if any store fails a check, then
   writes one store at a time and reads each back. Open stores only (never BL8, refused at the door too); never
   creates a category; create takes no cost (that handler writes the Hub's IM# cost map).
-  Test: `scripts/test-agent-clover-write.mjs` (stub Clover). Deploy it
+  Test: `scripts/test-agent-clover-write.mjs` (stub Clover).
+  **The website (2026-12-07):** seven writes in `mcp/website.mjs` (`save_website_preview`, `change_website_preview`,
+  `update_website_store`, `set_website_store_day`, `save_website_slide`, `change_website_slide`,
+  `order_website_slides`) through the same door (POST) to the Website pages' own handlers, with the same
+  preview + `confirmToken` rule; one preview can cover save → submit → approve. Their reads are the reporting
+  key's read-through. Every action routed to a `handleSite*Action` handler must be in `WEBSITE_EXPOSED`:
+  `scripts/test-mcp-website.mjs` fails until it is. Deploy it
   with `npx wrangler deploy -c <repo>/mcp/wrangler.toml` (dry-run first: ~282 KiB, bindings `API` and
   `OAUTH_KV`). 🛑 A bare `npx wrangler deploy` from the repo root deploys the MAIN worker.
   🛑 Every retjg-mcp deploy is a mixed-rollout risk: a client that settled on 2026-07-28 with a new instance
