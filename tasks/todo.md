@@ -10,7 +10,8 @@ Images binding, so Hub grids don't load the full image."
       was sent, asked for by the upload link and by photo-upload when it came through the agent door (`agentWrite`)
 - [x] npm test 15,042 assertions across 160 suites, all passed (a first run hit a flaky, pre-existing
       test-price-scan.mjs:431, random noise decoded as a barcode; passes 3/3 on this branch and on main)
-- [ ] PR; deploy the main worker only
+- [x] PR #449 merged 3d5887d. LIVE 2026-12-07: worker 3b07fd70 (1578.64 KiB = dry run; deployments status 100% ×3,
+      23:14–23:17 UTC). ⚠️ First real server-made thumbnail not seen yet (next link or upload-link photo)
 
 # Upload link: iPhone photos (2026-12-07) — branch `claude/upload-link-heic`
 
