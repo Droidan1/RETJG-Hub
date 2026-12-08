@@ -1,7 +1,9 @@
-# Problem Reports, Phase 3 (2026-12-08) — plan only, branch `claude/problem-reports-phase-3-plan`
+# Problem Reports, Phase 3 (2026-12-08) — branch `claude/problem-reports-phase-3`
 
 **Ask:** Brian: "Write the Phase 3 plan for Problem Reports: scroll / stuck-screen hints and a way to mute a kind from
-the Admin list." Plan: [docs/plans/problem-reports-phase-3.md](../docs/plans/problem-reports-phase-3.md).
+the Admin list", then "Yes, build Phase 3 with the five decisions as written". Plan:
+[docs/plans/problem-reports-phase-3.md](../docs/plans/problem-reports-phase-3.md) (its "Built" section lists what
+changed from the design).
 
 - [x] Plan written and revised after a fresh-eyes review. That review found: steppers misread as rapid taps, deliberate
       locks (hourly overlay, Bin Dump lightbox, pinch) as dead swipes, an invisible-layer test that only looked at the
@@ -12,7 +14,34 @@ the Admin list." Plan: [docs/plans/problem-reports-phase-3.md](../docs/plans/pro
       - elementsFromPoint for invisible layers
       - digits masked (Phase 2 tap labels too)
       - mute by report id (both message forms, json_each exclusion before LIMIT 500, never pushed or purged)
-- [ ] Brian: confirm the five assumed decisions
+- [x] Brian: the five decisions, as written
+- [x] Worker tests first (failed before the change); worker built: `problem-kind-mute` (superuser, by report id),
+      muted kinds hidden before the limit unless Show muted, never pushed, never purged; `Stuck:` never pushed;
+      `kind=stuck`; works before migration-106 (`migration-106.sql`: `muted_at`, `muted_by` on `problem_kinds`)
+- [x] Page built: stuck-screen hints (dead swipes and wheels, sideways capture, rapid taps, invisible layers), digit
+      masking, Admin pane (Stuck screen tag, Mute/Unmute, Show muted, Muted kinds). Cache v349.
+- [x] Fresh-eyes code review: 12 findings. 11 fixed, each with a test that failed first. The real-phone check is open
+      (Found below), and two corners of "nothing changed" are left as known (the plan's "Built"). The serious ones:
+      - muting one function's crash muted the same message in every function, and listed twice
+      - false dead swipes at the bottom on Android (the URL bar)
+      - invisible layers never judged on iOS (no click)
+      - the tap observer outliving its 4 s, and `innerText` reads on every blank tap
+      - record numbers in `chose #id` steps
+- [x] `npm test`; `browser-problem-reports` all sections; mobile-menu, admin-page, sidebar-scroll, associate-reveal,
+      approval-pin, edit-grants-bl, invite-multi-business, price-scan, bin-preview pass. inventory-receiver (2) and
+      sign-studio (6) fail the same on main.
+- [x] 37 deliberate breakages (24 page, 13 worker): every one caught (see the plan)
+- [ ] Brian: migration-106, staging then prod; then deploy the worker; then merge (the page needs the worker's
+      `problem-kind-mute`, the worker works before the page)
+- [ ] Verify: worker byte-compare + probe ×3; Pages byte-compare ×3; mute/unmute once on prod from the Admin pane
+
+**Found (not fixed here):** Chrome now honours `overscroll-behavior` on a scroll box that has nothing to scroll
+(blink-dev PSA, September 2025). On a phone, `#main-scroll` is `overflow-y: auto` + `max-lg:overscroll-contain`, and it
+never overflows: it is `flex-1` in a `min-h-screen` parent, so the document scrolls. In Chrome 158 with emulated touch,
+a swipe that starts on the app's content does not move the page. The August note "the contain is inert" rested on
+`#main-scroll` never overflowing, which no longer makes it inert. ⚠️ Not checked on a real Android phone: if Android
+Chrome did the same, the app's pages would barely scroll there, which someone would likely have said. Phase 3's
+reports would name it: "swipe didn't scroll page (overscroll contain on #main-scroll)".
 
 # Problem Reports: a per-address daily cap for signed-out reports (2026-12-08) — branch `claude/problem-reports-addr-cap`
 

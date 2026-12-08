@@ -5784,6 +5784,8 @@ const BUSINESS_AGNOSTIC_ACTIONS = new Set([
   // Problem Reports (2026-12-07): about the Hub, not one business's data. problem-report stores only the
   // caller's own report; problem-reports is superuser-only inside its handler.
   "problem-report", "problem-reports",
+  // Phase 3: muting a kind is superuser-only inside its handler.
+  "problem-kind-mute",
 ]);
 
 // Every remaining routed action serves Bargain Lane. Listed explicitly rather
@@ -11226,6 +11228,25 @@ async function handleProblemReportSignedOut(request, env, corsJson) {
 // A kind: the report kind + its message without the line number (it moves with every release; the function stays).
 const problemFingerprint = (kind, message) =>
   `${kind}|${String(message || "").replace(/( @ [^\s:]+):\d+/, "$1").replace(/\s+/g, " ").trim()}`.slice(0, 300);
+// Phase 1's page sent no " in <function>": the same kind's fingerprint in that form, or null.
+const problemBaseFingerprint = fp => (/ in [A-Za-z_$][\w$]*$/.test(fp) ? fp.replace(/ in [A-Za-z_$][\w$]*$/, "") : null);
+// Whether a kind (or its Phase 1 form) is muted (Phase 3, migration-106). Before 106 there is nothing muted.
+// A kind is muted by its own fingerprint only, so muting "X in renderA" never mutes "X in renderB". One widening: a
+// message with no " in fn" (a Phase 1 report, or an anonymous function) reads muted when a muted kind's base is it,
+// so muting a Phase 2 report also hides the older rows of the same crash. problemMutedBy (below) is the same rule.
+async function problemKindMuted(env, fp) {
+  try {
+    if (await env.DB.prepare("SELECT 1 AS x FROM problem_kinds WHERE fingerprint = ? AND muted_at IS NOT NULL").bind(fp).first()) return true;
+    if (problemBaseFingerprint(fp)) return false;
+    return (await problemMutedBy(env, fp)).length > 0;
+  } catch (_) { return false; }
+}
+// The muted fingerprints whose base is fp (instr, not LIKE: a message may hold % or _).
+async function problemMutedBy(env, fp) {
+  const { results } = await env.DB.prepare("SELECT fingerprint FROM problem_kinds WHERE muted_at IS NOT NULL AND instr(fingerprint, ?) = 1")
+    .bind(fp + " in ").all();
+  return (results || []).map(r => r.fingerprint).filter(f => problemBaseFingerprint(f) === fp);
+}
 const problemHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (((h << 5) + h) + s.charCodeAt(i)) >>> 0; return h.toString(36); };
 
 // Once, on the first report after migration-104: every kind already in problem_reports is recorded as seen, with no
@@ -11261,11 +11282,14 @@ async function problemAfterStore(env, ctx, r) {
           VALUES (?,?,?,?,?,1)
           ON CONFLICT(fingerprint) DO UPDATE SET last_seen = excluded.last_seen, seen = problem_kinds.seen + 1
           RETURNING seen`).bind(fp, r.kind, r.message, r.at, r.at).first();
-      // A dropped connection or a timeout is store Wi-Fi far more often than the Hub: recorded, never pushed.
-      candidate = !!k && k.seen === 1 && !/ → (no response|timed out)$/.test(r.message);
+      // A dropped connection or a timeout is store Wi-Fi far more often than the Hub, and a stuck screen (Phase 3) is a
+      // heuristic: recorded, never pushed.
+      candidate = !!k && k.seen === 1 && !/ → (no response|timed out)$/.test(r.message) && !/^Stuck: /.test(r.message);
       // Phase 1's page sent no " in <function>": a kind first stored without it (before the Phase 2 page) is not new.
-      const base = / in [A-Za-z_$][\w$]*$/.test(fp) ? fp.replace(/ in [A-Za-z_$][\w$]*$/, "") : null;
+      const base = problemBaseFingerprint(fp);
       if (candidate && base && await env.DB.prepare("SELECT 1 AS x FROM problem_kinds WHERE fingerprint = ?").bind(base).first()) candidate = false;
+      // A muted kind (Phase 3) never pushes.
+      if (candidate && await problemKindMuted(env, fp)) candidate = false;
     }
     if (!candidate || env.PROBLEM_PUSH !== "on" || !r.id) return;   // PROBLEM_PUSH is "on" in prod [vars] only
     // One statement takes a slot in the hour's budget, so two at once can't both take the last one.
@@ -11299,29 +11323,110 @@ async function handleProblemReports(env, url, currentUser, corsJson) {
   const range = url.searchParams.get("range") || "7d";
   const span = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 }[range];
   if (!span) return J({ error: "Unknown range", code: "BAD_RANGE" }, 400);
-  const now = Date.now(), base = ["p.at >= ?"], args = [new Date(now - span).toISOString()];
+  const now = Date.now();
+  // Range and kind, as [condition, values]. "stuck" (Phase 3) is an error whose message starts "Stuck: "; "error" is
+  // every other error (the list's Crashes).
+  const base = [["p.at >= ?", [new Date(now - span).toISOString()]]];
   const kind = url.searchParams.get("kind");
-  if (kind && PROBLEM_KINDS.has(kind)) { base.push("p.kind = ?"); args.push(kind); }
+  // substr, not LIKE: LIKE ignores case, and the page and the push match "Stuck: " exactly.
+  if (kind === "stuck") base.push(["p.kind = 'error' AND substr(p.message, 1, 7) = 'Stuck: '", []]);
+  else if (kind === "error") base.push(["p.kind = 'error' AND substr(p.message, 1, 7) != 'Stuck: '", []]);
+  else if (kind && PROBLEM_KINDS.has(kind)) base.push(["p.kind = ?", [kind]]);
   const who = url.searchParams.get("user");
   // Signed-out reports stay out unless asked for: anyone can send one, and they must not push real reports past 500.
-  const where = [...base, who ? "p.user_id = ?" : "p.user_id != ?"];
+  const scoped = [...base, who ? ["p.user_id = ?", [who.slice(0, 80)]] : ["p.user_id != ?", [PROBLEM_SIGNED_OUT]]];
+  const sql = conds => conds.map(c => c[0]).join(" AND "), vals = conds => conds.flatMap(c => c[1]);
+
+  // Muted kinds (Phase 3, migration-106; before it, none). A fingerprint is a regex of kind + message, which D1 can't
+  // run, so the muted (kind, message) pairs in range are worked out here and left out of the query itself, before
+  // its 500 limit, by one json_each parameter (D1 allows 100).
+  let muted = [];
+  try {
+    muted = (await env.DB.prepare(`SELECT fingerprint, kind, sample, muted_at, last_seen, seen FROM problem_kinds
+      WHERE muted_at IS NOT NULL ORDER BY muted_at DESC`).all()).results || [];
+  } catch (_) {}
+  const mutedFps = new Set(muted.map(m => m.fingerprint));
+  const mutedBases = new Set(muted.map(m => problemBaseFingerprint(m.fingerprint)).filter(Boolean));
+  const isMuted = (k, m) => {   // the rule of problemKindMuted
+    if (k === "user" || !mutedFps.size) return false;
+    const fp = problemFingerprint(k, m);
+    return mutedFps.has(fp) || (!problemBaseFingerprint(fp) && mutedBases.has(fp));
+  };
+  let mutedPairs = [];
+  if (mutedFps.size) {
+    const pairs = (await env.DB.prepare(`SELECT DISTINCT p.kind AS kind, p.message AS message FROM problem_reports p WHERE ${sql(scoped)}`)
+      .bind(...vals(scoped)).all()).results || [];
+    mutedPairs = pairs.filter(x => isMuted(x.kind, x.message)).map(x => `${x.kind}|${x.message}`);
+  }
+  const showMuted = url.searchParams.get("muted") === "show";
+  const pairsCond = not => [`p.kind || '|' || p.message ${not ? "NOT IN" : "IN"} (SELECT value FROM json_each(?))`, [JSON.stringify(mutedPairs)]];
+  const listed = !showMuted && mutedPairs.length ? [...scoped, pairsCond(true)] : scoped;
+
   const { results } = await env.DB.prepare(
     `SELECT p.*, u.email AS email, u.name AS name FROM problem_reports p LEFT JOIN users u ON u.id = p.user_id
-      WHERE ${where.join(" AND ")} ORDER BY p.at DESC, p.id DESC LIMIT 500`)
-    .bind(...args, who ? who.slice(0, 80) : PROBLEM_SIGNED_OUT).all();
-  const parse = (s, d) => { try { return JSON.parse(s) || d; } catch (_) { return d; } };
+      WHERE ${sql(listed)} ORDER BY p.at DESC, p.id DESC LIMIT 500`).bind(...vals(listed)).all();
+  const parse = (x, d) => { try { return JSON.parse(x) || d; } catch (_) { return d; } };
   const reports = (results || []).map(r => ({
     id: r.id, at: r.at, kind: r.kind, userId: r.user_id, name: r.name || null, email: r.email || null, role: r.role,
     page: r.page, message: r.message, note: r.note, appVersion: r.app_version, count: r.count, push: r.push || null,
-    device: parse(r.device, {}), steps: parse(r.steps, []),
+    muted: isMuted(r.kind, r.message), device: parse(r.device, {}), steps: parse(r.steps, []),
   }));
-  const hidden = who ? 0 : ((await env.DB.prepare(`SELECT COUNT(*) AS n FROM problem_reports p WHERE ${base.join(" AND ")} AND p.user_id = ?`)
-    .bind(...args, PROBLEM_SIGNED_OUT).first()) || {}).n || 0;
+  const count = async conds => ((await env.DB.prepare(`SELECT COUNT(*) AS n FROM problem_reports p WHERE ${sql(conds)}`)
+    .bind(...vals(conds)).first()) || {}).n || 0;
+  const mutedHidden = !showMuted && mutedPairs.length ? await count([...scoped, pairsCond(false)]) : 0;
+  const hidden = who ? 0 : await count([...base, ["p.user_id = ?", [PROBLEM_SIGNED_OUT]]]);
   const people = (await env.DB.prepare(
     `SELECT DISTINCT p.user_id AS userId, u.name AS name, u.email AS email FROM problem_reports p
        LEFT JOIN users u ON u.id = p.user_id WHERE p.at >= ? ORDER BY u.email`)
     .bind(new Date(now - PROBLEM_KEEP_DAYS * 864e5).toISOString()).all()).results || [];
-  return J({ ok: true, range, reports, people, signedOutHidden: hidden });
+  const mutedKinds = muted.map(m => ({ fingerprint: m.fingerprint, kind: m.kind, sample: m.sample, mutedAt: m.muted_at,
+    lastSeen: m.last_seen, seen: m.seen }));
+  return J({ ok: true, range, reports, people, signedOutHidden: hidden, mutedHidden, mutedKinds });
+}
+
+// POST ?action=problem-kind-mute (Phase 3): { id, mute } mutes or unmutes the kind of report `id`; { fingerprint,
+// mute: false } unmutes one from the Muted kinds panel. Superuser only. The kind is worked out here from the stored
+// report, never taken from the request, and its Phase 1 form (without " in <function>") is muted with it.
+async function handleProblemKindMute(request, env, currentUser, corsJson) {
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+  if (request.method !== "POST") return J({ error: "Method not allowed" }, 405);
+  if (!currentUser || currentUser.role !== "superuser") return J({ error: "Forbidden", code: "SUPERUSER_ONLY" }, 403);
+  let b = null;
+  try { b = await request.json(); } catch (_) {}
+  if (!b || typeof b !== "object") return J({ error: "Invalid JSON", code: "BAD_BODY" }, 400);
+  const mute = b.mute === true, at = new Date(Date.now()).toISOString();
+  // Before migration-106 there is no muted_at: say so, rather than fail with no CORS headers.
+  const pending = e => /muted_at|muted_by/.test(String((e && e.message) || "")) ? J({ error: "Run migration-106 first", code: "MIGRATION_PENDING" }, 503) : null;
+  const unmute = fps => env.DB.prepare("UPDATE problem_kinds SET muted_at = NULL, muted_by = NULL WHERE fingerprint IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(fps)).run();
+  if (b.id == null) {
+    // Unmute by fingerprint (the Muted kinds panel) clears that one kind: it can clear a flag, never create a kind.
+    if (mute || typeof b.fingerprint !== "string" || !b.fingerprint) return J({ error: "A report id is needed to mute", code: "NEED_ID" }, 400);
+    try { await unmute([b.fingerprint.slice(0, 300)]); } catch (e) { const p = pending(e); if (p) return p; throw e; }
+    return J({ ok: true, muted: false });
+  }
+  const id = Math.floor(+b.id);
+  if (!(id > 0)) return J({ error: "Bad id", code: "BAD_ID" }, 400);
+  const r = await env.DB.prepare("SELECT id, kind, message, at FROM problem_reports WHERE id = ?").bind(id).first();
+  if (!r) return J({ error: "No such report", code: "NOT_FOUND" }, 404);
+  if (r.kind === "user") return J({ error: "A Report a problem note is not a kind", code: "NOT_A_KIND" }, 400);
+  const fp = problemFingerprint(r.kind, r.message);
+  try {
+    if (mute) {
+      // The seed first, so a mute row in an empty problem_kinds can't stop the one-time seed ever running.
+      await problemSeedKinds(env, Date.now());
+      // This kind only: never its base, which would mute the same message in every other function.
+      await env.DB.prepare(`INSERT INTO problem_kinds (fingerprint, kind, sample, first_seen, last_seen, seen, muted_at, muted_by)
+          VALUES (?,?,?,?,?,0,?,?)
+          ON CONFLICT(fingerprint) DO UPDATE SET muted_at = excluded.muted_at, muted_by = excluded.muted_by`)
+        .bind(fp, r.kind, r.message, r.at, r.at, at, currentUser.id).run();
+    } else {
+      // Everything that makes this report read muted: its own kind, and for a message with no " in fn", the kinds
+      // whose base it is (problemKindMuted's rule).
+      await unmute(problemBaseFingerprint(fp) ? [fp] : [fp, ...await problemMutedBy(env, fp)]);
+    }
+  } catch (e) { const p = pending(e); if (p) return p; throw e; }
+  return J({ ok: true, muted: mute, fingerprint: fp });
 }
 
 async function purgeProblemReports(env) {
@@ -11334,8 +11439,15 @@ async function purgeProblemReports(env) {
   catch (e) { console.error("problem addr_hash purge skipped:", e && e.message); }
   // Kinds not seen for 30 days are forgotten, so one that comes back pushes again. Before migration-104: nothing to do.
   let kinds = 0;
-  try { kinds = ((await env.DB.prepare("DELETE FROM problem_kinds WHERE last_seen < ?").bind(cutoff).run()).meta || {}).changes || 0; }
-  catch (e) { console.error("problem_kinds purge skipped:", e && e.message); }
+  // A muted kind (Phase 3) is never forgotten; before migration-106 there is no muted_at, and every idle kind goes.
+  try {
+    try {
+      kinds = ((await env.DB.prepare("DELETE FROM problem_kinds WHERE last_seen < ? AND muted_at IS NULL").bind(cutoff).run()).meta || {}).changes || 0;
+    } catch (e) {
+      if (!/muted_at/.test(String(e && e.message))) throw e;
+      kinds = ((await env.DB.prepare("DELETE FROM problem_kinds WHERE last_seen < ?").bind(cutoff).run()).meta || {}).changes || 0;
+    }
+  } catch (e) { console.error("problem_kinds purge skipped:", e && e.message); }
   console.log(JSON.stringify({ problem_reports_purged: (r && r.meta && r.meta.changes) || 0, problem_kinds_purged: kinds, before: cutoff }));
 }
 
@@ -24601,6 +24713,9 @@ export default {
     }
     if (url.searchParams.get("action") === "problem-reports") {
       return handleProblemReports(env, url, currentUser, corsJson);
+    }
+    if (url.searchParams.get("action") === "problem-kind-mute") {
+      return handleProblemKindMute(request, env, currentUser, corsJson);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────

@@ -317,3 +317,81 @@ A fresh-eyes review against the code (same day) found these in the first draft:
   now only at `touchend`.
 - **Tests:** a precondition that the harness really scrolls; must-fail tests for every negative; `browser-sidebar-scroll`
   doesn't cover touch; and `npm test` was missing.
+
+## Built (2026-12-08, branch `claude/problem-reports-phase-3`)
+
+Built with the five decisions as written. Where the code differs from the design above, after a fresh-eyes code
+review:
+
+- **Mute is by the kind's own fingerprint only, not its base too.** Writing both muted the same message in every
+  other function: muting `TypeError … in renderA` would have hidden, and never pushed, a new `… in renderB`. It
+  also listed one mute twice in Muted kinds, and the base entry's Unmute left the real kind muted. The rule now:
+  - a kind is muted if its own fingerprint is;
+  - a message with no ` in fn` (a Phase 1 row, or an anonymous function) also reads muted when a muted kind's base
+    is it, so muting a new report still hides the older rows of the same crash;
+  - Unmute on a report clears everything that hides it; Unmute in the Muted kinds panel clears that one kind.
+- **Unmute also works by fingerprint**, from the Muted kinds panel (a muted kind may have no report left in the
+  range). It can only clear a flag; muting still needs a report id.
+- **Before migration-106**, mute and unmute answer 503 `MIGRATION_PENDING` (not a worker exception with no CORS
+  headers). The list and the purge work without it.
+- **`kind=stuck` matches `Stuck: ` exactly** (`substr`, not `LIKE`, which ignores case), as the page and the push do.
+- **A new reason, "overscroll contain on #x".** Chrome now applies `overscroll-behavior` to a scroll box that has
+  nothing to scroll (blink-dev "Respect overscroll-behavior on non-scrollable scroll containers", PSA September
+  2025). It is measured in the test browser (Chrome 158). On a phone, `#main-scroll` is exactly that:
+  - `overflow-y: auto` + `max-lg:overscroll-contain`
+  - inside a `min-h-screen` flex parent, so it never overflows and the document scrolls
+  - result: a swipe that starts on the app's own content doesn't move the page
+  
+  Not checked on a real phone; see "Found" in the todo. The browser checks put their tall page over the app for
+  this reason.
+- **The document's bottom is found from `innerHeight`.** On Android Chrome the document's `clientHeight` stays at the
+  URL-bar-shown height when the bar hides, which would leave a bar's worth of "room" at the true bottom.
+- **Sideways capture** needs the box that moved to hold the finger, and room to scroll in the swipe's direction. A box
+  moved by code meanwhile (a carousel) leaves the swipe to be judged as usual.
+- **Rapid taps:**
+  - an attribute set to the value it already had is not a change; the app's document click handlers re-set the
+    date-range chips' `class` and `aria-expanded` on every click
+  - a checkbox or radio never counts: its checked state changes and no observer sees it
+  - any fetch counts as a change, not only worker calls (a printer bridge)
+  - the observer stops at the first change or after 4 s
+- **Invisible layers:**
+  - a layer's own text counts, not its children's; `innerText` read the whole subtree, forcing layout
+  - images, canvases, video, iframes, SVG and form fields paint
+  - a touch tap is judged at `touchend`, because iOS sends no click for a tap on an element with no handler of its
+    own; the click that may follow is not judged again
+- **`chose #id` select steps mask digits** too.
+- **Wheel messages say "wheel didn't scroll …"**, swipes "swipe didn't scroll …": a separate counter for each, so a
+  wheel and a swipe never add up to one report.
+- **`hubLog.peek()`** returns a copy of the steps, for the browser checks.
+
+Known and left alone:
+- At its limit, Bin Dump's lightbox zoom (`bdLbStep`) sets the same transform again. Five taps on Zoom in at full
+  zoom would read "tapped #bd-lb-in repeatedly". Nothing happened, so that is true, and it is never pushed.
+- Effects that touch no DOM and start no fetch (`scrollBy`, a canvas redraw, setting `.value`) read as
+  "nothing changed".
+
+### Tests
+
+- **Worker** (`scripts/test-problem-reports-2.mjs`):
+  - mute by id, superuser only; refusals (no id, a note, a missing report)
+  - both message forms; muting renderA leaves renderB alone (list and push); one mute is one Muted kinds entry;
+    Unmute on the Phase 1 row
+  - hiding before LIMIT 500 (600 muted rows + 3 real); `mutedHidden`, `mutedKinds`, `muted=show`
+  - a muted kind never pushes; the purge keeps muted kinds; a mute seeds an empty `problem_kinds`
+  - stuck reports never push; `kind=stuck` / `kind=error`, case included
+  - before migration-106: the list, and a 503 from mute and unmute
+- **Browser** (`scripts/browser-problem-reports.mjs` 18–23):
+  - swipes: unlocked, at the top, at the true bottom with the URL bar hidden, a fixed modal, a layer that handles its
+    own touch, a locked page ×4 → report, swipe-back from the edge, overscroll contain
+  - sideways capture: a thumb's arc locks the gesture sideways; not at the bottom
+  - wheel: ctrl+wheel skipped
+  - rapid taps: not stuck for a counter, alternating buttons, a worker or printer call, or a checkbox; stuck for a dead
+    button; masked ids; the observer's lifetime; the cap of 3, apart from 10 crashes
+  - invisible layers: by click and by touch, with and without a following click; not for a scrim, a dark viewer or a
+    canvas; a layer with text elsewhere still counts
+  - no `getComputedStyle` during touchstart/touchmove
+  - the Admin pane in both themes
+- **Deliberate breakages:** 37, each a one-line change that undoes one rule above, in the page (24) or the worker
+  (13). Every one makes a test fail. Two that first passed unnoticed got tests of their own:
+  - a carousel moving by code during a dead swipe
+  - the observer stopping on an attribute change

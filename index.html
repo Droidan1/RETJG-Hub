@@ -39,9 +39,12 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v348';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v349';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
+    // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
+    var MAX_STUCK = 3, stuckTimes = [];
+    var maskDigits = function (x) { return String(x).replace(/\d+/g, '#'); };   // ids here carry record numbers
     // Worker calls with no `action`: labelled by their FIRST parameter's name, anything else is "other".
     var NO_ACTION = { history_d1: 'history', history: 'history-clover', store: 'live-sales' };
     var steps = [], pending = [], userPending = [], sentAt = {}, autoTimes = [], serverTexts = [];
@@ -141,14 +144,21 @@
       return (name + ': ' + scrub(msg)).slice(0, 140) + (file ? where(file, line) : stackWhere(err)) + fnName(err);
     }
 
-    function report(kind, message, note) {
+    function report(kind, message, stuck) {
       try {
         var now = Date.now(), msg = String(message).slice(0, 200), key = kind + '|' + msg;
         for (var i = 0; i < pending.length; i++) if (pending[i].key === key) { pending[i].body.count++; return; }
         if (sentAt[key] && now - sentAt[key] < HOUR) return;
-        autoTimes = autoTimes.filter(function (t) { return now - t < HOUR; });
-        if (autoTimes.length >= MAX_AUTO) return;
-        autoTimes.push(now);
+        var recent = function (t) { return now - t < HOUR; };
+        if (stuck) {
+          stuckTimes = stuckTimes.filter(recent);
+          if (stuckTimes.length >= MAX_STUCK) return;
+          stuckTimes.push(now);
+        } else {
+          autoTimes = autoTimes.filter(recent);
+          if (autoTimes.length >= MAX_AUTO) return;
+          autoTimes.push(now);
+        }
         pending.push({ key: key, body: { kind: kind, page: currentPage, message: msg, appVersion: HUB_VERSION,
           device: device(), steps: snapshot(), count: 1 } });
         step(kind + ' reported');
@@ -232,6 +242,7 @@
     }
     window.fetch = function (input, init) {
       var u = typeof input === 'string' ? input : (input && input.url) || String(input);
+      if (typeof rt === 'object' && rt && rt.n) rt.changed = true;   // Phase 3: a tap that starts a call (the worker, a printer) did something
       if (u.indexOf(API) !== 0) return rawFetch(input, init);
       var lab = label(u);
       if (lab === 'problem-report') return rawFetch(input, init);
@@ -288,7 +299,7 @@
     // A data-* value may also be a number of one or two digits (Sign Studio's steps 1–3): never long enough for a figure.
     var VALUE = /^(?:[a-z][a-z0-9-]{0,30}|\d{1,2})$/;
     function where2(el) {   // the nearest ancestor with a slug id
-      for (var e = el && el.parentElement; e && e !== document.documentElement; e = e.parentElement) if (e.id && SLUG.test(e.id)) return '#' + e.id;
+      for (var e = el && el.parentElement; e && e !== document.documentElement; e = e.parentElement) if (e.id && SLUG.test(e.id)) return '#' + maskDigits(e.id);
       return 'page';
     }
     function tapLabel(el) {
@@ -296,7 +307,7 @@
         var v = el.getAttribute('data-' + DATA_KEYS[i]);
         if (v && VALUE.test(v)) return 'data-' + DATA_KEYS[i] + '=' + v;
       }
-      if (el.id && SLUG.test(el.id)) return '#' + el.id;
+      if (el.id && SLUG.test(el.id)) return '#' + maskDigits(el.id);   // Phase 3: no record numbers in a step
       var m = /^\s*(?:return\s+)?(?:window\.)?([A-Za-z_$][\w$]{0,40})\s*\(/.exec(el.getAttribute('onclick') || '');
       if (m) return m[1] + '()';
       return el.tagName.toLowerCase() + ' in ' + where2(el);
@@ -313,18 +324,202 @@
           var lab = tapLabel(c);
           if (c.matches('input[type="checkbox"], input[type="radio"]')) lab += c.checked ? ' on' : ' off';
           step('tap ' + lab);
+          rapidTap(c, tapLabel(c));
           return;
         }
         if (t.closest('input, textarea, select')) return;      // a text field: typing is never a step
+        if (Date.now() - lastTouchTap > 800 && invisibleTap(e.clientX, e.clientY)) return;   // a touch tap was judged at touchend
         var r = t.closest(ROW);
         if (r && r !== document.body) step('tap row in ' + where2(r));
       } catch (x) {}
     }, true);
+    // ── Stuck screens (Phase 3, 2026-12-08; docs/plans/problem-reports-phase-3.md) ──────────────────────────────
+    // A screen that won't scroll, or a tap that does nothing, throws no error. Each case below is a step; past its
+    // threshold it becomes a report "Stuck: …" (kind error, its own cap of 3 an hour; the worker never pushes it).
+    // Code names only, every digit masked. 🛑 Style and layout reads happen only once a gesture is over and nothing
+    // moved (touchend + 250 ms, or a wheel pause): swipe-back's touchmove is not passive, so work at touchstart would
+    // delay scrolling.
+    var stuckHits = {};
+    function stuckHit(what, text, threshold) {
+      var now = Date.now(), msg = maskDigits(text), key = what + '|' + msg;
+      step('stuck: ' + msg);
+      var h = (stuckHits[key] || []).filter(function (t) { return now - t < 20000; });
+      h.push(now);
+      stuckHits[key] = h;
+      if (h.length >= threshold) { stuckHits[key] = []; report('error', 'Stuck: ' + msg, true); }
+    }
+    var docEl = function () { return document.scrollingElement || document.documentElement; };
+    function whereOf(el) {
+      if (!el || el === docEl() || el === document.body || el === document.documentElement) return 'page';
+      if (el.id && SLUG.test(el.id)) return '#' + maskDigits(el.id);
+      return where2(el);
+    }
+    var vvTop = function () { return window.visualViewport ? Math.round(window.visualViewport.pageTop) : 0; };
+
+    // Rapid taps: five on one element in 4 s with nothing changed on screen (a MutationObserver from the 2nd tap) and
+    // no worker call started. A stepper's number changes on each tap, so it never counts.
+    // The observer lives from the 2nd tap until something changes or the 4 s are up, whichever is first. A checkbox
+    // or radio always changes (its checked state, which no observer sees), so it never counts.
+    var rt = { el: null, n: 0, first: 0, changed: false, mo: null, timer: 0 };
+    function rtStop() { if (rt.mo) { rt.mo.disconnect(); rt.mo = null; } clearTimeout(rt.timer); }
+    function rtReset() { rtStop(); rt = { el: null, n: 0, first: 0, changed: false, mo: null, timer: 0 }; }
+    function rapidTap(c, lab) {
+      if (c.matches('input[type="checkbox"], input[type="radio"]')) { rtReset(); return; }
+      var now = Date.now();
+      if (rt.el !== c || rt.changed || now - rt.first > 4000) { rtReset(); rt.el = c; rt.first = now; }
+      rt.n++;
+      if (rt.n === 2) { var mine = rt; rt.timer = setTimeout(function () { if (rt === mine) rtReset(); }, 4000); }
+      if (rt.n === 2 && window.MutationObserver) {
+        // The app's own document click handlers re-set the same class or aria-expanded on every click (closing
+        // dropdowns that are already closed): a value set to what it already was is not a change on screen.
+        rt.mo = new MutationObserver(function (ms) {
+          var first = new Map();
+          for (var i = 0; i < ms.length; i++) {
+            var m = ms[i];
+            if (m.type === 'childList') { rt.changed = true; rtStop(); return; }
+            var k = m.type === 'attributes' ? m.attributeName : '#text', per = first.get(m.target) || {};
+            if (!(k in per)) { per[k] = m.oldValue; first.set(m.target, per); }
+          }
+          first.forEach(function (per, el) {
+            for (var k in per) if ((k === '#text' ? el.data : el.getAttribute(k)) !== per[k]) rt.changed = true;
+          });
+          if (rt.changed) rtStop();
+        });
+        rt.mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true, characterDataOldValue: true });
+      }
+      if (rt.n >= 5 && !rt.changed) { rtReset(); stuckHit('taps', 'tapped ' + lab + ' repeatedly', 1); }
+    }
+
+    // An invisible layer over a control: walk what is under the tap, top down. The first element paints nothing; a
+    // control comes before anything that paints. A visible scrim, or a dark viewer under a transparent stage, ends it.
+    function ownText(el) {   // its own text, not its children's: they are in elementsFromPoint themselves
+      for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && /\S/.test(n.data)) return true;
+      return false;
+    }
+    function paintsNothing(el) {
+      var cs = getComputedStyle(el);
+      if (+cs.opacity < 0.1) return true;
+      if (/^(IMG|CANVAS|VIDEO|IFRAME|svg|SVG|OBJECT|EMBED|INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el instanceof SVGElement) return false;
+      var m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor || ''), parts = m ? m[1].split(',') : null;
+      var alpha = !parts ? 0 : parts.length > 3 ? +parts[3] : 1;
+      return alpha < 0.05 && cs.backgroundImage === 'none' && !parseFloat(cs.borderTopWidth) && !parseFloat(cs.borderBottomWidth)
+        && !parseFloat(cs.borderLeftWidth) && !parseFloat(cs.borderRightWidth) && !ownText(el);
+    }
+    // iOS sends no click for a tap on an element with no handler of its own (a leaked layer has none), so a touch tap
+    // is judged at touchend, and the click that may follow is not judged again.
+    var lastTouchTap = 0;
+    function invisibleTap(x, y) {
+      var inv = invisibleOver(x, y);
+      if (inv) stuckHit('invisible', 'an invisible layer ' + inv.layer + ' is over ' + inv.control, 3);
+      return !!inv;
+    }
+    function invisibleOver(x, y) {
+      if (!document.elementsFromPoint) return null;
+      var list = document.elementsFromPoint(x, y);
+      if (!list.length || list[0].closest(CONTROL) || !paintsNothing(list[0])) return null;
+      for (var i = 1; i < list.length && i < 12; i++) {
+        var ctl = list[i].closest(CONTROL);
+        if (ctl) return { layer: whereOf(list[0]), control: tapLabel(ctl) };
+        if (!paintsNothing(list[i])) return null;
+      }
+      return null;
+    }
+
+    // Swipes and wheel: what moved is noted by a passive scroll listener; everything else waits for the gesture's end.
+    var lastPos = new WeakMap(), g = null, jg = null, wh = null;
+    document.addEventListener('scroll', function (e) {
+      try {
+        var el = e.target === document ? docEl() : e.target;
+        if (!el || el.nodeType !== 1) return;
+        var p = lastPos.get(el) || [0, 0], top = el.scrollTop, left = el.scrollLeft;
+        lastPos.set(el, [top, left]);
+        [g, jg, wh].forEach(function (x) { if (x) { if (top !== p[0]) x.movedV = el; if (left !== p[1]) x.movedH = el; } });
+      } catch (x) {}
+    }, { capture: true, passive: true });
+    function inFixedOrModal(el) {
+      for (var e = el; e && e.nodeType === 1 && e !== document.body; e = e.parentElement) {
+        if (e.getAttribute('aria-modal') === 'true' || e.getAttribute('role') === 'dialog') return true;
+        if (getComputedStyle(e).position === 'fixed') return true;
+      }
+      return false;
+    }
+    function nearestVScroller(el) {
+      for (var e = el; e && e.nodeType === 1 && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+        var oy = getComputedStyle(e).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight + 1) return e;
+      }
+      return docEl();
+    }
+    // The document's own bottom comes from innerHeight: on Android Chrome its clientHeight stays at the URL-bar-shown
+    // height when the bar hides, which would leave a bar's worth of "room" at the true bottom.
+    function hasRoom(sc, down) {
+      var view = sc === docEl() ? Math.max(window.innerHeight, sc.clientHeight) : sc.clientHeight;
+      return down ? sc.scrollTop < sc.scrollHeight - view - 1 : sc.scrollTop > 0;
+    }
+    function lockReason(el, down) {
+      if (getComputedStyle(document.documentElement).overflowY === 'hidden' || getComputedStyle(document.body).overflowY === 'hidden') return 'page scroll locked';
+      for (var e = el; e && e.nodeType === 1 && e !== document.body; e = e.parentElement) {
+        var cs = getComputedStyle(e);
+        if (cs.touchAction === 'none') return 'touch-action none on ' + whereOf(e);
+        // A scroll box with overscroll-behavior contain/none ends the chain even when it has nothing to scroll itself
+        // (measured in Chrome 158: #main-scroll on a phone is exactly that).
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && cs.overscrollBehaviorY && cs.overscrollBehaviorY !== 'auto' && !hasRoom(e, down)) return 'overscroll ' + cs.overscrollBehaviorY + ' on ' + whereOf(e);
+        if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1) return 'inside a sideways scroller ' + whereOf(e);
+      }
+      return '';
+    }
+    // Judge a finished gesture: down = the content should have moved down (a swipe up, or a wheel down).
+    function judge(s, down, what) {
+      try {
+        if (s.movedV || window.scrollY !== s.sy || vvTop() !== s.vv) { for (var k in stuckHits) if (/^dead-/.test(k)) delete stuckHits[k]; return; }
+        if (!s.target || !document.contains(s.target) || inFixedOrModal(s.target)) return;
+        var sc = nearestVScroller(s.target);
+        if (!hasRoom(sc, down)) return;
+        // Sideways: the box that moved holds the finger, and there was room to go. A box moved by code meanwhile (a
+        // carousel) is not the swipe's doing, and the swipe is judged as usual.
+        if (s.movedH && what === 'swipe' && s.movedH.contains(s.target)) { stuckHit('sideways', 'vertical swipe scrolled sideways in ' + whereOf(s.movedH), 2); return; }
+        var why = lockReason(s.target, down);
+        stuckHit('dead-' + what, what + " didn't scroll " + whereOf(sc) + (why ? ' (' + why + ')' : ''), 4);
+      } catch (x) {}
+    }
+    document.addEventListener('touchstart', function (e) {
+      if (!e.isTrusted || e.touches.length !== 1) { g = null; return; }
+      var t = e.touches[0];
+      g = { x: t.clientX, y: t.clientY, t0: Date.now(), target: e.target, sy: window.scrollY, vv: vvTop(), movedV: null, movedH: null, handled: false, multi: false };
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', function (e) {   // window, bubble phase: after the page's own handlers
+      if (!g) return;
+      if (e.touches.length > 1) g.multi = true;
+      if (e.defaultPrevented) g.handled = true;
+    }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      var s = g; g = null;
+      if (!s || s.multi || s.handled || !e.isTrusted || !e.changedTouches.length) return;
+      var t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - s.t0 < 600) {   // a tap: the gesture is over, so styles may be read
+        lastTouchTap = Date.now();
+        try { var el = s.target && s.target.nodeType === 1 ? s.target : null;
+          if (el && !el.closest(CONTROL) && !el.closest('input, textarea, select, label')) invisibleTap(t.clientX, t.clientY); } catch (x) {}
+        return;
+      }
+      if (Math.abs(dy) < 40 || Math.abs(dy) < 2 * Math.abs(dx)) return;
+      jg = s;
+      setTimeout(function () { if (jg === s) jg = null; judge(s, dy < 0, 'swipe'); }, 250);   // after momentum starts
+    }, { capture: true, passive: true });
+    window.addEventListener('wheel', function (e) {   // window, bubble phase: a page handler's preventDefault is known
+      if (!e.isTrusted || e.ctrlKey || e.defaultPrevented || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (!wh) wh = { target: e.target, sy: window.scrollY, vv: vvTop(), movedV: null, movedH: null, dy: 0, timer: 0 };
+      wh.dy += e.deltaY;
+      clearTimeout(wh.timer);
+      var w = wh;
+      w.timer = setTimeout(function () { if (wh === w) wh = null; judge(w, w.dy > 0, 'wheel'); }, 300);
+    }, { passive: true });
+
     document.addEventListener('change', function (e) {
       try {
         var t = e.target;
         // Not only real taps: "chose #id" carries no data whoever changed it, and a test can only fire it from code.
-        if (t && t.tagName === 'SELECT') step('chose ' + (t.id && SLUG.test(t.id) ? '#' + t.id : 'select in ' + where2(t)));
+        if (t && t.tagName === 'SELECT') step('chose ' + (t.id && SLUG.test(t.id) ? '#' + maskDigits(t.id) : 'select in ' + where2(t)));
       } catch (x) {}
     }, true);
     window.addEventListener('pagehide', function () { flush(); });
@@ -338,6 +533,7 @@
       page: function (p) { currentPage = /^[a-z0-9-]{1,40}$/.test(String(p)) ? String(p) : 'other'; step('page ' + currentPage); },
       sendUserReport: sendUserReport,
       flush: flush,
+      peek: function () { return snapshot(); },   // a copy of the steps (what any report would carry)
     };
   })();
   </script>
@@ -8941,6 +9137,11 @@
         #prb-pane .prb-legend{padding:10px 18px 12px;border-top:1px solid var(--ad-hair);background:var(--ad-panelHi);font-size:12px;line-height:1.5;color:var(--ad-dim);display:flex;flex-wrap:wrap;gap:6px 16px}
         #prb-pane .prb-legend b{color:var(--ad-ink);font-weight:600}
         .dark #prb-pane .ad-sel{color-scheme:dark}
+        #prb-pane #prb-show-muted[aria-pressed="true"]{background:var(--ad-activeBg);border-color:var(--ad-brandB);color:var(--ad-brand)}
+        #prb-pane .prb-muted{border-bottom:1px solid var(--ad-hair);padding:8px 18px 10px;font-size:13px;color:var(--ad-ink)}
+        #prb-pane .prb-muted summary{cursor:pointer;color:var(--ad-ink);font-weight:600}
+        #prb-pane .prb-muted ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+        #prb-pane .prb-muted li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;overflow-wrap:anywhere}
         #page-admin-settings .ad-tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ad-ink)}
         #page-admin-settings .ad-tbl thead th{height:34px;padding:0 12px;font-size:11px;font-weight:600;color:var(--ad-dim);background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);white-space:nowrap}
         #page-admin-settings .ad-off{display:none !important}
@@ -9126,14 +9327,17 @@
                     <option value="">Every kind</option>
                     <option value="user">Reported by someone</option>
                     <option value="error">Crashes</option>
+                    <option value="stuck">Stuck screens</option>
                     <option value="server">Server calls</option>
                     <option value="print">Printing</option>
                   </select>
                   <select id="prb-user" class="ad-sel" aria-label="Person"><option value="">Everyone</option></select>
+                  <button type="button" class="ad-btn ad-small" id="prb-show-muted" aria-pressed="false">Show muted</button>
                   <button type="button" class="ad-btn ad-small" id="prb-refresh">Refresh</button>
                 </div>
               </div>
               <div class="prb-status" id="prb-status" aria-live="polite"></div>
+              <details class="prb-muted" id="prb-muted" hidden><summary></summary><ul></ul></details>
               <div class="ad-tbl-wrap">
                 <table class="ad-tbl" id="prb-tbl">
                   <thead><tr><th>When</th><th>Who</th><th>What</th><th>Page</th><th>App</th><th>Device</th></tr></thead>
@@ -9146,6 +9350,8 @@
                 <span><b>Server call</b> no answer, a server error, or a refusal right after a tap</span>
                 <span><b>Printing</b> Sign Studio or the sticker printer failed</span>
                 <span><b>Out of date</b> an older app than the one live now; reopening the app updates it</span>
+                <span><b>Stuck screen</b> a swipe or tap that did nothing (Phase 3); never pushed</span>
+                <span><b>Muted</b> a kind you muted: no pushes, hidden unless Show muted is on</span>
                 <span><b>Pushed / not pushed / not sent</b> a new kind or a note: sent to your phone, held back (6 an hour at most), or no device took it</span>
               </div>
             </div>
@@ -28607,7 +28813,10 @@
   // ── Admin › Hub › Problem reports (2026-12-07; plan docs/plans/problem-reports.md) ─────────────────────────────
   // GET ?action=problem-reports, superuser only: the worker checks, and the Hub group is the superuser's alone.
   // 🛑 EVERY FIELD THROUGH escapeHtml. A note is whatever someone typed; a message and a device came from a browser.
-  const prbState = { range: '7d', kind: '', user: '', rows: [], people: [], hidden: 0, open: null, busy: false, err: '' };
+  const prbState = { range: '7d', kind: '', user: '', rows: [], people: [], hidden: 0, open: null, busy: false, err: '',
+    showMuted: false, mutedHidden: 0, mutedKinds: [] };
+  // Phase 3: a stuck screen is stored as an error whose message starts "Stuck: ".
+  const prbStuck = r => r.kind === 'error' && /^Stuck: /.test(r.message || '');
   // Signed-out reports (Phase 2) are filed under this user id; the list names them, never "Deleted user".
   const PRB_SIGNED_OUT = 'signed-out';
   const prbWho = (id, name, email) => (id === PRB_SIGNED_OUT ? 'Signed out' : (name || email || 'Deleted user'));
@@ -28631,11 +28840,13 @@
     const q = new URLSearchParams({ action: 'problem-reports', range: prbState.range });
     if (prbState.kind) q.set('kind', prbState.kind);
     if (prbState.user) q.set('user', prbState.user);
+    if (prbState.showMuted) q.set('muted', 'show');
     try {
       const r = await fetch(`${WORKER_BASE}?${q}`, { credentials: 'include' });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) throw new Error(d.code || `HTTP ${r.status}`);
       prbState.rows = d.reports || []; prbState.people = d.people || []; prbState.hidden = +d.signedOutHidden || 0;
+      prbState.mutedHidden = +d.mutedHidden || 0; prbState.mutedKinds = d.mutedKinds || [];
     } catch (e) {
       prbState.err = `Could not load the reports (${e.message}). Try Refresh.`; prbState.rows = [];
     }
@@ -28652,6 +28863,8 @@
       + `<div><div class="prb-dh">What failed</div><div>${escapeHtml(r.message || '—')}${r.count > 1 ? ` (${+r.count} times)` : ''}</div></div>`
       + `<div><div class="prb-dh">Steps before it, oldest first</div>${steps ? `<ol class="prb-steps">${steps}</ol>` : '<div class="prb-dim">None recorded.</div>'}</div>`
       + `<div><div class="prb-dh">Device</div><div class="prb-dim">${escapeHtml(dev || '—')}</div></div>`
+      + (r.kind === 'user' ? '' : `<div><div class="prb-dh">This kind</div><button type="button" class="ad-btn ad-small" data-prb-mute="${+r.id}"`
+        + ` data-muted="${r.muted ? 1 : 0}">${r.muted ? 'Unmute this kind' : 'Mute this kind'}</button></div>`)
       + '</div></td></tr>';
   }
   function prbRender() {
@@ -28661,14 +28874,25 @@
     us.innerHTML = '<option value="">Everyone</option>' + prbState.people.map(p =>
       `<option value="${escapeHtml(p.userId)}">${escapeHtml(prbWho(p.userId, p.name, p.email))}</option>`).join('');
     us.value = prbState.user;
-    const n = prbState.rows.length;
+    const n = prbState.rows.length, mh = prbState.mutedHidden;
+    el('prb-show-muted').setAttribute('aria-pressed', String(prbState.showMuted));
+    const mp = el('prb-muted'), mk = prbState.mutedKinds;
+    mp.hidden = !mk.length;
+    mp.querySelector('summary').textContent = `Muted kinds (${mk.length})`;
+    mp.querySelector('ul').innerHTML = mk.map((k, i) => {
+      const [kl, kc] = prbStuck({ kind: k.kind, message: k.sample }) ? ['Stuck screen', 'prb-warn'] : (PRB_KIND[k.kind] || [k.kind, 'ad-ro']);
+      return `<li><span class="ad-tag ${kc}">${escapeHtml(kl)}</span> ${escapeHtml(String(k.sample || '').slice(0, 120))}`
+        + ` <span class="prb-dim">muted ${escapeHtml(prbWhen(k.mutedAt))}</span>`
+        + ` <button type="button" class="ad-btn ad-small" data-prb-unmute="${i}">Unmute</button></li>`;
+    }).join('');
     el('prb-status').textContent = prbState.busy ? 'Loading…' : prbState.err
       || ((n ? `${n} report${n === 1 ? '' : 's'}, newest first.` : 'No problems reported in this range.')
-        + (prbState.hidden ? ` ${prbState.hidden} signed-out report${prbState.hidden === 1 ? '' : 's'} hidden: pick Signed out to see ${prbState.hidden === 1 ? 'it' : 'them'}.` : ''));
+        + (prbState.hidden ? ` ${prbState.hidden} signed-out report${prbState.hidden === 1 ? '' : 's'} hidden: pick Signed out to see ${prbState.hidden === 1 ? 'it' : 'them'}.` : '')
+        + (mh ? ` ${mh} report${mh === 1 ? '' : 's'} of muted kinds hidden: turn on Show muted to see ${mh === 1 ? 'it' : 'them'}.` : ''));
     const vnum = v => +((String(v || '').match(/v(\d+)$/) || [])[1] || 0);
     const newest = Math.max(vnum(window.hubLog && window.hubLog.version), ...prbState.rows.map(r => vnum(r.appVersion)));
     el('prb-tbl').querySelector('tbody').innerHTML = prbState.rows.map(r => {
-      const [label, cls] = PRB_KIND[r.kind] || [r.kind, 'ad-ro'];
+      const [label, cls] = prbStuck(r) ? ['Stuck screen', 'prb-warn'] : (PRB_KIND[r.kind] || [r.kind, 'ad-ro']);
       const old = vnum(r.appVersion) > 0 && vnum(r.appVersion) < newest;
       const what = r.kind === 'user' && r.note ? r.note : r.message;
       return `<tr data-id="${+r.id}" tabindex="0" aria-expanded="${prbState.open === r.id}">`
@@ -28677,12 +28901,29 @@
         + `<div class="prb-dim">${escapeHtml(r.role || '')}${r.name && r.email ? ' · ' + escapeHtml(r.email) : ''}</div></td>`
         + `<td class="prb-what"><span class="ad-tag ${cls}">${escapeHtml(label)}</span> ${escapeHtml(String(what || '').slice(0, 140))}`
         + `${r.count > 1 ? ` <span class="prb-dim">×${+r.count}</span>` : ''}`
-        + `${PRB_PUSH[r.push] ? ` <span class="ad-tag ${PRB_PUSH[r.push][1]}" title="The push for this report">${PRB_PUSH[r.push][0]}</span>` : ''}</td>`
+        + `${PRB_PUSH[r.push] ? ` <span class="ad-tag ${PRB_PUSH[r.push][1]}" title="The push for this report">${PRB_PUSH[r.push][0]}</span>` : ''}`
+        + `${r.muted ? ' <span class="ad-tag ad-ro" title="A kind you muted">muted</span>' : ''}</td>`
         + `<td>${escapeHtml(r.page || '—')}</td>`
         + `<td class="prb-nowrap">${escapeHtml(prbVer(r.appVersion))}${old ? '<span class="ad-tag prb-old" title="Older than the newest Hub seen here: reopening the app updates it">out of date</span>' : ''}</td>`
         + `<td class="prb-nowrap">${escapeHtml(prbDevice(r.device))}</td></tr>`
         + (prbState.open === r.id ? prbDetail(r) : '');
     }).join('');
+  }
+  // Mute or unmute a kind (Phase 3). Muting goes by the report's id: the worker works out the kind itself.
+  async function prbMute(body) {
+    if (body.mute && !(await uiConfirm("Mute this kind? It won't push again, and its reports are hidden unless Show muted is on.",
+      { title: 'Mute this kind', okText: 'Mute' }))) return;
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=problem-kind-mute`, { method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.code || `HTTP ${r.status}`);
+    } catch (e) {
+      uiAlert(`It didn't ${body.mute ? 'mute' : 'unmute'} (${e.message}). Try again.`, { title: 'Not changed' });
+      return;
+    }
+    prbState.open = null;
+    prbLoad();
   }
   (function prbWire() {
     const pane = el('prb-pane');
@@ -28691,6 +28932,11 @@
       const rb = e.target.closest('#prb-range button');
       if (rb) { prbState.range = rb.dataset.range; prbState.open = null; prbLoad(); return; }
       if (e.target.closest('#prb-refresh')) { prbLoad(); return; }
+      if (e.target.closest('#prb-show-muted')) { prbState.showMuted = !prbState.showMuted; prbState.open = null; prbLoad(); return; }
+      const mb = e.target.closest('[data-prb-mute]');
+      if (mb) { prbMute({ id: +mb.dataset.prbMute, mute: mb.dataset.muted !== '1' }); return; }
+      const ub = e.target.closest('[data-prb-unmute]');
+      if (ub) { const k = prbState.mutedKinds[+ub.dataset.prbUnmute]; if (k) prbMute({ fingerprint: k.fingerprint, mute: false }); return; }
       const tr = e.target.closest('#prb-tbl tbody tr[data-id]');
       if (tr) { const id = +tr.dataset.id; prbState.open = prbState.open === id ? null : id; prbRender(); }
     });
