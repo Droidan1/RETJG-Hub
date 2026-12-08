@@ -1,3 +1,41 @@
+# Backroom Inventory: Live Sales location + half pallets (2026-12-08) — branch `claude/backroom-live-sales`
+
+**Ask:** Brian: "on the Backroom inventory let's add 'Live Sales' channel with the stores and FW2 warehouse. Also add
+the option for half pallets, as Live sales will dip in a pallet and only take half". Asked, answered: the Live Sales
+team counts it too (not only admins, as FW2), and half pallets are allowed at every location.
+
+Decisions taken here (correct me): location code `LIVE`, label "Live Sales", listed after FW2, same 27 categories,
+first expected count Mon Dec 14 (earlier weeks "Not started", never Missed). "Live Sales team" = anyone holding a
+Live Sales grant: they see and count LIVE only (never a store), from a new Backroom Inventory item in the Live Sales
+sidebar; admins and superusers count it too; executives who see FW2 see it. Its reminders go to the Live Sales
+team's managers; FW2's picked list stays FW2's. LIVE gets its own column in James's weekly email, like FW2.
+No migration: `backroom_counts.pallets` has INTEGER affinity, which keeps 1.5 as a REAL, and its CHECK (0–999)
+still holds.
+
+- [x] Worker: BACKROOM_LOCATIONS gains LIVE (`business: 'live'`); backroomSeesLocation / backroomCountsLocation;
+      the business gate's ACTION_ALSO_BUSINESS lets a Live Sales grant reach count, submit, log and the photo
+      actions, and backroomStoreGuard requires Bargain Lane for every store; counts take halves (0–999 in steps
+      of ½); the email prints 2½; LIVE reminders → the Live team's managers; a Live grant at executive reads only
+- [x] Page: LIVE in the Store box for a Live Sales holder (alone, for a Live-only account); "Backroom Inventory"
+      in the Live Sales sidebar, opening on Live Sales; a ½ toggle on each row (and "2.5" typed); every figure
+      prints 2½; Admin › Page reminders says where Live Sales' reminders go; cache v351
+- [x] Tests that fail without the change: `scripts/test-backroom-live.mjs` (47; 4 fail + a crash on main's
+      worker; dropping the "store needs Bargain Lane" line fails 4), test-backroom-reminders +6 (2 fail on
+      main), browser-backroom section 13 (half pallets, ½ contrast ×3 themes, Live Sales team / both / admin)
+- [x] Fresh-eyes review (subagent, probe against the real worker.fetch). Fixed: 🛑 an admin invited into Live Sales
+      alone could see and count FW2 (backroomIsAdmin reads users.role), and an executive left with Live Sales and a
+      stale users.stores could read FW2: "sees the warehouse" now also needs Bargain Lane (3 checks fail without
+      it). A Live-only admin / executive got the All stores + Setup tabs (both refused): they now get This week +
+      Log on Live Sales alone. Live Sales managers had no Settings switch for their new reminders: added.
+      "1 1/2" typed on a keyboard saved 112: a box now keeps what is typed and is tidied when left (12½, 999).
+      Left: a phone still on the old cached page (v350) shows a half as "2.5", and editing that box would turn it
+      into 25; the cache bump (v351) closes that window on the app's next load.
+- [x] `npm test` 15,282 assertions / 163 suites; browser-backroom 623/0 (light, dark, OLED; phone and desktop);
+      a pressed ½ measures 5.62 / 5.21 / 7.48 : 1
+- [ ] PR (no merge, no deploy). Deploy order: worker FIRST (backward-compatible: the old page never sends a half
+      or asks for LIVE), then merge. The new page on the old worker would list Live Sales and offer ½, and both
+      would be refused (Invalid store / BAD_COUNT).
+
 # Phone swipes on the app's content don't scroll the page (2026-12-08) — branch `claude/main-scroll-overscroll`
 
 **Ask:** from the Phase 3 session: find out whether the phone layout blocks page scrolling in current Chrome (the

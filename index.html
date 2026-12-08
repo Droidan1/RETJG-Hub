@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v350';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v351';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1791,6 +1791,12 @@
         <div id="nav-live-money" class="hidden nav-item" data-page="live-money" data-menu-section="Live Sales" onclick="navigateToPage('live-money')">
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></span>
           <span class="nav-label">Money Back</span>
+        </div>
+        <!-- Backroom Inventory's Live Sales count (2026-12-08): the same page as Bargain Lane's, opened on the
+             Live Sales location. The Live Sales team counts it from here; it is all they see on that page. -->
+        <div id="nav-live-backroom" class="hidden nav-item" data-page="backroom" data-menu-section="Live Sales" onclick="navigateToPage('backroom')">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/></svg></span>
+          <span class="nav-label">Backroom Inventory</span>
         </div>
         <!-- Inventory. A group rather than an item, the same shape as Marketing and
              Merchandising above: Add Item / Inventory Viewer / Schedule Sale were three
@@ -4938,7 +4944,7 @@
         #page-backroom .bk-chip.info{border-color:var(--bk-blueEdge);background:var(--bk-blueWash);color:var(--bk-blue)}
 
         /* This week: the count form */
-        #page-backroom .bk-cnt-head,#page-backroom .bk-cr{display:grid;grid-template-columns:minmax(0,1fr) 90px 156px 66px 40px;
+        #page-backroom .bk-cnt-head,#page-backroom .bk-cr{display:grid;grid-template-columns:minmax(0,1fr) 90px 192px 66px 40px;
           align-items:center;column-gap:10px;padding:0 18px}
         #page-backroom .bk-cnt-head{height:34px;margin-top:10px;background:var(--bk-panelHi);border-top:1px solid var(--bk-hair);
           border-bottom:1px solid var(--bk-hair);font-size:11px;font-weight:600;color:var(--bk-dim)}
@@ -4961,6 +4967,11 @@
           font-size:19px;font-weight:500;cursor:pointer;line-height:1;padding:0}
         #page-backroom .bk-stp button:hover:not(:disabled){background:var(--bk-track)}
         #page-backroom .bk-stp button:disabled{opacity:.35;cursor:not-allowed}
+        /* Half a pallet (2026-12-08): a toggle after +, pressed while the count includes a half. Its pressed colours
+           are the segmented control's (bk-fill / bk-onFill), already measured in both themes. */
+        #page-backroom .bk-stp button.bk-half{width:36px;border-left:1px solid var(--bk-hair);font-size:16px;font-weight:600}
+        #page-backroom .bk-stp button.bk-half[aria-pressed="true"]{background:var(--bk-fill);color:var(--bk-onFill)}
+        #page-backroom .bk-stp button.bk-half[aria-pressed="true"]:hover:not(:disabled){background:var(--bk-fill)}
         /* type="text" is explicit in the markup (§4.8 trap 1); the disabled state keeps its colour,
            because Safari otherwise fades a disabled input's text past reading. */
         #page-backroom .bk-stp input{width:58px;height:38px;border:0;border-left:1px solid var(--bk-hair);border-right:1px solid var(--bk-hair);
@@ -4997,7 +5008,7 @@
            stores' read-only grids, and the lightbox.
            🔑 A label ON a photo is a fixed dark chip, in every theme: the photo, not the theme, is its
            ground. The tile behind an image is fixed dark too, so a slow thumbnail never flashes white. */
-        #page-backroom .bk-cnt-ph .bk-cnt-head,#page-backroom .bk-cnt-ph .bk-cr{grid-template-columns:minmax(0,1fr) 90px 156px 66px 40px 40px}
+        #page-backroom .bk-cnt-ph .bk-cnt-head,#page-backroom .bk-cnt-ph .bk-cr{grid-template-columns:minmax(0,1fr) 90px 192px 66px 40px 40px}
         #page-backroom .bk-nbtn{position:relative}
         #page-backroom .bk-nbtn:disabled{opacity:.45;cursor:not-allowed}
         #page-backroom .bk-nbtn .bk-n{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:999px;padding:0 4px;
@@ -15685,11 +15696,13 @@
           if (upload) upload.checked = d.uploadAlerts !== false;
           const ebayA = el('notif-ebay-alerts-toggle');
           if (ebayA) ebayA.checked = d.ebayAlerts !== false;
-          // Backroom count: managers and Bargain Lane admins (FW2's reminder), and only once the worker can store
+          // Backroom count: managers (of a store or of Live Sales) and Bargain Lane admins (FW2's reminder), and only once the worker can store
           // it (null before migration-101, so the switch never posts a value the table can't hold).
           const brRow = el('notif-backroom-alerts-row'), brT = el('notif-backroom-alerts-toggle');
           const brShow = typeof d.backroomAlerts === 'boolean' && !!currentUser && !isAssociate(currentUser)
-            && (currentUser.role === 'superuser' || ((currentUser.role === 'manager' || currentUser.role === 'admin') && userBusinesses(currentUser).some(b => b.id === 'bl')));
+            && (currentUser.role === 'superuser' || ((currentUser.role === 'manager' || currentUser.role === 'admin') && userBusinesses(currentUser).some(b => b.id === 'bl'))
+              // A Live Sales manager is reminded about Live Sales' count (2026-12-08), so may switch it off too.
+              || (currentUser.role === 'manager' && userBusinesses(currentUser).some(b => b.id === 'live')));
           if (brRow) brRow.classList.toggle('hidden', !brShow);
           if (brT) brT.checked = d.backroomAlerts !== false;
           // Interval summary radio
@@ -29129,7 +29142,7 @@
       <div class="ad-field"><span id="rmd-fw2-l">FW2's reminder goes to</span>
         <div class="ad-chips" role="group" aria-labelledby="rmd-fw2-l" id="rmd-fw2">${people.map(p =>
           `<button type="button" class="ad-chip" data-rmd-person="${escapeHtml(p.id)}" aria-pressed="${s.fw2Recipients.includes(p.id)}">${escapeHtml(p.name || p.email)}</button>`).join('') || '<span class="ad-note">No admins or superusers with an email.</span>'}</div>
-        <p class="ad-note">FW2 has no store manager. Only admins and superusers count it.</p></div>
+        <p class="ad-note">FW2 has no store manager. Only admins and superusers count it. Live Sales' reminders go to the Live Sales team's managers, as a store's go to its own.</p></div>
       <div class="ad-field"><span id="rmd-skip-l">Skip a week</span>
         <div class="ad-chips" role="group" aria-labelledby="rmd-skip-l" id="rmd-skips">${(d.dues || []).map(due =>
           `<button type="button" class="ad-chip" data-rmd-skip="${escapeHtml(due)}" aria-pressed="${s.skips.includes(due)}">${escapeHtml(rmdDay(due))}</button>`).join('')}</div>
@@ -36137,11 +36150,19 @@
   // escapeHtml leaves quotes alone, and these values also land inside attributes.
   const bkEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const bkPlural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
-  const bkFmtD = d => d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '0';
-  // Backroom-only locations, the worker's BACKROOM_LOCATIONS (Phase 3a): FW2 is the warehouse. It is
-  // not a store, so no other page lists it; here it comes after the stores, for admins and superusers
-  // and for an executive who holds every open store. Managers and associates never see it.
-  const BK_LOCATIONS = { FW2: 'FW2' };
+  // Pallets come in halves (2026-12-08: Live Sales "will dip in a pallet and only take half"), at every location.
+  // Every pallet figure the page prints goes through bkPal: 2½, ½, 0 — never 2.5.
+  const bkPal = n => { const w = Math.floor(n); return n - w ? `${w || ''}½` : String(w); };
+  const bkPals = n => `${bkPal(n)} ${n === 1 || n === 0.5 ? 'pallet' : 'pallets'}`;
+  const bkFmtD = d => d > 0 ? '+' + bkPal(d) : d < 0 ? '−' + bkPal(-d) : '0';
+  // Backroom-only locations, the worker's BACKROOM_LOCATIONS (Phase 3a): FW2 is the warehouse, Live Sales
+  // (LIVE, 2026-12-08) the Live Sales team's stock. Neither is a store, so no other page lists them; here
+  // they come after the stores, for admins and superusers and for an executive who holds every open store.
+  // Live Sales is also shown to anyone holding the Live Sales business (the worker's backroomSeesLocation),
+  // and a Live Sales account without Bargain Lane sees it alone. Store managers and associates see neither.
+  const BK_LOCATIONS = { FW2: 'FW2', LIVE: 'Live Sales' };
+  const bkHolds = (biz, user) => userBusinesses(user || currentUser).some(b => b.id === biz);
+  const bkLiveOnly = user => bkHolds('live', user) && !bkHolds('bl', user);
   const bkLabel = s => BD_LABELS[s] || BK_LOCATIONS[s] || s;
 
   // Due dates are calendar days (YYYY-MM-DD, Eastern); everything with a time is an ISO instant.
@@ -36159,6 +36180,9 @@
 
   function bkTabsFor(user) {
     const role = (user || currentUser || {}).role;
+    // A Live Sales account without Bargain Lane has Live Sales only: no All stores or Setup, whatever its role
+    // (the business gate refuses both to it). An executive there reads the count, read-only.
+    if (bkLiveOnly(user)) return ['count', 'log'];
     if (role === 'admin' || role === 'superuser') return ['count', 'log', 'all', 'setup'];
     if (role === 'executive') return ['all', 'log'];   // they see, they do not count
     return ['count', 'log'];
@@ -36167,15 +36191,19 @@
 
   // The stores this account holds, the way Bin Dump reads them: an admin holds every open
   // store; anyone else holds the list auth-me sent. The worker checks every request anyway.
+  // 🛑 A Live Sales account without Bargain Lane holds Live Sales alone, whatever its role or leftover store
+  // list says: the worker refuses it every store and FW2 (backroomStoreGuard, backroomSeesLocation).
   function bkStores() {
     if (!currentUser) return [];
+    if (bkLiveOnly()) return ['LIVE'];
     const extra = Object.keys(BK_LOCATIONS);
     if (bkIsAdmin()) return BD_ALL_STORES.concat(extra);
     const s = currentUser.stores;
     const held = Array.isArray(s) ? s : (() => { try { return JSON.parse(s || '[]'); } catch (e) { return []; } })();
     const mine = BD_ALL_STORES.filter(x => held.includes(x));
     // The worker's backroomSeesWarehouse: an executive scoped to some stores does not see the warehouse.
-    return currentUser.role === 'executive' && mine.length === BD_ALL_STORES.length ? mine.concat(extra) : mine;
+    if (currentUser.role === 'executive' && mine.length === BD_ALL_STORES.length) return mine.concat(extra);
+    return bkHolds('live') ? mine.concat('LIVE') : mine;
   }
 
   // 🔑 j.code is the useful half of a refusal (lessons: "A new surface does not inherit…"). The
@@ -36189,6 +36217,7 @@
       case 'NEED_PAGE_VIEW':      return 'Your account has not been given this page. Ask an admin to add it.';
       case 'NEED_PAGE_EDIT':      return 'Your account can see this count but not change it. Ask an admin for edit access.';
       case 'NO_STORE_ACCESS':     return 'You are not assigned to that store.';
+      case 'NO_BUSINESS_ACCESS':  return "Your account isn't in the business this belongs to. Ask an admin.";
       case 'NO_SESSION':          return 'Your session has expired — sign in again.';
     }
     return (j && j.error) || `HTTP ${r.status}`;
@@ -36269,7 +36298,9 @@
   // ── Page + tabs + store ───────────────────────────────────────────────
   function initBackroom() {
     const tabs = bkTabsFor(), stores = bkStores();
-    if (!stores.includes(bkState.store)) bkState.store = stores[0] || '';
+    // Opened from the Live Sales business, the page opens on Live Sales: that sidebar's item is its count.
+    if (activeBusiness() === 'live' && stores.includes('LIVE')) bkState.store = 'LIVE';
+    else if (!stores.includes(bkState.store)) bkState.store = stores[0] || '';
     el('bk-store').innerHTML = stores.map(s => `<option value="${bkEsc(s)}">${bkEsc(bkLabel(s))}</option>`).join('');
     el('bk-store').value = bkState.store;
     // Tabs in this role's order; the rest hidden.
@@ -36393,7 +36424,14 @@
   const bkDraftKey = (store, due) => `bk-draft:${store}:${due}`;
   function bkReadDraft(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
   function bkDropDraft(key) { try { localStorage.removeItem(key); } catch (e) { /* private mode */ } }
-  const bkClean = v => String(v == null ? '' : v).replace(/\D/g, '').slice(0, 3).replace(/^0+(?=\d)/, '');
+  // What a count box holds: '' (blank), '12' or '12.5'. Digits, plus a half written ½, .5 or 1/2 (the ½ button,
+  // or typed on a keyboard: "12.5", "12 1/2"); any other fraction is dropped. bkShow is the box's text for it: 12½.
+  const bkClean = v => {
+    const t = String(v == null ? '' : v).replace(/\s*1\s*\/\s*2/, '½'), half = /½|[.,]5/.test(t);
+    const w = t.replace(/[.,]\d*/, '').replace(/\/\d*/, '').replace(/\D/g, '').slice(0, 3).replace(/^0+(?=\d)/, '');
+    return half ? `${w || '0'}.5` : w;
+  };
+  const bkShow = v => v === '' ? '' : bkPal(Number(v));
 
   function bkFormFrom(j) {
     const key = bkDraftKey(j.store, j.due);
@@ -36452,7 +36490,7 @@
       pane.innerHTML = bkStrip('info', 'i', `<b>Opens ${bkEsc(bkDayLong(bkEtYmd(j.opensAt)))}.</b> This week's count is due ${bkEsc(dueDay)} by ${bkEsc(dueTime)}.`)
         + `<div class="bk-panel"><div class="bk-empty"><div class="bk-empty-g">${bkSvg('cal')}</div><div class="bk-et">Not open yet</div>
           <div class="bk-ed">${bkEsc(label)}'s count opens ${bkEsc(bkDow(bkEtYmd(j.opensAt)))} at ${bkEsc(bkEtTime(j.opensAt))}.`
-        + (last ? ` The last count, for ${bkEsc(bkDayLong(last.due))}, was <b>${bkPlural(last.total, 'pallet')}</b>.` : '')
+        + (last ? ` The last count, for ${bkEsc(bkDayLong(last.due))}, was <b>${bkPals(last.total)}</b>.` : '')
         + `</div><button type="button" class="bk-btn bk-ghost" data-bk-go="log">See the log</button></div></div>`;
       return;
     }
@@ -36533,7 +36571,7 @@
     const ids = g.kids.map(c => String(c.id)).join(',');
     return `<div class="bk-cr grp" data-bk-grp="${bkEsc(ids)}" data-bk-glast="${last == null ? '' : last}">
       <span class="bk-nm">${bkEsc(g.name)}<span class="bk-meta" data-bk-gmeta></span></span>
-      <span class="bk-last bk-num">${last == null ? '—' : last}</span><span class="bk-sub" data-bk-gsub>—</span>
+      <span class="bk-last bk-num">${last == null ? '—' : bkPal(last)}</span><span class="bk-sub" data-bk-gsub>—</span>
       <span class="bk-chg bk-num" data-bk-gchg></span><span class="bk-fill"></span>${cam ? '<span class="bk-fill"></span>' : ''}</div>`;
   }
   function bkCatRow(c, kid, lastOf, ro, cam) {
@@ -36541,9 +36579,9 @@
     const note = f.notes[id] || '', has = !!note.trim(), open = f.open.has(id) || has;
     const dis = ro ? ' disabled' : '';
     return `<div class="bk-cr${kid ? ' kid' : ''}" data-bk-row="${bkEsc(id)}" data-bk-last="${last == null ? '' : last}">
-      <span class="bk-nm">${bkEsc(name)}<span class="bk-meta"><span data-bk-meta>Last ${last == null ? '—' : last}</span>${ro && !note ? '' : `<button type="button" class="bk-link" data-bk-note="${bkEsc(id)}">${has ? 'Note' : 'Add note'}</button>`}</span></span>
-      <span class="bk-last bk-num">${last == null ? '—' : last}</span>
-      <span class="bk-stp" data-bk-stp><button type="button" data-bk-step="-1" aria-label="One fewer ${bkEsc(name)}"${dis}>−</button><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${bkEsc(f.vals[id])}" placeholder="—" aria-label="${bkEsc(name)} pallets" data-bk-in="${bkEsc(id)}"${dis}><button type="button" data-bk-step="1" aria-label="One more ${bkEsc(name)}"${dis}>+</button></span>
+      <span class="bk-nm">${bkEsc(name)}<span class="bk-meta"><span data-bk-meta>Last ${last == null ? '—' : bkPal(last)}</span>${ro && !note ? '' : `<button type="button" class="bk-link" data-bk-note="${bkEsc(id)}">${has ? 'Note' : 'Add note'}</button>`}</span></span>
+      <span class="bk-last bk-num">${last == null ? '—' : bkPal(last)}</span>
+      <span class="bk-stp" data-bk-stp><button type="button" data-bk-step="-1" aria-label="One fewer ${bkEsc(name)}"${dis}>−</button><input type="text" inputmode="numeric" maxlength="7" autocomplete="off" value="${bkEsc(bkShow(f.vals[id]))}" placeholder="—" aria-label="${bkEsc(name)} pallets" data-bk-in="${bkEsc(id)}"${dis}><button type="button" data-bk-step="1" aria-label="One more ${bkEsc(name)}"${dis}>+</button><button type="button" class="bk-half" data-bk-half aria-pressed="${/\.5$/.test(f.vals[id])}" aria-label="Half a pallet of ${bkEsc(name)}" title="Half a pallet"${dis}>½</button></span>
       <span class="bk-chg bk-num" data-bk-chg></span>
       ${ro && !note ? '<span class="bk-fill"></span>' : `<button type="button" class="bk-nbtn${has ? ' has' : ''}" data-bk-note="${bkEsc(id)}" aria-label="Note for ${bkEsc(name)}" title="${has ? 'Note' : 'Add a note'}">${bkSvg('note')}</button>`}
       ${cam ? `<button type="button" class="bk-nbtn bk-cam" data-bk-photo="${bkEsc(id)}" aria-label="Take a photo of ${bkEsc(name)}" title="Take a photo">${bkSvg('cam')}<span class="bk-n" data-bk-camn hidden></span></button>` : ''}
@@ -36562,7 +36600,9 @@
       row.querySelector('[data-bk-stp]').className = 'bk-stp ' + bkCellState(id);
       const d = v !== '' && last != null ? bkFmtD(Number(v) - last) : '';
       row.querySelector('[data-bk-chg]').textContent = d;
-      row.querySelector('[data-bk-meta]').textContent = `Last ${last == null ? '—' : last}${d ? ' · ' + d : ''}`;
+      row.querySelector('[data-bk-meta]').textContent = `Last ${last == null ? '—' : bkPal(last)}${d ? ' · ' + d : ''}`;
+      const hb = row.querySelector('[data-bk-half]');
+      if (hb) hb.setAttribute('aria-pressed', String(/\.5$/.test(v)));
       // The note's label and icon follow it as it is typed: the phone shows the "Add note" / "Note" link
       // (the icon is hidden there), the desktop the icon and its title.
       const has = !!(f.notes[id] || '').trim();
@@ -36577,17 +36617,17 @@
       const kids = g.dataset.bkGrp.split(','), n = kids.filter(id => f.vals[id] !== '').length, all = n === kids.length;
       const last = g.dataset.bkGlast === '' ? null : Number(g.dataset.bkGlast);
       const sub = kids.reduce((a, id) => a + num(id), 0);
-      g.querySelector('[data-bk-gsub]').textContent = all ? sub : '—';
+      g.querySelector('[data-bk-gsub]').textContent = all ? bkPal(sub) : '—';
       g.querySelector('[data-bk-gchg]').textContent = all ? (last == null ? '' : bkFmtD(sub - last)) : n ? `${n} of ${kids.length}` : '';
-      g.querySelector('[data-bk-gmeta]').textContent = `Last ${last == null ? '—' : last}`
+      g.querySelector('[data-bk-gmeta]').textContent = `Last ${last == null ? '—' : bkPal(last)}`
         + (all ? (last == null ? '' : ' · ' + bkFmtD(sub - last)) : n ? ` · ${n} of ${kids.length} entered` : '');
     }
     const tot = ids.reduce((a, id) => a + num(id), 0);
     const lastTot = j.last ? Number(j.last.total) : null;
-    pane.querySelector('[data-bk-tot]').textContent = tot;
+    pane.querySelector('[data-bk-tot]').textContent = bkPal(tot);
     pane.querySelector('[data-bk-totd]').textContent = ((entered === N || f.server)
-      ? (lastTot == null ? 'No earlier count to compare with' : `${bkFmtD(tot - lastTot)} vs the last count (${lastTot})`)
-      : `${entered} of ${N} entered${lastTot == null ? '' : ` · the last count was ${lastTot}`}`)
+      ? (lastTot == null ? 'No earlier count to compare with' : `${bkFmtD(tot - lastTot)} vs the last count (${bkPal(lastTot)})`)
+      : `${entered} of ${N} entered${lastTot == null ? '' : ` · the last count was ${bkPal(lastTot)}`}`)
       + (bkPhotosOn(j) ? ' · ' + bkPlural(j.photos.length, 'photo') : '');
     const en = pane.querySelector('[data-bk-entered]');
     if (en) en.textContent = `${entered} of ${N} entered so far, saved on this phone as you go.`;
@@ -36603,7 +36643,7 @@
   function bkSetVal(id, v) {
     const f = bkState.form;
     if (!f || !(id in f.vals) || !bkState.count || !bkState.count.canEdit) return;
-    f.vals[id] = v === '' ? '' : String(Math.max(0, Math.min(999, Number(v))));
+    f.vals[id] = v === '' ? '' : String(Math.max(0, Math.min(999, Math.round(Number(v) * 2) / 2)));
     bkState.flash = '';
     bkSaveDraft();
     bkSyncForm();
@@ -36611,8 +36651,17 @@
   function bkStep(id, d) {
     const f = bkState.form, cur = f.vals[id];
     bkSetVal(id, cur === '' ? Math.max(0, d) : Number(cur) + d);
+    bkPutVal(id);
+  }
+  // ½: adds half a pallet to the count, or takes it off again. A blank becomes ½.
+  function bkHalf(id) {
+    const f = bkState.form, n = f.vals[id] === '' ? 0 : Number(f.vals[id]), w = Math.floor(n);
+    bkSetVal(id, n - w ? w : w + 0.5);
+    bkPutVal(id);
+  }
+  function bkPutVal(id) {
     const inp = el('bk-pane-count').querySelector(`[data-bk-in="${CSS.escape(id)}"]`);
-    if (inp) inp.value = f.vals[id];
+    if (inp) inp.value = bkShow(bkState.form.vals[id]);
   }
 
   async function bkSubmit() {
@@ -36636,7 +36685,7 @@
         { title: 'Add a photo first' });
       return;
     }
-    const ok = await uiConfirm(`${bkPlural(total, 'pallet')} for ${bkDayLong(j.due)}${phOn ? `, with ${bkPlural(nPh, 'photo')}` : ''}.`
+    const ok = await uiConfirm(`${bkPals(total)} for ${bkDayLong(j.due)}${phOn ? `, with ${bkPlural(nPh, 'photo')}` : ''}.`
       + (pend ? ` ${pend} more ${pend === 1 ? 'is' : 'are'} still uploading and will be kept with it.` : '')
       + (blank ? ` ${blank} ${blank === 1 ? 'category is' : 'categories are'} blank and will be saved as 0.` : '')
       + (j.state === 'late' && !again ? ' It will show as Late in the log.' : ''),
@@ -36703,13 +36752,13 @@
     }
     const done = weeks.filter(w => w.counts);
     const t0 = done[0], t1 = done[1];
-    const avg = done.length ? Math.round(done.reduce((a, w) => a + (w.total || 0), 0) / done.length) : null;
+    const avg = done.length ? Math.round(done.reduce((a, w) => a + (w.total || 0), 0) / done.length * 2) / 2 : null;
     const count = s => weeks.filter(w => w.status === s).length;
     const scored = weeks.filter(bkExpected).length;
     const tiles = `<div class="bk-tiles">
-      <div class="bk-tile"><div class="bk-tl">Latest count${t0 ? ' · ' + bkEsc(bkMonDay(t0.due)) : ''}</div><div class="bk-tv">${t0 ? t0.total : '—'}</div><div class="bk-tn">pallets</div></div>
-      <div class="bk-tile"><div class="bk-tl">Count before${t1 ? ' · ' + bkEsc(bkMonDay(t1.due)) : ''}</div><div class="bk-tv">${t1 ? t1.total : '—'}</div><div class="bk-tn">${t0 && t1 ? bkFmtD(t0.total - t1.total) + ' since' : 'pallets'}</div></div>
-      <div class="bk-tile"><div class="bk-tl">Average, last ${bkPlural(weeks.length, 'week')}</div><div class="bk-tv">${avg == null ? '—' : avg}</div><div class="bk-tn">over ${bkPlural(done.length, 'counted week')}</div></div>
+      <div class="bk-tile"><div class="bk-tl">Latest count${t0 ? ' · ' + bkEsc(bkMonDay(t0.due)) : ''}</div><div class="bk-tv">${t0 ? bkPal(t0.total) : '—'}</div><div class="bk-tn">pallets</div></div>
+      <div class="bk-tile"><div class="bk-tl">Count before${t1 ? ' · ' + bkEsc(bkMonDay(t1.due)) : ''}</div><div class="bk-tv">${t1 ? bkPal(t1.total) : '—'}</div><div class="bk-tn">${t0 && t1 ? bkFmtD(t0.total - t1.total) + ' since' : 'pallets'}</div></div>
+      <div class="bk-tile"><div class="bk-tl">Average, last ${bkPlural(weeks.length, 'week')}</div><div class="bk-tv">${avg == null ? '—' : bkPal(avg)}</div><div class="bk-tn">over ${bkPlural(done.length, 'counted week')}</div></div>
       <div class="bk-tile"><div class="bk-tl">On time</div><div class="bk-tv">${count('ok')} of ${scored}</div><div class="bk-tn">${count('late')} late · ${count('missed')} missed${count('due') ? ` · ${count('due')} not in yet` : ''}</div></div>
     </div>`;
     const head = weeks.map(w => {
@@ -36721,7 +36770,7 @@
     // A week that was counted has a key for every category on its list; no key = not on it.
     const cell = (w, id) => !w.counts ? null : w.counts[id] == null ? undefined : Number(w.counts[id]);
     const grpVal = (w, kids) => { if (!w.counts) return null; const v = kids.map(c => cell(w, String(c.id))).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : undefined; };
-    const td = v => v === null ? '<td class="bk-nc">no count</td>' : v === undefined ? '<td class="bk-nc" title="Not on the list that week">—</td>' : `<td>${v}</td>`;
+    const td = v => v === null ? '<td class="bk-nc">no count</td>' : v === undefined ? '<td class="bk-nc" title="Not on the list that week">—</td>' : `<td>${bkPal(v)}</td>`;
     const chg = f => { if (!t0 || !t1) return '<td class="bk-edge bk-chgc">—</td>'; const a = f(t0), b = f(t1);
       return `<td class="bk-edge bk-chgc">${a != null && b != null ? bkFmtD(a - b) : '—'}</td>`; };
     const body = bkRows(j.categories).map(r => r.type === 'grp'
@@ -36729,7 +36778,7 @@
         + r.kids.map(c => `<tr class="kid"><td class="bk-stick"><span>${bkEsc(c.name)}</span></td>${weeks.map(w => td(cell(w, String(c.id)))).join('')}${chg(w => cell(w, String(c.id)))}</tr>`).join('')
       : `<tr><td class="bk-stick">${bkEsc(r.cat.name)}</td>${weeks.map(w => td(cell(w, String(r.cat.id)))).join('')}${chg(w => cell(w, String(r.cat.id)))}</tr>`).join('');
     const byRow = `<tr><td class="bk-stick">Counted by</td>${weeks.map(w => w.by ? `<td class="bk-c2 bk-nc">${bkWhoHtml(w.by, w.role)}</td>` : '<td class="bk-nc">—</td>').join('')}<td class="bk-edge"></td></tr>`;
-    const foot = `<tr><td class="bk-stick">Total pallets</td>${weeks.map(w => w.counts ? `<td>${w.total}</td>` : '<td class="bk-nc">no count</td>').join('')}${chg(w => w.total)}</tr>`;
+    const foot = `<tr><td class="bk-stick">Total pallets</td>${weeks.map(w => w.counts ? `<td>${bkPal(w.total)}</td>` : '<td class="bk-nc">no count</td>').join('')}${chg(w => w.total)}</tr>`;
     // Photos (Phase 2): a week's live photo count opens them below; after 8 weeks they are deleted
     // and the count stays. A worker without photos sends no `photos` key, and the row is left out.
     const hasPh = weeks.some(w => w.photos !== undefined);
@@ -36810,7 +36859,7 @@
       const t = s.counts ? s.total : null, p = s.prevCounts ? s.prevTotal : null;
       const body = t == null
         ? `<div class="bk-st-v none">${s.status === 'due' ? (j.state === 'late' ? 'Overdue' : `Due ${bkEsc(bkDow(j.due))} · ${bkEsc(bkEtTime(j.dueAt))}`) : s.status === 'none' ? 'Not started' : s.status === 'off' ? 'Switched off' : 'No count'}</div>`
-        : `<div class="bk-st-v">${t}<span class="bk-st-m">${p == null ? '' : t === p ? 'same as last' : bkFmtD(t - p) + ' vs last'}</span></div>
+        : `<div class="bk-st-v">${bkPal(t)}<span class="bk-st-m">${p == null ? '' : t === p ? 'same as last' : bkFmtD(t - p) + ' vs last'}</span></div>
            <div class="bk-st-m">${bkEsc(s.by || '')}${s.role === 'associate' ? ' (associate)' : ''}${s.at ? ' · ' + bkEsc(bkWhen(s.at)) : ''}</div>`;
       const ph = s.photos !== undefined && (t != null || s.photos > 0) ? `<div class="bk-st-m">${bkPlural(Number(s.photos) || 0, 'photo')}</div>` : '';
       return `<button type="button" class="bk-st" data-bk-store="${bkEsc(s.store)}" aria-label="Open ${bkEsc(s.label)}'s log">
@@ -36832,13 +36881,13 @@
           const x = (s.weeks || []).find(y => y.due === d) || {};
           // Off: switched off in Setup, so not expected. Muted text like "not yet", never a warning chip.
           if (x.total == null) return `<td class="bk-nc">${x.status === 'missed' ? '<span class="bk-chip missed">Missed</span>' : x.status === 'due' ? 'not yet' : x.status === 'off' ? 'Off' : '—'}</td>`;
-          return `<td>${x.total}${x.status === 'late' ? ' <span class="bk-chip late">Late</span>' : ''}</td>`;
+          return `<td>${bkPal(x.total)}${x.status === 'late' ? ' <span class="bk-chip late">Late</span>' : ''}</td>`;
         }).join('')}</tr>`).join('');
         // "N of M stores": M leaves out a location that was off, or had not started, that week.
         const foot = `<tr><td class="bk-stick">All stores</td>${dues.map(d => {
           const all = ws.map(s => (s.weeks || []).find(y => y.due === d) || {}), xs = all.filter(x => x.total != null);
           const m = all.filter(x => x.total != null || bkExpected(x)).length;
-          return `<td class="bk-c2">${xs.reduce((a, x) => a + x.total, 0)}${xs.length < m ? `<span class="bk-dl">${xs.length} of ${m} stores</span>` : ''}</td>`;
+          return `<td class="bk-c2">${bkPal(xs.reduce((a, x) => a + x.total, 0))}${xs.length < m ? `<span class="bk-dl">${xs.length} of ${m} stores</span>` : ''}</td>`;
         }).join('')}</tr>`;
         inner = `<div class="bk-status">Each store's total pallets per week, newest first. A week not every store has counted says how many it adds up.</div>
           <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Store</th>${dues.map((d, i) => `<th scope="col">${bkEsc(bkMonDay(d))}<span class="bk-d2">${i === 0 ? 'This week' : bkEsc(bkDow(d))}</span></th>`).join('')}</tr></thead>
@@ -36849,12 +36898,12 @@
       const v = (c, id) => !c ? null : c[id] == null ? undefined : Number(c[id]);
       const gv = (c, kids) => { if (!c) return null; const xs = kids.map(k => v(c, String(k.id))).filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) : undefined; };
       const cellOf = (cur, prev) => cur === null ? '<td class="bk-nc bk-edge">no count</td>' : cur === undefined ? '<td class="bk-nc bk-edge" title="Not on the list that week">—</td>'
-        : `<td class="bk-c2 bk-edge">${cur}${prev != null ? `<span class="bk-dl">${bkFmtD(cur - prev)}</span>` : ''}</td>`;
+        : `<td class="bk-c2 bk-edge">${bkPal(cur)}${prev != null ? `<span class="bk-dl">${bkFmtD(cur - prev)}</span>` : ''}</td>`;
       const rowOf = (cls, name, get) => {
         let sum = 0, d = 0, any = false;
         const cells = stores.map(s => { const a = get(s.counts), b = get(s.prevCounts);
           if (a != null) { sum += a; any = true; if (b != null) d += a - b; } return cellOf(a, b); }).join('');
-        return `<tr class="${cls}"><td class="bk-stick">${cls === 'kid' ? `<span>${bkEsc(name)}</span>` : bkEsc(name)}</td>${cells}<td class="bk-c2 bk-edge">${any ? `${sum}<span class="bk-dl">${bkFmtD(d)}</span>` : '<span class="bk-dl">—</span>'}</td></tr>`;
+        return `<tr class="${cls}"><td class="bk-stick">${cls === 'kid' ? `<span>${bkEsc(name)}</span>` : bkEsc(name)}</td>${cells}<td class="bk-c2 bk-edge">${any ? `${bkPal(sum)}<span class="bk-dl">${bkFmtD(d)}</span>` : '<span class="bk-dl">—</span>'}</td></tr>`;
       };
       const body = bkRows(j.categories).map(r => r.type === 'grp'
         ? rowOf('grp', r.name, c => gv(c, r.kids)) + r.kids.map(k => rowOf('kid', k.name, c => v(c, String(k.id)))).join('')
@@ -36863,7 +36912,7 @@
       const cols = stores.map(s => `<th scope="col" class="bk-edge">${bkEsc(s.label)}<span class="bk-d2">${s.status === 'late' ? 'Late' : s.counts ? '' : 'Not counted'}</span></th>`).join('');
       inner = `<div class="bk-status">Pallets per category, with the change from each store's previous count under it. <b>All stores</b> adds up only the stores that have counted${n < S ? `: <b>${n} of ${S}</b> so far` : ''}.</div>
         <div class="bk-tscroll"><table class="bk-dt"><thead><tr><th scope="col" class="bk-stick">Category</th>${cols}<th scope="col" class="bk-edge">All stores<span class="bk-d2">${n} of ${S}</span></th></tr></thead>
-        <tbody>${body}</tbody><tfoot><tr><td class="bk-stick">Total pallets</td>${tots}<td class="bk-edge">${stores.reduce((a, s) => a + (s.counts ? s.total : 0), 0)}</td></tr></tfoot></table></div>`;
+        <tbody>${body}</tbody><tfoot><tr><td class="bk-stick">Total pallets</td>${tots}<td class="bk-edge">${bkPal(stores.reduce((a, s) => a + (s.counts ? s.total : 0), 0))}</td></tr></tfoot></table></div>`;
     }
     pane.innerHTML = `<div class="bk-panel">
         <div class="bk-bar"><label class="bk-ctl"><span class="bk-lbl">Count due</span><select class="bk-sel" data-bk-alldue aria-label="Count due">${opts}</select></label>
@@ -37785,6 +37834,7 @@
       if ((b = on('[data-bk-go]'))) { bkSetTab(b.dataset.bkGo); return; }
       // This week
       if ((b = on('[data-bk-step]'))) { const row = b.closest('[data-bk-row]'); if (row && !b.disabled) bkStep(row.dataset.bkRow, Number(b.dataset.bkStep)); return; }
+      if ((b = on('[data-bk-half]'))) { const row = b.closest('[data-bk-row]'); if (row && !b.disabled) bkHalf(row.dataset.bkRow); return; }
       if ((b = on('[data-bk-note]'))) {
         const id = b.dataset.bkNote, f = bkState.form;
         if (!f) return;
@@ -37834,9 +37884,11 @@
     page.addEventListener('input', e => {
       const t = e.target;
       if (t.matches('[data-bk-in]')) {
-        const v = bkClean(t.value);
-        if (v !== t.value) t.value = v;
-        bkSetVal(t.dataset.bkIn, v);
+        // Anything that can't be part of a count goes at once; the rest stays as typed until the box is left
+        // ('change' below), so "12.5" and "12 1/2" can be typed a character at a time. The count is live throughout.
+        const raw = t.value.replace(/[^\d\s.,\/½]/g, '');
+        if (raw !== t.value) t.value = raw;
+        bkSetVal(t.dataset.bkIn, bkClean(raw));
         return;
       }
       if (t.matches('[data-bk-sumtime]')) { if (bkState.sumEd && !bkState.sumBusy) { bkState.sumEd.time = String(t.value || '').slice(0, 5); bkSumEdited(); } return; }
@@ -37851,6 +37903,8 @@
     page.addEventListener('change', e => {
       const t = e.target;
       if (t.id === 'bk-photo-file') { bkPhotoFiles(t); return; }
+      // Leaving a count box writes back what was kept: "12.5" or "12 1/2" → 12½, 1000 → 999.
+      if (t.matches('[data-bk-in]')) { const f = bkState.form; if (f && t.dataset.bkIn in f.vals) t.value = bkShow(f.vals[t.dataset.bkIn]); return; }
       if (t.matches('[data-bk-sumrcp]')) {
         const ed = bkState.sumEd;
         if (!ed || bkState.sumBusy) return;
@@ -44649,6 +44703,7 @@
     'nav-live-auction': 'live',
     'nav-live-promotion': 'live',
     'nav-live-money': 'live',
+    'nav-live-backroom': 'live',
     'nav-inventory-group': 'bl',
     'nav-inventory': 'bl',
     'nav-inventory-chev': 'bl',
@@ -45282,7 +45337,7 @@
       .forEach(id => { const n = el(id); if (n) n.classList.toggle('hidden', !holdsEcom); });
     // Live Sales' six pages, on the same rule: holding the business.
     const holdsLive = userBusinesses(user).some(b => b.id === 'live');
-    ['nav-live-overview', 'nav-live-shows', 'nav-live-calendar', 'nav-live-auction', 'nav-live-promotion', 'nav-live-money']
+    ['nav-live-overview', 'nav-live-shows', 'nav-live-calendar', 'nav-live-auction', 'nav-live-promotion', 'nav-live-money', 'nav-live-backroom']
       .forEach(id => { const n = el(id); if (n) n.classList.toggle('hidden', !holdsLive); });
     // The three catalog pages carry the old single Inventory page's audience: admins
     // only. The GROUP wrapper they sit in is gated further down, once binDumpRoles is

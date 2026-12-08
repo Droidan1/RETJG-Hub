@@ -421,5 +421,31 @@ ok(/event\.cron === "\* \* \* \* \*"[\s\S]{0,2500}processBackroomReminders\(env/
   ok(!t6.pushed.includes('u-su'), 'an FW2 pick who switched Backroom count off is not reached');
 }
 
+// 6. Live Sales (2026-12-08): its reminder goes to the Live Sales team's managers, from its first count (Dec 14).
+{
+  const { db, env } = env0({ reminders: ON });
+  db.prepare("INSERT INTO businesses (id,name,unit_noun,source,active) VALUES ('live','Live Sales','store','whatnot',1)").run();
+  const liveUser = (id, grantRole) => {
+    // A Live grant and no Bargain Lane one; the legacy users.stores still says BL1.
+    db.prepare('INSERT INTO users (id, email, role, stores, status, created_at) VALUES (?,?,?,?,?,?)').run(id, id + '@example.com', 'manager', '["BL1"]', 'active', '2026-01-01');
+    db.prepare('INSERT INTO user_grants (user_id, business_id, role, units) VALUES (?,?,?,?)').run(id, 'live', grantRole, null);
+    device_(db, id);
+  };
+  liveUser('u-live', 'manager');
+  liveUser('u-livex', 'executive');
+  for (const st of ['BL4', 'BL14', 'BL16', 'FW2']) sub(db, st, '2026-12-14');   // Coliseum and Live Sales are not in
+  const t = await tick(env, '2026-12-14T15:00:00.000Z');
+  eq(t.errs.filter(x => /backroom/i.test(x)), [], 'no reminder errors');
+  eq(t.pushed, ['u-live', 'u-mgr1', 'u-mgr2'], 'Live Sales\' manager is reminded, beside Coliseum\'s');
+  eq(rows(db).map(r => [r.store, r.recipients]), [['BL1', 2], ['LIVE', 1]],
+    'Live Sales goes to its team, once; Coliseum\'s goes to its own managers, never to a Live-only account with BL1 in its legacy column');
+  ok(!t.pushed.includes('u-livex'), 'a Live grant at executive is never reminded');
+  ok(!t.pushed.includes('u-su'), 'the FW2 pick is not reminded about Live Sales');
+  const { db: db7, env: env7 } = env0({ reminders: ON });
+  db7.prepare("INSERT INTO businesses (id,name,unit_noun,source,active) VALUES ('live','Live Sales','store','whatnot',1)").run();
+  for (const st of ['BL1', 'BL4', 'BL14', 'BL16', 'FW2']) sub(db7, st, '2026-12-07');
+  eq((await tick(env7, '2026-12-07T15:00:00.000Z')).pushed, [], 'Dec 7, before Live Sales\' first count: nothing is owed by it');
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

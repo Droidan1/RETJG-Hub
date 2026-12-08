@@ -84,7 +84,7 @@ ok(!/^const ALL_STORES = \[[^\]]*FW2/m.test(SRC), 'FW2 is not in ALL_STORES, so 
   let r = await call(env, 'u-exec2', 'backroom-all', { query: '&due=2026-12-07' });
   eq(r.json.stores.map(x => x.store), ['BL1', 'BL4'], 'nor does FW2 appear in their All stores');
   r = await call(env, 'u-exec3', 'backroom-all', { query: '&due=2026-12-07' });
-  eq(r.json.stores.map(x => x.store), [...OPEN, 'FW2'], 'an executive holding every open store sees FW2, after the stores');
+  eq(r.json.stores.map(x => x.store), [...OPEN, 'FW2', 'LIVE'], 'an executive holding every open store sees FW2 and Live Sales, after the stores');
   r = await call(env, 'u-exec3', 'backroom-count', { query: '&store=FW2' });
   eq([r.status, r.json.storeLabel, r.json.canEdit, r.json.editReason], [200, 'FW2', false, 'read_only'], 'and reads its count, but cannot change it');
   r = await call(env, 'u-admin', 'backroom-count', { query: '&store=FW2' });
@@ -133,7 +133,7 @@ ok(!/^const ALL_STORES = \[[^\]]*FW2/m.test(SRC), 'FW2 is not in ALL_STORES, so 
 
   r = await sw(env, 'u-admin', 'BL2', false);
   eq([r.status, r.json.locations.map(l => [l.store, l.on, l.offFrom])],
-    [200, [['BL1', true, null], ['BL2', false, '2026-11-30'], ['BL4', true, null], ['BL14', true, null], ['BL16', true, null], ['FW2', true, null]]],
+    [200, [['BL1', true, null], ['BL2', false, '2026-11-30'], ['BL4', true, null], ['BL14', true, null], ['BL16', true, null], ['FW2', true, null], ['LIVE', true, null]]],
     'South Bend off from its overdue Nov 30 count, which it never submitted; the answer lists every location');
   const st = settings(db);
   eq([st.stores_off, st.due_dow, st.due_time, st.photo_required], [{ BL2: [{ from: '2026-11-30', to: null }] }, 1, '23:59', true],
@@ -167,7 +167,7 @@ ok(!/^const ALL_STORES = \[[^\]]*FW2/m.test(SRC), 'FW2 is not in ALL_STORES, so 
   r = await call(env, 'u-admin', 'backroom-photo-upload', { method: 'POST', body: { store: 'BL2', due: '2026-12-07', categoryId: null } });
   eq([r.status, r.json.code], [409, 'LOCATION_OFF'], 'nor a photo');
   r = await call(env, 'u-admin', 'backroom-all', { query: '&due=2026-12-07' });
-  eq(r.json.stores.map(x => x.store), ['BL1', 'BL4', 'BL14', 'BL16', 'FW2'], 'This week\'s All stores: every location expected, South Bend not');
+  eq(r.json.stores.map(x => x.store), ['BL1', 'BL4', 'BL14', 'BL16', 'FW2', 'LIVE'], 'This week\'s All stores: every location expected, South Bend not');
 
   at(MON2);
   r = await sw(env, 'u-admin', 'BL2', true);
