@@ -15,7 +15,8 @@ the Flow Calendar, which is admins' only, and a pilot store's manager uses this 
       opens this week with the photo picked; a manager's phone gets the same folders; existing picks go through pick();
       both themes readable; sw v346 + fixture
 - [x] npm test 15,045 assertions across 160 suites, all passed
-- [ ] PR (page only: Pages on merge)
+- [x] PR #451 merged 4e66c59. LIVE 2026-12-08: Pages deploy ok; www.retjghub.com serves sw v346 with the week folders
+      (checked 00:20 UTC). Page only: no worker or MCP change
 # Problem Reports, Phase 1 (2026-12-07) — plan only, branch `claude/problem-reports`
 
 **Ask:** Brian: a store manager said Sign Studio "was not letting them print", and there was nothing to look at.
