@@ -71,7 +71,7 @@ Found note under Phase 3 below), and fix it in its own PR if so. No merge, no de
 - [x] `npm test` (162 suites); browser checks main-scroll-swipe 18/0, mobile-menu 190/0, sidebar-scroll 18/0,
       problem-reports 191/0
 - [x] Merged (#456, 69bc683). Live: www.retjghub.com serves `dashboard-cache-v350` without the class, 3 passes.
-- [x] Brian, on his phone, 2026-12-08: "scrolling works". The pull-down-at-the-top check was not reported.
+- [x] Brian, on his phone, 2026-12-08: "scrolling works", and "pull to refresh works too".
 
 # Problem Reports, Phase 3 (2026-12-08) — branch `claude/problem-reports-phase-3`
 
