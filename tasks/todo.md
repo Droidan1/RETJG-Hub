@@ -23,7 +23,8 @@ written, Workers Logs included). Plan: [docs/plans/problem-reports.md](../docs/p
       - worker 8c7b733a, deployed by Brian from the branch (predeploy-check ok): 1584.80 KiB = dry run; live script
         byte-identical to the local bundle, 100% on 8c7b733a, api.retjghub.com answering, 3/3 passes
       - page: GitHub Pages deploy of 23b9972 succeeded; live / and /sw.js byte-identical to main, cache v347, 3/3 passes
-- [ ] ⚠️ Not seen yet: a first real report, and Admin › Hub › Problem reports signed in on the live Hub
+- [x] Seen 2026-12-08: Brian's test report (kind user, v347, installed app, 32 steps) is in prod problem_reports,
+      and its steps show the Admin list loaded (problem-reports → 200 ×2). No automatic reports in that session
 - [ ] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01)
 
 # Store Preview: the photo picker in week folders (2026-12-07) — branch `claude/store-preview-week-folders`
