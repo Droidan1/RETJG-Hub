@@ -19,7 +19,14 @@ push to me when a new kind of error shows up." Plan: [docs/plans/problem-reports
 - [x] Code review: 5 problems fixed (old crashes re-pushed on merge, note on the lock screen, fnName read the raw
       message, wrapped checkboxes missed, body read before its size), each with a check that fails without the fix
 - [ ] ⚠️ Brian: one address can fill the day's signed-out cap (decision in the plan's "Built" section)
-- [ ] PR; Brian runs migration-104 (staging, prod), then the worker deploy; merge ships the page
+- [x] PR #453 merged 78d0fbb. LIVE 2026-12-08 (UTC), in deploy order:
+      - migration-104 run by Brian on staging, then prod; read back on both: problem_kinds 6 columns + index, empty;
+        problem_reports gained `push` (prod's one row untouched)
+      - worker d6a426f1 deployed by Brian from the branch (predeploy-check ok): 1593.08 KiB = dry run, rate limiter
+        and PROBLEM_PUSH bound; live script byte-identical to the local bundle, 100%, api.retjghub.com answering, and
+        a write-free probe (foreign Origin) answered BAD_ORIGIN, 3/3 passes
+      - page: GitHub Pages deploy of 78d0fbb succeeded; live / and /sw.js byte-identical to main, cache v348, 3/3 passes
+- [ ] Not seen yet: a first real tap trail, a signed-out report, and a push on Brian's phone
 
 # Problem Reports, Phase 1 (2026-12-07) — branch `claude/problem-reports`
 
