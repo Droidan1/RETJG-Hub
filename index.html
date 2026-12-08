@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v349';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v350';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -462,7 +462,7 @@
         var cs = getComputedStyle(e);
         if (cs.touchAction === 'none') return 'touch-action none on ' + whereOf(e);
         // A scroll box with overscroll-behavior contain/none ends the chain even when it has nothing to scroll itself
-        // (measured in Chrome 158: #main-scroll on a phone is exactly that).
+        // (measured in Chrome 158: #main-scroll on a phone was exactly that, until it lost its contain on 2026-12-08).
         if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && cs.overscrollBehaviorY && cs.overscrollBehaviorY !== 'auto' && !hasRoom(e, down)) return 'overscroll ' + cs.overscrollBehaviorY + ' on ' + whereOf(e);
         if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1) return 'inside a sideways scroller ' + whereOf(e);
       }
@@ -1988,7 +1988,10 @@
     <div id="lc-sheet-root" class="lv"></div>
 
     <!-- Main content -->
-    <div id="main-scroll" class="flex-1 min-w-0 overflow-y-auto max-lg:overflow-x-hidden max-lg:overscroll-contain max-lg:pb-24">
+    <!-- No overscroll-behavior here: #main-scroll never scrolls (#app is min-h-screen, so the document does), and Chrome
+         now honours it on a box with nothing to scroll: in Chrome 158 (emulated touch), a swipe on the content stopped
+         moving the page. Native pull-to-refresh is off at `html, body`. scripts/browser-main-scroll-swipe.mjs -->
+    <div id="main-scroll" class="flex-1 min-w-0 overflow-y-auto max-lg:overflow-x-hidden max-lg:pb-24">
       <!-- Mobile hamburger (retired on mobile — bottom nav replaces it) -->
       <button id="mobile-menu-btn" class="!hidden fixed top-4 left-4 z-30 w-10 h-10 rounded-lg bg-white dark:bg-gray-800 shadow-md border border-gray-200 dark:border-gray-700 grid place-content-center" onclick="document.getElementById('sidebar').classList.remove('collapsed');document.getElementById('sidebar-overlay').style.display='block';localStorage.setItem('sidebarCollapsed','false')">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-gray-600 dark:text-gray-300"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>

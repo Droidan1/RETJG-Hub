@@ -1,3 +1,23 @@
+# Phone swipes on the app's content don't scroll the page (2026-12-08) — branch `claude/main-scroll-overscroll`
+
+**Ask:** from the Phase 3 session: find out whether the phone layout blocks page scrolling in current Chrome (the
+Found note under Phase 3 below), and fix it in its own PR if so. No merge, no deploy.
+
+- [x] Reproduced on the built app (main after #455; Chrome 158.0.8127.108, CDP touch, 390×844, light and dark): a swipe
+      up that starts on `#main-scroll` content leaves `scrollY` at 0, with the document 3000+ px taller than the screen
+      and `#main-scroll` having nothing to scroll itself. Desktop wheel and the app's own pull-to-refresh were fine.
+- [x] Why it was added: ead73f9 (2026-05-18) "Swipe-down refreshing the page: overscroll-contain on #main-scroll +
+      non-passive touchmove preventDefault on the sheet grab". 9896a2f the same evening scoped it to `max-lg:` after it
+      locked the desktop wheel, and said "the swipe-refresh fix is the PTR open-sheet guard". Native pull-to-refresh
+      was already off at `html, body { overscroll-behavior-y: none }` (c2b653f, 2026-05-13).
+- [x] `scripts/browser-main-scroll-swipe.mjs`: 4 failures before the fix (swipe ×2 themes, computed contain ×2); 18/18 after.
+      It also pins `html, body` at `none`, the app's pull-to-refresh still showing on a pull at the top, and the desktop wheel.
+- [x] Fix: drop `max-lg:overscroll-contain` from `#main-scroll`. Cache v350 (sw.js + HUB_VERSION), fixture re-pinned.
+- [x] `npm test` (162 suites); browser checks main-scroll-swipe 18/0, mobile-menu 190/0, sidebar-scroll 18/0,
+      problem-reports 191/0
+- [ ] Brian: on a real Android phone, after the merge, open the installed app and swipe up on a long page (Retail Summary)
+      starting on the content. And pull down at the top: only the app's own "Pull to refresh" shows, no page reload.
+
 # Problem Reports, Phase 3 (2026-12-08) — branch `claude/problem-reports-phase-3`
 
 **Ask:** Brian: "Write the Phase 3 plan for Problem Reports: scroll / stuck-screen hints and a way to mute a kind from
