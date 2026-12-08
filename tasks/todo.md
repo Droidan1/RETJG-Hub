@@ -1,3 +1,19 @@
+# Problem Reports, Phase 3 (2026-12-08) — plan only, branch `claude/problem-reports-phase-3-plan`
+
+**Ask:** Brian: "Write the Phase 3 plan for Problem Reports: scroll / stuck-screen hints and a way to mute a kind from
+the Admin list." Plan: [docs/plans/problem-reports-phase-3.md](../docs/plans/problem-reports-phase-3.md).
+
+- [x] Plan written and revised after a fresh-eyes review. That review found: steppers misread as rapid taps, deliberate
+      locks (hourly overlay, Bin Dump lightbox, pinch) as dead swipes, an invisible-layer test that only looked at the
+      tapped element, an unwritable mute SQL, a trusted mute request, stuck kinds pushing and sharing the crash cap,
+      record numbers in ids, and style reads at touchstart. Now:
+      - stuck hints as steps, and as `Stuck:` reports (kind error, shown as Stuck screen, never pushed, own cap 3 an hour)
+      - per-element rapid taps that need nothing to have changed on screen
+      - elementsFromPoint for invisible layers
+      - digits masked (Phase 2 tap labels too)
+      - mute by report id (both message forms, json_each exclusion before LIMIT 500, never pushed or purged)
+- [ ] Brian: confirm the five assumed decisions
+
 # Problem Reports: a per-address daily cap for signed-out reports (2026-12-08) — branch `claude/problem-reports-addr-cap`
 
 **Ask:** Brian: "Add the per-address daily cap for signed-out problem reports using a keyed hash of the address, so
