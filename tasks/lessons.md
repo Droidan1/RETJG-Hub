@@ -1603,6 +1603,15 @@ page therefore grows `#app` past the viewport and the **document** scrolls; `#ma
    reproduces DOM and behaviour faithfully but NOT layout — forcing `display` leaves `#app`
    unconstrained. Trust it for wiring and role gating; distrust it for geometry.
 
+### Extended (2026-12-08): "inert" was true for scrolling, not for overscroll-behavior
+
+Rule 2's "inert" held for scrollTop, and an August note leaned on it to rule out `#main-scroll`'s
+`max-lg:overscroll-contain` too. Chrome later started honouring `overscroll-behavior` on a scroll box with
+nothing to scroll (blink-dev PSA, Sept 2025), so in Chrome 158 the box that never scrolls ended the scroll
+chain, and a phone swipe on the content no longer moved the document. A non-overflowing `overflow: auto`
+box is still a scroll container: any `overscroll-behavior` on it is live. Prove a swipe moves the page
+with trusted (CDP) touch on the real build (`scripts/browser-main-scroll-swipe.mjs`), not by geometry.
+
 **Related:** `currentUser` is a top-level `let` (index.html:18168), so the harness must set
 it with a BARE assignment — `window.currentUser = …` does not reach the binding and every
 role guard silently returns early.

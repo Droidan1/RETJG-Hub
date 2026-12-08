@@ -679,8 +679,9 @@ async function swipePath(page, cdp, pts) {
   await page.waitForTimeout(450);
 }
 const stuckSteps = page => page.evaluate(() => window.hubLog.peek().map(s => s.m).filter(m => /^stuck: /.test(m)));
-// Over the app, not under it: on a phone #main-scroll is overflow auto + overscroll contain and never overflows, and
-// Chrome 158 ends the scroll chain there, so a swipe that starts on the app's own content never moves the page.
+// Over the app, not under it. Written when #main-scroll still had overscroll contain on a phone, where Chrome 158 ended
+// the scroll chain, so a swipe on the app's own content never moved the page (removed 2026-12-08; see
+// browser-main-scroll-swipe.mjs). Kept: these fixtures need nothing from the app's layout.
 const TALL = '<div id="fx-tall" style="position:absolute;top:0;left:0;width:100%;height:3000px;z-index:30"></div>';
 const stuckReports = async page => (await reports(page)).filter(r => /^Stuck: /.test(r.message)).map(r => r.message);
 
