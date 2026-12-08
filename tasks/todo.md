@@ -16,7 +16,10 @@ Past switches (Dec 4, today's) can't be recovered.
       undo, a refused or repeated switch not logged, trim at 100, a malformed log replaced, the photo switch keeps it;
       browser-backroom 10b/10d (the line after off and back on; drawn as text; contrast in light, dark and OLED)
 - [x] `npm test` 15,300 / 163 suites; browser-backroom 628/0 (Setup › Locations ≥ 5.21:1 in all three themes)
-- [ ] PR. Worker first, then merge (the old worker sends no `changed`, so the new page just shows no line).
+- [x] PR #459 (b007150 + main merged in, cc4fbad), merged f3258bd 20:30Z. Worker f364a0c0 deployed by Brian
+      first, from a frozen worktree at cc4fbad (1604.83 KiB = dry run, predeploy-check ok); 3 clean passes
+      20:30:06–19Z from Brian's signed-in Chrome (every location carries `changed`, all null: nothing switched
+      since). Page live: www.retjghub.com serves cache v353 with the line, 3 passes.
 
 # Invite modal: no business pre-ticked (2026-12-08) — branch `claude/invite-no-preticked`
 
