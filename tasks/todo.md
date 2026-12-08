@@ -106,9 +106,12 @@ changed from the design).
       approval-pin, edit-grants-bl, invite-multi-business, price-scan, bin-preview pass. inventory-receiver (2) and
       sign-studio (6) fail the same on main.
 - [x] 37 deliberate breakages (24 page, 13 worker): every one caught (see the plan)
-- [ ] Brian: migration-106, staging then prod; then deploy the worker; then merge (the page needs the worker's
-      `problem-kind-mute`, the worker works before the page)
-- [ ] Verify: worker byte-compare + probe ×3; Pages byte-compare ×3; mute/unmute once on prod from the Admin pane
+- [x] Brian: migration-106, staging then prod (`muted_at`, `muted_by` read back on both, 2 reads each); merged #455
+      (`beaa0b0`, same tree as `bb423fe`); worker `a6652dd5` deployed from a checkout at main. The merge went first, so
+      the page was ahead of the worker for ~10 min; no `Stuck:` kind reached prod in that gap, so nothing was pushed.
+- [x] Verify: worker bytes = main's dry-run bundle, 100% rollout, auth-me 200, signed-out BAD_ORIGIN probe ×3;
+      Pages `/` + `sw.js` = main ×3 (cache v349); every branch commit is on main
+- [ ] Mute/unmute once on prod from the Admin pane
 
 **Found (not fixed here):** Chrome now honours `overscroll-behavior` on a scroll box that has nothing to scroll
 (blink-dev PSA, September 2025). On a phone, `#main-scroll` is `overflow-y: auto` + `max-lg:overscroll-contain`, and it
