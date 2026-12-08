@@ -92,6 +92,7 @@ function mocks({ who, dark }) {
     }
     if (action === 'auth-me') { window.__authed = true; return J(who); }
     if (action === 'problem-reports') { window.__lastList = url.search; return J(window.__list); }
+    if (action === 'problem-kind-mute') { (window.__mutes = window.__mutes || []).push(JSON.parse(o.body || '{}')); return J({ ok: true }); }
     const a = window.__answers[action];
     if (a) {
       if (a.hold) await new Promise((r, j) => {
@@ -515,9 +516,10 @@ const FIXTURE = `<div id="fx" style="padding:8px;background:#fff">
   <table id="fx-tbl"><tr data-id="u1"><td>QZXROWA Person</td></tr></table>
   <div id="fx-card" onclick="void 0"><span>QZXROWB Card</span></div>
   <select id="fx-sel"><option value="a">a</option><option value="QZXOPT">QZXOPT</option></select>
+  <select id="fx-sel-42"><option value="a">a</option><option value="b">b</option></select>
   <input type="checkbox" id="fx-cb">
-  <label for="fx-cb2" id="fx-lbl">tick</label><input type="checkbox" id="fx-cb2">
-  <label id="fx-wrap"><input type="checkbox" id="fx-cb3"> <span id="fx-wrap-text">wrap</span></label>
+  <label for="fx-cbb" id="fx-lbl">tick</label><input type="checkbox" id="fx-cbb">
+  <label id="fx-wrap"><input type="checkbox" id="fx-cbc"> <span id="fx-wrap-text">wrap</span></label>
   <input id="fx-text" type="text">
   <div id="fx-blank" style="height:40px"></div>
 </div>`;
@@ -530,9 +532,10 @@ await section('13. taps', async () => {
   await page.click('[data-print="portrait"]').catch(() => {});
   await page.evaluate(html => { document.body.insertAdjacentHTML('afterbegin', html); }, FIXTURE);
   await page.evaluate(() => { const f = document.getElementById('fx'); f.style.position = 'fixed'; f.style.top = '0'; f.style.left = '0'; f.style.zIndex = '99998'; });
-  for (const sel of ['#Jane_Doe_btn', '#fx button:nth-of-type(2)', '[data-act="fx-go"]', '#fx button:nth-of-type(4)', '#fx-tbl td', '#fx-card span', '#fx-cb', '#fx-lbl', '#fx-cb3', '#fx-wrap-text', '#fx-text', '#fx-blank']) await page.click(sel);
+  for (const sel of ['#Jane_Doe_btn', '#fx button:nth-of-type(2)', '[data-act="fx-go"]', '#fx button:nth-of-type(4)', '#fx-tbl td', '#fx-card span', '#fx-cb', '#fx-lbl', '#fx-cbc', '#fx-wrap-text', '#fx-text', '#fx-blank']) await page.click(sel);
   for (let i = 0; i < 3; i++) await page.click('#fx-next');
   await page.selectOption('#fx-sel', 'QZXOPT');
+  await page.selectOption('#fx-sel-42', 'b');
   await page.evaluate(() => document.querySelector('[data-act="fx-go"]').click());   // from code: not a tap
   await throwLater(page, 'after the taps');
   await flush(page);
@@ -543,9 +546,10 @@ await section('13. taps', async () => {
   check(taps.filter(m => m === 'tap data-act=fx-go').length === 1, 'a data-act button by its name, and a .click() from code adds nothing');
   check(taps.includes('tap #fx-next ×3'), 'a repeated tap collapses (×3)');
   check(taps.includes('tap row in #fx-tbl') && taps.includes('tap row in #fx'), 'a table row and an onclick card → "row in #…"');
-  check(taps.includes('tap #fx-cb on') && taps.filter(m => /fx-cb2/.test(m)).length === 1 && taps.includes('tap #fx-cb2 on'), 'a checkbox, and one through its label, once each');
+  check(taps.includes('tap #fx-cb on') && taps.filter(m => /fx-cbb/.test(m)).length === 1 && taps.includes('tap #fx-cbb on'), 'a checkbox, and one through its label, once each');
   check(taps.includes('chose #fx-sel'), 'a select → "chose #fx-sel"');
-  check(taps.includes('tap #fx-cb3 on') && taps.includes('tap #fx-cb3 off') && taps.filter(m => /fx-cb3/.test(m)).length === 2, 'a checkbox inside a label: tapped directly, then through its text, once each');
+  check(taps.includes('chose #fx-sel-#') && !taps.some(m => /42/.test(m)), 'a select whose id holds a number → "chose #fx-sel-#"');
+  check(taps.includes('tap #fx-cbc on') && taps.includes('tap #fx-cbc off') && taps.filter(m => /fx-cbc/.test(m)).length === 2, 'a checkbox inside a label: tapped directly, then through its text, once each');
   check(!taps.some(m => /fx-text|fx-blank/.test(m)), 'a text field and blank space add nothing');
   check(!/QZX(NAMEA|NAMEB|NAMEC|PRICE|ROWA|ROWB|OPT|TYPED)|Jane|12\.99/.test(blob), 'names in text/aria-label/title, a price, row text, an option and typed text are in no report');
   await page.evaluate(() => { for (let i = 0; i < 90; i++) window.hubLog.step('filler ' + i); });
@@ -653,6 +657,257 @@ await section('16. list phase 2', async () => {
     await page.waitForTimeout(300);
     check(/user=signed-out/.test(await page.evaluate(() => window.__lastList)), `[${theme}] picking Signed out asks for user=signed-out`);
     check(/Signed out/.test(await page.evaluate(() => document.querySelector('#prb-tbl tr[data-id="9"]').textContent)) && !/Deleted user/.test(await page.evaluate(() => document.querySelector('#prb-tbl tr[data-id="9"]').textContent)), `[${theme}] a signed-out row reads Signed out, not Deleted user`);
+    eq(errs, [], `[${theme}] no page errors`);
+  }
+});
+
+// ══ Phase 3 (2026-12-08): stuck screens, digit masking, mute ═══════════════════
+// Touch goes through the DevTools protocol, so the events are trusted and really scroll.
+async function swipe(page, cdp, x0, y0, x1, y1, n = 10) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+  for (let i = 1; i <= n; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / n, y: y0 + (y1 - y0) * i / n }] });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(450);   // past the 250 ms momentum check
+}
+async function swipePath(page, cdp, pts) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1] }] });
+  for (const [x, y] of pts.slice(1)) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }); await page.waitForTimeout(16); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(450);
+}
+const stuckSteps = page => page.evaluate(() => window.hubLog.peek().map(s => s.m).filter(m => /^stuck: /.test(m)));
+// Over the app, not under it: on a phone #main-scroll is overflow auto + overscroll contain and never overflows, and
+// Chrome 158 ends the scroll chain there, so a swipe that starts on the app's own content never moves the page.
+const TALL = '<div id="fx-tall" style="position:absolute;top:0;left:0;width:100%;height:3000px;z-index:30"></div>';
+const stuckReports = async page => (await reports(page)).filter(r => /^Stuck: /.test(r.message)).map(r => r.message);
+
+await section('18. stuck: swipes', async () => {
+  const { page, ctx } = await open('manager', { phone: true });
+  const cdp = await ctx.newCDPSession(page);
+  await page.evaluate(html => { document.body.insertAdjacentHTML('beforeend', html); window.scrollTo(0, 0); }, TALL);
+  await swipe(page, cdp, 200, 600, 200, 300);
+  const y = await page.evaluate(() => window.scrollY);
+  check(y > 50, `precondition: an unlocked swipe really scrolls the page in this harness (scrollY ${y})`);
+  eq(await stuckSteps(page), [], 'an unlocked swipe that scrolled is not stuck');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await swipe(page, cdp, 200, 300, 200, 600);
+  eq(await stuckSteps(page), [], 'a swipe down at the top (nothing to scroll that way) is not stuck');
+  // A swipe inside a fixed modal, with the page locked on purpose: never counted.
+  await page.evaluate(() => { window.scrollTo(0, 400); document.body.style.overflow = 'hidden';
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-modal" aria-modal="true" role="dialog" style="position:fixed;inset:0;background:#123;z-index:50"></div>'); });
+  for (let i = 0; i < 4; i++) await swipe(page, cdp, 200, 600, 200, 300);
+  eq(await stuckSteps(page), [], 'swipes inside a fixed modal (page locked on purpose) are not stuck');
+  // A layer that handles its own touch (preventDefault, touch-action none): never counted.
+  await page.evaluate(() => { document.getElementById('fx-modal').remove();
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-lb" style="position:absolute;top:0;left:0;width:100%;height:5000px;touch-action:none;z-index:40"></div>');
+    document.getElementById('fx-lb').addEventListener('touchmove', e => e.preventDefault(), { passive: false }); });
+  for (let i = 0; i < 4; i++) await swipe(page, cdp, 200, 600, 200, 300);
+  eq(await stuckSteps(page), [], 'swipes a layer handled itself (preventDefault) are not stuck');
+  // A leaked lock on an ordinary page: four swipes up → steps, then a report.
+  await page.evaluate(() => document.getElementById('fx-lb').remove());
+  for (let i = 0; i < 4; i++) await swipe(page, cdp, 200, 600, 200, 300);
+  eq(await stuckSteps(page), ["stuck: swipe didn't scroll page (page scroll locked) ×4"], 'four dead swipes on a locked page → the steps, with the reason');
+  await swipe(page, cdp, 8, 400, 300, 420);
+  eq((await stuckSteps(page)).length, 1, 'a sideways swipe from the left edge (swipe-back) is not judged');
+  await flush(page);
+  eq(await stuckReports(page), ["Stuck: swipe didn't scroll page (page scroll locked)"], '…and one report');
+  // Chrome on Android: with the URL bar hidden, the document's clientHeight stays at the bar-shown height, so it is
+  // innerHeight that says where the bottom is. At the true bottom, swipes up are not stuck.
+  await page.evaluate(() => { document.body.style.overflow = ''; window.scrollTo(0, 1e6);
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, get: () => window.innerHeight - 56 }); });
+  const n18 = (await stuckSteps(page)).length;
+  for (let i = 0; i < 4; i++) await swipe(page, cdp, 200, 600, 200, 300);
+  eq((await stuckSteps(page)).length, n18, 'swipes up at the true bottom (URL bar hidden) are not stuck');
+  await page.evaluate(() => { delete document.documentElement.clientHeight; });
+  // A scroll box with overscroll contain and nothing to scroll, over a page that has room: the reason names it.
+  await page.evaluate(() => { document.body.style.overflow = ''; window.scrollTo(0, 0);
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-oc" style="position:absolute;top:0;left:0;width:100%;height:800px;overflow-y:auto;overscroll-behavior-y:contain;z-index:45">x</div>'); });
+  await swipe(page, cdp, 200, 600, 200, 300);
+  const ocY = await page.evaluate(() => window.scrollY), last = (await stuckSteps(page)).pop();
+  if (ocY > 0) eq(last, "stuck: swipe didn't scroll page (page scroll locked) ×4", 'overscroll contain: this browser chained past it, so nothing is stuck');
+  else eq(last, "stuck: swipe didn't scroll page (overscroll contain on #fx-oc)", 'overscroll contain on a box with nothing to scroll → the step names it');
+});
+
+await section('18b. stuck: sideways capture', async () => {
+  const { page, ctx } = await open('manager', { phone: true });
+  const cdp = await ctx.newCDPSession(page);
+  await page.evaluate(html => { document.body.insertAdjacentHTML('beforeend', html); window.scrollTo(0, 0); document.body.style.overflow = 'hidden';
+    document.body.insertAdjacentHTML('afterbegin', '<div id="fx-wide" style="position:absolute;top:150px;left:0;width:100%;height:500px;overflow-x:auto;z-index:40"><div style="width:3000px;height:480px"></div></div>'); }, TALL);
+  // A thumb's arc: the first few pixels go sideways, so the browser locks the whole gesture sideways.
+  const arc = async () => { const pts = []; for (let i = 0; i <= 4; i++) pts.push([300 - 10 * i, 600]); for (let i = 1; i <= 10; i++) pts.push([260, 600 - 25 * i]); await swipePath(page, cdp, pts); };
+  await arc();
+  const left = await page.evaluate(() => document.getElementById('fx-wide').scrollLeft);
+  check(left > 10, `precondition: the arcing swipe moved the sideways scroller (scrollLeft ${left})`);
+  eq(await stuckSteps(page), ['stuck: vertical swipe scrolled sideways in #fx-wide'], 'a vertical swipe that scrolled sideways → the step');
+  await arc();
+  await flush(page);
+  eq(await stuckReports(page), ['Stuck: vertical swipe scrolled sideways in #fx-wide'], 'twice → a report');
+  // At the bottom of an unlocked page there is nowhere to go: a swipe that went sideways there is not stuck.
+  await page.evaluate(() => { document.body.style.overflow = ''; document.getElementById('fx-wide').style.height = '2900px'; window.scrollTo(0, 1e6); });
+  check(await page.evaluate(() => document.elementFromPoint(260, 500).closest('#fx-wide') !== null), 'precondition: the sideways scroller is under the finger at the bottom');
+  const nb = (await stuckSteps(page)).length, left0 = await page.evaluate(() => document.getElementById('fx-wide').scrollLeft);
+  await arc();
+  check(await page.evaluate(l => document.getElementById('fx-wide').scrollLeft !== l, left0), 'precondition: the arc moved it sideways');
+  eq((await stuckSteps(page)).length, nb, 'a sideways capture with no room left to scroll is not stuck');
+  // A carousel that moves by itself while a swipe dies elsewhere on a locked page: the swipe is dead, not sideways.
+  await page.evaluate(() => { document.getElementById('fx-wide').remove(); document.body.style.overflow = 'hidden'; window.scrollTo(0, 0);
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-ticker" style="position:absolute;top:0;left:0;width:100%;height:60px;overflow-x:auto;z-index:40"><div style="width:3000px;height:40px"></div></div>');
+    window.__tick = setInterval(() => { document.getElementById('fx-ticker').scrollLeft += 7; }, 20); });
+  await swipe(page, cdp, 200, 600, 200, 300);
+  await page.evaluate(() => clearInterval(window.__tick));
+  eq((await stuckSteps(page)).at(-1), "stuck: swipe didn't scroll page (page scroll locked)", 'a carousel moving by itself does not turn a dead swipe into a sideways one');
+});
+
+await section('19. stuck: wheel', async () => {
+  const { page } = await open('manager');
+  await page.evaluate(html => { document.body.insertAdjacentHTML('beforeend', html); window.scrollTo(0, 0); }, TALL);
+  await page.mouse.move(640, 450);
+  await page.mouse.wheel(0, 400); await page.waitForTimeout(600);
+  eq(await stuckSteps(page), [], 'a wheel that scrolled is not stuck');
+  await page.evaluate(() => { document.body.style.overflow = 'hidden'; });
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, 400); await page.keyboard.up('Control'); await page.waitForTimeout(600);
+  eq(await stuckSteps(page), [], 'a ctrl+wheel (a trackpad pinch) is not judged');
+  await page.mouse.wheel(0, 400); await page.waitForTimeout(600);
+  eq(await stuckSteps(page), ["stuck: wheel didn't scroll page (page scroll locked)"], 'a wheel on a locked page → the step');
+});
+
+const TAPS = `<div id="fx-taps" style="position:fixed;top:0;left:0;z-index:9999;background:#fff;padding:4px">
+  <button id="fx-noop">a</button><button id="fx-noop2">b</button><button id="fx-noop3">c</button>
+  <button id="fx-count" onclick="this.textContent = +this.textContent + 1">0</button>
+  <button id="fx-toggle" onclick="this.classList.toggle('on')">o</button>
+  <span id="fx-pair"><button>p</button><button>q</button></span>
+  <button id="fx-call" onclick="fetch('https://api.retjghub.com/?action=fx-ping')">r</button>
+  <button id="sr-detail-123">s</button>
+  <input type="checkbox" id="fx-tick">
+  <button id="fx-print" onclick="fetch('http://127.0.0.1:9/print').catch(() => {})">t</button></div>`;
+const taps = async (page, sel, n = 5) => { for (let i = 0; i < n; i++) await page.click(sel, { delay: 0 }); await page.waitForTimeout(80); };
+await section('20. stuck: rapid taps, masking, and the stuck cap', async () => {
+  const { page } = await open('manager');
+  await page.evaluate(html => document.body.insertAdjacentHTML('beforeend', html), TAPS);
+  await taps(page, '#fx-count');
+  for (let i = 0; i < 3; i++) { await page.click('#fx-pair button:nth-of-type(1)'); await page.click('#fx-pair button:nth-of-type(2)'); }
+  await taps(page, '#fx-call');
+  await taps(page, '#fx-tick'); await taps(page, '#fx-print');
+  eq(await stuckSteps(page), [], 'a counter that changes, two different buttons alternating, taps that call the worker or another host, and a checkbox are not stuck');
+  // The observer lives no longer than the 4 s window, and stops as soon as something changed.
+  await page.evaluate(() => { window.__disc = 0; const d = MutationObserver.prototype.disconnect; MutationObserver.prototype.disconnect = function () { window.__disc++; return d.call(this); }; });
+  await page.click('#fx-count'); await page.click('#fx-count'); await page.waitForTimeout(100);
+  eq(await page.evaluate(() => window.__disc), 1, 'the observer stops once something changed (text)');
+  await page.click('#fx-toggle'); await page.click('#fx-toggle'); await page.waitForTimeout(100);
+  eq(await page.evaluate(() => window.__disc), 2, '…or an attribute');
+  await page.click('#fx-noop3'); await page.click('#fx-noop3'); await page.waitForTimeout(4300);
+  eq(await page.evaluate(() => window.__disc), 3, 'and after 4 s with no further tap');
+  await taps(page, '#fx-noop');
+  eq(await stuckSteps(page), ['stuck: tapped #fx-noop repeatedly'], 'five taps on one button that change nothing → the step');
+  await taps(page, '#sr-detail-123');
+  const steps = await page.evaluate(() => window.hubLog.peek().map(s => s.m));
+  check(steps.includes('stuck: tapped #sr-detail-# repeatedly') && steps.some(m => /^tap #sr-detail-# ×\d/.test(m)) && !steps.some(m => /123/.test(m)), `digits in ids are masked, in tap steps too (${JSON.stringify(steps.slice(-3))})`);
+  await taps(page, '#fx-noop2'); await taps(page, '#fx-noop3');
+  for (let i = 0; i < 10; i++) await throwLater(page, 'crash number ' + 'abcdefghij'[i]);
+  await flush(page);
+  const rs = await reports(page);
+  eq(rs.filter(r => /^Stuck: /.test(r.message)).length, 3, 'four stuck cases → 3 stuck reports (their own cap)');
+  eq(rs.filter(r => /^Error: crash number/.test(r.message)).length, 10, '…and 10 crashes still go in the same hour');
+});
+
+await section('21. stuck: invisible layer', async () => {
+  const { page } = await open('manager');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+    '<button id="fx-under" style="position:fixed;top:100px;left:100px;width:200px;height:60px;z-index:8000">under</button>'
+    + '<div id="fx-ghost" style="position:fixed;inset:0;z-index:9000;opacity:0"></div>'));
+  for (let i = 0; i < 3; i++) { await page.mouse.click(200, 130); await page.waitForTimeout(60); }
+  eq(await stuckSteps(page), ['stuck: an invisible layer #fx-ghost is over #fx-under ×3'], 'taps on an invisible layer over a button → steps');
+  await flush(page);
+  eq(await stuckReports(page), ['Stuck: an invisible layer #fx-ghost is over #fx-under'], '…and a report at 3');
+  await page.evaluate(() => { document.getElementById('fx-ghost').remove();
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-ghost-two" style="position:fixed;inset:0;z-index:9000"><span style="position:absolute;bottom:0;left:0">hint</span></div>'); });
+  await page.mouse.click(200, 130);
+  eq((await stuckSteps(page)).at(-1), 'stuck: an invisible layer #fx-ghost-two is over #fx-under', 'a transparent layer with text somewhere else in it is still invisible where it was tapped');
+  await page.evaluate(() => { document.getElementById('fx-ghost-two').remove();
+    document.body.insertAdjacentHTML('beforeend', '<canvas id="fx-canvas" width="400" height="400" style="position:fixed;top:0;left:0;z-index:9000"></canvas>'); });
+  const n0 = (await stuckSteps(page)).length;
+  await page.mouse.click(200, 130);
+  eq((await stuckSteps(page)).length, n0, 'a canvas over a button paints (a chart), so it is not an invisible layer');
+  await page.evaluate(() => { document.getElementById('fx-canvas').remove();
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-scrim" style="position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.4)"></div>'); });
+  for (let i = 0; i < 3; i++) await page.mouse.click(200, 130);
+  await page.evaluate(() => { document.getElementById('fx-scrim').remove();
+    document.body.insertAdjacentHTML('beforeend', '<div id="fx-viewer" style="position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.95)"><div id="fx-stage" style="position:absolute;inset:5%"></div></div>'); });
+  for (let i = 0; i < 3; i++) await page.mouse.click(200, 130);
+  eq((await stuckSteps(page)).length, n0, 'a visible scrim and a transparent stage inside a dark viewer are not invisible layers');
+});
+
+await section('21b. stuck: invisible layer, by touch', async () => {
+  const { page, ctx } = await open('manager', { phone: true });
+  const cdp = await ctx.newCDPSession(page);
+  const tap = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(120); };
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+    '<button id="fx-under" style="position:fixed;top:100px;left:100px;width:200px;height:60px;z-index:8000">under</button>'
+    + '<div id="fx-ghost" style="position:fixed;inset:0;z-index:9000;opacity:0"></div>'));
+  for (let i = 0; i < 3; i++) await tap(200, 130);
+  eq(await stuckSteps(page), ['stuck: an invisible layer #fx-ghost is over #fx-under ×3'], 'three touch taps → three steps, not six (the click that follows is not counted again)');
+  // iOS sends no click for a tap on an element with no handler of its own: the touch alone must be enough.
+  await page.evaluate(() => window.addEventListener('touchend', e => e.preventDefault(), { passive: false }));
+  for (let i = 0; i < 3; i++) await tap(200, 130);
+  eq(await stuckSteps(page), ['stuck: an invisible layer #fx-ghost is over #fx-under ×3', 'stuck: an invisible layer #fx-ghost is over #fx-under ×3'],
+    'with no click at all, the touch taps still count (a second run, after the first one\'s report step)');
+  await page.evaluate(() => document.getElementById('fx-ghost').remove());
+  for (let i = 0; i < 3; i++) await tap(200, 130);
+  eq((await stuckSteps(page)).length, 2, 'touch taps on the button itself are not');
+});
+
+await section('22. stuck: no style reads while a finger is moving', async () => {
+  const { page, ctx } = await open('manager', { phone: true });
+  const cdp = await ctx.newCDPSession(page);
+  await page.evaluate(html => {
+    document.body.insertAdjacentHTML('beforeend', html);
+    const orig = window.getComputedStyle; window.__gcs = 0; window.__inTouch = false;
+    window.getComputedStyle = function (...a) { if (window.__inTouch) window.__gcs++; return orig.apply(this, a); };
+    for (const t of ['touchstart', 'touchmove']) {
+      window.addEventListener(t, () => { window.__inTouch = true; }, true);    // window capture: before every handler
+      window.addEventListener(t, () => { window.__inTouch = false; }, false);  // window bubble: after them
+    }
+  }, TALL);
+  await swipe(page, cdp, 200, 600, 200, 300);
+  eq(await page.evaluate(() => window.__gcs), 0, 'getComputedStyle is never called during touchstart or touchmove');
+});
+
+const LIST3 = () => {
+  const L = LIST();
+  L.reports.unshift({ id: 7, at: new Date().toISOString(), kind: 'error', userId: 'u-m', name: 'Store Manager', email: 'mgr@example.com', role: 'manager', page: 'weekly-summary',
+    message: "Stuck: vertical swipe scrolled sideways in #wrs-table", note: null, appVersion: VERSION, count: 2, push: null, muted: false, device: {}, steps: [{ t: Date.now(), m: 'stuck: vertical swipe scrolled sideways in #wrs-table ×2' }] });
+  L.mutedHidden = 4;
+  L.mutedKinds = [{ fingerprint: 'server|live-sales → no response', kind: 'server', sample: 'live-sales → no response', mutedAt: new Date().toISOString(), lastSeen: new Date().toISOString(), seen: 9 }];
+  return L;
+};
+await section('23. admin: stuck tag, mute, show muted, muted kinds', async () => {
+  for (const dark of [false, true]) {
+    const theme = dark ? 'dark' : 'light';
+    const { page, errs } = await open('superuser', { dark });
+    await page.evaluate(l => { window.__list = l; window.__mutes = []; }, LIST3());
+    await page.evaluate(() => window.navigateToPage('problem-reports'));
+    await page.waitForSelector('#prb-tbl tr[data-id="7"]', { timeout: 5000 });
+    check(/Stuck screen/.test(await page.evaluate(() => document.querySelector('#prb-tbl tr[data-id="7"]').textContent)), `[${theme}] a stuck report is tagged Stuck screen`);
+    check(await page.evaluate(() => [...document.querySelectorAll('#prb-kind option')].some(o => o.value === 'stuck')), `[${theme}] the kind filter offers Stuck screens`);
+    check(/4 reports of muted kinds hidden/.test(await page.evaluate(() => document.getElementById('prb-status').textContent)), `[${theme}] the status says how many muted reports are hidden`);
+    await page.click('#prb-tbl tr[data-id="2"]');
+    await page.click('#prb-tbl [data-prb-mute="2"]');
+    await page.click('[role="dialog"] [data-act="ok"]');
+    await page.waitForTimeout(300);
+    eq(await page.evaluate(() => window.__mutes), [{ id: 2, mute: true }], `[${theme}] Mute this kind sends the report id (after the confirm)`);
+    await page.click('#prb-show-muted');
+    await page.waitForTimeout(300);
+    check(/muted=show/.test(await page.evaluate(() => window.__lastList)), `[${theme}] Show muted asks with muted=show`);
+    await page.click('#prb-muted summary');
+    await page.click('#prb-muted [data-prb-unmute]');
+    await page.waitForTimeout(300);
+    eq(await page.evaluate(() => window.__mutes.at(-1)), { fingerprint: 'server|live-sales → no response', mute: false }, `[${theme}] Unmute in the Muted kinds panel sends the fingerprint`);
+    const low = (await page.evaluate(CONTRAST, '#prb-pane')).filter(x => x.r < 4.5);
+    eq(low, [], `[${theme}] every text in the pane is at least 4.5:1`);
     eq(errs, [], `[${theme}] no page errors`);
   }
 });

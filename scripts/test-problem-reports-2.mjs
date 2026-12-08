@@ -35,12 +35,17 @@ const P256DH = b64u(await webcrypto.subtle.exportKey('raw', device.publicKey));
 const AUTH = b64u(webcrypto.getRandomValues(new Uint8Array(16)));
 
 const worker = await loadWorker(repo);
-function env0({ push = 'on', keys = true, m104 = true, m105 = true } = {}) {
+function env0({ push = 'on', keys = true, m104 = true, m105 = true, m106 = true } = {}) {
   const { db, env } = makeEnv(repo);
   db.exec(fs.readFileSync(path.join(repo, 'migration-103.sql'), 'utf8'));
   if (m104) {
     // Statement by statement: its ALTER fails harmlessly once the harness has already added the column.
     for (const st of fs.readFileSync(path.join(repo, 'migration-104.sql'), 'utf8').replace(/--[^\n]*/g, '').split(';').map(s => s.trim()).filter(Boolean)) {
+      try { db.exec(st); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+    }
+  }
+  for (const [n, on] of [['106', m106 && m104]]) if (on) {
+    for (const st of fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8').replace(/--[^\n]*/g, '').split(';').map(s => s.trim()).filter(Boolean)) {
       try { db.exec(st); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
     }
   }
@@ -374,6 +379,126 @@ await section('a database error that is not about addr_hash is never retried wit
   e.db.exec('ALTER TABLE problem_reports RENAME TO problem_reports_gone');
   const r = await call(e, { body: R({ message: 'Error: no table' }) }).catch(() => ({ status: 'threw' }));
   ok(r.status !== 200, `the error surfaces (got ${r.status}), not a silent second insert`);
+});
+
+// ══ Phase 3 (2026-12-08): mute a kind; stuck screens ══════════════════════════
+const mute = (e, body, session = 'sess-u-su', extra = {}) => call(e, { q: 'problem-kind-mute', body, session, ...extra });
+const insReport = (e, at, kind, user, role, message, extra = {}) => e.db.prepare(
+  'INSERT INTO problem_reports (at,kind,user_id,role,page,message,count) VALUES (?,?,?,?,?,?,1) RETURNING id').get(iso(at), kind, user, role, extra.page || 'x', message).id;
+
+await section('muting is by report id, superuser only; notes and missing ids are refused', async () => {
+  const e = withKeys(env0());
+  const id = insReport(e, NOW - H, 'server', 'u-mgr1', 'manager', 'live-sales → no response');
+  const note = insReport(e, NOW - H, 'user', 'u-mgr1', 'manager', 'Report a problem');
+  eq(await Promise.all(['sess-u-admin', 'sess-u-mgr1', 'sess-u-staff'].map(s => mute(e, { id, mute: true }, s).then(r => r.status))), [403, 403, 403], 'admin, manager, associate → 403');
+  eq((await mute(e, { id, mute: true }, null, { secret: e.env.SNAPSHOT_SECRET })).status, 403, 'the snapshot secret → 403');
+  eq((await mute(e, { id, mute: true }, null)).status, 401, 'signed out → 401');
+  eq((await mute(e, { id: note, mute: true })).status, 400, 'a Report a problem note is not a kind → 400');
+  eq((await mute(e, { id: 99999, mute: true })).status, 404, 'a missing report → 404');
+  eq((await mute(e, { fingerprint: 'server|anything', mute: true })).status, 400, 'muting needs a report id, never a fingerprint from the request');
+  const r = await mute(e, { id, mute: true });
+  eq([r.status, r.body && r.body.ok], [200, true], 'the superuser mutes');
+  eq(e.db.prepare('SELECT fingerprint, kind, sample, muted_by FROM problem_kinds WHERE muted_at IS NOT NULL').all().map(x => [x.fingerprint, x.kind, x.sample, x.muted_by]),
+    [['server|live-sales → no response', 'server', 'live-sales → no response', 'u-su']], 'the worker works out the kind from the report');
+  eq((await mute(e, { fingerprint: 'server|live-sales → no response', mute: false })).status, 200, 'unmute by fingerprint (from the Muted kinds panel)');
+  eq(e.db.prepare('SELECT COUNT(*) n FROM problem_kinds WHERE muted_at IS NOT NULL').get().n, 0, 'unmuted');
+});
+
+await section('a mute covers both message forms; the list hides muted reports before its limit', async () => {
+  const e = withKeys(env0());
+  const p1 = insReport(e, NOW - 3 * H, 'error', 'u-mgr1', 'manager', 'TypeError: x is null @ index.html:10');
+  const p2 = insReport(e, NOW - 2 * H, 'error', 'u-mgr2', 'manager', 'TypeError: x is null @ index.html:12 in fnA');
+  for (let i = 0; i < 600; i++) insReport(e, NOW - 4 * H, 'server', 'u-mgr1', 'manager', 'hourly → no response');
+  for (let i = 0; i < 3; i++) insReport(e, NOW - H, 'print', 'u-mgr1', 'manager', 'Stickers: no printer attached');
+  await mute(e, { id: p2, mute: true });
+  const noisy = e.db.prepare("SELECT id FROM problem_reports WHERE message = 'hourly → no response' LIMIT 1").get().id;
+  await mute(e, { id: noisy, mute: true });
+  const l = await call(e, { method: 'GET', q: 'problem-reports&range=7d', session: 'sess-u-su' });
+  eq(l.body.reports.map(r => r.message), ['Stickers: no printer attached', 'Stickers: no printer attached', 'Stickers: no printer attached'],
+    'both forms of the muted crash and 600 muted rows are hidden, and they do not push the 3 real ones out of the 500');
+  eq(l.body.mutedHidden, 602, 'mutedHidden counts them');
+  ok((l.body.mutedKinds || []).length >= 2 && l.body.mutedKinds.every(k => k.fingerprint && k.mutedAt), 'mutedKinds lists them');
+  const s = await call(e, { method: 'GET', q: 'problem-reports&range=7d&muted=show', session: 'sess-u-su' });
+  ok(s.body.reports.some(r => r.muted === true) && !s.body.mutedHidden, 'muted=show returns them, marked muted, and hides none');
+  const show2 = await call(e, { method: 'GET', q: 'problem-reports&range=7d&muted=show&kind=error', session: 'sess-u-su' });
+  eq(show2.body.reports.map(r => [r.id, r.muted]), [[p2, true], [p1, true]], 'the Phase 1 and Phase 2 rows both read muted');
+});
+
+await section('muting one function\'s crash leaves the same message in another function alone', async () => {
+  const e = withKeys(env0()); pushes.length = 0;
+  const p1 = insReport(e, NOW - 3 * H, 'error', 'u-mgr1', 'manager', 'TypeError: y is null @ index.html:10');
+  const a = insReport(e, NOW - 2 * H, 'error', 'u-mgr1', 'manager', 'TypeError: y is null @ index.html:12 in renderA');
+  const b = insReport(e, NOW - H, 'error', 'u-mgr2', 'manager', 'TypeError: y is null @ index.html:14 in renderB');
+  await mute(e, { id: a, mute: true });
+  const s = await call(e, { method: 'GET', q: 'problem-reports&range=7d&muted=show&kind=error', session: 'sess-u-su' });
+  eq(s.body.reports.map(r => [r.id, r.muted]), [[b, false], [a, true], [p1, true]], 'renderB is not muted; renderA and the Phase 1 row are');
+  eq((s.body.mutedKinds || []).map(k => k.fingerprint), ['error|TypeError: y is null @ index.html in renderA'], 'one mute is one entry in Muted kinds');
+  const l = await call(e, { method: 'GET', q: 'problem-reports&range=7d', session: 'sess-u-su' });
+  eq(l.body.reports.map(r => r.id), [b], 'the default list still shows renderB');
+  eq((await mute(e, { id: p1, mute: false })).status, 200, 'Unmute on the Phase 1 row');
+  eq(e.db.prepare('SELECT COUNT(*) n FROM problem_kinds WHERE muted_at IS NOT NULL').get().n, 0, '…clears the mute that hid it');
+  // Pushes: a kind seen only in renderA, muted; the same message in a new function is new and pushes.
+  const e2 = withKeys(env0()); pushes.length = 0;
+  const a2 = insReport(e2, NOW - 2 * D, 'error', 'u-mgr1', 'manager', 'TypeError: z is null @ index.html:12 in renderA');
+  await mute(e2, { id: a2, mute: true });
+  await call(e2, { body: R({ message: 'TypeError: z is null @ index.html:30 in renderB' }), session: 'sess-u-mgr1' });
+  eq(pushes.length, 1, 'a crash with the same message in another function still pushes as new');
+});
+
+await section('a muted kind never pushes, and the purge never forgets it', async () => {
+  const e = withKeys(env0()); pushes.length = 0;
+  const so = insReport(e, NOW - D, 'error', 'signed-out', null, 'Error: only ever signed out');
+  eq((await mute(e, { id: so, mute: true })).status, 200, 'a kind seen only signed out can be muted');
+  await call(e, { body: R({ message: 'Error: only ever signed out' }), session: 'sess-u-mgr1' });
+  eq([pushes.length, rows(e.db).at(-1).push], [0, null], 'a report of the muted kind (new to the pushes) does not push or take a slot');
+  e.db.prepare("UPDATE problem_kinds SET last_seen = ? WHERE muted_at IS NOT NULL").run(iso(NOW - 31 * D));
+  e.db.prepare("INSERT INTO problem_kinds (fingerprint,kind,sample,first_seen,last_seen,seen) VALUES ('error|idle','error','idle',?,?,1)").run(iso(NOW - 40 * D), iso(NOW - 31 * D));
+  const c = ctx0();
+  await worker.scheduled({ cron: '30 10 * * *', scheduledTime: NOW }, e.env, c);
+  await Promise.all(c.waits);
+  eq(e.db.prepare('SELECT fingerprint FROM problem_kinds ORDER BY fingerprint').all().map(r => r.fingerprint), ['error|Error: only ever signed out'], 'the idle muted kind stays; the idle unmuted one goes');
+});
+
+await section('muting into an empty problem_kinds seeds it first', async () => {
+  const e = withKeys(env0()); pushes.length = 0;
+  const a = insReport(e, NOW - 2 * D, 'print', 'u-mgr1', 'manager', 'Stickers: no printer attached');
+  insReport(e, NOW - 2 * D, 'print', 'u-mgr1', 'manager', 'Sign Studio: PDF failed (Error)');
+  await mute(e, { id: a, mute: true });
+  await call(e, { body: R({ kind: 'print', message: 'Sign Studio: PDF failed (Error)' }), session: 'sess-u-mgr1' });
+  eq(pushes.length, 0, 'an old kind is still known after a mute was the first write, so it is not pushed as new');
+});
+
+await section('stuck screens: never pushed, and their own kind filter', async () => {
+  const e = withKeys(env0()); pushes.length = 0;
+  await call(e, { body: R({ message: "Stuck: swipe didn't scroll page (page scroll locked)" }), session: 'sess-u-mgr1' });
+  eq([pushes.length, rows(e.db).at(-1).push], [0, null], 'a new Stuck: kind never pushes');
+  insReport(e, NOW - H, 'error', 'u-mgr1', 'manager', 'TypeError: real crash @ index.html:5 in f');
+  const st = await call(e, { method: 'GET', q: 'problem-reports&range=7d&kind=stuck', session: 'sess-u-su' });
+  eq(st.body.reports.map(r => r.message), ["Stuck: swipe didn't scroll page (page scroll locked)"], 'kind=stuck: only stuck screens');
+  const cr = await call(e, { method: 'GET', q: 'problem-reports&range=7d&kind=error', session: 'sess-u-su' });
+  eq(cr.body.reports.map(r => r.message), ['TypeError: real crash @ index.html:5 in f'], 'kind=error (Crashes) leaves them out');
+  insReport(e, NOW - H / 2, 'error', 'u-mgr1', 'manager', 'stuck: not a stuck screen (lower case)');
+  const st2 = await call(e, { method: 'GET', q: 'problem-reports&range=7d&kind=stuck', session: 'sess-u-su' });
+  eq(st2.body.reports.length, 1, 'kind=stuck matches the capital S only, as the page and the push do');
+});
+
+await section('before migration-106 the list and the purge still work', async () => {
+  const e = withKeys(env0({ m106: false }));
+  try { e.db.exec('ALTER TABLE problem_kinds DROP COLUMN muted_by'); e.db.exec('ALTER TABLE problem_kinds DROP COLUMN muted_at'); } catch (_) {}
+  insReport(e, NOW - H, 'error', 'u-mgr1', 'manager', 'Error: pre-106');
+  const l = await call(e, { method: 'GET', q: 'problem-reports&range=7d', session: 'sess-u-su' });
+  eq([l.status, l.body.reports.length], [200, 1], 'the list answers');
+  const id = e.db.prepare('SELECT id FROM problem_reports LIMIT 1').get().id;
+  const m = await mute(e, { id, mute: true });
+  eq([m.status, m.body && m.body.code], [503, 'MIGRATION_PENDING'], 'muting answers 503 MIGRATION_PENDING, not a crash');
+  const u = await mute(e, { fingerprint: 'error|Error: pre-106', mute: false });
+  eq([u.status, u.body && u.body.code], [503, 'MIGRATION_PENDING'], '…and so does unmuting');
+});
+
+await section('problem-kind-mute is classified', () => {
+  const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
+  const block = name => { const i = src.indexOf(`const ${name} = new Set([`); return i < 0 ? '' : src.slice(i, src.indexOf(']);', i)); };
+  ok(/"problem-kind-mute"/.test(block('BUSINESS_AGNOSTIC_ACTIONS')) && !/problem-kind-mute/.test(block('NON_FINANCIAL_ACTIONS')), 'in BUSINESS_AGNOSTIC_ACTIONS, not NON_FINANCIAL_ACTIONS');
 });
 
 // ══ Config ═══════════════════════════════════════════════════════════════════
