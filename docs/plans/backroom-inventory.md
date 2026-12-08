@@ -225,6 +225,27 @@ from the count due Dec 7. Contract:
   - Send now answers 409 `TOO_SOON` within a minute of the last one, and 502 `NOT_SENT` when nobody got it.
   - The claim uses `ON CONFLICT (due_date) WHERE kind = 'auto' DO NOTHING`, so any other constraint failure throws.
 
+### Live Sales location + half pallets (2026-12-08) — branch `claude/backroom-live-sales`, no migration
+
+Brian: "add 'Live Sales' channel with the stores and FW2 warehouse. Also add the option for half pallets, as Live
+sales will dip in a pallet and only take half." Asked and answered the same day: **the Live Sales team counts it
+too** (not only admins, as FW2), and **halves at every location**.
+
+- `LIVE` ("Live Sales") is a Backroom-only location after FW2, with the same categories. First expected count
+  Mon Dec 14; earlier weeks read "Not started", never Missed. It has a Setup switch, a column in the weekly email,
+  and a row in All stores, like FW2.
+- Who: anyone holding a Live Sales grant sees it; its managers and admins (grant role) count it; admins and
+  superusers count it; executives who see FW2 see it, read-only. A Live Sales account without Bargain Lane sees
+  Live Sales alone. The business gate's `ACTION_ALSO_BUSINESS` lets a Live grant reach backroom-count, -submit,
+  -log and the photo actions; every other backroom action stays Bargain Lane's. 🛑 `backroomStoreGuard` requires
+  Bargain Lane for every store, because canAccessStore's `users.stores` fallback would otherwise hand a Live-only
+  account its legacy stores (pinned by scripts/test-backroom-live.mjs).
+- The team reaches the page from a "Backroom Inventory" item in the Live Sales sidebar, which opens on Live Sales.
+- Reminders: Live Sales' go to the Live Sales team's managers; FW2's picked list stays FW2's.
+- Halves: a count is 0–999 in steps of ½. `backroom_counts.pallets` is INTEGER-affinity, which stores 2.5 as a
+  REAL and its CHECK still holds, so no migration. The page has a ½ toggle on every row (and takes "2.5" typed);
+  the page and the email print 2½, never 2.5.
+
 ### Phase 3: Page reminders + summary + email (migration-099) — reminders only; its summary is replaced by Phase 3a (E1)
 
 **Built 2026-12-04 (branch `claude/backroom-reminders`, migration-101).** Decided with Brian that day:

@@ -211,7 +211,7 @@ at('2026-12-08T14:30:00.000Z');   // Tuesday 9:30 AM: Dec 7 is late
   r = await call(env, 'u-admin', 'backroom-log', { query: '&store=BL1' });
   eq(r.json.weeks.map(w => [w.due, w.photos, w.photosGone]), [['2026-12-07', 2, false]], 'the log counts a week\'s live photos');
   r = await call(env, 'u-admin', 'backroom-all', { query: '&due=2026-12-07' });
-  eq(Object.fromEntries(r.json.stores.map(x => [x.store, x.photos])), { BL1: 2, BL2: 0, BL4: 1, BL14: 0, BL16: 0, FW2: 0 }, 'all stores counts each store\'s photos');
+  eq(Object.fromEntries(r.json.stores.map(x => [x.store, x.photos])), { BL1: 2, BL2: 0, BL4: 1, BL14: 0, BL16: 0, FW2: 0, LIVE: 0 }, 'all stores counts each store\'s photos');
   r = await call(env, 'u-admin', 'backroom-photos', { query: '&store=BL4&due=2026-12-07' });
   eq([r.json.photos.length, r.json.gone], [1, false], 'one count\'s gallery');
   r = await call(env, 'u-mgr1', 'backroom-photos', { query: '&store=BL4&due=2026-12-07' });

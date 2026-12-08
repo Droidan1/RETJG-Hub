@@ -6047,6 +6047,21 @@ const ACTION_BUSINESS = new Map([
   ["category-hours", "bl"],
 ]);
 
+// Actions a SECOND business may reach as well as its own, because the handler scopes what that business sees.
+// Backroom Inventory (2026-12-08): the Live Sales team counts the Live Sales location (LIVE) and nothing else.
+// backroomStoreGuard keeps them to it: a Backroom-only location by its team, and every store still needs
+// Bargain Lane. The rest of Backroom (All stores, Setup, the email, reminders) stays Bargain Lane's alone.
+const ACTION_ALSO_BUSINESS = new Map([
+  ["backroom-count", "live"],
+  ["backroom-submit", "live"],
+  ["backroom-log", "live"],
+  ["backroom-photos", "live"],
+  ["backroom-photo", "live"],
+  ["backroom-photo-upload", "live"],
+  ["backroom-photo-update", "live"],
+  ["backroom-photo-delete", "live"],
+]);
+
 // Hex SHA-256 of a string. Used as the eBay audit-line dedupe key: hashing the
 // whole raw line covers every field, including `run` lines that carry no caseId.
 async function sha256Hex(text) {
@@ -12038,11 +12053,18 @@ const backroomIsAdmin = (user) => !!user && (user.role === "admin" || user.role 
 // not a store, so it is NOT in ALL_STORES and no sales, labor, bin or marketing page can see it.
 // `from` is its first expected count: before it, a week with nothing entered is "not started", never
 // Missed (its earlier weeks come from Brian's sheets as a backfill, and show as counted).
-const BACKROOM_LOCATIONS = { FW2: { label: "FW2", from: "2026-12-07" } };
+// LIVE is the Live Sales team's stock (Brian, 2026-12-08): they take pallets from it, often half of one.
+// `business` names a team that counts the location as well as the admins: anyone holding that business's
+// grant sees it, and its managers count it (backroomCountsLocation). FW2 has no team.
+const BACKROOM_LOCATIONS = {
+  FW2: { label: "FW2", from: "2026-12-07" },
+  LIVE: { label: "Live Sales", from: "2026-12-14", business: "live" },
+};
 const backroomIsLocation = (st) => Object.prototype.hasOwnProperty.call(BACKROOM_LOCATIONS, st);
 const backroomLabel = (st) => STORE_LABELS[st] || (backroomIsLocation(st) ? BACKROOM_LOCATIONS[st].label : st);
 const backroomNotYet = (st, due) => backroomIsLocation(st) && due < BACKROOM_LOCATIONS[st].from;
-// Every location, in the order the page lists them: the open stores, then FW2.
+const backroomTeamOf = (st) => (backroomIsLocation(st) && BACKROOM_LOCATIONS[st].business) || null;
+// Every location, in the order the page lists them: the open stores, then FW2, then Live Sales.
 const backroomAllLocations = () => ALL_STORES.filter(st => !STORE_CLOSED_FROM[st]).concat(Object.keys(BACKROOM_LOCATIONS));
 // Admins and superusers, and an executive who holds every open store ("executives see all stores").
 // An executive scoped to some stores does not see the warehouse.
@@ -12050,16 +12072,43 @@ const backroomSeesWarehouse = (user) => backroomIsAdmin(user) || (!!user && user
   const allow = allowedStores(user);
   return allow === null || ALL_STORES.every(st => STORE_CLOSED_FROM[st] || allow.includes(st));
 })());
-// A store goes through storeActionGuard unchanged. FW2 may be SEEN by admins, superusers and executives and
-// COUNTED (opts.write: submit, photo upload, re-tag, delete) by admins and superusers only.
+// A Backroom-only location is SEEN by those who see the warehouse, and by anyone holding its team's business.
+// 🛑 "Sees the warehouse" needs Bargain Lane too: backroomIsAdmin reads users.role, which an admin invited into
+// Live Sales alone also has, and allowedStores falls back to a leftover users.stores for an executive whose
+// Bargain Lane grant was removed. Before ACTION_ALSO_BUSINESS the business gate kept both out (review, 2026-12-08).
+const backroomSeesLocation = (user, st) => (canAccessBusiness(user, "bl") && backroomSeesWarehouse(user))
+  || (!!backroomTeamOf(st) && canAccessBusiness(user, backroomTeamOf(st)));
+// ...and COUNTED by Bargain Lane's admins and superusers, and by its team's managers and admins (a team grant at
+// executive or staff reads only). backroomWriteDenied still applies on top: an executive account never writes.
+function backroomCountsLocation(user, st) {
+  if (backroomIsAdmin(user) && canAccessBusiness(user, "bl")) return true;
+  const biz = backroomTeamOf(st), g = biz ? grantFor(user, biz) : null;
+  return !!g && (g.role === "manager" || g.role === "admin");
+}
+// A store goes through storeActionGuard. FW2 may be SEEN by admins, superusers and executives and COUNTED
+// (opts.write: submit, photo upload, re-tag, delete) by admins and superusers only; LIVE also by its team.
+// 🛑 A store also needs Bargain Lane here: the business gate lets a Live Sales grant reach the backroom actions
+// (ACTION_ALSO_BUSINESS) so the team can count LIVE, and canAccessStore's transitional users.stores fallback
+// would otherwise hand a Live-only account the stores in its legacy column.
 function backroomStoreGuard(storeRaw, user, corsJson, opts) {
   const store = String(storeRaw || "").trim().toUpperCase();
-  if (!backroomIsLocation(store)) return storeActionGuard(store, user, false, corsJson, opts);
   const no = (error, code) => new Response(JSON.stringify({ error, code }), { status: 403, headers: corsJson });
-  if (!backroomSeesWarehouse(user)) return no("Forbidden for this store", "NO_STORE_ACCESS");
-  if (opts && opts.write && !backroomIsAdmin(user)) return no(`Only admins and superusers count ${backroomLabel(store)}`, "ADMIN_ONLY");
+  if (!backroomIsLocation(store)) {
+    if (!canAccessBusiness(user, "bl")) return no("Forbidden for this store", "NO_STORE_ACCESS");
+    return storeActionGuard(store, user, false, corsJson, opts);
+  }
+  if (!backroomSeesLocation(user, store)) return no("Forbidden for this store", "NO_STORE_ACCESS");
+  if (opts && opts.write && !backroomCountsLocation(user, store)) {
+    return no(`Only admins and superusers${backroomTeamOf(store) ? ` and the ${backroomLabel(store)} team` : ""} count ${backroomLabel(store)}`, "ADMIN_ONLY");
+  }
   return null;
 }
+// A count of pallets: a whole or half number (Brian, 2026-12-08: Live Sales "will dip in a pallet and only take
+// half"), at every location. backroom_counts.pallets is INTEGER-affinity, which stores 1.5 as a REAL and 2 as an
+// integer, and its CHECK (0–999) holds for both; halves add up exactly in floating point.
+const backroomIsPallets = (v) => typeof v === "number" && Number.isInteger(v * 2) && v >= 0 && v <= 999;
+// 2½, ½, 0 — for the email. The page has its own (bkPal).
+const backroomPal = (n) => { const w = Math.floor(n); return n - w ? `${w || ""}½` : String(w); };
 // Setup's per-location switch (decision 9): {"BL2": [{"from": "2026-12-07", "to": null}]} in page_settings.
 // Periods, so switching a location back on never rewrites the weeks it was off. Off means "not expected":
 // never Due or Missed, and not written. Anything malformed is dropped rather than trusted.
@@ -12392,21 +12441,22 @@ function backroomSummaryHtml(d) {
   const TD = "border:1px solid #ccd4dd;padding:6px 8px";
   const C = `${TD};text-align:center`;
   const pct = (a, b) => (a == null || b == null || !b) ? "—" : (() => { const p = (a - b) / b * 100; return `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(1)}%`; })();
-  const sgn = (n) => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
+  const P = backroomPal;
+  const sgn = (n) => n > 0 ? `+${P(n)}` : n < 0 ? `−${P(-n)}` : "0";
   const nc = '<span style="color:#8a5a00">no count</span>';
   const head = `<p style="margin:0 0 14px;color:#4a5868">Count due ${e(backroomDay(d.due))}</p>`;
   const note = d.missing.length
     ? `<p style="background:#fff4e0;border:1px solid #f0c987;border-radius:6px;padding:10px 12px"><strong>Not counted:</strong> ${e(d.missing.map(m => m.label).join(", "))} had not submitted this count. ${d.missing.length === 1 ? "It shows" : "They show"} as <em>no count</em> and ${d.missing.length === 1 ? "is" : "are"} left out of every total and change.</p>`
     : "";
   const headline = d.counted.length
-    ? `<p>All locations: <b>${d.total} pallets</b> (${pct(d.likeNow, d.likePrev)} from prior week${d.likeAll ? "" : ", comparing only the locations that counted both weeks"})</p>`
+    ? `<p>All locations: <b>${P(d.total)} pallets</b> (${pct(d.likeNow, d.likePrev)} from prior week${d.likeAll ? "" : ", comparing only the locations that counted both weeks"})</p>`
     : `<p><b>No location had counted.</b></p>`;
-  const trend = d.rows.map(r => `<tr><td style="${TD}">${e(r.label)}</td>${r.weeks.map(w => `<td style="${C}">${w.total != null ? w.total : w.expected ? nc : "—"}</td>`).join("")}<td style="${C}">${pct(r.weeks[3].total, r.weeks[2].total)}</td></tr>`).join("")
-    + `<tr style="font-weight:bold"><td style="${TD}">Total pallets</td>${d.weeks.map(w => `<td style="${C}">${w.total != null ? w.total : "—"}</td>`).join("")}<td style="${C}">${d.counted.length ? pct(d.likeNow, d.likePrev) : "—"}${d.likeAll ? "" : "*"}</td></tr>`;
+  const trend = d.rows.map(r => `<tr><td style="${TD}">${e(r.label)}</td>${r.weeks.map(w => `<td style="${C}">${w.total != null ? P(w.total) : w.expected ? nc : "—"}</td>`).join("")}<td style="${C}">${pct(r.weeks[3].total, r.weeks[2].total)}</td></tr>`).join("")
+    + `<tr style="font-weight:bold"><td style="${TD}">Total pallets</td>${d.weeks.map(w => `<td style="${C}">${w.total != null ? P(w.total) : "—"}</td>`).join("")}<td style="${C}">${d.counted.length ? pct(d.likeNow, d.likePrev) : "—"}${d.likeAll ? "" : "*"}</td></tr>`;
   const cols = d.counted;
-  const catRows = d.categories.map(c => `<tr><td style="${TD}">${e(c.name)}</td>${c.values.map(v => `<td style="${C}">${v || "–"}</td>`).join("")}<td style="${C};font-weight:bold">${c.values.reduce((a, b) => a + b, 0)}</td></tr>`).join("");
-  const foot = cols.length ? `<tr style="font-weight:bold"><td style="${TD}">Total pallets</td>${cols.map(c => `<td style="${C}">${c.total}</td>`).join("")}<td style="${C}">${d.total}</td></tr>`
-    + `<tr><td style="${TD}">Total pallets last week</td>${cols.map(c => `<td style="${C}">${c.prevTotal != null ? c.prevTotal : nc}</td>`).join("")}<td style="${C}">${d.likePrev}</td></tr>`
+  const catRows = d.categories.map(c => `<tr><td style="${TD}">${e(c.name)}</td>${c.values.map(v => `<td style="${C}">${v ? P(v) : "–"}</td>`).join("")}<td style="${C};font-weight:bold">${P(c.values.reduce((a, b) => a + b, 0))}</td></tr>`).join("");
+  const foot = cols.length ? `<tr style="font-weight:bold"><td style="${TD}">Total pallets</td>${cols.map(c => `<td style="${C}">${P(c.total)}</td>`).join("")}<td style="${C}">${P(d.total)}</td></tr>`
+    + `<tr><td style="${TD}">Total pallets last week</td>${cols.map(c => `<td style="${C}">${c.prevTotal != null ? P(c.prevTotal) : nc}</td>`).join("")}<td style="${C}">${P(d.likePrev)}</td></tr>`
     + `<tr><td style="${TD}">Change in pallets</td>${cols.map(c => `<td style="${C}">${c.prevTotal != null ? sgn(c.total - c.prevTotal) : "—"}</td>`).join("")}<td style="${C}">${sgn(d.likeNow - d.likePrev)}</td></tr>` : "";
   const detail = cols.length
     ? `<h3>Current Category Detail</h3><p style="margin-top:0">${e(d.weekLabel)} vs. the week before. Categories no location had are left out; – means none.</p>
@@ -12494,7 +12544,8 @@ async function processBackroomSummary(env, now) {
 
 // ── Phase 3: count reminders (decided 2026-12-04, docs/plans/backroom-inventory.md) ──
 // The managers of a location that has not submitted get a reminder at each set time; FW2 has no manager, so its
-// reminder goes to the admins and superusers picked in Admin › Page reminders (R3). Push, or email when the
+// reminder goes to the admins and superusers picked in Admin › Page reminders (R3). Live Sales' goes to the Live
+// Sales team's managers (backroomCountsLocation), as a store's goes to its own. Push, or email when the
 // person has no push device ("all": both; "off": push only). Seeded OFF: nothing sends until an admin saves it
 // on. Each (location, count, reminder) is CLAIMED in reminder_sends before anything goes, so an overlapping or
 // retried minute never sends twice. Associates (decision C) and executives never get one.
@@ -12552,7 +12603,8 @@ function backroomReminderText(store, due, slot, s) {
 }
 function backroomReminderHtml(t, store) {
   const e = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const why = backroomIsLocation(store) ? `an admin picked you for ${e(backroomLabel(store))}'s reminders` : `you manage ${e(backroomLabel(store))}`;
+  const why = backroomTeamOf(store) ? `you count ${e(backroomLabel(store))}`
+    : backroomIsLocation(store) ? `an admin picked you for ${e(backroomLabel(store))}'s reminders` : `you manage ${e(backroomLabel(store))}`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(t.title)}</title></head>
 <body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#14110a"><div style="max-width:520px;margin:0 auto;background:#ffffff;padding:24px">
 <h1 style="font-size:18px;margin:0 0 10px">${e(t.title)}</h1>
@@ -12583,7 +12635,10 @@ async function backroomReminderManagers(env) {
       byId.get(r.id).grants.push({ business_id: r.business_id, role: r.grant_role, units });
     }
   }
-  return [...byId.values()].filter(u => !u.is_associate && canAccessBusiness(u, "bl"));
+  // Bargain Lane's managers, and a team's (Live Sales) for its own location. Which location each one is reminded
+  // about is decided per location below, where a store still needs Bargain Lane.
+  return [...byId.values()].filter(u => !u.is_associate
+    && (canAccessBusiness(u, "bl") || Object.keys(BACKROOM_LOCATIONS).some(st => backroomCountsLocation(u, st))));
 }
 // Each person's switches and devices, for everyone a run might reach, in two reads.
 async function backroomReminderReach(env, ids) {
@@ -12691,7 +12746,8 @@ async function processBackroomReminders(env, now) {
       reach = await backroomReminderReach(env, [...new Set(managers.map(u => u.id).concat(fw2.map(u => u.id)))]);
     }
     for (const st of missing) {
-      const people = backroomIsLocation(st) ? fw2 : managers.filter(u => canAccessStore(u, st));
+      const people = !backroomIsLocation(st) ? managers.filter(u => canAccessBusiness(u, "bl") && canAccessStore(u, st))
+        : backroomTeamOf(st) ? managers.filter(u => backroomCountsLocation(u, st)) : fw2;
       if (!people.length) continue;
       const r = await backroomRemindLocation(env, { store: st, due: d, slot, s, people, reach, mode: rs.email_mode, now });
       if (r) sent.push({ due: d, ...r });
@@ -12814,7 +12870,10 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       last = { due: lastRow.due_date, counts: c, total: t };
     }
     const isOff = backroomIsOff(off, store, due);
-    const editReason = STORE_CLOSED_FROM[store] ? "read_only" : isOff ? "off" : backroomWriteDenied(currentUser, isAdminSecret, state, !!sub);
+    // A Backroom-only location is read-only to anyone who sees it but may not count it (an executive, or a team
+    // grant at executive or staff): the same rule backroomStoreGuard holds a submit to.
+    const editReason = STORE_CLOSED_FROM[store] || (backroomIsLocation(store) && !backroomCountsLocation(currentUser, store)) ? "read_only"
+      : isOff ? "off" : backroomWriteDenied(currentUser, isAdminSecret, state, !!sub);
     return out({
       ok: true, store, storeLabel: backroomLabel(store), due, state, off: isOff,
       opensAt: new Date(w.opensAt).toISOString(), dueAt: new Date(w.dueAt).toISOString(),
@@ -12876,9 +12935,9 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       // its list, and a missing row can only mean the week was never counted.
       let v = counts[String(c.id)];
       if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) v = 0;
-      if (typeof v === "string" && /^\d{1,3}$/.test(v.trim())) v = Number(v.trim());
-      if (!Number.isInteger(v) || v < 0 || v > 999) {
-        return out({ error: `${c.name}: a count is a whole number from 0 to 999`, code: "BAD_COUNT", category: c.id }, 400);
+      if (typeof v === "string" && /^\d{1,3}(\.5|\.0)?$/.test(v.trim())) v = Number(v.trim());
+      if (!backroomIsPallets(v)) {
+        return out({ error: `${c.name}: a count is a whole or half number of pallets from 0 to 999`, code: "BAD_COUNT", category: c.id }, 400);
       }
       const n = notes[String(c.id)] == null ? "" : String(notes[String(c.id)]).trim();
       if (n.length > 200) return out({ error: `${c.name}: a note is at most 200 characters`, code: "BAD_NOTE", category: c.id }, 400);
@@ -12990,7 +13049,8 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     // 🛑 "Every store" means every store THIS PERSON holds. An executive's Bargain Lane grant lists
     // theirs (allowedStores reads a NULL bl grant as none, on purpose); admins hold all.
     const allow = currentUser ? allowedStores(currentUser) : null;
-    // FW2 for those who may see it (backroomStoreGuard's rule), after the stores.
+    // FW2 and Live Sales for those who see the warehouse (backroomStoreGuard's rule), after the stores. Only
+    // admins, superusers and executives reach this, so a Live Sales team member never does.
     let stores = ALL_STORES.filter(st => !STORE_CLOSED_FROM[st] && (allow === null || allow.includes(st)))
       .concat(backroomSeesWarehouse(currentUser) ? Object.keys(BACKROOM_LOCATIONS) : []);
     const up = backroomUpcomingDue(now, s);
@@ -24674,7 +24734,8 @@ export default {
             error: "Forbidden", code: "UNCLASSIFIED_ACTION",
           }), { status: 403, headers: corsJson });
         }
-        if (!canAccessBusiness(currentUser, biz)) {
+        const also = ACTION_ALSO_BUSINESS.get(act);
+        if (!canAccessBusiness(currentUser, biz) && !(also && canAccessBusiness(currentUser, also))) {
           return new Response(JSON.stringify({
             error: "Forbidden", code: "NO_BUSINESS_ACCESS", business: biz,
           }), { status: 403, headers: corsJson });

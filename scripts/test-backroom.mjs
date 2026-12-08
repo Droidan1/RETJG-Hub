@@ -151,7 +151,10 @@ at('2026-12-07T19:00:00.000Z');
   await bad({ counts: { 9999: 1 } }, 'UNKNOWN_CATEGORY', 'a category not on the list is refused');
   await bad({ counts: { 1: -1 } }, 'BAD_COUNT', 'a negative count is refused');
   await bad({ counts: { 1: 1000 } }, 'BAD_COUNT', 'over 999 is refused');
-  await bad({ counts: { 1: 2.5 } }, 'BAD_COUNT', 'half a pallet is refused');
+  // Halves are allowed (2026-12-08, scripts/test-backroom-live.mjs); anything finer is not.
+  await bad({ counts: { 1: 2.25 } }, 'BAD_COUNT', 'a quarter pallet is refused: whole or half only');
+  await bad({ counts: { 1: 999.5 } }, 'BAD_COUNT', 'over 999 by a half is refused');
+  await bad({ counts: { 1: '2.50' } }, 'BAD_COUNT', 'a string count is digits, or digits and .5');
   await bad({ notes: { 1: 'x'.repeat(201) } }, 'BAD_NOTE', 'a note over 200 characters is refused');
   await bad({ due: '2026-12-08' }, 'BAD_DUE', 'a Tuesday is not a due date');
   await bad({ counts: [1, 2] }, 'BAD_BODY', 'counts must be an object');
@@ -252,9 +255,9 @@ at('2026-12-13T15:00:00.000Z');
 
   const rec = recordStatements(env);
   r = await call(env, 'u-admin', 'backroom-all', { query: '&due=2026-12-07' });
-  eq(r.json.stores.map(x => x.store), ['BL1', 'BL2', 'BL4', 'BL14', 'BL16', 'FW2'], 'an admin sees every open store, then the FW2 warehouse; Holland is closed and left out');
-  eq(Object.fromEntries(r.json.stores.map(x => [x.store, x.status])), { BL1: 'ok', BL2: 'missed', BL4: 'ok', BL14: 'late', BL16: 'missed', FW2: 'missed' },
-    'on time, late, and missed once the next count opened');
+  eq(r.json.stores.map(x => x.store), ['BL1', 'BL2', 'BL4', 'BL14', 'BL16', 'FW2', 'LIVE'], 'an admin sees every open store, then the FW2 warehouse and Live Sales; Holland is closed and left out');
+  eq(Object.fromEntries(r.json.stores.map(x => [x.store, x.status])), { BL1: 'ok', BL2: 'missed', BL4: 'ok', BL14: 'late', BL16: 'missed', FW2: 'missed', LIVE: 'none' },
+    'on time, late, and missed once the next count opened; Live Sales has not started (its first count is Dec 14)');
   eq([r.json.stores[0].total, r.json.stores[2].total, r.json.stores[1].total, r.json.stores[1].counts], [9, 23, null, null], 'totals, and nothing invented for a store that did not count');
   eq([r.json.prevDue, r.json.stores[0].prevTotal], ['2026-11-30', null], 'the week before Backroom Inventory started has no total, not 0');
   ok(r.json.categories.some(c => c.id === 10) && r.json.categories.length === 27, 'Dec 7 is shown with the list it was counted with');
