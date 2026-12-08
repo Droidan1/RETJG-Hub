@@ -14,7 +14,8 @@ one address can't use up the day's 50 Trouble signing in? notes." (The open item
       UTC midnight. Also: ::ffff:IPv4 = IPv4, wording (hashes live 2–3 days), and tests for the full day cap with the
       key, logs, and errors not being retried
 - [x] npm test 15,188 assertions across 162 suites, all passed; 9 deliberate breakages each caught
-- [ ] ⚠️ Not checked: retjghub.com's "Pseudo IPv4" setting must not be "Overwrite headers" (the token couldn't read it)
+- [x] retjghub.com's "Pseudo IPv4" is Off (read in Brian's Cloudflare dashboard 2026-12-08; the API token couldn't
+      read zone settings), so IPv6 visitors' real addresses reach the worker and the /48 grouping holds
 - [x] PR #454 merged 32a8d62 (before the worker; it changed no page). LIVE 2026-12-08 (UTC), in order, all run by Brian:
       - PROBLEM_ADDR_KEY set on prod and staging (random, never shown); confirmed by name with `secret list`. Setting
         it made prod version aa13251f, still byte-identical to the Phase 2 script
