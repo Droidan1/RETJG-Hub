@@ -44,6 +44,9 @@ const srv = http.createServer((q, s) => {
 const INJECT = {
   loc: 'setTimeout(function () { throw new TypeError("loc boom"); }, 1500); setTimeout(function () { Promise.reject(new RangeError("rej boom")); }, 1500);',
   wire: 'setTimeout(function () { throw new Error("over the wire"); }, 1500);',
+  fn: 'function namedBoom() { throw new TypeError("fn boom"); } setTimeout(namedBoom, 1500);',
+  // An anonymous callback, and a message that runs onto a second line holding an address: no name from either.
+  fn2: 'setTimeout(function () { [1].forEach(function () { throw new Error("Sign-in failed for\\njane.doe@example.com"); }); }, 1500);',
 };
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
@@ -78,6 +81,8 @@ function mocks({ who, dark }) {
     }
     if (!s.startsWith('https://')) return real(u, o);   // the page's own files (fonts, jsPDF) from this server
     const url = new URL(s), action = url.searchParams.get('action') || '';
+    // The order of these two survives the reload that signing out does.
+    if (action === 'problem-report' || action === 'auth-logout') { try { sessionStorage.setItem('__order', (sessionStorage.getItem('__order') || '') + action + ','); } catch (e) {} }
     window.__calls.push({ action, method: (o.method || 'GET').toUpperCase(), q: url.search });
     if (action === 'problem-report') {
       const a = window.__reportAnswer;
@@ -104,6 +109,8 @@ const ROLES = {
   manager: USER('manager'),
   superuser: USER('superuser', { email: 'brian@example.com', name: 'Brian', stores: null }),
   associate: USER('staff', { associate: true, stores: ['BL1'], pages: { 'merch-signs': 'edit', 'bin-dump': 'edit' } }),
+  admin: USER('admin', { stores: null }),
+  signedOut: { authenticated: false },
 };
 
 const b = await chromium.launch({ executablePath: CHROME });
@@ -494,6 +501,160 @@ await section('12. real network', async () => {
   await page.waitForTimeout(800);
   const r = got.map(g => { try { return [g.method, JSON.parse(g.body).message]; } catch (e) { return [g.method, 'unreadable']; } });
   check(r.some(([m, msg]) => m === 'POST' && /^Error: over the wire @ index\.html:\d+$/.test(msg)), `the report reaches the network as a POST, with where it happened (${JSON.stringify(r)})`);
+});
+
+// ══ Phase 2 (2026-12-08) ═════════════════════════════════════════════════════
+
+// ── 13. Taps: names from the code, never text from the screen ─────────────
+const FIXTURE = `<div id="fx" style="padding:8px;background:#fff">
+  <button id="Jane_Doe_btn" aria-label="Jane QZXNAMEA" title="QZXNAMEB">Jane QZXNAMEC</button>
+  <button>$12.99 QZXPRICE</button>
+  <button data-act="fx-go">Go</button>
+  <button onclick="window.__fxClicked = (window.__fxClicked || 0) + 1">Count</button>
+  <button id="fx-next">Next</button>
+  <table id="fx-tbl"><tr data-id="u1"><td>QZXROWA Person</td></tr></table>
+  <div id="fx-card" onclick="void 0"><span>QZXROWB Card</span></div>
+  <select id="fx-sel"><option value="a">a</option><option value="QZXOPT">QZXOPT</option></select>
+  <input type="checkbox" id="fx-cb">
+  <label for="fx-cb2" id="fx-lbl">tick</label><input type="checkbox" id="fx-cb2">
+  <label id="fx-wrap"><input type="checkbox" id="fx-cb3"> <span id="fx-wrap-text">wrap</span></label>
+  <input id="fx-text" type="text">
+  <div id="fx-blank" style="height:40px"></div>
+</div>`;
+await section('13. taps', async () => {
+  const { page } = await open('manager');
+  await page.evaluate(() => window.navigateToPage('merch-signs'));
+  await page.waitForSelector('#ss-f-name-0', { timeout: 8000 });
+  await page.fill('#ss-f-name-0', 'QZXTYPED'); await page.fill('#ss-f-price-0', '2');
+  await page.click('[data-step="3"]'); await page.waitForTimeout(200);
+  await page.click('[data-print="portrait"]').catch(() => {});
+  await page.evaluate(html => { document.body.insertAdjacentHTML('afterbegin', html); }, FIXTURE);
+  await page.evaluate(() => { const f = document.getElementById('fx'); f.style.position = 'fixed'; f.style.top = '0'; f.style.left = '0'; f.style.zIndex = '99998'; });
+  for (const sel of ['#Jane_Doe_btn', '#fx button:nth-of-type(2)', '[data-act="fx-go"]', '#fx button:nth-of-type(4)', '#fx-tbl td', '#fx-card span', '#fx-cb', '#fx-lbl', '#fx-cb3', '#fx-wrap-text', '#fx-text', '#fx-blank']) await page.click(sel);
+  for (let i = 0; i < 3; i++) await page.click('#fx-next');
+  await page.selectOption('#fx-sel', 'QZXOPT');
+  await page.evaluate(() => document.querySelector('[data-act="fx-go"]').click());   // from code: not a tap
+  await throwLater(page, 'after the taps');
+  await flush(page);
+  const rs = await reports(page), sm = sm0(rs), blob = JSON.stringify(rs);
+  const taps = sm.filter(m => /^(tap|chose) /.test(m));
+  check(taps.includes('tap data-step=3') && taps.includes('tap data-print=portrait'), `Sign Studio taps by their data names (${JSON.stringify(taps)})`);
+  check(taps.some(m => /^tap button in #fx( ×\d+)?$/.test(m)), 'buttons with a name or a price on them, and an id that is not a slug → "button in #fx"');
+  check(taps.filter(m => m === 'tap data-act=fx-go').length === 1, 'a data-act button by its name, and a .click() from code adds nothing');
+  check(taps.includes('tap #fx-next ×3'), 'a repeated tap collapses (×3)');
+  check(taps.includes('tap row in #fx-tbl') && taps.includes('tap row in #fx'), 'a table row and an onclick card → "row in #…"');
+  check(taps.includes('tap #fx-cb on') && taps.filter(m => /fx-cb2/.test(m)).length === 1 && taps.includes('tap #fx-cb2 on'), 'a checkbox, and one through its label, once each');
+  check(taps.includes('chose #fx-sel'), 'a select → "chose #fx-sel"');
+  check(taps.includes('tap #fx-cb3 on') && taps.includes('tap #fx-cb3 off') && taps.filter(m => /fx-cb3/.test(m)).length === 2, 'a checkbox inside a label: tapped directly, then through its text, once each');
+  check(!taps.some(m => /fx-text|fx-blank/.test(m)), 'a text field and blank space add nothing');
+  check(!/QZX(NAMEA|NAMEB|NAMEC|PRICE|ROWA|ROWB|OPT|TYPED)|Jane|12\.99/.test(blob), 'names in text/aria-label/title, a price, row text, an option and typed text are in no report');
+  await page.evaluate(() => { for (let i = 0; i < 90; i++) window.hubLog.step('filler ' + i); });
+  await throwLater(page, 'step count');
+  await flush(page);
+  const last = (await reports(page)).at(-1);
+  eq((last.steps || []).length, 80, 'the page keeps 80 steps');
+});
+await section('13b. function name', async () => {
+  const { page } = await open('manager', { at: '/?inject=fn' });
+  await page.waitForTimeout(1200);
+  await flush(page);
+  const m = (await reports(page)).map(r => r.message);
+  check(m.some(x => /^TypeError: fn boom @ index\.html:\d+ in namedBoom$/.test(x)), `an error names its function (${JSON.stringify(m)})`);
+  const two = await open('manager', { at: '/?inject=fn2' });
+  await two.page.waitForTimeout(1200);
+  await flush(two.page);
+  const m2 = (await reports(two.page)).map(r => r.message);
+  check(m2.some(x => /^Error: Sign-in failed for/.test(x)) && !m2.some(x => / in |jane|doe/.test(x)), `an anonymous top frame gives no name, and the message's second line is never read as one (${JSON.stringify(m2)})`);
+});
+
+// ── 17. Signing out sends what is waiting first ─────────────────────────────
+await section('17. sign out', async () => {
+  const { page } = await open('manager');
+  await page.evaluate(() => sessionStorage.removeItem('__order'));
+  await throwLater(page, 'waiting at sign out');
+  await Promise.all([page.waitForEvent('load', { timeout: 8000 }).catch(() => {}), page.evaluate(() => { window.logout(); })]);
+  await page.waitForTimeout(500);
+  eq(await page.evaluate(() => sessionStorage.getItem('__order')), 'problem-report,auth-logout,', 'the waiting report goes out before the session ends');
+});
+
+// ── 14. The sign-in screen, signed out ─────────────────────────────────────
+await section('14. sign-in', async () => {
+  for (const dark of [false, true]) {
+    const theme = dark ? 'dark' : 'light';
+    const { page, errs } = await open('signedOut', { dark });
+    check(await page.evaluate(() => !document.getElementById('login-page').classList.contains('hidden')), `[${theme}] the sign-in screen shows`);
+    await page.evaluate(() => { window.__answers['auth-login'] = { status: 500, body: { error: 'D1 down' } }; });
+    await page.click('button[onclick="showSignInForm()"]');
+    await page.fill('#login-email', 'qzxmail@example.com');
+    await page.click('#login-btn');
+    await page.waitForTimeout(300);
+    await throwLater(page, 'crash on sign-in');
+    await flush(page);
+    const rs = await reports(page);
+    check(rs.some(r => r.kind === 'server' && r.message === 'auth-login → 500' && r.page === 'sign-in'), `[${theme}] a failed sign-in call is sent, from page sign-in (${JSON.stringify(rs.map(r => [r.page, r.message]))})`);
+    check(rs.some(r => r.kind === 'error' && r.page === 'sign-in'), `[${theme}] a crash on the sign-in screen is sent`);
+    const sm = sm0(rs);
+    check(sm.includes('page sign-in') && sm.includes('tap showSignInForm()') && sm.includes('tap #login-btn'), `[${theme}] steps: page sign-in, the taps (${JSON.stringify(sm.slice(-6))})`);
+    check(!/qzxmail/.test(JSON.stringify(rs)), `[${theme}] the typed email is in no report`);
+    const low = (await page.evaluate(CONTRAST, '#login-trouble-wrap')).filter(x => x.r < 4.5);
+    eq(low, [], `[${theme}] "Trouble signing in?" is at least 4.5:1`);
+    await page.click('#login-trouble');
+    await sendFromDialog(page, "The code never came");
+    const note = (await reports(page)).filter(r => r.kind === 'user');
+    eq(note.map(r => [r.note, r.page]), [["The code never came", 'sign-in']], `[${theme}] "Trouble signing in?" sends the note`);
+    check(/Sent — thanks/.test(await page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].map(d => d.textContent).join(' | '))), `[${theme}] …and says it was sent`);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.__reportAnswer = { status: 429, body: { error: 'Too many', code: 'TOO_MANY' } }; });
+    await page.click('#login-trouble');
+    await sendFromDialog(page, 'again');
+    check(/Too many reports right now/.test(await page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].map(d => d.textContent).join(' | '))), `[${theme}] a refusal for too many says so, in its own words`);
+    eq(errs.filter(e => !/crash on sign-in/.test(e)), [], `[${theme}] no other page errors`);
+  }
+});
+
+// ── 15. The push's link: #problem-reports ──────────────────────────────────
+await section('15. deep link', async () => {
+  const cold = await open('superuser', { at: '/#problem-reports' });
+  await cold.page.waitForTimeout(1500);
+  check(await cold.page.evaluate(() => !document.getElementById('prb-pane').hidden && !document.getElementById('page-admin-settings').classList.contains('hidden')), 'a cold start at #problem-reports opens the Problems tool');
+  check(/action=problem-reports/.test(await cold.page.evaluate(() => window.__lastList || '')), '…and loads the list');
+  const warm = await open('superuser');
+  await warm.page.evaluate(() => window.handleDeepLink('/#problem-reports'));
+  await warm.page.waitForTimeout(600);
+  check(await warm.page.evaluate(() => !document.getElementById('prb-pane').hidden), 'with the app open, the push link opens the tool too');
+  const adm = await open('admin', { at: '/#problem-reports' });
+  await adm.page.waitForTimeout(1500);
+  check(await adm.page.evaluate(() => document.getElementById('prb-pane').hidden && !document.querySelector('.ad-tool[data-tool="users"]').hidden), 'an admin lands on Users, never the Problems tool');
+});
+
+// ── 16. The list: signed out, hidden count, push state ─────────────────────
+await section('16. list phase 2', async () => {
+  for (const dark of [false, true]) {
+    const theme = dark ? 'dark' : 'light';
+    const { page, errs } = await open('superuser', { dark });
+    const L = LIST();
+    L.reports[0].push = 'pushed'; L.reports[1].push = 'not pushed'; L.reports[2].push = 'not sent';
+    L.signedOutHidden = 3;
+    L.people.push({ userId: 'signed-out', name: null, email: null });
+    await page.evaluate(l => { window.__list = l; }, L);
+    await page.evaluate(() => window.navigateToPage('problem-reports'));
+    await page.waitForSelector('#prb-tbl tbody tr', { timeout: 5000 });
+    check(/3 signed-out reports? hidden/.test(await page.evaluate(() => document.getElementById('prb-status').textContent)), `[${theme}] the status says how many signed-out reports are hidden`);
+    check(await page.evaluate(() => /not pushed/.test(document.querySelector('#prb-tbl tr[data-id="2"]').textContent) && /not sent/.test(document.querySelector('#prb-tbl tr[data-id="1"]').textContent)), `[${theme}] not pushed / not sent tags`);
+    eq(await page.evaluate(() => [...document.querySelectorAll('#prb-user option')].map(o => o.textContent).includes('Signed out')), true, `[${theme}] the person filter offers Signed out`);
+    const low = (await page.evaluate(CONTRAST, '#prb-pane')).filter(x => x.r < 4.5);
+    eq(low, [], `[${theme}] every text in the pane is at least 4.5:1`);
+    await page.evaluate(() => {
+      window.__list = { ok: true, range: '7d', signedOutHidden: 0, people: [{ userId: 'signed-out', name: null, email: null }],
+        reports: [{ id: 9, at: new Date().toISOString(), kind: 'user', userId: 'signed-out', name: null, email: null, role: null, page: 'sign-in',
+          message: 'Report a problem', note: 'Code never came', appVersion: null, count: 1, push: null, device: {}, steps: [] }] };
+    });
+    await page.selectOption('#prb-user', 'signed-out');
+    await page.waitForTimeout(300);
+    check(/user=signed-out/.test(await page.evaluate(() => window.__lastList)), `[${theme}] picking Signed out asks for user=signed-out`);
+    check(/Signed out/.test(await page.evaluate(() => document.querySelector('#prb-tbl tr[data-id="9"]').textContent)) && !/Deleted user/.test(await page.evaluate(() => document.querySelector('#prb-tbl tr[data-id="9"]').textContent)), `[${theme}] a signed-out row reads Signed out, not Deleted user`);
+    eq(errs, [], `[${theme}] no page errors`);
+  }
 });
 
 await b.close(); srv.close();

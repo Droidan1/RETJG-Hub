@@ -64,6 +64,9 @@ VAPID_SUBJECT = "mailto:noreply@retjghub.com"
 # Website › Analytics: bargainlane.com's Cloudflare Web Analytics site tag. An identifier, not a credential (the token
 # that reads it is the CF_ANALYTICS_TOKEN secret); without the token the page says it isn't set up.
 SITE_ANALYTICS_SITE_TAG = "58ec9671b2d9499aa98d52bfb09a9f69"
+# Problem Reports, Phase 2: a push to the superusers for a new kind of problem and each Report a problem. Production
+# only: [env.staging.vars] leaves it out, so staging never pushes.
+PROBLEM_PUSH = "on"
 
 # KV namespace for storing daily sales snapshots
 # Create with: npx wrangler kv:namespace create SALES_SNAPSHOTS
@@ -92,6 +95,14 @@ bucket_name = "bl-marketing-media"
 # original is served. Named environments do not inherit bindings, so staging repeats it.
 [images]
 binding = "IMAGES"
+
+# Problem Reports, Phase 2 (2026-12-08): signed-out reports from one address, 5 a minute (per Cloudflare location,
+# approximate by design; the worker's daily caps in D1 are the exact limit). namespace_id is account-wide: 4301/4302
+# were free on 2026-12-08 (no Worker on the account had a rate limiter). A shared id shares counters.
+[[ratelimits]]
+name = "PROBLEM_SIGNED_OUT_LIMIT"
+namespace_id = "4301"
+simple = { limit = 5, period = 60 }
 
 # ── Staging environment ───────────────────────────────────────────────
 # Deploy:  npx wrangler deploy --env staging
@@ -154,3 +165,9 @@ bucket_name = "bl-marketing-media-staging"
 
 [env.staging.images]
 binding = "IMAGES"
+
+# Problem Reports, Phase 2: staging's own rate limiter (bindings aren't inherited), with its own namespace_id.
+[[env.staging.ratelimits]]
+name = "PROBLEM_SIGNED_OUT_LIMIT"
+namespace_id = "4302"
+simple = { limit = 5, period = 60 }

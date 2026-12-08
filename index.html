@@ -39,9 +39,9 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v347';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v348';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
-    var HOUR = 3600e3, MAX_STEPS = 50, MAX_AUTO = 10, TAP_MS = 3000;
+    var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Worker calls with no `action`: labelled by their FIRST parameter's name, anything else is "other".
     var NO_ACTION = { history_d1: 'history', history: 'history-clover', store: 'live-sales' };
     var steps = [], pending = [], userPending = [], sentAt = {}, autoTimes = [], serverTexts = [];
@@ -123,10 +123,22 @@
       var m = String((err && err.stack) || '').match(/((?:https?|file):\/\/[^\s()]+?):(\d+):\d+/);
       return m ? where(m[1], m[2]) : '';
     }
+    // The function it happened in (Phase 2): an identifier from the stack's TOP frame only, code and never data. It keeps
+    // two crashes with the same masked message apart. Chrome's stack starts with the message (raw, unscrubbed), then
+    // "    at name (…)" lines: only the first "at" line is read. Safari and Firefox have no message line: their first
+    // line is the top frame, "name@…". An anonymous top frame gives no name rather than one from further down.
+    function fnName(err) {
+      var lines = String((err && err.stack) || '').split('\n'), frame = null;
+      for (var i = 0; i < lines.length && i < 40; i++) if (/^\s+at /.test(lines[i])) { frame = lines[i]; break; }
+      var m = frame ? /^\s+at (?:async )?([A-Za-z_$][\w$.]{0,60}) (?:\[as [\w$]+\] )?\(/.exec(frame)
+        : /^([A-Za-z_$][\w$.]{0,60})@/.exec(lines[0] || '');
+      var n = m ? m[1].split('.').pop() : '';
+      return n && n !== 'anonymous' ? ' in ' + n.slice(0, 40) : '';
+    }
     function errorText(err, fallback, file, line) {
       var name = String((err && err.name) || 'Error').slice(0, 40);
       var msg = err && err.message != null ? err.message : fallback;
-      return (name + ': ' + scrub(msg)).slice(0, 170) + (file ? where(file, line) : stackWhere(err));
+      return (name + ': ' + scrub(msg)).slice(0, 140) + (file ? where(file, line) : stackWhere(err)) + fnName(err);
     }
 
     function report(kind, message, note) {
@@ -264,6 +276,57 @@
       if (document.visibilityState === 'hidden') { hiddenCount++; flush(); }
     });
     ['pointerdown', 'keydown'].forEach(function (t) { window.addEventListener(t, function () { lastInput = Date.now(); }, true); });
+
+    // ── Taps (Phase 2, 2026-12-08) ── A real tap on a control is a step, LABELLED BY A NAME FROM THE CODE: a data-*
+    // slug, the element's id, or the function its onclick calls. Never text from the screen, an aria-label or a title:
+    // buttons here carry people's names (Backroom reminder chips) and aria-labels are built from data. A slug
+    // (lower case, no spaces) can't hold a name, an amount or an email. A row or card records only where it was.
+    var CONTROL = 'button, a[href], [role="button"], [role="tab"], [role="menuitem"], .nav-item, .menu-row, .ad-item, summary, input[type="checkbox"], input[type="radio"]';
+    var ROW = 'tr[data-id], [role="row"], [onclick]';
+    var DATA_KEYS = ['act', 'action', 'tool', 'page', 'step', 'tab', 'print', 'pdf', 'range', 'v', 'go'];
+    var SLUG = /^[a-z][a-z0-9-]{0,30}$/;
+    // A data-* value may also be a number of one or two digits (Sign Studio's steps 1–3): never long enough for a figure.
+    var VALUE = /^(?:[a-z][a-z0-9-]{0,30}|\d{1,2})$/;
+    function where2(el) {   // the nearest ancestor with a slug id
+      for (var e = el && el.parentElement; e && e !== document.documentElement; e = e.parentElement) if (e.id && SLUG.test(e.id)) return '#' + e.id;
+      return 'page';
+    }
+    function tapLabel(el) {
+      for (var i = 0; i < DATA_KEYS.length; i++) {
+        var v = el.getAttribute('data-' + DATA_KEYS[i]);
+        if (v && VALUE.test(v)) return 'data-' + DATA_KEYS[i] + '=' + v;
+      }
+      if (el.id && SLUG.test(el.id)) return '#' + el.id;
+      var m = /^\s*(?:return\s+)?(?:window\.)?([A-Za-z_$][\w$]{0,40})\s*\(/.exec(el.getAttribute('onclick') || '');
+      if (m) return m[1] + '()';
+      return el.tagName.toLowerCase() + ' in ' + where2(el);
+    }
+    document.addEventListener('click', function (e) {
+      try {
+        if (!e.isTrusted) return;                              // a .click() from code is not a tap
+        var t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+        // A click on a label's own text is skipped: the click it forwards to its control is the one kept. A control
+        // inside a label (a wrapped checkbox) is still a control.
+        if (!t || (t.closest('label') && !t.closest(CONTROL))) return;
+        var c = t.closest(CONTROL);
+        if (c) {
+          var lab = tapLabel(c);
+          if (c.matches('input[type="checkbox"], input[type="radio"]')) lab += c.checked ? ' on' : ' off';
+          step('tap ' + lab);
+          return;
+        }
+        if (t.closest('input, textarea, select')) return;      // a text field: typing is never a step
+        var r = t.closest(ROW);
+        if (r && r !== document.body) step('tap row in ' + where2(r));
+      } catch (x) {}
+    }, true);
+    document.addEventListener('change', function (e) {
+      try {
+        var t = e.target;
+        // Not only real taps: "chose #id" carries no data whoever changed it, and a test can only fire it from code.
+        if (t && t.tagName === 'SELECT') step('chose ' + (t.id && SLUG.test(t.id) ? '#' + t.id : 'select in ' + where2(t)));
+      } catch (x) {}
+    }, true);
     window.addEventListener('pagehide', function () { flush(); });
     window.addEventListener('online', function () { flush(); });
 
@@ -1356,6 +1419,12 @@
           Ask for a new code
         </button>
         <button onclick="showAssociateLogin()" class="text-xs text-gray-500 dark:text-gray-400 hover:underline mt-3">← Back to sign in</button>
+      </div>
+      <!-- Trouble signing in? (Problem Reports Phase 2, 2026-12-08): a note from someone signed out, with the steps that
+           led here. On every sign-in screen. gray-600 / gray-300: accent-green on white is ~2.3:1. -->
+      <div id="login-trouble-wrap" class="mt-5 pt-3 border-t border-gray-200 dark:border-gray-700 text-center">
+        <button id="login-trouble" type="button" onclick="troubleSigningIn()"
+          class="text-xs text-gray-600 dark:text-gray-300 underline hover:no-underline focus:outline-none focus:ring-1 focus:ring-accent-green rounded">Trouble signing in?</button>
       </div>
     </div>
   </div>
@@ -8862,6 +8931,7 @@
         #prb-pane .prb-dim{color:var(--ad-dim);font-size:12px}
         #prb-pane .prb-what{min-width:260px;max-width:460px;overflow-wrap:anywhere}
         #prb-pane .ad-tag.prb-bad{color:var(--ad-bad);border-color:var(--ad-badB)}
+        #prb-pane .ad-tag.prb-warn{color:var(--ad-warn);border-color:var(--ad-warnB);background:var(--ad-warnBg)}
         #prb-pane .ad-tag.prb-old{color:var(--ad-warn);border-color:var(--ad-warnB);background:var(--ad-warnBg);margin-left:4px}
         #prb-pane tr.prb-detail td{background:var(--ad-panelHi);padding:14px 18px}
         #prb-pane .prb-dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 22px}
@@ -9076,6 +9146,7 @@
                 <span><b>Server call</b> no answer, a server error, or a refusal right after a tap</span>
                 <span><b>Printing</b> Sign Studio or the sticker printer failed</span>
                 <span><b>Out of date</b> an older app than the one live now; reopening the app updates it</span>
+                <span><b>Pushed / not pushed / not sent</b> a new kind or a note: sent to your phone, held back (6 an hour at most), or no device took it</span>
               </div>
             </div>
           </div>
@@ -11286,13 +11357,14 @@
             + (i === 0 ? `border:none;background:${okBg};color:${okFg};` : `border:1px solid ${border};background:transparent;color:${fg};`)
             + 'cursor:pointer;width:100%;text-align:center;';
           b.onclick = () => finish(ch.value);
+          b.dataset.act = 'choice';   // Problem Reports: a tap here is "tap data-act=choice", never the choice's words
           rowEl.appendChild(b);
           if (i === 0) okEl = b;
         });
       }
       let cancelEl = null;
-      if (cancelText) { const c = document.createElement('button'); c.textContent = cancelText; c.style.cssText = `padding:${choices ? '11px' : '9px'} 16px;font-size:14px;font-weight:600;border-radius:10px;border:1px solid ${border};background:transparent;color:${fg};cursor:pointer;${choices ? 'width:100%;' : ''}`; c.onclick = () => finish(cancelValue); rowEl.appendChild(c); cancelEl = c; }
-      if (!choices) { okEl = document.createElement('button'); okEl.textContent = okText; okEl.style.cssText = `padding:9px 16px;font-size:14px;font-weight:600;border-radius:10px;border:none;background:${okBg};color:${okFg};cursor:pointer;`; okEl.onclick = () => finish(true); rowEl.appendChild(okEl); }
+      if (cancelText) { const c = document.createElement('button'); c.dataset.act = 'cancel'; c.textContent = cancelText; c.style.cssText = `padding:${choices ? '11px' : '9px'} 16px;font-size:14px;font-weight:600;border-radius:10px;border:1px solid ${border};background:transparent;color:${fg};cursor:pointer;${choices ? 'width:100%;' : ''}`; c.onclick = () => finish(cancelValue); rowEl.appendChild(c); cancelEl = c; }
+      if (!choices) { okEl = document.createElement('button'); okEl.dataset.act = 'ok'; okEl.textContent = okText; okEl.style.cssText = `padding:9px 16px;font-size:14px;font-weight:600;border-radius:10px;border:none;background:${okBg};color:${okFg};cursor:pointer;`; okEl.onclick = () => finish(true); rowEl.appendChild(okEl); }
       box.appendChild(rowEl); overlay.appendChild(box);
       overlay.addEventListener('click', e => { if (e.target === overlay) finish(cancelText ? cancelValue : true); });
       document.addEventListener('keydown', onKey); document.body.appendChild(overlay);
@@ -15064,6 +15136,8 @@
     // the sidebar item, the phone's Menu, deep links and history entries all say 'users' —
     // and opens the Users tool there.
     if (page === 'users') { adPendingTool = 'users'; page = 'admin-settings'; }
+    // The Problem Reports push opens here (Phase 2). For anyone but the superuser, adShow falls back to Users.
+    if (page === 'problem-reports') { adPendingTool = 'problems'; page = 'admin-settings'; }
     if (window.hubLog) window.hubLog.page(page);   // Problem Reports: the page a report is filed under
     // 🔑 FIRST guard, above every role list below. An associate is on none of
     // those lists — they are gated by PAGE, not by role — so without this they
@@ -28413,7 +28487,7 @@
       // panel that actually shows it left ccCosts EMPTY. Save then POSTs
       // { costs: {} } to an authoritative-replace endpoint and wipes every
       // stored cost. Load on the page the editor is really on.
-      if (currentPage === 'admin-settings' && (page === 'admin-settings' || page === 'users')) {
+      if (currentPage === 'admin-settings' && (page === 'admin-settings' || page === 'users' || page === 'problem-reports')) {
         // People is the only part an admin sees, so the superuser's loaders run for the superuser.
         if (currentUser && currentUser.role === 'superuser') {
           loadCategoryCosts();
@@ -28533,7 +28607,11 @@
   // ── Admin › Hub › Problem reports (2026-12-07; plan docs/plans/problem-reports.md) ─────────────────────────────
   // GET ?action=problem-reports, superuser only: the worker checks, and the Hub group is the superuser's alone.
   // 🛑 EVERY FIELD THROUGH escapeHtml. A note is whatever someone typed; a message and a device came from a browser.
-  const prbState = { range: '7d', kind: '', user: '', rows: [], people: [], open: null, busy: false, err: '' };
+  const prbState = { range: '7d', kind: '', user: '', rows: [], people: [], hidden: 0, open: null, busy: false, err: '' };
+  // Signed-out reports (Phase 2) are filed under this user id; the list names them, never "Deleted user".
+  const PRB_SIGNED_OUT = 'signed-out';
+  const prbWho = (id, name, email) => (id === PRB_SIGNED_OUT ? 'Signed out' : (name || email || 'Deleted user'));
+  const PRB_PUSH = { 'pushed': ['pushed', 'ad-ro'], 'not pushed': ['not pushed', 'prb-warn'], 'not sent': ['not sent', 'prb-warn'] };
   const PRB_KIND = { user: ['Reported', 'ad-save'], error: ['Crash', 'prb-bad'], server: ['Server call', 'ad-hist'], print: ['Printing', 'ad-hist'] };
   const prbWhen = (when, seconds) => {
     const d = new Date(when);
@@ -28557,7 +28635,7 @@
       const r = await fetch(`${WORKER_BASE}?${q}`, { credentials: 'include' });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) throw new Error(d.code || `HTTP ${r.status}`);
-      prbState.rows = d.reports || []; prbState.people = d.people || [];
+      prbState.rows = d.reports || []; prbState.people = d.people || []; prbState.hidden = +d.signedOutHidden || 0;
     } catch (e) {
       prbState.err = `Could not load the reports (${e.message}). Try Refresh.`; prbState.rows = [];
     }
@@ -28581,11 +28659,12 @@
     document.querySelectorAll('#prb-range button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.range === prbState.range)));
     const us = el('prb-user');
     us.innerHTML = '<option value="">Everyone</option>' + prbState.people.map(p =>
-      `<option value="${escapeHtml(p.userId)}">${escapeHtml(p.name || p.email || 'Deleted user')}</option>`).join('');
+      `<option value="${escapeHtml(p.userId)}">${escapeHtml(prbWho(p.userId, p.name, p.email))}</option>`).join('');
     us.value = prbState.user;
     const n = prbState.rows.length;
     el('prb-status').textContent = prbState.busy ? 'Loading…' : prbState.err
-      || (n ? `${n} report${n === 1 ? '' : 's'}, newest first.` : 'No problems reported in this range.');
+      || ((n ? `${n} report${n === 1 ? '' : 's'}, newest first.` : 'No problems reported in this range.')
+        + (prbState.hidden ? ` ${prbState.hidden} signed-out report${prbState.hidden === 1 ? '' : 's'} hidden: pick Signed out to see ${prbState.hidden === 1 ? 'it' : 'them'}.` : ''));
     const vnum = v => +((String(v || '').match(/v(\d+)$/) || [])[1] || 0);
     const newest = Math.max(vnum(window.hubLog && window.hubLog.version), ...prbState.rows.map(r => vnum(r.appVersion)));
     el('prb-tbl').querySelector('tbody').innerHTML = prbState.rows.map(r => {
@@ -28594,10 +28673,11 @@
       const what = r.kind === 'user' && r.note ? r.note : r.message;
       return `<tr data-id="${+r.id}" tabindex="0" aria-expanded="${prbState.open === r.id}">`
         + `<td class="prb-nowrap">${escapeHtml(prbWhen(r.at))}</td>`
-        + `<td><div class="prb-who">${escapeHtml(r.name || r.email || 'Deleted user')}</div>`
+        + `<td><div class="prb-who">${escapeHtml(prbWho(r.userId, r.name, r.email))}</div>`
         + `<div class="prb-dim">${escapeHtml(r.role || '')}${r.name && r.email ? ' · ' + escapeHtml(r.email) : ''}</div></td>`
         + `<td class="prb-what"><span class="ad-tag ${cls}">${escapeHtml(label)}</span> ${escapeHtml(String(what || '').slice(0, 140))}`
-        + `${r.count > 1 ? ` <span class="prb-dim">×${+r.count}</span>` : ''}</td>`
+        + `${r.count > 1 ? ` <span class="prb-dim">×${+r.count}</span>` : ''}`
+        + `${PRB_PUSH[r.push] ? ` <span class="ad-tag ${PRB_PUSH[r.push][1]}" title="The push for this report">${PRB_PUSH[r.push][0]}</span>` : ''}</td>`
         + `<td>${escapeHtml(r.page || '—')}</td>`
         + `<td class="prb-nowrap">${escapeHtml(prbVer(r.appVersion))}${old ? '<span class="ad-tag prb-old" title="Older than the newest Hub seen here: reopening the app updates it">out of date</span>' : ''}</td>`
         + `<td class="prb-nowrap">${escapeHtml(prbDevice(r.device))}</td></tr>`
@@ -41517,6 +41597,7 @@
   }
 
   function showLoginPage(errorMsg) {
+    if (window.hubLog) window.hubLog.page('sign-in');   // Problem Reports: a report from here names the screen
     el('splash').classList.add('hidden');
     el('login-page').classList.remove('hidden');
     // Always reset to invite-only landing; if there's an error, jump straight to form
@@ -41533,6 +41614,23 @@
       el('login-error').classList.remove('hidden');
     }
   }
+
+  // Trouble signing in? (Problem Reports Phase 2): a note sent signed out. Its answers are its own: no "sign out and
+  // back in", no "last hour".
+  async function troubleSigningIn() {
+    const note = await uiPrompt('Trouble signing in?', "Say what happened. Add your name or email if you'd like an answer.",
+      { multiline: true, maxLength: 1000, okText: 'Send' });
+    if (note == null) return;
+    if (!note.trim()) { uiAlert('Nothing was sent: the note was empty.', { title: 'Trouble signing in?' }); return; }
+    const how = window.hubLog ? await window.hubLog.sendUserReport(note.trim()) : 'refused';
+    const say = {
+      sent: ['Sent', 'Sent — thanks. The Hub admin will see it.'],
+      waiting: ['Waiting for a connection', "There's no connection right now. It sends by itself when the connection is back, as long as this page stays open."],
+      limit: ['Not sent', 'Too many reports right now. Try again later.'],
+    }[how] || ['Not sent', "It didn't send. Try again later."];
+    uiAlert(say[1], { title: say[0] });
+  }
+  window.troubleSigningIn = troubleSigningIn;
 
   function showSignInForm() {
     el('login-invite-only').classList.add('hidden');
@@ -45150,6 +45248,7 @@
   let passkeyAvailable = false;
 
   function showAssociateLogin() {
+    if (window.hubLog) window.hubLog.page('sign-in');
     ['login-invite-only', 'login-form-wrap', 'login-sent', 'login-associate-reset', 'passkey-login-wrap']
       .forEach(id => el(id).classList.add('hidden'));
     el('login-associate').classList.remove('hidden');
@@ -45225,6 +45324,8 @@
   }
 
   async function logout() {
+    // Problem Reports: anything waiting is sent while this person is still signed in, not filed as signed-out after.
+    if (window.hubLog) { try { await window.hubLog.flush(); } catch (_) {} }
     await fetch(`${WORKER_BASE}?action=auth-logout`, { method: 'POST', credentials: 'include' });
     currentUser = null;
     location.reload();

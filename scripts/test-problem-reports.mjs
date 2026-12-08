@@ -82,7 +82,8 @@ await section('an associate and an E-Commerce-only admin can report too', async 
 
 await section('refused, and nothing stored', async () => {
   const before = count();
-  eq((await post(null, R())).status, 401, 'signed out → 401');
+  // Phase 2 takes signed-out reports (test-problem-reports-2.mjs); with no Hub Origin, as here, it refuses them.
+  eq((await post(null, R())).status, 403, 'signed out, from no Hub page (no Origin) → 403');
   eq((await post(null, R(), { secret: env.SNAPSHOT_SECRET })).status, 403, 'the snapshot secret alone is not a person → 403');
   eq((await post('u-mgr1', R({ kind: 'sabotage' }))).status, 400, 'an unknown kind → 400');
   eq((await post('u-mgr1', R({ note: 'x'.repeat(40000) }))).status, 413, 'a body over 32 KB → 413');
@@ -100,7 +101,7 @@ await section('every field is cut to its limit', async () => {
   const x = rows().at(-1);
   eq([x.page.length, x.message.length, x.note.length, x.app_version.length, x.count], [60, 200, 1000, 40, 1000], 'page 60, message 200, note 1,000, version 40, count ≤ 1,000');
   const s = JSON.parse(x.steps);
-  eq([s.length, s[0].m.startsWith('step 30 '), s.every(z => z.m.length <= 120)], [50, true, true], 'the LAST 50 steps, each ≤ 120 characters');
+  eq([s.length, s[0].m.startsWith('step 0 '), s.every(z => z.m.length <= 120)], [80, true, true], 'the last 80 steps (Phase 2; 50 before), each ≤ 120 characters');
   const d = JSON.parse(x.device);
   ok(!('extra' in d) && d.ua.length <= 300, 'device keeps only known keys, user agent ≤ 300');
   const n = await post('u-mgr2', R({ kind: 'error', note: 'sneaked in' }));
