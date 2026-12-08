@@ -23,6 +23,261 @@
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Lilita+One&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="tailwind.css">
+  <script id="hub-log">
+  /* ── Problem Reports: hubLog (Brian, 2026-12-07; plan docs/plans/problem-reports.md) ──────────────────────────
+     Keeps the last 50 steps (pages opened, server calls, print steps) and sends a report when something goes
+     wrong: a crash, a failed server call, a print failure, or the person's own Report a problem note. The
+     superuser reads them in Admin › Hub › Problem reports.
+     🛑 THE FIRST SCRIPT ON THE PAGE, and it reads nothing from the scripts after it, so it is listening before
+     any of them can crash. It does not know who is signed in and does not need to: the worker files a report
+     under the session and refuses one (401) when there is none.
+     🛑 WHAT A REPORT MAY HOLD (the plan's privacy rules). An error: its name and a scrubbed message (digits,
+     amounts, emails and quoted text masked; anything typed into a field on the page, and any error text a
+     worker reply carried, replaced). A server call: its label (the action, or a fixed name), the status, and the
+     worker's fixed code. Never the rest of an address, never typed text, never a server's error text. Callers
+     of hubLog.report() and hubLog.step() pass FIXED text only. Report a problem sends the person's own note. */
+  (function () {
+    'use strict';
+    var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
+    var HUB_VERSION = 'dashboard-cache-v347';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var rawFetch = window.fetch.bind(window);
+    var HOUR = 3600e3, MAX_STEPS = 50, MAX_AUTO = 10, TAP_MS = 3000;
+    // Worker calls with no `action`: labelled by their FIRST parameter's name, anything else is "other".
+    var NO_ACTION = { history_d1: 'history', history: 'history-clover', store: 'live-sales' };
+    var steps = [], pending = [], userPending = [], sentAt = {}, autoTimes = [], serverTexts = [];
+    var currentPage = 'start', lastInput = 0, timer = null, hiddenCount = 0;
+
+    function step(m, key) {
+      try {
+        var now = Date.now(), k = key || m, last = steps[steps.length - 1];
+        if (last && last.k === k) { last.n++; last.t = now; last.m = m; return; }
+        steps.push({ t: now, m: String(m).slice(0, 120), k: k, n: 1 });
+        if (steps.length > MAX_STEPS) steps.shift();
+      } catch (e) {}
+    }
+    function snapshot() {
+      return steps.map(function (s) { return { t: s.t, m: s.n > 1 ? s.m + ' ×' + s.n : s.m }; });
+    }
+    function device() {
+      var d = {};
+      try {
+        d.ua = String(navigator.userAgent || '').slice(0, 300);
+        d.screen = screen.width + 'x' + screen.height;
+        d.window = innerWidth + 'x' + innerHeight;
+        d.dpr = Math.round((window.devicePixelRatio || 1) * 100) / 100;
+        d.standalone = !!((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true);
+        d.online = navigator.onLine !== false;
+        d.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+      } catch (e) {}
+      return d;
+    }
+    // Typed text, for masking only: never sent, never stored, gone with the page. A field's value is remembered as it
+    // changes, because a step-by-step form (Sign Studio) can remove the field before an error fires.
+    var NOT_TYPED = { button: 1, submit: 1, reset: 1, checkbox: 1, radio: 1, hidden: 1, range: 1, color: 1, file: 1, image: 1 };
+    var typed = [];
+    function isTyped(el) {
+      return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable
+        || (el.tagName === 'INPUT' && !NOT_TYPED[(el.type || '').toLowerCase()]));
+    }
+    function remember(v) {
+      v = String(v || '').trim();
+      if (v.length < 3) return;
+      var i = typed.indexOf(v);
+      if (i !== -1) typed.splice(i, 1);
+      typed.push(v);
+      if (typed.length > 60) typed.shift();
+    }
+    document.addEventListener('input', function (e) { if (isTyped(e.target)) remember(e.target.isContentEditable ? e.target.textContent : e.target.value); }, true);
+    function maskTyped(s) {
+      try {
+        var vals = typed.slice();
+        var els = document.querySelectorAll('input, textarea, [contenteditable="true"]');
+        for (var i = 0; i < els.length; i++) if (isTyped(els[i])) vals.push(String((els[i].isContentEditable ? els[i].textContent : els[i].value) || '').trim());
+        vals.sort(function (a, b) { return b.length - a.length; });   // longest first: a whole value before a part of it
+        for (var j = 0; j < vals.length; j++) {
+          if (vals[j].length >= 3 && s.indexOf(vals[j]) !== -1) s = s.split(vals[j]).join('‹typed›');
+        }
+      } catch (e) {}
+      return s;
+    }
+    function maskServer(s) {
+      for (var i = 0; i < serverTexts.length; i++) if (s.indexOf(serverTexts[i]) !== -1) s = s.split(serverTexts[i]).join('‹server text›');
+      return s;
+    }
+    function scrub(s) {
+      s = maskServer(maskTyped(String(s == null ? '' : s)));
+      return s.replace(/[^\s@"'`]+@[^\s@"'`]+\.[a-z]{2,}/gi, '‹email›')
+        .replace(/(["'`])[^"'`]{2,}\1/g, '$1…$1')            // quoted text (JSON.parse quotes its input)
+        .replace(/\$\s?[\d,]+(?:\.\d+)?/g, '$#')
+        .replace(/\d+/g, '#')
+        .slice(0, 200);
+    }
+    // Where it happened: the file and line. The installed app's address ends in "/", which IS index.html.
+    function where(file, line) {
+      if (!file) return '';
+      var f = String(file).split(/[?#]/)[0].split('/').pop() || 'index.html';
+      return ' @ ' + f.slice(0, 40) + (line ? ':' + line : '');
+    }
+    // A rejection carries no filename (only Firefox sets one): take the first frame of its stack.
+    function stackWhere(err) {
+      var m = String((err && err.stack) || '').match(/((?:https?|file):\/\/[^\s()]+?):(\d+):\d+/);
+      return m ? where(m[1], m[2]) : '';
+    }
+    function errorText(err, fallback, file, line) {
+      var name = String((err && err.name) || 'Error').slice(0, 40);
+      var msg = err && err.message != null ? err.message : fallback;
+      return (name + ': ' + scrub(msg)).slice(0, 170) + (file ? where(file, line) : stackWhere(err));
+    }
+
+    function report(kind, message, note) {
+      try {
+        var now = Date.now(), msg = String(message).slice(0, 200), key = kind + '|' + msg;
+        for (var i = 0; i < pending.length; i++) if (pending[i].key === key) { pending[i].body.count++; return; }
+        if (sentAt[key] && now - sentAt[key] < HOUR) return;
+        autoTimes = autoTimes.filter(function (t) { return now - t < HOUR; });
+        if (autoTimes.length >= MAX_AUTO) return;
+        autoTimes.push(now);
+        pending.push({ key: key, body: { kind: kind, page: currentPage, message: msg, appVersion: HUB_VERSION,
+          device: device(), steps: snapshot(), count: 1 } });
+        step(kind + ' reported');
+        if (!timer) timer = setTimeout(flush, 60000);
+      } catch (e) {}
+    }
+    // → { ok, status }. status 0 = it never reached the worker.
+    function send(body) {
+      return rawFetch(API + '?action=problem-report', {
+        method: 'POST', credentials: 'include', keepalive: true,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }).then(function (r) { return { ok: r.ok, status: r.status }; }, function () { return { ok: false, status: 0 }; });
+    }
+    // An automatic report gets one try: a failure is dropped, never retried, so a broken endpoint cannot become a
+    // loop. A Report a problem note that never reached the worker waits for the next flush (the connection coming
+    // back, the app being hidden), in memory only: on a shared phone, nothing of one person's is left for the next.
+    function flush() {
+      clearTimeout(timer); timer = null;
+      if (navigator.onLine === false || (!pending.length && !userPending.length)) return Promise.resolve();
+      var batch = pending, mine = userPending; pending = []; userPending = [];
+      return Promise.all(batch.map(function (r) {
+        sentAt[r.key] = Date.now();
+        r.body.message = maskServer(r.body.message);   // a server's text may have arrived after the error did
+        return send(r.body);
+      }).concat(mine.map(function (b) {
+        return send(b).then(function (res) { if (res.status === 0 && ++b.tries < 20) userPending.push(b); return res; });
+      })));
+    }
+    // Report a problem: sent at once, outside the hourly cap. The note is the person's own words.
+    // → 'sent' | 'waiting' (no connection: it goes when there is one) | 'limit' | 'refused'
+    function sendUserReport(note) {
+      step('reported a problem');
+      var body = { kind: 'user', page: currentPage, message: 'Report a problem', note: String(note || '').slice(0, 1000),
+        appVersion: HUB_VERSION, device: device(), steps: snapshot(), count: 1 };
+      var go = navigator.onLine === false ? Promise.resolve({ ok: false, status: 0 }) : send(body);
+      return go.then(function (res) {
+        if (res.ok) return 'sent';
+        if (res.status === 0) {
+          Object.defineProperty(body, 'tries', { value: 0, writable: true, enumerable: false });
+          userPending.push(body);
+          if (!timer) timer = setTimeout(flush, 60000);
+          return 'waiting';
+        }
+        return res.status === 429 ? 'limit' : 'refused';
+      });
+    }
+
+    function label(u) {
+      try {
+        var url = new URL(u, location.href), a = url.searchParams.get('action');
+        if (a) return /^[a-z0-9-]{1,40}$/.test(a) ? a : 'other';
+        var first = url.searchParams.keys().next().value;
+        return NO_ACTION[first] || 'other';
+      } catch (e) { return 'other'; }
+    }
+    // The reply's fixed code and error text, read from a copy: the code goes in a report, the text only into the
+    // list of strings to mask. Small replies only (an ok:false answer), never a large one.
+    function keepText(t) {
+      if (typeof t !== 'string' || t.length < 3) return;
+      var i = serverTexts.indexOf(t);
+      if (i !== -1) serverTexts.splice(i, 1);
+      serverTexts.push(t);
+      if (serverTexts.length > 40) serverTexts.shift();
+    }
+    function collect(v, depth) {   // error / message / detail strings, nested too (results[].error)
+      if (!v || typeof v !== 'object' || depth > 3) return;
+      var keys = Array.isArray(v) ? v.slice(0, 50) : Object.keys(v).slice(0, 50);
+      for (var i = 0; i < keys.length; i++) {
+        var k = Array.isArray(v) ? i : keys[i], x = v[k];
+        if (typeof x === 'string') { if (k === 'error' || k === 'message' || k === 'detail') keepText(x); }
+        else collect(x, depth + 1);
+      }
+    }
+    function peek(resp) {
+      try {
+        return resp.clone().json().then(function (d) {
+          collect(d, 0);
+          return d && typeof d.code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(d.code) ? d.code : '';
+        }, function () { return ''; });
+      } catch (e) { return Promise.resolve(''); }
+    }
+    window.fetch = function (input, init) {
+      var u = typeof input === 'string' ? input : (input && input.url) || String(input);
+      if (u.indexOf(API) !== 0) return rawFetch(input, init);
+      var lab = label(u);
+      if (lab === 'problem-report') return rawFetch(input, init);
+      var t0 = Date.now(), tapped = t0 - lastInput < TAP_MS, h0 = hiddenCount;
+      var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+      // A call that was running while the app went to the background can fail only because the phone suspended it.
+      var putAway = function () { return hiddenCount !== h0 || document.visibilityState === 'hidden'; };
+      return rawFetch(input, init).then(function (resp) {
+        try {
+          step(lab + ' → ' + resp.status + ', ' + (Date.now() - t0) + ' ms', lab + '|' + resp.status);
+          var len = +(resp.headers.get('content-length') || 0);
+          var code = (!resp.ok || (len > 0 && len <= 4096)) ? peek(resp) : null;
+          if (resp.status >= 500) report('server', lab + ' → ' + resp.status);
+          // A refusal of a write, or right after a tap, is the "it won't let me" case. A GET refused in the background
+          // is the page asking what this person may see, so it is a step only.
+          else if (resp.status === 403 && (tapped || method !== 'GET') && code) code.then(function (c) { report('server', lab + ' → 403' + (c ? ' ' + c : '')); });
+        } catch (e) {}
+        return resp;
+      }, function (err) {
+        var name = err && err.name;
+        if (name === 'AbortError') step(lab + ' → cancelled');
+        else {
+          var what = name === 'TimeoutError' ? 'timed out' : 'no response';
+          step(lab + ' → ' + what);
+          // "no response" is also what a worker crash looks like: Cloudflare's error page carries no CORS headers.
+          if (navigator.onLine !== false && !putAway()) report('server', lab + ' → ' + what);
+        }
+        throw err;
+      });
+    };
+
+    window.addEventListener('error', function (e) {
+      if (!e || (!e.error && !e.message)) return;    // a failed <img> or <script> load bubbles no message here
+      report('error', errorText(e.error, e.message, e.filename, e.lineno));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e && e.reason;
+      if (r && r.name === 'AbortError') return;      // a cancelled call is not a problem
+      report('error', r instanceof Error ? errorText(r, '', r.fileName, r.lineNumber) : 'Unhandled rejection (' + typeof r + ')');
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') { hiddenCount++; flush(); }
+    });
+    ['pointerdown', 'keydown'].forEach(function (t) { window.addEventListener(t, function () { lastInput = Date.now(); }, true); });
+    window.addEventListener('pagehide', function () { flush(); });
+    window.addEventListener('online', function () { flush(); });
+
+    window.hubLog = {
+      version: HUB_VERSION,
+      step: function (m) { step(String(m)); },
+      report: function (kind, m) { report(kind, String(m)); },
+      // A page id, never free text: navigateToPage can be handed a URL hash.
+      page: function (p) { currentPage = /^[a-z0-9-]{1,40}$/.test(String(p)) ? String(p) : 'other'; step('page ' + currentPage); },
+      sendUserReport: sendUserReport,
+      flush: flush,
+    };
+  })();
+  </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js" defer></script>
@@ -1344,6 +1599,13 @@
         <div id="nav-switch-business" class="hidden nav-item" onclick="switchBusiness()">
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
           <span class="nav-label">Switch business</span>
+        </div>
+        <!-- Report a problem (Problem Reports, 2026-12-07): everyone signed in, associates included. The phone
+             Menu's Account section mirrors it (menuSections). applyRoleUI reveals it. -->
+        <div id="nav-report-problem" class="hidden nav-item" role="button" tabindex="0" onclick="reportProblem()"
+             onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); reportProblem(); }">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="12" y1="14.5" x2="12.01" y2="14.5"/></svg></span>
+          <span class="nav-label">Report a problem</span>
         </div>
         <!-- Signed-in user + logout -->
         <div id="user-badge" class="hidden flex items-center justify-between px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-800 mb-1">
@@ -8588,11 +8850,33 @@
         #page-admin-settings .ad-alist p{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--ad-dim);max-width:680px}
         #page-admin-settings .ad-alist p b, #page-admin-settings .ad-alist p em{color:var(--ad-ink)}
         #page-admin-settings .ad-tbl-wrap{overflow-x:auto}
+        /* Hub › Problem reports (2026-12-07). Every colour is an --ad-* token, which this page sets for both themes. */
+        #prb-pane .prb-status{padding:10px 18px;font-size:13px;color:var(--ad-dim);border-bottom:1px solid var(--ad-hair)}
+        #prb-pane .ad-tbl thead th{text-align:left}
+        #prb-pane .ad-tbl tbody td{padding:9px 12px;border-bottom:1px solid var(--ad-hair);vertical-align:top;color:var(--ad-ink);font-size:13px;line-height:1.4}
+        #prb-pane .ad-tbl tbody tr[data-id]{cursor:pointer}
+        #prb-pane .ad-tbl tbody tr[data-id]:hover td, #prb-pane .ad-tbl tbody tr[aria-expanded="true"] td{background:var(--ad-track)}
+        #prb-pane .ad-tbl tbody tr[data-id]:focus-visible{outline:1px solid rgb(var(--accent-green));outline-offset:-1px}
+        #prb-pane .prb-nowrap{white-space:nowrap}
+        #prb-pane .prb-who{font-weight:600}
+        #prb-pane .prb-dim{color:var(--ad-dim);font-size:12px}
+        #prb-pane .prb-what{min-width:260px;max-width:460px;overflow-wrap:anywhere}
+        #prb-pane .ad-tag.prb-bad{color:var(--ad-bad);border-color:var(--ad-badB)}
+        #prb-pane .ad-tag.prb-old{color:var(--ad-warn);border-color:var(--ad-warnB);background:var(--ad-warnBg);margin-left:4px}
+        #prb-pane tr.prb-detail td{background:var(--ad-panelHi);padding:14px 18px}
+        #prb-pane .prb-dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 22px}
+        #prb-pane .prb-dh{font-size:11px;font-weight:600;color:var(--ad-dim);margin-bottom:4px}
+        #prb-pane .prb-note{white-space:pre-wrap;overflow-wrap:anywhere}
+        #prb-pane .prb-steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}
+        #prb-pane .prb-legend{padding:10px 18px 12px;border-top:1px solid var(--ad-hair);background:var(--ad-panelHi);font-size:12px;line-height:1.5;color:var(--ad-dim);display:flex;flex-wrap:wrap;gap:6px 16px}
+        #prb-pane .prb-legend b{color:var(--ad-ink);font-weight:600}
+        .dark #prb-pane .ad-sel{color-scheme:dark}
         #page-admin-settings .ad-tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ad-ink)}
         #page-admin-settings .ad-tbl thead th{height:34px;padding:0 12px;font-size:11px;font-weight:600;color:var(--ad-dim);background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);white-space:nowrap}
         #page-admin-settings .ad-off{display:none !important}
         /* Admin's own sidebar: #sidebar.ad-mode swaps the business's items for #ad-side. */
-        #sidebar.ad-mode > nav, #sidebar.ad-mode #nav-switch-business{display:none !important}
+        /* Report a problem too (2026-12-07): Admin is where its reports are read, and its own list needs the height. */
+        #sidebar.ad-mode > nav, #sidebar.ad-mode #nav-switch-business, #sidebar.ad-mode #nav-report-problem{display:none !important}
         #sidebar:not(.ad-mode) #ad-side{display:none !important}
         #page-admin-settings .ad-legend-top{display:none;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:12px;color:var(--ad-dim);margin-bottom:16px}
         @media (min-width:1024px){
@@ -8648,6 +8932,8 @@
             <div class="ad-ghead">Hub</div>
             <button type="button" class="ad-item" data-tool="announcement" data-kw="announcement popup push message users">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/></svg><span>Announcement</span><span class="ad-chev">›</span></button>
+            <button type="button" class="ad-item" data-tool="problems" data-kw="problem reports errors crash broken print failed report a problem log">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="12" y1="14.5" x2="12.01" y2="14.5"/></svg><span>Problem reports</span><span class="ad-chev">›</span></button>
           </div>
           <div class="ad-group" data-group="bl" data-ad-admin>
             <div class="ad-ghead">Bargain Lane</div>
@@ -8747,6 +9033,49 @@
                     <tr><td colspan="6" class="text-center text-opl-inkDim dark:text-op-inkDim py-8 text-sm">Loading…</td></tr>
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══ Hub › Problem reports (superuser, 2026-12-07; docs/plans/problem-reports.md) ═══
+               hubLog (the first script on the page) sends them; prbLoad reads them. Every field is escaped. -->
+          <div class="ad-tool" data-tool="problems" id="prb-pane" hidden>
+            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
+            <div><span class="ad-scope">Every business</span><h2 class="ad-h2">Problem reports</h2>
+              <p class="ad-lede">What went wrong for people in the Hub: crashes, server calls that failed, printing that failed, and what people sent with Report a problem. Tap a row for the steps before it. Kept 30 days.</p></div>
+            <div class="ad-panel">
+              <div class="ad-bar">
+                <span class="ad-ptitle">Reports</span>
+                <div class="ad-seg" id="prb-range" role="group" aria-label="How far back">
+                  <button type="button" data-range="24h" aria-pressed="false">24 hours</button>
+                  <button type="button" data-range="7d" aria-pressed="true">7 days</button>
+                  <button type="button" data-range="30d" aria-pressed="false">30 days</button>
+                </div>
+                <div class="ad-right">
+                  <select id="prb-kind" class="ad-sel" aria-label="Kind of report">
+                    <option value="">Every kind</option>
+                    <option value="user">Reported by someone</option>
+                    <option value="error">Crashes</option>
+                    <option value="server">Server calls</option>
+                    <option value="print">Printing</option>
+                  </select>
+                  <select id="prb-user" class="ad-sel" aria-label="Person"><option value="">Everyone</option></select>
+                  <button type="button" class="ad-btn ad-small" id="prb-refresh">Refresh</button>
+                </div>
+              </div>
+              <div class="prb-status" id="prb-status" aria-live="polite"></div>
+              <div class="ad-tbl-wrap">
+                <table class="ad-tbl" id="prb-tbl">
+                  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Page</th><th>App</th><th>Device</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="prb-legend">
+                <span><b>Reported</b> sent with Report a problem</span>
+                <span><b>Crash</b> the page hit an error</span>
+                <span><b>Server call</b> no answer, a server error, or a refusal right after a tap</span>
+                <span><b>Printing</b> Sign Studio or the sticker printer failed</span>
+                <span><b>Out of date</b> an older app than the one live now; reopening the app updates it</span>
               </div>
             </div>
           </div>
@@ -10887,7 +11216,7 @@
   // question where backing out is the expected answer (a duplicate pallet), so the override is
   // never the thing a hurried thumb or an Enter lands on. Ignored without a Cancel button, and
   // for prompts and choosers, which have their own defaults.
-  function _uiDialog({ message, title, okText = 'OK', cancelText = null, danger = false, prompt = null, choices = null, defaultCancel = false }) {
+  function _uiDialog({ message, title, okText = 'OK', cancelText = null, danger = false, prompt = null, choices = null, defaultCancel = false, multiline = false, maxLength = 0 }) {
     return new Promise(resolve => {
       const _tc = window.themeColors();
       const bg = _tc.dialogBg, fg = _tc.dialogFg;
@@ -10907,9 +11236,13 @@
       // applies identically to a prompt.
       let input = null;
       if (prompt !== null) {
-        input = document.createElement('input');
-        input.type = 'text'; input.value = prompt || ''; input.setAttribute('aria-label', message);
-        input.style.cssText = `width:100%;box-sizing:border-box;padding:9px 11px;font-size:14px;border-radius:10px;border:1px solid ${border};background:transparent;color:${fg};margin-bottom:18px;`;
+        // multiline (Report a problem, 2026-12-07): a textarea, where Enter is a new line, never OK.
+        input = document.createElement(multiline ? 'textarea' : 'input');
+        if (multiline) input.rows = 4; else input.type = 'text';
+        if (maxLength) input.maxLength = maxLength;
+        input.value = prompt || ''; input.setAttribute('aria-label', message);
+        input.style.cssText = `width:100%;box-sizing:border-box;padding:9px 11px;font-size:14px;border-radius:10px;border:1px solid ${border};background:transparent;color:${fg};margin-bottom:18px;`
+          + (multiline ? 'resize:vertical;font-family:inherit;line-height:1.45;' : '');
         box.appendChild(input);
       }
       // A chooser stacks full-width buttons instead of a single OK — three options read as
@@ -10932,6 +11265,7 @@
           // Cancel used to CONFIRM — Shift+Tab to Cancel, Enter, and "Delete this pallet?"
           // deleted the pallet.
           if (rowEl.contains(e.target)) return;
+          if (multiline && e.target === input) return;   // a new line in the note
           e.preventDefault();
           finish(cancelFirst ? cancelValue : true);
         }
@@ -10969,8 +11303,27 @@
   function uiAlert(message, opts = {}) { return _uiDialog({ message, okText: opts.okText || 'OK', title: opts.title }); }
   // uiPrompt → Promise<string|null>. null means cancelled.
   function uiPrompt(title, message, opts = {}) {
-    return _uiDialog({ message, title, prompt: opts.value || '', cancelText: opts.cancelText || 'Cancel', okText: opts.okText || 'OK' });
+    return _uiDialog({ message, title, prompt: opts.value || '', cancelText: opts.cancelText || 'Cancel', okText: opts.okText || 'OK',
+      multiline: !!opts.multiline, maxLength: opts.maxLength || 0 });
   }
+  // Report a problem (Problem Reports, 2026-12-07): the person's own words, sent at once with their last steps and
+  // device by hubLog (the first script on the page). Everyone signed in has it, associates included: the phone
+  // Menu's Account section and the desktop sidebar's bottom section.
+  async function reportProblem() {
+    const note = await uiPrompt('Report a problem', 'What were you trying to do, and what happened? Your last few steps in the Hub are sent with it.',
+      { multiline: true, maxLength: 1000, okText: 'Send' });
+    if (note == null) return;
+    if (!note.trim()) { uiAlert('Nothing was sent: the note was empty.', { title: 'Report a problem' }); return; }
+    const how = window.hubLog ? await window.hubLog.sendUserReport(note.trim()) : 'refused';
+    const say = {
+      sent: ['Sent', 'Sent — thanks. It goes to the Hub admin with your last few steps.'],
+      waiting: ['Waiting for a connection', "There's no connection right now. It sends by itself when the connection is back, as long as the Hub stays open."],
+      limit: ['Not sent', "That's a lot of reports in the last hour, so this one wasn't sent. Try again later."],
+      refused: ['Not sent', "It didn't send. Sign out and back in, then try again."],
+    }[how] || ['Not sent', "It didn't send. Try again."];
+    uiAlert(say[1], { title: say[0] });
+  }
+  window.reportProblem = reportProblem;
   // uiChoose → Promise<value|null>. null means cancelled; see cancelValue above for why
   // that is not `false`.
   function uiChoose(title, message, choices, opts = {}) {
@@ -14711,6 +15064,7 @@
     // the sidebar item, the phone's Menu, deep links and history entries all say 'users' —
     // and opens the Users tool there.
     if (page === 'users') { adPendingTool = 'users'; page = 'admin-settings'; }
+    if (window.hubLog) window.hubLog.page(page);   // Problem Reports: the page a report is filed under
     // 🔑 FIRST guard, above every role list below. An associate is on none of
     // those lists — they are gated by PAGE, not by role — so without this they
     // could open nothing at all, and with only the Bin Dump list widened they
@@ -28153,6 +28507,7 @@
     // People's list is fetched once per visit, not again for each of its two tools.
     if (AD_PEOPLE.includes(tool) && !AD_PEOPLE.includes(adShown) && typeof loadUsers === 'function') loadUsers();
     if (tool === 'page-reminders' && adShown !== 'page-reminders') rmdLoad();
+    if (tool === 'problems' && adShown !== 'problems') prbLoad();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -28174,6 +28529,97 @@
     adWrap().classList.remove('ad-open');
     window.scrollTo(0, 0);
   }
+
+  // ── Admin › Hub › Problem reports (2026-12-07; plan docs/plans/problem-reports.md) ─────────────────────────────
+  // GET ?action=problem-reports, superuser only: the worker checks, and the Hub group is the superuser's alone.
+  // 🛑 EVERY FIELD THROUGH escapeHtml. A note is whatever someone typed; a message and a device came from a browser.
+  const prbState = { range: '7d', kind: '', user: '', rows: [], people: [], open: null, busy: false, err: '' };
+  const PRB_KIND = { user: ['Reported', 'ad-save'], error: ['Crash', 'prb-bad'], server: ['Server call', 'ad-hist'], print: ['Printing', 'ad-hist'] };
+  const prbWhen = (when, seconds) => {
+    const d = new Date(when);
+    if (isNaN(d)) return '';
+    return d.toLocaleString('en-US', Object.assign({ timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' },
+      seconds ? { second: '2-digit' } : { weekday: 'short', month: 'short', day: 'numeric' }));
+  };
+  const prbDevice = d => {
+    const ua = String((d && d.ua) || '');
+    const os = /iPhone|iPad/.test(ua) ? 'iPhone / iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+      : /CrOS/.test(ua) ? 'Chromebook' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : ua ? 'Other' : '—';
+    return os + (!ua ? '' : d.standalone ? ' · app' : ' · browser');
+  };
+  const prbVer = v => { const m = String(v || '').match(/v(\d+)$/); return m ? 'v' + m[1] : (v || '—'); };
+  async function prbLoad() {
+    prbState.busy = true; prbState.err = ''; prbRender();
+    const q = new URLSearchParams({ action: 'problem-reports', range: prbState.range });
+    if (prbState.kind) q.set('kind', prbState.kind);
+    if (prbState.user) q.set('user', prbState.user);
+    try {
+      const r = await fetch(`${WORKER_BASE}?${q}`, { credentials: 'include' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.code || `HTTP ${r.status}`);
+      prbState.rows = d.reports || []; prbState.people = d.people || [];
+    } catch (e) {
+      prbState.err = `Could not load the reports (${e.message}). Try Refresh.`; prbState.rows = [];
+    }
+    prbState.busy = false; prbRender();
+  }
+  function prbDetail(r) {
+    const d = r.device || {};
+    const steps = (r.steps || []).map(x => `<li><span class="prb-dim">${escapeHtml(x.t ? prbWhen(x.t, true) : '')}</span> ${escapeHtml(x.m)}</li>`).join('');
+    const dev = [d.ua, d.screen && `screen ${d.screen}`, d.window && `window ${d.window}`,
+      d.standalone == null ? '' : d.standalone ? 'installed app' : 'browser tab', d.online === false ? 'offline' : d.online ? 'online' : '',
+      d.theme && `${d.theme} theme`, r.appVersion].filter(Boolean).join(' · ');
+    return `<tr class="prb-detail"><td colspan="6"><div class="prb-dgrid">`
+      + (r.note ? `<div><div class="prb-dh">Their note</div><div class="prb-note">${escapeHtml(r.note)}</div></div>` : '')
+      + `<div><div class="prb-dh">What failed</div><div>${escapeHtml(r.message || '—')}${r.count > 1 ? ` (${+r.count} times)` : ''}</div></div>`
+      + `<div><div class="prb-dh">Steps before it, oldest first</div>${steps ? `<ol class="prb-steps">${steps}</ol>` : '<div class="prb-dim">None recorded.</div>'}</div>`
+      + `<div><div class="prb-dh">Device</div><div class="prb-dim">${escapeHtml(dev || '—')}</div></div>`
+      + '</div></td></tr>';
+  }
+  function prbRender() {
+    if (!el('prb-pane')) return;
+    document.querySelectorAll('#prb-range button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.range === prbState.range)));
+    const us = el('prb-user');
+    us.innerHTML = '<option value="">Everyone</option>' + prbState.people.map(p =>
+      `<option value="${escapeHtml(p.userId)}">${escapeHtml(p.name || p.email || 'Deleted user')}</option>`).join('');
+    us.value = prbState.user;
+    const n = prbState.rows.length;
+    el('prb-status').textContent = prbState.busy ? 'Loading…' : prbState.err
+      || (n ? `${n} report${n === 1 ? '' : 's'}, newest first.` : 'No problems reported in this range.');
+    const vnum = v => +((String(v || '').match(/v(\d+)$/) || [])[1] || 0);
+    const newest = Math.max(vnum(window.hubLog && window.hubLog.version), ...prbState.rows.map(r => vnum(r.appVersion)));
+    el('prb-tbl').querySelector('tbody').innerHTML = prbState.rows.map(r => {
+      const [label, cls] = PRB_KIND[r.kind] || [r.kind, 'ad-ro'];
+      const old = vnum(r.appVersion) > 0 && vnum(r.appVersion) < newest;
+      const what = r.kind === 'user' && r.note ? r.note : r.message;
+      return `<tr data-id="${+r.id}" tabindex="0" aria-expanded="${prbState.open === r.id}">`
+        + `<td class="prb-nowrap">${escapeHtml(prbWhen(r.at))}</td>`
+        + `<td><div class="prb-who">${escapeHtml(r.name || r.email || 'Deleted user')}</div>`
+        + `<div class="prb-dim">${escapeHtml(r.role || '')}${r.name && r.email ? ' · ' + escapeHtml(r.email) : ''}</div></td>`
+        + `<td class="prb-what"><span class="ad-tag ${cls}">${escapeHtml(label)}</span> ${escapeHtml(String(what || '').slice(0, 140))}`
+        + `${r.count > 1 ? ` <span class="prb-dim">×${+r.count}</span>` : ''}</td>`
+        + `<td>${escapeHtml(r.page || '—')}</td>`
+        + `<td class="prb-nowrap">${escapeHtml(prbVer(r.appVersion))}${old ? '<span class="ad-tag prb-old" title="Older than the newest Hub seen here: reopening the app updates it">out of date</span>' : ''}</td>`
+        + `<td class="prb-nowrap">${escapeHtml(prbDevice(r.device))}</td></tr>`
+        + (prbState.open === r.id ? prbDetail(r) : '');
+    }).join('');
+  }
+  (function prbWire() {
+    const pane = el('prb-pane');
+    if (!pane) return;
+    pane.addEventListener('click', e => {
+      const rb = e.target.closest('#prb-range button');
+      if (rb) { prbState.range = rb.dataset.range; prbState.open = null; prbLoad(); return; }
+      if (e.target.closest('#prb-refresh')) { prbLoad(); return; }
+      const tr = e.target.closest('#prb-tbl tbody tr[data-id]');
+      if (tr) { const id = +tr.dataset.id; prbState.open = prbState.open === id ? null : id; prbRender(); }
+    });
+    pane.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('#prb-tbl tbody tr[data-id]')) { e.preventDefault(); e.target.click(); }
+    });
+    el('prb-kind').addEventListener('change', e => { prbState.kind = e.target.value; prbState.open = null; prbLoad(); });
+    el('prb-user').addEventListener('change', e => { prbState.user = e.target.value; prbState.open = null; prbLoad(); });
+  })();
   // Entering the page: the desktop reopens the last tool; a phone starts on the list.
   function adEnter() {
     const su = adIsSu();
@@ -30880,9 +31326,9 @@
             { ...stTpl, markImage: mark }) }),
         signal: AbortSignal.timeout(5000),
       });
-      if (!r.ok) return stStatus(`Browser Print refused the label (${r.status}).`);
+      if (!r.ok) { globalThis.hubLog?.report('print', 'Stickers: ' + `label refused by Browser Print (${r.status})`); return stStatus(`Browser Print refused the label (${r.status}).`); }
       stStatus('Test label sent. This is a sample, not a real item — do not put it on a shelf.');
-    } catch (e) { stStatus(`Could not send the test label: ${e.message}`); }
+    } catch (e) { if (!(e && e.psReported)) globalThis.hubLog?.report('print', 'Stickers: ' + `could not send the label (${(e && e.name) || 'Error'})`); stStatus(`Could not send the test label: ${e.message}`); }
   }
   window.stTest = stTest;
 
@@ -30947,7 +31393,24 @@
   // Returns { dev } once a printer is listed, else { saw } — the counts the agent actually
   // reported. Never a bare null: "no printer" and "no answer" send someone to two different
   // places, and only the agent knows which one this is.
+  // Problem Reports: a sticker that did not print is a report. Every caller of psZebraDevice is a tap (test label,
+  // print, calibrate, change printer, reprint), so a phone with no Browser Print never reports just by opening a page.
+  // Fixed text only; the number is the agent's HTTP status. An error already reported here is marked psReported, so
+  // the caller's own catch does not report it twice. Each site calls globalThis.hubLog itself, no shared helper:
+  // test-price-scan.mjs rebuilds these functions one at a time from their source.
   async function psZebraDevice(opts) {
+    let probe;
+    try { probe = await psZebraProbe(opts); }
+    catch (e) {
+      globalThis.hubLog?.report('print', 'Stickers: ' + `Browser Print not answering (${(e && e.name) || 'Error'})`);
+      try { e.psReported = true; } catch (_) {}
+      throw e;
+    }
+    const saw = probe.saw || {};
+    if (!probe.dev && !saw.unchosen) globalThis.hubLog?.report('print', 'Stickers: ' + (saw.missing ? 'the chosen printer is not connected' : saw.printers ? 'printers listed with no id' : 'no printer attached'));
+    return probe;
+  }
+  async function psZebraProbe(opts) {
     let saw = { printers: 0, others: 0 };
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) await new Promise(done => setTimeout(done, PS_ZEBRA_RETRY_MS));
@@ -31046,6 +31509,7 @@
           signal: AbortSignal.timeout(5000),
         });
       } catch (e) {
+        if (!(e && e.psReported)) globalThis.hubLog?.report('print', 'Stickers: ' + `could not send the label (${(e && e.name) || 'Error'})`);
         return fail(`Could not send the label to Browser Print: ${e.message}`);
       }
       // A 2xx is the only evidence the label was accepted. Saying "Sent" without checking
@@ -31053,6 +31517,7 @@
       // the printer instead of at us.
       if (!r.ok) {
         const txt = await r.text().catch(() => '');
+        globalThis.hubLog?.report('print', 'Stickers: ' + `label refused by Browser Print (${r.status})`);
         return fail(`Browser Print refused the label (${r.status})${txt ? ': ' + txt.slice(0, 120) : '.'}`);
       }
       // 🔑 SAY THE COUNT WHEN THERE IS ONE TO SAY. `^PQ` means the browser gets its 200 back
@@ -31115,9 +31580,10 @@
           signal: AbortSignal.timeout(5000),
         });
       } catch (e) {
+        if (!(e && e.psReported)) globalThis.hubLog?.report('print', 'Stickers: ' + `could not send the calibration (${(e && e.name) || 'Error'})`);
         return psStatus(`Could not reach the printer to calibrate it: ${e.message}`);
       }
-      if (!r.ok) return psStatus(`Browser Print refused the calibration (${r.status}).`);
+      if (!r.ok) { globalThis.hubLog?.report('print', 'Stickers: ' + `calibration refused by Browser Print (${r.status})`); return psStatus(`Browser Print refused the calibration (${r.status}).`); }
       psStatus(`Calibrating ${probe.dev.name || 'the printer'}: it feeds a few blank stickers, then stops. `
         + 'Then print 3 to check they line up.');
     } finally {
@@ -31598,9 +32064,10 @@
         body: JSON.stringify({ device: dev, data: psZpl(a.code, p.price, { retail: p.retail, categoryCode: a.category_code, po: a.po }, psTpl, qty) }),
         signal: AbortSignal.timeout(5000),
       });
-      if (!w.ok) { say(`Browser Print refused the label (${w.status}).`); return; }
+      if (!w.ok) { globalThis.hubLog?.report('print', 'Stickers: ' + `label refused by Browser Print (${w.status})`); say(`Browser Print refused the label (${w.status}).`); return; }
       say(`Reprinted ${a.code}${qty > 1 ? ` \u00d7${qty}` : ''}.`);
     } catch (e) {
+      if (!(e && e.psReported)) globalThis.hubLog?.report('print', 'Stickers: ' + `could not reprint (${(e && e.name) || 'Error'})`);
       say(`Could not reprint: ${e.message}`);
     } finally {
       btns.forEach(b => { b.disabled = false; });
@@ -33264,7 +33731,7 @@
       // aborted it: an abort that lands while the body downloads comes back as an empty
       // `j`, not as a named error, so the error's name cannot be trusted to say which.
       read.ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-      if (read.ctl) timer = setTimeout(() => { read.why = 'timeout'; read.ctl.abort(); }, BD_READ_TIMEOUT_MS);
+      if (read.ctl) timer = setTimeout(() => { read.why = 'timeout'; read.ctl.abort(new DOMException('The read timed out', 'TimeoutError')); }, BD_READ_TIMEOUT_MS);
       const r = await fetch(`${WORKER_BASE}?action=bin-dump-scan`, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -34350,7 +34817,7 @@
       // the read's number on. One controller serves both; AbortSignal.timeout could only be
       // cancelled too through AbortSignal.any, which Safari has only from 17.4.
       read.ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-      if (read.ctl) timer = setTimeout(() => { read.why = 'timeout'; read.ctl.abort(); }, IR_READ_TIMEOUT_MS);
+      if (read.ctl) timer = setTimeout(() => { read.why = 'timeout'; read.ctl.abort(new DOMException('The read timed out', 'TimeoutError')); }, IR_READ_TIMEOUT_MS);
       const j = await irPost(isBol ? 'truck-bol-scan' : 'truck-pallet-scan',
         { image_b64: b64, media_type: 'image/jpeg' }, read.ctl ? read.ctl.signal : undefined);
       if (gen !== irState.readGen) return;          // cancelled or abandoned: it answered late
@@ -38646,6 +39113,7 @@
   let ssSign = null;                           // the sign being made: SignRender.normalizeSign's shape
   const ssView = { step: 1, orient: 'landscape', mode: 'make', folder: null };   // mode 'saved' is the Saved signs view
   let ssAssets = 'idle';                       // idle | loading | ready | failed
+  let ssOffStep = '';                          // Problem Reports: the last "won't print" step, so only a change is a step
   let ssKit = null;                            // { engine, fontBytes, logoBytes, logoUrl } once ready
   const ssOpenDisclose = new Set();            // which "Note and yellow dot" boxes are open
   const ssOpenDeals = new Set();               // which "Multi-buy price" boxes are open
@@ -38767,6 +39235,7 @@
       ssAssets = 'ready';
     } catch (e) {
       console.warn('Sign Studio: the sign files did not load', e);
+      if (window.hubLog) window.hubLog.report('print', `Sign Studio: sign files did not load (${(e && e.name) || 'Error'})`);
       ssAssets = 'failed';
     } finally {
       clearTimeout(timer);
@@ -38790,6 +39259,7 @@
       { print: true, label: `${R.describe(model)} (${orient})`, logoHref: ssKit.logoUrl }));
     el('sign-print-page').textContent = `@page { size: ${orient === 'landscape' ? '11in 8.5in' : '8.5in 11in'}; margin: 0; }`;
     document.documentElement.classList.add('printing-sign');
+    if (window.hubLog) window.hubLog.step(`sign: print ${orient}`);   // after this, the browser's print dialog owns it
     window.print();
   }
   function ssEndPrint() {
@@ -38835,6 +39305,7 @@
     const model = R.signModel(ssSign), v = R.validate(model, ssKit.engine);
     if (v.blocked[orient]) return;   // the button is off as well; this is the gate
     ssPdfBusy = true;
+    if (window.hubLog) window.hubLog.step(`sign: PDF ${orient}`);
     ssPdfNote(orient, 'Making the PDF…');
     try {
       const jsPDF = ssPdfLib() || await ssLoadPdfLib();
@@ -38858,6 +39329,7 @@
       ssPdfNote(orient, shared ? '' : `Saved ${name}`);
     } catch (e) {
       console.warn('Sign Studio: the PDF failed', e);
+      if (window.hubLog) window.hubLog.report('print', `Sign Studio: PDF failed (${(e && e.name) || 'Error'})`);
       ssPdfNote(orient, `The PDF didn't finish: ${(e && e.message) || 'unknown error'} Tap PDF to try again.`, true);
     } finally {
       ssPdfBusy = false;
@@ -39435,6 +39907,9 @@
     const nErr = Object.keys(errs).length;
     const can = { landscape: !v.blocked.landscape, portrait: !v.blocked.portrait };
     const only = can.landscape !== can.portrait ? (can.landscape ? 'landscape' : 'portrait') : null;   // one orientation prints
+    const offStep = !ready ? '' : only ? `sign: ${only === 'landscape' ? 'portrait' : 'landscape'} doesn't fit`
+      : !can.landscape && !can.portrait ? 'sign: not ready to print' : '';
+    if (offStep !== ssOffStep) { ssOffStep = offStep; if (offStep && window.hubLog) window.hubLog.step(offStep); }
 
     root.querySelectorAll('[data-msg]').forEach(n => {
       const k = n.getAttribute('data-msg'), m = errs[k] || '';
@@ -43870,6 +44345,7 @@
     // Hub-level, not owned by any one business.
     'nav-settings': null,
     'nav-switch-business': null,
+    'nav-report-problem': null,
   };
 
   // Hide the nav items that belong to a DIFFERENT business than the one you are
@@ -44355,6 +44831,7 @@
   function applyRoleUI(user) {
     // Show user badge
     el('user-badge').classList.remove('hidden');
+    el('nav-report-problem').classList.remove('hidden');   // Problem Reports: everyone signed in
     el('user-email-label').textContent = user.email;
     el('user-role-label').textContent = user.role.replace('_', ' ');
 
@@ -44585,6 +45062,7 @@
       if (pageLevel(p.id, user) > 0) el(p.nav)?.classList.remove('hidden');
     }
     for (const id of ASSOCIATE_OPEN_PAGES) el('nav-' + id)?.classList.remove('hidden');
+    el('nav-report-problem')?.classList.remove('hidden');   // Problem Reports: associates can report too
     // Every grantable page lives INSIDE a group — Inventory, and since Price Scan,
     // Merchandising — so un-hiding the child is not enough on its own: the subtraction
     // above hid the group wrapper and the header (the header carries .nav-item), and each
@@ -46745,6 +47223,8 @@
       var st = document.getElementById('nav-settings');
       if (sw && sidebarShows(sw)) acct.push({ act: 'switch', label: labelOf(sw), icon: iconOf(sw) });
       if (st && sidebarShows(st)) acct.push({ page: 'settings', label: labelOf(st), icon: iconOf(st) });
+      var rp = document.getElementById('nav-report-problem');
+      if (rp && sidebarShows(rp)) acct.push({ act: 'report', label: labelOf(rp), icon: iconOf(rp) });
       acct.push({ act: 'signout', label: 'Sign out', icon: SIGN_OUT_ICON, bad: true });
       sections.push({ title: 'Account', rows: acct });
       return sections;
@@ -46839,6 +47319,7 @@
       var page = b.getAttribute('data-page'), act = b.getAttribute('data-act');
       if (page) navigateToPage(page);
       else if (act === 'switch') switchBusiness();
+      else if (act === 'report') reportProblem();
       else if (act === 'signout') logout();
     });
     var menuSearch = document.getElementById('menu-search');

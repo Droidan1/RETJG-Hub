@@ -1267,7 +1267,7 @@ function attrsOf(html, tag) {
 // ── 30. The duplicate prompt defaults to backing out (bin-dump-22) ──
 {
   const dlg = fnSrc('_uiDialog');
-  ok(/defaultCancel = false \}\)/.test(dlg), '_uiDialog takes defaultCancel, off by default');
+  ok(/defaultCancel = false(, | \}\))/.test(dlg), '_uiDialog takes defaultCancel, off by default');   // more options may follow it (multiline, 2026-12-07)
   ok(/defaultCancel: opts\.defaultCancel/.test(HTML), 'uiConfirm passes it through');
   ok(/if \(rowEl\.contains\(e\.target\)\) return;/.test(dlg),
      '🛑 Enter on a focused dialog button is that button\'s click — Enter on Cancel no longer confirms');
