@@ -15,8 +15,8 @@ Found note under Phase 3 below), and fix it in its own PR if so. No merge, no de
 - [x] Fix: drop `max-lg:overscroll-contain` from `#main-scroll`. Cache v350 (sw.js + HUB_VERSION), fixture re-pinned.
 - [x] `npm test` (162 suites); browser checks main-scroll-swipe 18/0, mobile-menu 190/0, sidebar-scroll 18/0,
       problem-reports 191/0
-- [ ] Brian: on a real Android phone, after the merge, open the installed app and swipe up on a long page (Retail Summary)
-      starting on the content. And pull down at the top: only the app's own "Pull to refresh" shows, no page reload.
+- [x] Merged (#456, 69bc683). Live: www.retjghub.com serves `dashboard-cache-v350` without the class, 3 passes.
+- [x] Brian, on his phone, 2026-12-08: "scrolling works". The pull-down-at-the-top check was not reported.
 
 # Problem Reports, Phase 3 (2026-12-08) — branch `claude/problem-reports-phase-3`
 
