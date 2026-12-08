@@ -41,6 +41,7 @@ const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
 
 const results = [];
 const check = (c, m) => { results.push([!!c, m]); };
+const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`);
 
 // ── Fixtures: what the worker would answer (shapes from binPreviewView / siteSettings) ──
 const P = (id, saleDate, status, phase, extra = {}) => ({
@@ -193,6 +194,28 @@ async function openSS(page) {
   await page.evaluate(() => window.navigateToPage('store-settings'));
   await page.waitForTimeout(600);
 }
+// The picker files photos in week folders (2026-12-07). Back to the folder wall, if a folder is open.
+async function toWall(page) {
+  const back = await page.$('#bp-detail [data-act="pick-weeks"]');
+  if (back) { await back.click(); await settle(page); }
+}
+// Every photo id the picker offers, folder by folder.
+async function pickerIds(page) {
+  await toWall(page);
+  return page.evaluate(() => [...document.querySelectorAll('#bp-detail [data-pickweek]')].flatMap(b => (b.dataset.photos || '').split(',').filter(Boolean).map(Number)));
+}
+// Pick one photo: open the week folder that holds it, then press its tile.
+async function pick(page, id) {
+  if (!(await page.$(`#bp-detail .bp-pick[data-photo="${id}"]`))) {
+    await toWall(page);
+    await page.evaluate(id => [...document.querySelectorAll('#bp-detail [data-pickweek]')].find(b => b.dataset.photos.split(',').includes(String(id))).click(), id);
+    await settle(page);
+  }
+  await page.click(`#bp-detail .bp-pick[data-photo="${id}"]`); await settle(page);
+}
+// The stores' week (Sunday to Saturday) holding today, by the Eastern date: the "Now" folder's key.
+const etToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const sundayOf = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - x.getUTCDay()); return x.toISOString().slice(0, 10); };
 const row = (page, id) => text(page, `#bp-list tr[data-id="${id}"]`);
 
 // Contrast against the real composited ground (browser-submit-photo-targets.mjs's measure).
@@ -404,9 +427,9 @@ await section('5 new', async () => {
   await page.click('#bp-list [data-act="new"]'); await settle(page);
   const sd = await page.evaluate(() => document.getElementById('bp-sale').value);
   check(/^\d{4}-\d{2}-\d{2}$/.test(sd) && new Date(sd + 'T12:00:00Z').getUTCDay() === 5, `the sale day defaults to a Friday (${sd})`);
-  const grid = await page.evaluate(() => [...document.querySelectorAll('#bp-detail .bp-pick')].map(x => +x.dataset.photo));
+  const grid = await pickerIds(page);
   check(grid.length === 8 && !grid.includes(509), `🛑 the picker offers the store's bin photos, not a rejected one (${JSON.stringify(grid)})`);
-  await page.click('#bp-detail .bp-pick[data-photo="503"]'); await page.click('#bp-detail .bp-pick[data-photo="501"]'); await settle(page);
+  await pick(page, 503); await pick(page, 501);
   check(/1/.test(await text(page, '#bp-detail .bp-pick[data-photo="503"] .bp-ord')) && /2/.test(await text(page, '#bp-detail .bp-pick[data-photo="501"] .bp-ord')), 'each picked photo shows its place');
   await page.fill('#bp-caption', 'Big drop this Friday');
   await page.click('#bp-detail [data-act="submit"]'); await settle(page); await settle(page);
@@ -483,6 +506,61 @@ await section('8c upload keeps its store', async () => {
   await page.click('#bp-list [data-act="new"]'); await settle(page);
   check((await page.evaluate(() => document.querySelectorAll('#bp-detail .bp-pick').length)) === 0, "🛑 and does not appear among South Bend's photos");
 });
+// ── 5b. The picker's week folders (Brian, 2026-12-07: "organize the photos into folders by the week, similar to
+// the Content page"): a folder per store week, newest first, this week always there; open one to pick from it. ──
+for (const dark of [true, false]) {
+  const t = dark ? 'dark' : 'light';
+  await section(`5b week folders ${t}`, async () => {
+    const { page, errs } = await open(ADMIN, { dark });
+    await openBP(page);
+    await page.click('#bp-list [data-act="new"]'); await settle(page);
+    const wall = await page.evaluate(() => [...document.querySelectorAll('#bp-detail [data-pickweek]')].map(b => ({ key: b.dataset.pickweek,
+      n: b.dataset.photos ? b.dataset.photos.split(',').length : 0, label: b.textContent.replace(/\s+/g, ' ').trim() })));
+    const cur = sundayOf(etToday());
+    eq(wall.map(w => w.key), [cur, '2026-11-22', '2026-11-15'], `[${t}] a folder per store week, newest first, this week first even when empty`);
+    eq(wall.map(w => w.n), [0, 6, 2], `[${t}] each holds its week's photos (Sun Nov 22–Sat Nov 28: 6; Nov 20–21: 2)`);
+    check(/This week/.test(wall[0].label) && !/This week/.test(wall[1].label), `[${t}] this week's folder says This week (${wall[0].label})`);
+    check(/Week of Nov 22/.test(wall[1].label) && /Nov 22 – Nov 28/.test(wall[1].label), `[${t}] named by date, with its range (${wall[1].label})`);
+    check(!(await page.$('#bp-detail .bp-pick')), `[${t}] the picker opens on the folders, not every photo`);
+    await readable(page, '#bp-detail .bp-wkwall', t);
+    await page.click('#bp-detail [data-pickweek="2026-11-22"]'); await settle(page);
+    const tiles = await page.evaluate(() => [...document.querySelectorAll('#bp-detail .bp-pick')].map(x => +x.dataset.photo).sort());
+    eq(tiles, [501, 502, 503, 506, 507, 508], `[${t}] opening a folder shows that week's photos only`);
+    check(/Week of Nov 22 · Nov 22 – Nov 28/.test(await text(page, '#bp-detail .bp-wkbar')), `[${t}] under a "‹ Photos › week" bar`);
+    await readable(page, '#bp-detail .bp-wkbar', t);
+    await page.click('#bp-detail .bp-pick[data-photo="506"]'); await settle(page);
+    check(await page.$('#bp-detail .bp-pick[data-photo="506"].on'), `[${t}] a pick keeps the folder open (second render)`);
+    await page.click('#bp-detail [data-act="pick-weeks"]'); await settle(page);
+    check(await page.$('#bp-detail [data-pickweek="2026-11-22"]') && !(await page.$('#bp-detail .bp-pick')), `[${t}] Photos goes back to the folders`);
+    eq(await text(page, '#bp-detail [data-pickweek="2026-11-22"] .bp-wkpicked'), '1', `[${t}] the folder counts the photo picked from it`);
+    await page.click(`#bp-detail [data-pickweek="${cur}"]`); await settle(page);
+    check(/No bin photos this week yet/.test(await text(page, '#bp-detail')), `[${t}] an empty week says so`);
+    // A new upload lands in this week's folder, open and picked.
+    await page.click('#bp-detail [data-act="pick-weeks"]'); await settle(page);
+    await page.setInputFiles('#bp-files', [{ name: 'bin1.png', mimeType: 'image/png', buffer: PNG }]);
+    await page.waitForTimeout(800); await settle(page);
+    check(/This week/.test(await text(page, '#bp-detail .bp-wkbar')) && await page.evaluate(() => document.querySelectorAll('#bp-detail .bp-pick.on').length === 1),
+      `[${t}] an upload opens this week's folder, with the new photo picked`);
+    const sv = await page.evaluate(() => document.querySelectorAll('#bp-detail .bp-phone img').length);
+    check(sv === 2, `[${t}] and both picks reach the phone card (${sv})`);
+    await shot(page, `bp-weeks-${t}`);
+    check(errs.length === 0, `[${t}] no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+  });
+  // Phone (a pilot store's manager picks photos here too): the folders fit, readable, and open.
+  await section(`5b week folders, phone ${t}`, async () => {
+    const { page, errs } = await open(MANAGER, { dark, width: 390, height: 844, mobile: true });
+    await openBP(page);
+    await page.click('#bp-list [data-act="new"]'); await settle(page);
+    const folders = await page.evaluate(() => document.querySelectorAll('#bp-detail [data-pickweek]').length);
+    check(folders === 3, `[${t}] phone: the manager gets the same week folders (${folders})`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `[${t}] phone: the folders fit (no sideways scroll)`);
+    await readable(page, '#bp-detail .bp-wkwall', `${t} phone`);
+    await shot(page, `bp-weeks-phone-${t}`);
+    await pick(page, 505);
+    check(await page.$('#bp-detail .bp-pick[data-photo="505"].on') && /Week of Nov 15/.test(await text(page, '#bp-detail .bp-wkbar')), `[${t}] phone: a photo is picked from inside its week`);
+    check(errs.length === 0, `[${t}] phone: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+  });
+}
 await section('8d settings save once', async () => {
   const { page } = await open(SUPER, { dark: true });
   await openSS(page);
@@ -561,9 +639,9 @@ await section('7 Dupont manager', async () => {
   await page.evaluate(() => { window.__posts.length = 0; });
   await page.click('#bp-detail [data-act="close"]'); await settle(page);
   await page.click('#bp-list [data-act="new"]'); await settle(page);
-  check((await page.evaluate(() => document.querySelectorAll('#bp-detail .bp-pick').length)) === 8, "the picker lists Dupont's bin photos (from bin-preview-photos)");
+  check((await pickerIds(page)).length === 8, "the picker lists Dupont's bin photos (from bin-preview-photos)");
   check(await page.evaluate(() => window.__calls.includes('bin-preview-photos') && !window.__calls.includes('marketing-photos')), 'through the store-scoped list, not the admin one');
-  await page.click('#bp-detail .bp-pick[data-photo="502"]');
+  await pick(page, 502);
   await page.click('#bp-detail [data-act="submit"]'); await settle(page); await settle(page);
   const sv = (await posts(page, 'bin-preview-save'))[0], sb = (await posts(page, 'bin-preview-submit'))[0];
   check(sv && sv.store === 'BL4' && JSON.stringify(sv.photoIds) === '[502]' && sb && sb.expectedRevision === 1, `a manager's preview is saved and submitted (${JSON.stringify(sv)})`);
@@ -593,17 +671,17 @@ for (const dark of [true, false]) {
     await page.click('#bp-list [data-act="new"]'); await settle(page);
     const kinds = () => page.evaluate(() => [...document.querySelectorAll('#bp-detail [data-kind]')].map(b => b.dataset.kind + (b.classList.contains('on') ? '*' : '')));
     check(JSON.stringify(await kinds()) === '["bins*","retail"]', `[${t}] a new preview offers Bins or Retail, Bins first (${JSON.stringify(await kinds())})`);
-    await page.click('#bp-detail .bp-pick[data-photo="501"]'); await settle(page);
+    await pick(page, 501);
     await page.click('#bp-detail [data-kind="retail"]'); await settle(page);
     check(JSON.stringify(await kinds()) === '["bins","retail*"]', `[${t}] Retail is now chosen`);
-    check(!(await page.evaluate(() => document.querySelector('#bp-detail .bp-pick.on'))), `[${t}] 🛑 switching starts the picks over (a bin photo can't ride along)`);
-    const grid = await page.evaluate(() => [...document.querySelectorAll('#bp-detail .bp-pick')].map(x => +x.dataset.photo));
+    check(!(await page.evaluate(() => document.querySelector('#bp-detail .bp-pick.on, #bp-detail .bp-wkpicked'))), `[${t}] 🛑 switching starts the picks over (a bin photo can't ride along)`);
+    const grid = await pickerIds(page);
     check(JSON.stringify(grid) === '[601,602]', `[${t}] 🛑 the picker lists retail photos only (${JSON.stringify(grid)})`);
     check(await page.evaluate(() => window.__calls.includes('bin-preview-photos')), `[${t}] from the store-scoped list`);
     const sd = await page.evaluate(() => document.getElementById('bp-sale').value);
     check(sd === storeToday(), `[${t}] it shows from today, in the store's calendar (${sd})`);
     check(/Show from/.test(await text(page, '#bp-detail .bp-dmain')) && /Upload retail photos/.test(await text(page, '#bp-detail .bp-dmain')), `[${t}] the form says "Show from" and uploads retail photos`);
-    await page.click('#bp-detail .bp-pick[data-photo="602"]'); await page.click('#bp-detail .bp-pick[data-photo="601"]'); await settle(page);
+    await pick(page, 602); await pick(page, 601);
     await page.fill('#bp-caption', 'New: kitchen and home');
     check(/New on the shelves/.test(await text(page, '#bp-detail .bp-phonewrap')), `[${t}] the phone card shows it as "New on the shelves"`);
     await readable(page, '#bp-detail', `retail ${t}`);

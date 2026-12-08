@@ -1,3 +1,22 @@
+# Store Preview: the photo picker in week folders (2026-12-07) — branch `claude/store-preview-week-folders`
+
+**Ask:** Brian: "In the store preview page, when a user is choosing a photo, can you organize the photos into folders by
+the week. Similar to what we have done in the content page."
+
+Decided: Content's folder wall (its glyph, 2×2 peek, count, "Now", picked-count badge; open a folder → its tiles under a
+"‹ Photos › week" bar). Weeks are the stores' weeks, Sunday to Saturday by the Eastern date (as Content files a photo),
+newest first, this week always shown. Named by date ("Week of Nov 29"), not Content's "Week 49": those numbers come from
+the Flow Calendar, which is admins' only, and a pilot store's manager uses this picker. A new upload opens this week.
+
+- [x] index.html: bpPhotoWeeks + folder wall + open-folder view; state bp.pickWeek, reset on new / edit / kind switch.
+      This week reads "This week" (Content's "Now" badge was cut off beside a dated name at 390 px); two folders a row on
+      a phone, four from 640 px
+- [x] browser-bin-preview.mjs 287/0: folders (order, counts, This week, empty week), open + back, picked badge, upload
+      opens this week with the photo picked; a manager's phone gets the same folders; existing picks go through pick();
+      both themes readable; sw v346 + fixture
+- [x] npm test 15,045 assertions across 160 suites, all passed
+- [ ] PR (page only: Pages on merge)
+
 # Website: Bin Preview → Store Preview, store settings on their own page (2026-12-07) — branch `claude/store-preview-settings`
 
 **Ask:** Brian: "rename the Bin preview page to 'store preview' and within that page, keep the previews card and remove
