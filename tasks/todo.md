@@ -15,8 +15,13 @@ one address can't use up the day's 50 Trouble signing in? notes." (The open item
       key, logs, and errors not being retried
 - [x] npm test 15,188 assertions across 162 suites, all passed; 9 deliberate breakages each caught
 - [ ] ⚠️ Not checked: retjghub.com's "Pseudo IPv4" setting must not be "Overwrite headers" (the token couldn't read it)
-- [ ] PR; Brian: `openssl rand -hex 32 | npx wrangler secret put PROBLEM_ADDR_KEY` (prod, then --env staging),
-      migration-105 (staging, prod), worker deploy, merge
+- [x] PR #454 merged 32a8d62 (before the worker; it changed no page). LIVE 2026-12-08 (UTC), in order, all run by Brian:
+      - PROBLEM_ADDR_KEY set on prod and staging (random, never shown); confirmed by name with `secret list`. Setting
+        it made prod version aa13251f, still byte-identical to the Phase 2 script
+      - migration-105 on staging, then prod; read back on both: `addr_hash` last column, index on (addr_hash, kind);
+        prod's 5 reports untouched
+      - worker e3828b45 from main 32a8d62 (the guard refused the PR branch once: main had the merge): 1595.23 KiB =
+        dry run; live script byte-identical to the local bundle, 100%, api.retjghub.com answering, 3/3 passes
 
 # Problem Reports, Phase 2 (2026-12-08) — plan only, branch `claude/problem-reports-phase-2`
 
