@@ -32,9 +32,13 @@ still holds.
       into 25; the cache bump (v351) closes that window on the app's next load.
 - [x] `npm test` 15,282 assertions / 163 suites; browser-backroom 623/0 (light, dark, OLED; phone and desktop);
       a pressed ½ measures 5.62 / 5.21 / 7.48 : 1
-- [ ] PR (no merge, no deploy). Deploy order: worker FIRST (backward-compatible: the old page never sends a half
-      or asks for LIVE), then merge. The new page on the old worker would list Live Sales and offer ½, and both
-      would be refused (Invalid store / BAD_COUNT).
+- [x] PR #457 (07522f5), merged d66c983 BEFORE the worker: the page (cache v351) was live first, so for a few
+      minutes Live Sales and ½ were refused (Invalid store / BAD_COUNT); nothing was written wrong.
+- [x] Worker LIVE 2026-12-08: version 5fcbd528, deployed by Brian from a frozen worktree at d66c983 (1603.30 KiB =
+      dry run, predeploy-check ok). 3 clean passes 19:06:20–42Z from Brian's signed-in Chrome: backroom-count
+      store=LIVE → 200 "Live Sales" due 2026-12-14; backroom-all lists LIVE after FW2.
+- [ ] Brian: invite the Live Sales counters into the Live Sales business as managers before Sun Dec 13 (the
+      first Live Sales count opens then, due Mon Dec 14).
 
 # Phone swipes on the app's content don't scroll the page (2026-12-08) — branch `claude/main-scroll-overscroll`
 
