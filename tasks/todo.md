@@ -1,3 +1,18 @@
+# Problem Reports, Phase 2 (2026-12-08) — plan only, branch `claude/problem-reports-phase-2`
+
+**Ask:** Brian: "Write the Phase 2 plan for Problem Reports: button taps in the steps, sign-in screen errors, and a
+push to me when a new kind of error shows up." Plan: [docs/plans/problem-reports-phase-2.md](../docs/plans/problem-reports-phase-2.md).
+
+- [x] Plan written and revised after a fresh-eyes review (names reached tap labels; the deep link missed the Admin
+      wrapper; one kind for every null crash; ship-day push flood; signed-out abuse; budget races). Now: tap labels
+      are code names only, steps 50 → 80; signed-out reports above the auth gate (Origin + JSON, rate-limit binding,
+      150 automatic + 50 notes a day by conditional insert, hidden from the list unless asked, never pushed);
+      a push per new kind (kind + message + function, no line; not `no response`/`timed out`; seeded on first report)
+      and per signed-in note, 6 an hour by conditional update, prod only, deep link #problem-reports
+- [ ] Brian: confirm the five assumed decisions
+- [ ] Tests first; migration-104 `problem_kinds`; worker; page; npm test + browser checks
+- [ ] PR; Brian runs migration-104 (staging, prod), then the worker deploy; merge ships the page
+
 # Problem Reports, Phase 1 (2026-12-07) — branch `claude/problem-reports`
 
 **Ask:** Brian: a store manager said Sign Studio "was not letting them print", and there was nothing to look at.
