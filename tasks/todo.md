@@ -18,8 +18,14 @@ written, Workers Logs included). Plan: [docs/plans/problem-reports.md](../docs/p
 - [x] npm test 15,106 assertions across 161 suites, all passed. Browser: problem-reports 85/85, mobile-menu 190/190,
       admin-page 164/164, sidebar-scroll, associate-reveal/price-scan/supply, site-analytics, price-scan all passed.
       sign-studio fails the same 6 on main (Shelf Count removed; print/PDF in this Chrome); inventory-nav crashes on main too
-- [ ] PR; Brian runs migration-103 (staging, prod), then the worker deploy; merge ships the page
+- [x] PR #452 merged 23b9972. LIVE 2026-12-08 (UTC), in deploy order:
+      - migration-103 run by Brian on staging, then prod; read back on both: 12 columns, 2 indexes, 0 rows
+      - worker 8c7b733a, deployed by Brian from the branch (predeploy-check ok): 1584.80 KiB = dry run; live script
+        byte-identical to the local bundle, 100% on 8c7b733a, api.retjghub.com answering, 3/3 passes
+      - page: GitHub Pages deploy of 23b9972 succeeded; live / and /sw.js byte-identical to main, cache v347, 3/3 passes
+- [ ] ⚠️ Not seen yet: a first real report, and Admin › Hub › Problem reports signed in on the live Hub
 - [ ] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01)
+
 # Store Preview: the photo picker in week folders (2026-12-07) — branch `claude/store-preview-week-folders`
 
 **Ask:** Brian: "In the store preview page, when a user is choosing a photo, can you organize the photos into folders by
