@@ -1,3 +1,21 @@
+# Problem Reports, Phase 1 (2026-12-07) — plan only, branch `claude/problem-reports`
+
+**Ask:** Brian: a store manager said Sign Studio "was not letting them print", and there was nothing to look at.
+"Is there a log that I can see?" Then: "Yes, write the plan." Plan: [docs/plans/problem-reports.md](../docs/plans/problem-reports.md).
+
+- [x] Plan written: automatic reports (crashes, failed server calls, Sign Studio and sticker print failures), a
+      Report a problem button, Admin › Hub › Problem reports (superuser), 30-day purge, Workers Logs on.
+      Fresh-eyes review against the code found 10 problems (startup crashes missed, unescaped fields, error
+      text leaking user data, …); all folded in, each line number re-checked
+- [ ] Brian: confirm the five assumed decisions (named reports, 30 days, superuser only, 403 = a problem,
+      Workers Logs)
+- [ ] Tests first: scripts/test-problem-reports.mjs + scripts/browser-problem-reports.mjs, failing
+- [ ] migration-103 (`problem_reports`), worker actions `problem-report` / `problem-reports`, nightly purge
+- [ ] Page: `hubLog` (steps, error listeners, one WORKER_BASE fetch wrapper), Sign Studio + sticker sites,
+      Report a problem, Admin list (DESIGN.md §4.8, both themes), CACHE_NAME bump
+- [ ] Check Workers Logs included volume before `[observability] enabled = true`
+- [ ] npm test green; PR; Brian runs migration (staging, prod) then worker deploy; merge
+
 # Website: Bin Preview → Store Preview, store settings on their own page (2026-12-07) — branch `claude/store-preview-settings`
 
 **Ask:** Brian: "rename the Bin preview page to 'store preview' and within that page, keep the previews card and remove
