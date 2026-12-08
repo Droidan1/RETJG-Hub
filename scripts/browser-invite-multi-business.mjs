@@ -91,15 +91,21 @@ for (const scheme of ['dark', 'light']) {
        `[${t}] 🛑 the app is ACTUALLY in ${t} mode before anything is measured`);
     ok(await page.isVisible('#invite-modal'), `[${t}] the invite modal opens`);
     ok(await page.locator('#invite-grants [data-invite-biz]').count() === 3, `[${t}] one block per grantable business`);
-    ok(await page.isChecked(`${blk('bl')} .ig-on`), `[${t}] Bargain Lane starts ticked`);
-    ok(!(await page.isChecked(`${blk('ecom')} .ig-on`)) && !(await page.isChecked(`${blk('live')} .ig-on`)),
-       `[${t}] the other businesses start unticked`);
-    ok(await page.isVisible(`${blk('bl')} .ig-units`), `[${t}] the Bargain Lane store grid shows for a manager`);
-    ok(!(await page.isVisible(`${blk('live')} .ig-body`)), `[${t}] an unticked business shows no picker`);
+    // 🔑 Nothing starts ticked (Brian, 2026-12-08): a pre-ticked Bargain Lane made a Live Sales-only
+    // invite ask for a Bargain Lane store.
+    ok(!(await page.isChecked(`${blk('bl')} .ig-on`)) && !(await page.isChecked(`${blk('ecom')} .ig-on`)) && !(await page.isChecked(`${blk('live')} .ig-on`)),
+       `[${t}] no business starts ticked, Bargain Lane included`);
+    ok(!(await page.isVisible(`${blk('bl')} .ig-body`)) && !(await page.isVisible(`${blk('live')} .ig-body`)), `[${t}] an unticked business shows no picker`);
     ok((await page.textContent(blk('ecom'))).includes('no storefronts yet'), `[${t}] E-Commerce says it has no storefronts yet`);
-    ok(/No store picked in Bargain Lane/.test(await summary(page)), `[${t}] summary warns before a store is picked: "${await summary(page)}"`);
+    ok(/No business ticked/.test(await summary(page)), `[${t}] the summary says no business is ticked yet: "${await summary(page)}"`);
 
     await page.fill('#invite-email', 'new@x.com');
+    await submit(page);
+    ok(await page.evaluate(() => !window.__sent), `[${t}] nothing is sent with no business ticked`);
+    ok((await page.textContent('#invite-status')).includes('Tick at least one business'), `[${t}] and says why`);
+    await page.check(`${blk('bl')} .ig-on`);
+    ok(await page.isVisible(`${blk('bl')} .ig-units`), `[${t}] ticking Bargain Lane shows its store grid for a manager`);
+    ok(/No store picked in Bargain Lane/.test(await summary(page)), `[${t}] summary warns before a store is picked: "${await summary(page)}"`);
     await submit(page);
     ok(await page.evaluate(() => !window.__sent), `[${t}] a Bargain Lane manager with no store is not sent`);
     ok((await page.textContent('#invite-status')).includes('Select at least one store in Bargain Lane'), `[${t}] and says why`);
@@ -162,8 +168,9 @@ for (const scheme of ['dark', 'light']) {
 
     // Admin role: no unit pickers, and no unit list sent even though boxes were ticked.
     await page.evaluate(() => window.openInviteModal()); await page.waitForTimeout(300);
-    ok(!(await page.isChecked(`${blk('ecom')} .ig-on`)), `[${t}] reopening starts fresh`);
+    ok(!(await page.isChecked(`${blk('ecom')} .ig-on`)) && !(await page.isChecked(`${blk('bl')} .ig-on`)), `[${t}] reopening starts fresh, nothing ticked`);
     await page.fill('#invite-email', 'boss@x.com');
+    await page.check(`${blk('bl')} .ig-on`);
     await page.check(`${blk('bl')} .ig-unit[value="BL1"]`);
     await page.check(`${blk('live')} .ig-on`);
     await page.selectOption('#invite-role', 'admin');
@@ -176,14 +183,14 @@ for (const scheme of ['dark', 'light']) {
       { business_id: 'bl', units: null }, { business_id: 'live', units: null } ] }),
        `[${t}] an admin is sent with no unit lists: ${JSON.stringify(await page.evaluate(() => window.__sent))}`);
 
-    // Nothing ticked.
+    // Live Sales alone (the invite that prompted this, 2026-12-08): one grant, every store, no Bargain Lane store asked for.
     await page.evaluate(() => window.openInviteModal()); await page.waitForTimeout(300);
-    await page.fill('#invite-email', 'none@x.com');
-    await page.uncheck(`${blk('bl')} .ig-on`);
-    ok(/No business ticked/.test(await summary(page)), `[${t}] summary says no business is ticked`);
+    await page.fill('#invite-email', 'live@x.com');
+    await page.check(`${blk('live')} .ig-on`);
+    ok((await summary(page)) === 'Signs in as Manager with access to Live Sales (every store).', `[${t}] Live Sales-only summary: "${await summary(page)}"`);
     await submit(page);
-    ok(await page.evaluate(() => !window.__sent), `[${t}] nothing is sent with no business ticked`);
-    ok((await page.textContent('#invite-status')).includes('Tick at least one business'), `[${t}] and says why`);
+    ok(JSON.stringify(await page.evaluate(() => window.__sent)) === JSON.stringify({ email: 'live@x.com', role: 'manager',
+      grants: [{ business_id: 'live', units: null }] }), `[${t}] 🔑 a Live Sales-only manager is sent with that one grant: ${JSON.stringify(await page.evaluate(() => window.__sent))}`);
 
     ok(errs.length === 0, `[${t}] no JS errors (${errs.slice(0, 2).join('; ')})`);
     await ctx.close();
@@ -210,6 +217,7 @@ for (const scheme of ['dark', 'light']) {
   {
     const { ctx, page, errs } = await open(scheme, { role: 'superuser', businesses: [BL, ECOM, LIVE], roles: ['admin', 'manager'],
       viewport: { width: 375, height: 667 } });
+    await page.check(`${blk('bl')} .ig-on`);
     await page.check(`${blk('ecom')} .ig-on`);
     await page.check(`${blk('live')} .ig-on`);
     await page.uncheck(`${blk('live')} .ig-all`);

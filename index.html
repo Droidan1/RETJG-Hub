@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v351';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v352';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -46104,8 +46104,9 @@
   function closeInviteModal() { el('invite-modal').classList.add('hidden'); }
 
   // One block per business the inviter may grant (the list invite-user checks
-  // against). Bargain Lane starts ticked, which is what an invite meant before a
-  // business could be chosen; with a single business it is simply included.
+  // against). None starts ticked (Brian, 2026-12-08): a pre-ticked Bargain Lane
+  // made a Live Sales-only invite ask for a store. With a single business it is
+  // simply included.
   function renderInviteGrants() {
     const wrap = el('invite-grants');
     if (!wrap) return;
@@ -46115,9 +46116,8 @@
       return;
     }
     const single = bizs.length === 1;
-    const first = bizs.some(b => b.id === 'bl') ? 'bl' : bizs[0].id;
     wrap.innerHTML = bizs.map(b => {
-      const on = single || b.id === first;
+      const on = single;
       const noun = escapeHtml(b.unitNoun || 'unit');
       const tiles = b.units.map(u => storeTile(u.code, u.name, 'ig-unit')).join('');
       // ⚠️ No "every store" shortcut for Bargain Lane: there a manager with no
