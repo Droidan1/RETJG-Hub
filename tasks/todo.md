@@ -1,3 +1,22 @@
+# Website bins card: the whole week, today in yellow (2026-12-08) — Hub `claude/feed-earlier-days`, site `bins-whole-week`
+
+**Ask:** Brian (screenshot of bargainlane.com on Tue Dec 8, showing only Tue 8 $1 and Wed 9 $0.50 with Wed yellow):
+"I want every day of the week shown and this yellow highlighted day should be the current day price."
+
+Decisions taken here (correct me): "the week" = the bin cycle, Friday to Wednesday (Thursday has no bins, so no tile;
+on a Thursday the card shows the coming cycle with no tile highlighted). Today's tile is yellow and its label reads
+"Today" instead of "Tue 8", so it isn't marked by colour alone. A day already gone is priced by its OWN date (the Hub
+feed's new `earlier`), never by next week's same weekday: on Tue Dec 22 that would have shown Fri 18 as the closed
+Christmas Day and Sat 19 as the Dec 26 $12 restart. A past day only ever adds a tile: if a feed lacks it or the
+stores differed that day, that day is left out, never the ladder of the days to come.
+
+- [x] Hub worker: feed adds `earlier` (the six days before today, oldest first, the week's shape, overrides applied);
+      additive, feed stays version 1. test-bin-preview 319/0 (5 new fail on main's worker); `npm test` 15,305 / 163 suites
+- [x] Site: binLadder takes the whole cycle (`earlier` for gone days), marks today; the tile `class="today"
+      aria-current="date"`, label "Today"; yellow moved from `li:last-child` to `li.today`. npm test 249/0 (14 fail
+      on main's render.js); browser-check 1242/0 (phone + desktop, light + dark; text ≥ 5.05:1)
+- [ ] PRs, then deploys in either order (both sides read the other's old shape): Hub worker, then site
+
 # Backroom: record who flips a location switch (2026-12-08) — branch `claude/backroom-location-log`
 
 **Ask:** Brian: "add logging for who flips a backroom location switch". South Bend was switched back on in Setup ›

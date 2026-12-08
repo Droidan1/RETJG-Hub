@@ -9489,9 +9489,12 @@ async function servePublicSite(request, env, url, ctx) {
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
     const local = siteLocal(now, settings.tz);
-    const overrides = await siteOverrides(env, store, local.date, siteAddDays(local.date, 6));
-    const week = [];
+    // The six days before today as well (Brian, 2026-12-08): the site's bins card shows the whole Fri→Wed
+    // cycle, and a day already gone still needs its own date's price (a holiday override, not next week's).
+    const overrides = await siteOverrides(env, store, siteAddDays(local.date, -6), siteAddDays(local.date, 6));
+    const week = [], earlier = [];
     for (let i = 0; i < 7; i++) { const d = siteAddDays(local.date, i); week.push(siteDay(settings, overrides.get(d), d)); }
+    for (let i = -6; i < 0; i++) { const d = siteAddDays(local.date, i); earlier.push(siteDay(settings, overrides.get(d), d)); }
     const today = week[0];
     const binPrice = today.closed ? null : sitePriceAt(today.binPrices, local.hm);
 
@@ -9537,6 +9540,8 @@ async function servePublicSite(request, env, url, ctx) {
       today: dayOut(today),
       binPrice,
       week: week.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })),
+      // The six days before today, oldest first, in the same shape as `week`.
+      earlier: earlier.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })),
       // 🛑 Bins only: the site calls everything in this list "Sneak peek: bins".
       binPreviews: active.filter(p => siteKind(p) === "bins").map(p => ({
         id: p.id, saleDate: p.sale_date, caption: p.caption || null, startsAt: p.starts_at, endsAt: p.ends_at,

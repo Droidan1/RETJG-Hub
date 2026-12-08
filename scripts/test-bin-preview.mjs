@@ -287,7 +287,7 @@ let main;
   const ALLOWED = new Set(['version', 'store', 'generatedAt', 'timezone', 'profile', 'displayName', 'address', 'street', 'city', 'state', 'zip',
     'phone', 'mapsUrl', 'today', 'date', 'weekday', 'closed', 'open', 'close', 'note', 'binPrice', 'price', 'until', 'next', 'week', 'binPrices',
     'from', 'binPreviews', 'id', 'saleDate', 'caption', 'startsAt', 'endsAt', 'images',
-    'retailLine', 'retailHighlights', 'showFrom']);
+    'retailLine', 'retailHighlights', 'showFrom', 'earlier']);
   const keys = new Set();
   const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { keys.add(k); walk(x); } };
   walk(live.body);
@@ -496,6 +496,12 @@ let main;
   eq(f?.today, { date: '2026-12-03', weekday: 'thu', closed: false, open: '09:00', close: '21:00', note: null }, 'E5 today\'s hours');
   eq(f?.week?.length, 7, 'E5 the week has seven days');
   eq(f?.week?.[1]?.binPrices, PRICES.fri, 'E5   and tomorrow\'s price tiers');
+  // The six days before today, oldest first, shaped like the week (the site's bins card shows the whole Fri→Wed cycle).
+  eq((f?.earlier || []).map(d => d.date), ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'],
+    'E5 earlier: the six days before today, oldest first');
+  eq(f?.earlier?.[0], { date: '2026-11-27', weekday: 'fri', closed: false, open: HOURS.fri.open, close: HOURS.fri.close, note: null, binPrices: PRICES.fri },
+    'E5   each in the week\'s shape, with its own weekday\'s hours and price tiers');
+  eq(Object.keys(f?.earlier?.[5] || {}), Object.keys(f?.week?.[0] || {}), 'E5   the same keys as a day of the week');
 
   // A holiday override replaces both hours and price for that date.
   eq((await call('store-override-save', { user: 'u-mgr2', body: { store: 'BL4', date: '2026-12-11', open: '10:00', close: '18:00' } })).status, 403, 'E5 a manager cannot set an override');
@@ -510,6 +516,12 @@ let main;
   at('2026-12-21T15:00:00Z');
   const wk = (await feed())?.week || [];
   eq(wk.find(d => d.date === '2026-12-25')?.note, 'Closed for Christmas', 'E5 the week shows the holiday ahead of time');
+  at('2026-12-29T15:00:00Z');
+  const gone = (await feed())?.earlier || [];
+  eq(gone.find(d => d.date === '2026-12-25'), { date: '2026-12-25', weekday: 'fri', closed: true, open: null, close: null, note: 'Closed for Christmas', binPrices: [] },
+    'E5 🛑 a day already gone keeps its own override (closed Christmas), not the weekday\'s usual hours and prices');
+  at('2026-12-12T15:00:00Z');
+  eq((await feed())?.earlier?.find(d => d.date === '2026-12-11')?.binPrices, [{ from: '00:00', price: 5 }], 'E5   and yesterday\'s holiday price stays $5');
   eq(db.prepare("SELECT COUNT(*) n FROM content_audit WHERE entity='store_override'").get().n, 2, 'E5 both overrides are audited');
 
   // DST: the same 2 PM change, either side of the March 14 2027 clock change.
