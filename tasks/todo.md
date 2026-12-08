@@ -15,7 +15,12 @@ stores differed that day, that day is left out, never the ladder of the days to 
 - [x] Site: binLadder takes the whole cycle (`earlier` for gone days), marks today; the tile `class="today"
       aria-current="date"`, label "Today"; yellow moved from `li:last-child` to `li.today`. npm test 249/0 (14 fail
       on main's render.js); browser-check 1242/0 (phone + desktop, light + dark; text ≥ 5.05:1)
-- [ ] PRs, then deploys in either order (both sides read the other's old shape): Hub worker, then site
+- [x] PRs: Hub #460, site Droidan1/bargainlane-site#37. Hub worker 1aa7e0a9 deployed by Brian from the frozen
+      worktree at fbadf83 (1605.21 KiB = dry run, predeploy-check ok); 3 clean passes 21:48:07–32Z: BL4, BL1, BL16,
+      BL14 each send `earlier` Wed Dec 2 → Mon Dec 7 in the week's shape, site 200
+- [x] Site #37 merged c002748 (tree = reviewed ebc0979), deployed 9f5723b3 (the guarded command stopped three times
+      before the merge, as meant); 3 clean passes 21:51:14–56Z on bargainlane.com `/` and `/bargain-bins`:
+      Fri 4 $12 / $9 · Sat 5 $6 · Sun 6 $4 · Mon 7 $2 · Today $1 (yellow, aria-current) · Wed 9 $0.50
 
 # Backroom: record who flips a location switch (2026-12-08) — branch `claude/backroom-location-log`
 
