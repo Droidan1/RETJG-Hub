@@ -147,7 +147,9 @@ ok(!/^const ALL_STORES = \[[^\]]*FW2/m.test(SRC), 'FW2 is not in ALL_STORES, so 
   eq(settings(db).stores_off, { BL2: [{ from: '2026-11-30', to: null }] }, 'off and back on before its count opened leaves nothing behind');
 
   r = await call(env, 'u-admin', 'backroom-categories');
-  eq(r.json.locations.find(l => l.store === 'BL2'), { store: 'BL2', label: 'South Bend', on: false, offFrom: '2026-11-30' }, 'Setup reads the switch');
+  eq(r.json.locations.find(l => l.store === 'BL2'), { store: 'BL2', label: 'South Bend', on: false, offFrom: '2026-11-30',
+    changed: { on: false, from: '2026-11-30', undo: false, by: 'bgeorges@retjg.com', role: 'admin', at: '2026-12-03T20:00:00.000Z' } },
+    'Setup reads the switch, and who last changed it');
   r = await call(env, 'u-mgr1', 'backroom-categories');
   ok(!('locations' in r.json), 'a manager\'s payload carries no location list');
 
@@ -282,6 +284,53 @@ const photoRow = (db, id, store, due) => db.prepare(`INSERT INTO backroom_photos
   r = await sw(env, 'u-su', 'BL2', false);
   eq([r.status, db.prepare("SELECT updated_by FROM page_settings WHERE page = 'backroom'").get().updated_by], [200, 'marker'],
     'switching off what is already off writes nothing');
+}
+
+// ── Who flipped a switch (2026-12-08): location_log, written in the same UPDATE as the switch ───────────
+{
+  const { db, env } = env0();
+  const log = () => settings(db).location_log || [];
+  at(THU);
+  let r = await sw(env, 'u-admin', 'BL2', false);
+  eq(r.status, 200, 'an admin switches South Bend off');
+  eq(log().map(e => [e.store, e.on, e.from, e.undo, e.byId, e.role, e.at]), [['BL2', false, '2026-11-30', false, 'u-admin', 'admin', THU]],
+    'the log says which location, off, from which count, who (id and role) and when');
+  ok(typeof log()[0].by === 'string' && log()[0].by.length > 0, `and a name to show (${log()[0].by})`);
+  r = await sw(env, 'u-admin', 'BL2', false);
+  eq(log().length, 1, 'a repeat that changes nothing is not logged');
+  r = await sw(env, 'u-mgr1', 'BL2', true);
+  eq([r.status, log().length], [403, 1], 'a refused switch is not logged');
+  r = await sw(env, 'u-su', 'BL2', true);
+  eq(log().map(e => [e.store, e.on, e.from, e.undo, e.byId]).pop(), ['BL2', true, '2026-11-30', true, 'u-su'],
+    'switched back on in the same window: logged as an undo, with the count that is owed again');
+  eq(settings(db).stores_off, {}, 'and the switch itself is exactly as before (the period removed)');
+  r = await call(env, 'u-admin', 'backroom-categories');
+  const c = r.json.locations.find(l => l.store === 'BL2').changed;
+  eq([c.on, c.undo, c.role, c.at], [true, true, 'superuser', THU], 'Setup shows the LAST change for each location');
+  eq(r.json.locations.find(l => l.store === 'BL1').changed, null, 'and nothing for a location never switched');
+
+  // Off, then on after its count passed: "on" from the upcoming count, not an undo.
+  at(THU); await sw(env, 'u-admin', 'BL16', false);
+  at(MON2); r = await sw(env, 'u-admin', 'BL16', true);
+  eq(log().filter(e => e.store === 'BL16').map(e => [e.on, e.from, e.undo]), [[false, '2026-12-07', false], [true, '2026-12-14', false]],
+    'off from Dec 7, then on from the upcoming count (Dec 14, due tonight) once Dec 7 was over');
+
+  // Other saves keep the log; the log never touches the other settings.
+  r = await call(env, 'u-admin', 'backroom-settings', { method: 'POST', body: { photoRequired: true } });
+  eq([r.status, log().length, settings(db).photo_required], [200, 4, true], 'the photo switch keeps the log, and the log keeps it');
+
+  // Trimmed to the last 100, in the same statement.
+  const filler = Array.from({ length: 100 }, (_, i) => ({ store: 'BL4', on: i % 2 === 0, from: '2026-11-30', undo: false, byId: 'old', by: 'Old', role: 'admin', at: '2026-11-01T00:00:00.000Z' }));
+  db.prepare("UPDATE page_settings SET json = json_set(json, '$.location_log', json(?)) WHERE page = 'backroom'").run(JSON.stringify(filler));
+  at(MON2); r = await sw(env, 'u-admin', 'BL14', false);
+  eq([log().length, log()[0].on, log()[99].store, log()[99].byId], [100, false, 'BL14', 'u-admin'], 'past 100 the oldest goes, and the newest is last');
+
+  // A log that is not a list (hand-edited) is started again rather than breaking the switch.
+  db.prepare("UPDATE page_settings SET json = json_set(json, '$.location_log', 'oops') WHERE page = 'backroom'").run();
+  r = await sw(env, 'u-admin', 'BL14', true);
+  eq([r.status, log().length, log()[0].store], [200, 1, 'BL14'], 'a malformed log is replaced by a fresh one');
+  ok(Array.isArray(JSON.parse(db.prepare("SELECT json FROM page_settings WHERE page = 'backroom'").get().json).location_log),
+    'stored as a JSON array, not a string holding one');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

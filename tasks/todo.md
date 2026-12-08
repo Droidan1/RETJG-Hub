@@ -1,3 +1,23 @@
+# Backroom: record who flips a location switch (2026-12-08) — branch `claude/backroom-location-log`
+
+**Ask:** Brian: "add logging for who flips a backroom location switch". South Bend was switched back on in Setup ›
+Locations on Dec 4 and nothing said by whom (page_settings keeps only the last writer, and later saves overwrite it).
+
+Decisions taken here (correct me): the log lives in Backroom's own page_settings JSON as `location_log` (last 100
+switches), appended in the SAME UPDATE as the switch, so it can't miss one or record one that didn't happen, and no
+migration or deploy order is needed. Each entry: store, on/off, the count it takes effect from, whether an "on"
+undid a switch-off in the same window, who (user id, name/email, role) and when. Setup › Locations shows each
+location's last change ("Switched off by … · Tue, Dec 8, 3:02 PM"). A repeat that changes nothing is not logged.
+Past switches (Dec 4, today's) can't be recovered.
+
+- [x] Worker: append to `location_log` in the backroom-location UPDATE (trimmed to 100); `locations[].changed`
+- [x] Page: the last change under each location in Setup › Locations ("Switched off by … · Tue, Dec 8 · 3:02 PM"); cache v353
+- [x] Tests that fail without it: test-backroom-locations 89/0 (on main's worker: 2 fail, then a crash) — entries,
+      undo, a refused or repeated switch not logged, trim at 100, a malformed log replaced, the photo switch keeps it;
+      browser-backroom 10b/10d (the line after off and back on; drawn as text; contrast in light, dark and OLED)
+- [x] `npm test` 15,300 / 163 suites; browser-backroom 628/0 (Setup › Locations ≥ 5.21:1 in all three themes)
+- [ ] PR. Worker first, then merge (the old worker sends no `changed`, so the new page just shows no line).
+
 # Invite modal: no business pre-ticked (2026-12-08) — branch `claude/invite-no-preticked`
 
 **Ask:** Brian, inviting a Live Sales counter: the modal asked for a Bargain Lane store ("Select at least one store

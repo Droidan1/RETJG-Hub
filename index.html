@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v352';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v353';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -37042,8 +37042,11 @@
     const rows = locs.map(l => {
       const st = bkState.locSaving === l.store ? 'Saving…'
         : l.on ? 'Counted weekly' : l.offFrom ? `Off from the count due ${bkDayShort(l.offFrom)}` : 'Off';
+      // Who last switched it, and when (the worker's location_log, 2026-12-08). Older workers send no `changed`.
+      const ch = l.changed && l.changed.at ? l.changed : null;
+      const who = ch ? `${ch.on ? (ch.undo ? 'Switched back on' : 'Switched on') : 'Switched off'} by ${ch.by || 'someone'} · ${bkWhen(ch.at)}` : '';
       return `<div class="bk-loc"><span class="bk-loc-nm"><span class="bk-loc-l" id="bk-loc-${bkEsc(l.store)}">${bkEsc(l.label || bkLabel(l.store))}</span>
-          <span class="bk-loc-s">${bkEsc(st)}</span></span>
+          <span class="bk-loc-s">${bkEsc(st)}</span>${who ? `<span class="bk-loc-s bk-loc-w">${bkEsc(who)}</span>` : ''}</span>
         <button type="button" class="bk-tg" role="switch" aria-checked="${!!l.on}" aria-labelledby="bk-loc-${bkEsc(l.store)}" data-bk-loc="${bkEsc(l.store)}"${busy ? ' disabled' : ''}><span class="bk-tg-tr" aria-hidden="true"></span></button>
         ${err && err.store === l.store ? `<div class="bk-loc-err" role="alert"><b>Not changed.</b> ${bkEsc(err.msg)}</div>` : ''}</div>`;
     }).join('');
