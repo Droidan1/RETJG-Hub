@@ -189,6 +189,31 @@ Nothing old breaks at any step, so this order is safe:
 - A push to Brian when a new kind of error appears
 - Hints for a stuck screen: e.g. "tried to scroll 5 times, page didn't move"
 
+## Built (2026-12-07), and what changed from the plan
+
+Built on branch `claude/problem-reports`. Brian said yes to all five decisions, Workers Logs included. Differences
+from the design above, each made for a reason found while building:
+
+- **hubLog is the first script in `<head>`,** not just before `sign-render`: the theme script at the end of
+  `<head>` runs before `sign-render` too.
+- **403s:** reported when the call followed a tap within 3 s, **or was a write** (POST etc.). A GET refused in the
+  background is a step: the page asks what a person may see. A second review found the tap rule alone missed a
+  refusal at the end of a slow chain.
+- **Timeouts** are reported as `X → timed out`. Bin Dump's and Inventory Receiver's read timeouts now abort with a
+  `TimeoutError` reason (both track timeout vs cancel in `read.why`, never by the error's name).
+- **A call interrupted by the app going to the background** (an iPhone suspends it) is a step, not a report.
+- **Where:** an error names `index.html:<line>` even though the installed app's address ends in `/`. A rejection
+  takes it from its stack (only Firefox sets `fileName`).
+- **Report a problem with no connection** waits in memory and sends when the connection is back, while the Hub stays
+  open. Not in localStorage, so one person's note can't go out under the next person's sign-in on a shared phone.
+- **Masking also covers** typed values remembered as they were typed (Sign Studio's step-by-step form removes fields)
+  and error text nested inside small replies (`results[].error`).
+- **The worker drops a step time that couldn't be real**, which one crafted report could otherwise use to break the
+  Admin list.
+- **Report a problem is hidden in Admin mode**: Admin is where reports are read, and its own list needs the height.
+- **The pane's ids and classes are `prb-…`**: `pr-status` and the `pr…` functions were already taken.
+- **"Out of date"** compares with the newest version the list knows of, not only the viewer's own app.
+
 ## What the review changed
 
 A fresh-eyes review against the code (same day) found these in the first draft:

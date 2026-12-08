@@ -63,42 +63,42 @@ const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 // Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver.
 const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys'];
-// Each role's phone, written down. '@switch' / '@signout' are the two action rows.
+// Each role's phone, written down. '@switch' / '@report' / '@signout' are the action rows (Report a problem, 2026-12-07).
 const EXPECT = {
   superuser: { role: 'superuser', businesses: [BL, ECOM], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Content', 'Flow', 'Menu'],
     menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY],
            // Admin and Users are reached from Landing's header button only (2026-11-19), never a business sidebar.
-           ['Account', ['@switch', 'settings', '@signout']]] },
+           ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   admin: { role: 'admin', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Content', 'Flow', 'Menu'],
     menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY],
            // An admin reaches Landing (and its Users button) from Hub since 2026-11-19, even with one business.
-           ['Account', ['@switch', 'settings', '@signout']]] },
+           ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   // Price Scan left this bar for the Menu (Brian, 2026-09-22). Comments is NOT here: it is
   // admin-only in the router, and was a dead sidebar item for every manager until now.
   manager: { role: 'manager', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan', 'merch-signs']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // A manager of the Bin Preview pilot store (Dupont, BL4): Bin Preview, under Website, and nothing else there.
   pilotManager: { role: 'manager', stores: ['BL4'], businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Website', ['bin-preview']], ['Merchandising', ['merch-scan', 'merch-signs']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // The router admits an executive to Price Scan but not Sign Studio; the
   // Merchandising header used to hide both from them. No Supply, so four tabs, not five.
   executive: { role: 'executive', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Menu'],
     menu: [['Store', ['dashboard', 'weekly-summary', 'discounts', 'labor']], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // Receiver is granted but has no bar tab of its own, so it lives on the Menu.
   // Submit Photos is open to every associate with no grant (2026-10-13) — on the Menu under
   // Marketing, never on the bar (Brian, 2026-11-24: the bar is granted pages + Menu).
   associate: { role: 'associate', associate: true, businesses: [BL], biz: 'bl',
     pages: { 'bin-dump': 'edit', 'mos': 'edit', 'inventory-receiver': 'view' },
     bar: ['Bin Dump', 'MOS', 'Menu'],
-    menu: [['Marketing', ['submit-photos']], ['Inventory', ['bin-dump', 'inventory-receiver', 'mos']], ['Account', ['@signout']]] },
+    menu: [['Marketing', ['submit-photos']], ['Inventory', ['bin-dump', 'inventory-receiver', 'mos']], ['Account', ['@report', '@signout']]] },
   // An associate holding Price Scan gets it as a bar tab, like Bin Dump and MOS (Brian,
   // 2026-09-30) — while the associate above, without it, keeps a three-tab bar.
   associateScan: { role: 'associate', associate: true, businesses: [BL], biz: 'bl',
@@ -107,16 +107,16 @@ const EXPECT = {
     // also listed on the Menu under Merchandising.
     // Buy (2026-10-01): Price Scan's Buy sheet, for an associate who can print.
     bar: ['Bin Dump', 'MOS', 'Price Scan', 'Buy', 'Sign Studio', 'Menu'],
-    menu: [['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan', 'merch-signs']], ['Inventory', ['bin-dump', 'mos']], ['Account', ['@signout']]] },
+    menu: [['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan', 'merch-signs']], ['Inventory', ['bin-dump', 'mos']], ['Account', ['@report', '@signout']]] },
   // E-Commerce (2026-11-18): Overview is the front door and eBay Cases its own page.
   ecom: { role: 'superuser', businesses: [BL, ECOM], biz: 'ecom',
     bar: ['Overview', 'eBay Cases', 'Menu'],
-    menu: [['E-Commerce', ['ecom-overview', 'ebay-cases']], ['Account', ['@switch', 'settings', '@signout']]] },
+    menu: [['E-Commerce', ['ecom-overview', 'ebay-cases']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   // Live Sales (migration-085): four tabs + Menu. The Show Calendar took Auction's tab (2026-11-03), so
   // Online Auction and Promotion are reached from the Menu.
   live: { role: 'superuser', businesses: [BL, ECOM, LIVE], biz: 'live',
     bar: ['Overview', 'Shows', 'Calendar', 'Money', 'Menu'],
-    menu: [['Live Sales', ['live-overview', 'live-shows', 'live-calendar', 'live-auction', 'live-promotion', 'live-money']], ['Account', ['@switch', 'settings', '@signout']]] },
+    menu: [['Live Sales', ['live-overview', 'live-shows', 'live-calendar', 'live-auction', 'live-promotion', 'live-money']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
 };
 
 const results = [];

@@ -57,7 +57,8 @@ ok(/id="ad-manual-save" onclick="adSaveManual\(\)"/.test(page), '…and is the b
 // 3. Rail ↔ tools
 const rows = [...page.matchAll(/class="ad-item" data-tool="([\w-]+)"/g)].map(m => m[1]);
 const tools = [...page.matchAll(/class="ad-tool" data-tool="([\w-]+)"/g)].map(m => m[1]);
-ok(rows.length === 11 && rows.every(r => tools.includes(r)), `every rail row (${rows.join(', ')}) has its tool`);
+// 12 rows since Hub › Problem reports (2026-12-07).
+ok(rows.length === 12 && rows.every(r => tools.includes(r)), `every rail row (${rows.join(', ')}) has its tool`);
 ok(tools.filter(t => t !== 'biz').every(t => rows.includes(t)), 'every tool has its rail row (the empty-business view is reached from the business groups)');
 ok(/id="ad-biz-groups"/.test(page) && /userBusinesses\(currentUser\)\.filter\(b => b\.id !== 'bl'\)/.test(html),
   'every other business gets a group from userBusinesses, not from a list in the page');
@@ -126,7 +127,8 @@ const side = html.indexOf('<div id="ad-side"');
 ok(side > html.indexOf('</nav>', html.indexOf('<aside id="sidebar"')) && side < html.indexOf('<!-- Bottom Section -->'),
   "Admin's sidebar sits outside the sidebar's <nav>, so the phone Menu (which walks #sidebar nav) never lists it");
 ok(/el\('sidebar'\)\.classList\.toggle\('ad-mode', page === 'admin-settings'\);/.test(html), "…and replaces the business's items on Admin only");
-ok(/#sidebar\.ad-mode > nav, #sidebar\.ad-mode #nav-switch-business\{display:none !important\}/.test(html), "…hiding every business item while it does");
+ok(/#sidebar\.ad-mode > nav, #sidebar\.ad-mode #nav-switch-business, #sidebar\.ad-mode #nav-report-problem\{display:none !important\}/.test(html),
+   "…hiding every business item while it does, and Report a problem (2026-12-07: Admin's list needs the height)");
 ok(/preApp \|\| \(id === 'bottom-nav' && page === 'admin-settings'\)/.test(html), 'Admin has no business bottom bar on a phone');
 ok(/id="ad-hub" onclick="navigateToPage\('landing'\)" class="lg:hidden/.test(page), "…and a ‹ Hub link instead");
 

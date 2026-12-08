@@ -5778,6 +5778,9 @@ const BUSINESS_AGNOSTIC_ACTIONS = new Set([
   // reaching this one — listed so the completeness test stays satisfied.
   "ebay-handler-ingest",
   "secret-check",
+  // Problem Reports (2026-12-07): about the Hub, not one business's data. problem-report stores only the
+  // caller's own report; problem-reports is superuser-only inside its handler.
+  "problem-report", "problem-reports",
 ]);
 
 // Every remaining routed action serves Bargain Lane. Listed explicitly rather
@@ -11054,6 +11057,92 @@ Hub's photo library, where Claude can use it.</p><form method="post" enctype="mu
 }
 
 // GET ?action=site-analytics&range=today|7d|30d|90d — the same people as the other Website pages (Home Slides, Bin Preview).
+// ── Problem Reports (Brian, 2026-12-07; plan docs/plans/problem-reports.md) ──────────────────────────────────────
+// The page (hubLog, its own <script> at the top of index.html) sends a crash, a failed server call or a print failure,
+// and Report a problem sends the person's note. One row each in problem_reports (migration-103). The page scrubs what
+// it sends; here every field is cut to its limit, and who, which role and when come from the session and this clock,
+// never from the body. The superuser reads them in Admin › Hub › Problem reports.
+const PROBLEM_KINDS = new Set(["error", "server", "print", "user"]);
+const PROBLEM_MAX_BYTES = 32 * 1024, PROBLEM_PER_HOUR = 30, PROBLEM_KEEP_DAYS = 30;
+// Device keys the page sends, and the longest string each may be (0 = a boolean).
+const PROBLEM_DEVICE = { ua: 300, screen: 20, window: 20, dpr: 8, standalone: 0, online: 0, theme: 10 };
+const problemCut = (v, n) => (v == null ? "" : String(v)).slice(0, n);
+
+async function handleProblemReport(request, env, currentUser, corsJson) {
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+  if (request.method !== "POST") return J({ error: "Method not allowed" }, 405);
+  // The X-Snapshot-Secret door skips sign-in, so there is no person to file it under.
+  if (!currentUser || !currentUser.id) return J({ error: "Forbidden", code: "NO_USER" }, 403);
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > PROBLEM_MAX_BYTES) return J({ error: "Report too large", code: "TOO_LARGE" }, 413);
+  let b = null;
+  try { b = JSON.parse(text); } catch (_) {}
+  if (!b || typeof b !== "object" || Array.isArray(b)) return J({ error: "Invalid JSON", code: "BAD_BODY" }, 400);
+  const kind = String(b.kind || "");
+  if (!PROBLEM_KINDS.has(kind)) return J({ error: "Unknown kind", code: "BAD_KIND" }, 400);
+
+  const now = Date.now();
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM problem_reports WHERE user_id = ? AND at > ?")
+    .bind(currentUser.id, new Date(now - 3600e3).toISOString()).first();
+  if ((recent && recent.n) >= PROBLEM_PER_HOUR) return J({ error: "Too many reports this hour", code: "TOO_MANY" }, 429);
+
+  const device = {};
+  if (b.device && typeof b.device === "object" && !Array.isArray(b.device)) {
+    for (const [k, n] of Object.entries(PROBLEM_DEVICE)) {
+      const v = b.device[k];
+      if (n === 0) { if (typeof v === "boolean") device[k] = v; }
+      else if (typeof v === "number" && Number.isFinite(v)) device[k] = v;
+      else if (typeof v === "string") device[k] = problemCut(v, n);
+    }
+  }
+  // A step's time is the phone's clock: kept only if it could be real (after 2020, at most a day ahead of ours).
+  const stepTime = t => (Number.isFinite(+t) && +t > 1577836800000 && +t <= now + 864e5 ? +t : null);
+  const steps = (Array.isArray(b.steps) ? b.steps : []).slice(-50).filter(x => x && typeof x === "object")
+    .map(x => ({ t: stepTime(x.t), m: problemCut(x.m, 120) }));
+  const count = Math.max(1, Math.min(1000, Math.floor(+b.count) || 1));
+  const note = kind === "user" ? problemCut(b.note, 1000) || null : null;
+  await env.DB.prepare(`INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(new Date(now).toISOString(), kind, currentUser.id, currentUser.is_associate ? "associate" : currentUser.role,
+          problemCut(b.page, 60), problemCut(b.message, 200), note, problemCut(b.appVersion, 40),
+          JSON.stringify(device), JSON.stringify(steps), count).run();
+  return J({ ok: true });
+}
+
+async function handleProblemReports(env, url, currentUser, corsJson) {
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+  // A signed-in superuser only: never the snapshot secret, which carries no person.
+  if (!currentUser || currentUser.role !== "superuser") return J({ error: "Forbidden", code: "SUPERUSER_ONLY" }, 403);
+  const range = url.searchParams.get("range") || "7d";
+  const span = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 }[range];
+  if (!span) return J({ error: "Unknown range", code: "BAD_RANGE" }, 400);
+  const now = Date.now(), where = ["p.at >= ?"], args = [new Date(now - span).toISOString()];
+  const kind = url.searchParams.get("kind");
+  if (kind && PROBLEM_KINDS.has(kind)) { where.push("p.kind = ?"); args.push(kind); }
+  const who = url.searchParams.get("user");
+  if (who) { where.push("p.user_id = ?"); args.push(who.slice(0, 80)); }
+  const { results } = await env.DB.prepare(
+    `SELECT p.*, u.email AS email, u.name AS name FROM problem_reports p LEFT JOIN users u ON u.id = p.user_id
+      WHERE ${where.join(" AND ")} ORDER BY p.at DESC, p.id DESC LIMIT 500`).bind(...args).all();
+  const parse = (s, d) => { try { return JSON.parse(s) || d; } catch (_) { return d; } };
+  const reports = (results || []).map(r => ({
+    id: r.id, at: r.at, kind: r.kind, userId: r.user_id, name: r.name || null, email: r.email || null, role: r.role,
+    page: r.page, message: r.message, note: r.note, appVersion: r.app_version, count: r.count,
+    device: parse(r.device, {}), steps: parse(r.steps, []),
+  }));
+  const people = (await env.DB.prepare(
+    `SELECT DISTINCT p.user_id AS userId, u.name AS name, u.email AS email FROM problem_reports p
+       LEFT JOIN users u ON u.id = p.user_id WHERE p.at >= ? ORDER BY u.email`)
+    .bind(new Date(now - PROBLEM_KEEP_DAYS * 864e5).toISOString()).all()).results || [];
+  return J({ ok: true, range, reports, people });
+}
+
+async function purgeProblemReports(env) {
+  const cutoff = new Date(Date.now() - PROBLEM_KEEP_DAYS * 864e5).toISOString();
+  const r = await env.DB.prepare("DELETE FROM problem_reports WHERE at < ?").bind(cutoff).run();
+  console.log(JSON.stringify({ problem_reports_purged: (r && r.meta && r.meta.changes) || 0, before: cutoff }));
+}
+
 async function handleSiteAnalyticsAction(request, env, url, currentUser, corsJson, readThrough = false) {
   const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
   // The reporting key's read-through (REPORTING_READ_THROUGH: GET only, its key checked, no user) reads it as a
@@ -20025,6 +20114,9 @@ const NON_FINANCIAL_ACTIONS = new Set([
   'photo-targets',
   // …and so is the weekly store-walk / short-clip video (2026-10-19)
   'video-upload-start', 'video-upload-part', 'video-upload-complete', 'video-upload-abort',
+  // Problem Reports (2026-12-07): anyone signed in can say something went wrong. Reading them is the
+  // superuser's (problem-reports, checked in its handler), so it is not listed here.
+  'problem-report',
 ]);
 
 // ── Associates: page grants ─────────────────────────────────────────────────
@@ -24298,6 +24390,13 @@ export default {
     }
     if (url.searchParams.get("action") === "site-analytics") {
       return handleSiteAnalyticsAction(request, env, url, currentUser, corsJson, reportingReadThrough);
+    }
+    // ── Problem Reports (2026-12-07, docs/plans/problem-reports.md) ──
+    if (url.searchParams.get("action") === "problem-report") {
+      return handleProblemReport(request, env, currentUser, corsJson);
+    }
+    if (url.searchParams.get("action") === "problem-reports") {
+      return handleProblemReports(env, url, currentUser, corsJson);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────
@@ -38245,6 +38344,8 @@ export default {
       ctx.waitUntil(
         fetchMetaInsights(env).then(r => console.log("Meta insights refresh:", JSON.stringify(r)))
       );
+      // Problem Reports older than 30 days. On this cron because staging runs it too (staging has no 55 3).
+      ctx.waitUntil(purgeProblemReports(env).catch(e => console.error("problem_reports purge failed:", e && e.message)));
       return;
     }
 

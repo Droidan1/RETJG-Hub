@@ -32,6 +32,12 @@ command = 'bash "$(git rev-parse --show-toplevel)/scripts/predeploy-check.sh"'
 [triggers]
 crons = ["55 3 * * *", "* * * * *", "0 11 * * 1", "0 * * * *", "30 10 * * *"]
 
+# Workers Logs (2026-12-07, Problem Reports): this worker's console output stays searchable in the Cloudflare
+# dashboard, not only live in `wrangler tail`. Brian agreed to it knowing some lines carry emails and sales totals.
+# 🛑 No head_sampling_rate below 1: it drops errors along with everything else.
+[observability]
+enabled = true
+
 [vars]
 # 🔑 API TOKENS AND SNAPSHOT_SECRET ARE SECRETS, NOT vars.
 # This file is tracked in a PUBLIC repo. Anything written here as a [vars] entry
@@ -108,6 +114,9 @@ name = "clover-sales-api-staging"
 # Meta refresh + the every-minute tick (sale scheduler is prod-gated to skip on
 # staging, so only the scheduled bin-post publisher actually runs here).
 crons = ["30 10 * * *", "* * * * *"]
+
+[env.staging.observability]
+enabled = true
 
 [env.staging.vars]
 # Secrets are per-environment — staging needs its own `--env staging` copies.

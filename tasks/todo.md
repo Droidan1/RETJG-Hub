@@ -1,3 +1,25 @@
+# Problem Reports, Phase 1 (2026-12-07) — branch `claude/problem-reports`
+
+**Ask:** Brian: a store manager said Sign Studio "was not letting them print", and there was nothing to look at.
+"Is there a log that I can see?" Then: "Yes, write the plan", then "Yes, push and build" (all five decisions as
+written, Workers Logs included). Plan: [docs/plans/problem-reports.md](../docs/plans/problem-reports.md).
+
+- [x] Plan written and pushed (main 167e33c); fresh-eyes review against the code folded in
+- [x] Tests first: scripts/test-problem-reports.mjs (worker, failed 15 before the worker change) and
+      scripts/browser-problem-reports.mjs (page, failed every section before the page change)
+- [x] migration-103 `problem_reports` (IF NOT EXISTS, no FK to users); worker `problem-report` (anyone signed in,
+      associates included; who/role/when from the session; limits; 30 an hour) and `problem-reports` (superuser);
+      purge on the 30 10 cron (prod + staging); `[observability]` on for prod + staging
+- [x] Page: hubLog as the first script in <head> (steps, error + rejection listeners, one fetch wrapper for worker
+      calls, masking, batching, offline wait); Sign Studio and sticker failures; Report a problem (sidebar + phone
+      Menu, associates too); Admin › Hub › Problem reports (`prb-…`, DESIGN.md §4.8 panel, both themes); cache v347 (#451 took v346 first)
+- [x] Second fresh-eyes review of the code: 7 findings fixed (location at "/", offline note kept, write refusals,
+      timeouts, iPhone suspension, nested server text, impossible step times), each with a check that fails without it
+- [x] npm test 15,106 assertions across 161 suites, all passed. Browser: problem-reports 85/85, mobile-menu 190/190,
+      admin-page 164/164, sidebar-scroll, associate-reveal/price-scan/supply, site-analytics, price-scan all passed.
+      sign-studio fails the same 6 on main (Shelf Count removed; print/PDF in this Chrome); inventory-nav crashes on main too
+- [ ] PR; Brian runs migration-103 (staging, prod), then the worker deploy; merge ships the page
+- [ ] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01)
 # Store Preview: the photo picker in week folders (2026-12-07) — branch `claude/store-preview-week-folders`
 
 **Ask:** Brian: "In the store preview page, when a user is choosing a photo, can you organize the photos into folders by

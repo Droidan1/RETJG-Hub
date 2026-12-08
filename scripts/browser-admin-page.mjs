@@ -510,7 +510,7 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await page.fill('#ad-q', 'zzz');
   ok(await shown(page, '#ad-nomatch') && (await rows()).length === 0, 'nothing matching says so');
   await page.fill('#ad-q', '');
-  eq((await rows()).length, 13, 'clearing the box brings all thirteen rows back');
+  eq((await rows()).length, 14, 'clearing the box brings all fourteen rows back');   // 14 since Hub › Problem reports (2026-12-07)
   for (const t of TOOLS) {
     await page.click(`#ad-rail .ad-item[data-tool="${t}"]`);
     await page.waitForTimeout(60);
