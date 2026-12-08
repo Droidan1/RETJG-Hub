@@ -9,7 +9,7 @@ in Bargain Lane") because Bargain Lane started ticked. "Stop pre-ticking it."
       its grid, a Live Sales-only manager POSTs exactly `[{business_id: 'live', units: null}]`. 94/0; with the old
       line put back, 7 checks per theme fail, including the Live Sales-only invite never being sent.
 - [x] `npm test`
-- [ ] PR (page only: merging is the deploy)
+- [x] PR #458 merged 699c808 (19:46Z). Live: www.retjghub.com serves cache v352 with the change, 3 passes.
 
 # Backroom Inventory: Live Sales location + half pallets (2026-12-08) — branch `claude/backroom-live-sales`
 
