@@ -165,7 +165,9 @@ function pageMocks({ who, theme, opts }) {
       + '<table style="width:640px;border-collapse:collapse"><tr><td>Coliseum</td><td>12</td><td>Dupont</td><td>9</td></tr></table>'
       + '<p><a href="https://www.retjghub.com/">Open Backroom Inventory</a></p></div>'
       + '<script>document.title = "ran"; try { window.top.__bkPvRan = 1 } catch (e) {}</script></body></html>' });
-  const locations = () => LOCS.map(st => ({ store: st, label: labelOf(st), on: !M.off[st], offFrom: M.off[st] || null }));
+  // `changed`: who last switched each location (the worker's location_log, 2026-12-08). opts.locChanged seeds one.
+  M.changed = { ...(opts.locChanged || {}) };
+  const locations = () => LOCS.map(st => ({ store: st, label: labelOf(st), on: !M.off[st], offFrom: M.off[st] || null, changed: M.changed[st] || null }));
   // Admin › Page reminders (Phase 3): what is saved, who FW2's reminder can go to (one name carries markup), recent sends.
   const REM_PEOPLE = [
     { id: 'u1', name: 'Avery Q', email: 'avery@example.com', role: 'superuser' },
@@ -300,7 +302,9 @@ function pageMocks({ who, theme, opts }) {
       if (M.locFail) { const f = M.locFail; M.locFail = null; return J({ error: f.error, code: f.code }, f.status); }
       if (!body || typeof body.on !== 'boolean') return J({ error: 'on is true or false', code: 'BAD_BODY' }, 400);
       if (!LOCS.includes(body.store)) return J({ error: 'Not a location this page counts', code: 'BAD_STORE' }, 400);
+      const undo = body.on && !!M.off[body.store];
       if (body.on) delete M.off[body.store]; else if (!M.off[body.store]) M.off[body.store] = DUE;   // from the current count
+      M.changed[body.store] = { on: body.on, from: DUE, undo, by: who.name || who.email, role, at: '2026-12-07T19:00:00.000Z' };
       return J({ ok: true, locations: locations() });
     }
     if (action === 'backroom-count') {
@@ -1271,6 +1275,7 @@ await section('9f. an upload lands on its own store, whatever is on screen (admi
 const storeBox = page => page.evaluate(() => [...document.querySelectorAll('#bk-store option')].map(o => o.value + ':' + o.textContent));
 const locRows = page => page.evaluate(() => [...document.querySelectorAll('#bk-pane-setup .bk-loc')].map(r => ({
   l: r.querySelector('.bk-loc-l').textContent, s: r.querySelector('.bk-loc-s').textContent,
+  w: (r.querySelector('.bk-loc-w') || {}).textContent || '',
   on: r.querySelector('[data-bk-loc]').getAttribute('aria-checked'), dis: r.querySelector('[data-bk-loc]').disabled,
   err: (r.querySelector('.bk-loc-err') || {}).textContent || '' })));
 const switched = (page, st, on) => page.waitForFunction(([s, v]) => document.querySelector(`[data-bk-loc="${s}"]`)?.getAttribute('aria-checked') === v, [st, String(on)], { timeout: 5000 });
@@ -1355,6 +1360,9 @@ await section('10b. Setup › Locations: off behind a confirm, on without one, a
   check(post && post.method === 'POST' && JSON.stringify(post.body) === '{"store":"BL2","on":false}', `Switch off posts {store: 'BL2', on: false} (${JSON.stringify(post && post.body)})`);
   check(rows[1].on === 'false' && rows[1].s === 'Off from the count due Mon, Dec 7' && rows.filter(r => r.on === 'true').length === 6,
     `…and South Bend is drawn from the answer: Off, from the count due Mon, Dec 7 (${rows[1].s})`);
+  // Who switched it (2026-12-08): the last change under the location, from the answer; nothing under one never switched.
+  check(rows[1].w === 'Switched off by Admin · Mon, Dec 7 · 2:00 PM' && rows.filter(r => r.w).length === 1,
+    `…with who switched it and when, under South Bend only (${JSON.stringify(rows.map(r => r.w))})`);
   // On: no question, and every switch waits while it saves.
   await page.evaluate(() => { window.__bk.locDelay = 800; });
   await page.click('[data-bk-loc="BL2"]');
@@ -1367,6 +1375,7 @@ await section('10b. Setup › Locations: off behind a confirm, on without one, a
   rows = await locRows(page);
   check(JSON.stringify(post.body) === '{"store":"BL2","on":true}' && rows[1].s === 'Counted weekly' && rows.every(r => !r.dis),
     `…it posts {store: 'BL2', on: true}, and South Bend is counted weekly again (${JSON.stringify(post.body)})`);
+  check(rows[1].w === 'Switched back on by Admin · Mon, Dec 7 · 2:00 PM', `…and says it was switched back on, by whom (${rows[1].w})`);
   check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.bkLoc) === 'BL2', 'the switch has its focus back after the redraw');
   // A refusal: the worker's own sentence beside that switch, which stays where the server has it.
   await page.evaluate(() => { window.__bk.locDelay = 0; window.__bk.locFail = { status: 403, code: 'ADMIN_ONLY', error: 'Only admins and superusers change this' }; });
@@ -1455,7 +1464,9 @@ await section('10c. a store switched off, as its manager (phone)', async () => {
 
 for (const theme of ['light', 'dark', 'oled']) {
   await section(`10d. paint: locations [${theme} 390]`, async () => {
-    const { page, errs } = await open({ who: ADMIN, theme, opts: { off: { BL2: '2026-12-07' }, submitted: true } });
+    // South Bend's last change carries markup in the name, to prove it is drawn as text.
+    const { page, errs } = await open({ who: ADMIN, theme, opts: { off: { BL2: '2026-12-07' }, submitted: true,
+      locChanged: { BL2: { on: false, from: '2026-12-07', undo: false, by: 'Drew <b>K</b>', role: 'admin', at: '2026-12-08T20:02:00.000Z' } } } });
     await page.waitForSelector('#bk-pane-count .bk-cnt');
     await page.selectOption('#bk-store', 'BL2');
     await page.waitForFunction(() => /Switched off/.test(document.querySelector('#bk-pane-count .bk-strip')?.textContent || ''));
@@ -1468,6 +1479,8 @@ for (const theme of ['light', 'dark', 'oled']) {
     await page.click('[data-bk-loc="FW2"]'); await answer(page, true);
     await page.waitForSelector('[data-bk-locs] .bk-loc-err'); await settle(page);
     await contrast(page, `[${theme} 390] Setup › Locations`, '[data-bk-locs]');
+    const w = await page.evaluate(() => ({ t: document.querySelector('[data-bk-locs] .bk-loc-w')?.textContent, b: !!document.querySelector('[data-bk-locs] .bk-loc-w b') }));
+    check(w.t === 'Switched off by Drew <b>K</b> · Tue, Dec 8 · 3:02 PM' && !w.b, `[${theme}] who switched it is drawn as text, in Eastern time (${w.t})`);
     await noSideways(page, `[${theme}] Setup › Locations`);
     // The switch is not text, but it must still be seen: each track ≥ 3:1 on the panel (WCAG 1.4.11).
     const tr = await page.evaluate(() => {

@@ -12123,6 +12123,23 @@ function backroomOffPeriods(raw) {
   }
   return out;
 }
+// Who switched a location, oldest first (Brian, 2026-12-08: South Bend was switched back on and nothing said by
+// whom). page_settings.json.location_log, appended by backroom-location in the SAME UPDATE as the switch, so it can
+// neither miss a switch nor record one that didn't land, and trimmed there to the last BACKROOM_LOCATION_LOG_KEEP.
+// Each entry: {store, on, from, undo, byId, by, role, at}; `from` is the first count the change applies to (for an
+// "on" that undid a switch-off, the count that is owed again). Anything malformed is left out.
+const BACKROOM_LOCATION_LOG_KEEP = 100;
+function backroomLocationLog(raw) {
+  const src = raw && Array.isArray(raw.location_log) ? raw.location_log : [];
+  return src.filter(e => e && typeof e.store === "string" && typeof e.on === "boolean" && Number.isFinite(Date.parse(e.at)));
+}
+function backroomLastChange(log, st) {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i];
+    if (e.store === st) return { on: e.on, from: e.from || null, undo: !!e.undo, by: e.by || null, role: e.role || null, at: e.at };
+  }
+  return null;
+}
 const backroomIsOff = (off, store, due) => (off[store] || []).some(p => due >= p.from && (p.to == null || due < p.to));
 const backroomOpenOff = (off, store) => (off[store] || []).find(p => p.to == null) || null;
 
@@ -12215,7 +12232,7 @@ async function backroomFirstDue(env) {
     .bind(JSON.stringify(Object.keys(BACKROOM_LOCATIONS))).first();
   return (r && r.d) || null;
 }
-async function backroomCategoriesPayload(env, now, s, user, photoRequired, off) {
+async function backroomCategoriesPayload(env, now, s, user, photoRequired, off, log) {
   const eff = backroomNextUnopenedDue(now, s);
   const { results } = await env.DB.prepare(
     `SELECT id, name, group_name, sort, added_from_due, retired_from_due FROM backroom_categories
@@ -12224,7 +12241,7 @@ async function backroomCategoriesPayload(env, now, s, user, photoRequired, off) 
     canEdit: backroomIsAdmin(user), photoRequired: !!photoRequired, categories: (results || []).map(backroomCatOut),
     ...(backroomIsAdmin(user) ? { locations: backroomAllLocations().map(st => {
       const p = backroomOpenOff(off || {}, st);
-      return { store: st, label: backroomLabel(st), on: !p, offFrom: p ? p.from : null };
+      return { store: st, label: backroomLabel(st), on: !p, offFrom: p ? p.from : null, changed: backroomLastChange(log || [], st) };
     }) } : {}) };
 }
 
@@ -12793,6 +12810,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
   } catch (_) { raw = {}; }
   const s = backroomSettingsFrom(raw);
   const off = backroomOffPeriods(raw);
+  const locLog = backroomLocationLog(raw);
   const photoRequired = !!raw && raw.photo_required === true;
   // migration-098 may not have run yet: then photo reads are empty and photo actions say so.
   let photosOk = null;
@@ -13129,7 +13147,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
   if (url.searchParams.get("action") === "backroom-categories" && method === "GET") {
     const denied = requirePage(currentUser, isAdminSecret, "backroom", "view", corsJson);
     if (denied) return denied;
-    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off));
+    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off, locLog));
   }
   if (url.searchParams.get("action") === "backroom-categories" && method === "POST") {
     if (!backroomIsAdmin(currentUser)) {
@@ -13188,7 +13206,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       active.push({ name, group_name: group || null, sort });
     }
     if (stmts.length) await env.DB.batch(stmts);
-    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off));
+    return out(await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off, locLog));
   }
 
   // ── Setup: whether a count needs a photo ──
@@ -13218,36 +13236,47 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const prevLate = backroomState(backroomWindow(prev, s), now) === "late";
     let periods = (off[store] || []).map(p => ({ ...p }));
     const open = periods.find(p => p.to == null);
+    let from = null, undo = false;
     if (!body.on && !open) {
       // OFF from the first count this location still owes: the late one if it hasn't done it, else the
       // upcoming one — or the week after, if it has already counted the upcoming one. A count that was
       // made is never switched off (review, 2026-12-03), and a closing store's overdue week stops
       // turning Missed.
-      const from = prevLate && !(await subFor(store, prev)) ? prev : (await subFor(store, up)) ? addDaysYmd(up, 7) : up;
+      from = prevLate && !(await subFor(store, prev)) ? prev : (await subFor(store, up)) ? addDaysYmd(up, 7) : up;
       periods.push({ from, to: null });
     } else if (body.on && open) {
       // ON again from the upcoming count. A week whose deadline passed while it was off stays off —
       // except an undo inside the same window (switched off this late week, or not yet in force),
       // which simply removes the period, so that count is owed as it was before.
-      if (open.from >= up || (open.from === prev && prevLate)) periods = periods.filter(p => p !== open);
-      else open.to = up;
+      if (open.from >= up || (open.from === prev && prevLate)) { periods = periods.filter(p => p !== open); undo = true; from = open.from; }
+      else { open.to = up; from = up; }
     } else {
       // Already as asked: write nothing, so a repeat can't undo a concurrent switch the other way.
-      const pl0 = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off);
+      const pl0 = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off, locLog);
       return out({ ok: true, locations: pl0.locations });
     }
+    const at = new Date(now).toISOString();
+    const entry = { store, on: body.on, from, undo, byId: currentUser.id, by: currentUser.name || currentUser.email || currentUser.id,
+      role: currentUser.role, at };
     // json_patch on $.stores_off in ONE statement: two admins switching different locations at once can't
     // overwrite each other, and the due day, time and photo switch ride along unchanged. A null removes the key.
+    // The same statement appends who did it to $.location_log, dropping the oldest past the last 100. The array
+    // comes back through a subquery, which loses its JSON type, hence json(...) around it.
     const res = await env.DB.prepare(
       `UPDATE page_settings
-          SET json = json_set(json, '$.stores_off', json_patch(
-                CASE json_type(json, '$.stores_off') WHEN 'object' THEN json_extract(json, '$.stores_off') ELSE '{}' END, json(?))),
+          SET json = json_set(json,
+                '$.stores_off', json_patch(
+                  CASE json_type(json, '$.stores_off') WHEN 'object' THEN json_extract(json, '$.stores_off') ELSE '{}' END, json(?)),
+                '$.location_log', json((SELECT CASE WHEN json_array_length(a) > ${BACKROOM_LOCATION_LOG_KEEP} THEN json_remove(a, '$[0]') ELSE a END
+                  FROM (SELECT json_insert(CASE json_type(page_settings.json, '$.location_log') WHEN 'array'
+                    THEN json_extract(page_settings.json, '$.location_log') ELSE '[]' END, '$[#]', json(?)) AS a)))),
               updated_by = ?, updated_at = ?
-        WHERE page = 'backroom'`).bind(JSON.stringify({ [store]: periods.length ? periods : null }),
-        currentUser.email || currentUser.id, new Date(now).toISOString()).run();
+        WHERE page = 'backroom'`).bind(JSON.stringify({ [store]: periods.length ? periods : null }), JSON.stringify(entry),
+        currentUser.email || currentUser.id, at).run();
     if (!res.meta || !res.meta.changes) return out({ error: "Backroom Inventory's settings row is missing (migration-097)", code: "NOT_MIGRATED" }, 503);
     if (periods.length) off[store] = periods; else delete off[store];
-    const pl = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off);
+    locLog.push(entry);
+    const pl = await backroomCategoriesPayload(env, now, s, currentUser, photoRequired, off, locLog);
     return out({ ok: true, locations: pl.locations });
   }
 
