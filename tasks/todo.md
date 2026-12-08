@@ -9,8 +9,16 @@ push to me when a new kind of error shows up." Plan: [docs/plans/problem-reports
       150 automatic + 50 notes a day by conditional insert, hidden from the list unless asked, never pushed);
       a push per new kind (kind + message + function, no line; not `no response`/`timed out`; seeded on first report)
       and per signed-in note, 6 an hour by conditional update, prod only, deep link #problem-reports
-- [ ] Brian: confirm the five assumed decisions
-- [ ] Tests first; migration-104 `problem_kinds`; worker; page; npm test + browser checks
+- [x] Brian confirmed the five decisions ("Yes, build it")
+- [x] Tests first: scripts/test-problem-reports-2.mjs (worker; failed at migration-104 before the change) and
+      browser-problem-reports.mjs §13–17 (18 failures before the page change)
+- [x] migration-104 (`problem_kinds`, `problem_reports.push`); worker: signed-out door above the auth gate, kinds +
+      seed + push budget, list hides signed-out, purge; wrangler.toml rate limiters 4301/4302 + PROBLEM_PUSH (prod)
+- [x] Page: code-name taps + selects, function name from the top frame, 80 steps, sign-in named + "Trouble signing
+      in?", #problem-reports, Signed out / hidden count / push tags in the list, cache v348
+- [x] Code review: 5 problems fixed (old crashes re-pushed on merge, note on the lock screen, fnName read the raw
+      message, wrapped checkboxes missed, body read before its size), each with a check that fails without the fix
+- [ ] ⚠️ Brian: one address can fill the day's signed-out cap (decision in the plan's "Built" section)
 - [ ] PR; Brian runs migration-104 (staging, prod), then the worker deploy; merge ships the page
 
 # Problem Reports, Phase 1 (2026-12-07) — branch `claude/problem-reports`

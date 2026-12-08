@@ -297,6 +297,39 @@ Nothing old breaks at any step:
 - Scroll / "stuck screen" hints
 - A daily summary push for signed-out reports, if they turn out to matter
 
+## Built (2026-12-08), and what changed from the plan
+
+Built on branch `claude/problem-reports-phase-2`. A second fresh-eyes review, of the code this time, found five
+problems; all are fixed, each with a check that fails without it.
+
+**Changes made while building:**
+- **Tap labels:** a data value may also be a number of one or two digits (Sign Studio's steps 1–3), never long enough
+  for a figure.
+- **Select changes** are recorded even when code fires them: `chose #id` carries no data either way.
+- **The app's own OK/Cancel dialog** names its buttons (`data-act=ok/cancel/choice`), so a tap there reads as one. Taps
+  inside the Report a problem dialog are recorded under those names, not ignored as planned. They're harmless.
+- **The function name comes from the top stack frame only.** Chrome's stack starts with the raw message, which the
+  review showed could be read as a name. An anonymous top frame gives no name.
+- **A crash first stored without `in <function>`** (Phase 1's format, from before the Phase 2 page) isn't a new
+  kind when it comes back with one. Otherwise the merge would have pushed old crashes.
+- **A note's push says who and where, never the note**: it can land on a lock screen.
+- **A checkbox inside a `<label>`** is recorded: only a click on the label's own text is skipped.
+- **Signed out:**
+  - a body's Content-Length is checked before the body is read
+  - refusals are 403 `BAD_ORIGIN` / `NEED_JSON`
+- **The seed:**
+  - it runs as one batch
+  - reports from the last minute are left out of it, so one sent alongside can still be new
+- **Signing out sends what's waiting first,** so it isn't filed as signed out.
+- **The Origin rule** lives in `corsOriginAllowed`, shared by `resolveCors` and the signed-out door.
+- **Ids:** the rate-limit `namespace_id`s are 4301 (prod) and 4302 (staging). No Worker on the account had a rate
+  limiter.
+
+**Open: one address can use up a day's signed-out cap.** At 5 a minute it fills the 50 notes in about 10 minutes,
+after which "Trouble signing in?" refuses everyone until the next day. The Origin check stops other sites' pages, not
+a script. A per-address daily cap would need something stored about addresses (a keyed hash), which this plan
+promised not to keep, so that's Brian's decision.
+
 ## What the review changed
 
 A fresh-eyes review against the code (same day) found these in the first draft:

@@ -139,7 +139,10 @@ console.log('CORS origins');
      '🔑 ...and IS set under [env.staging.vars], which is what makes staging "not production"');
 
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
-  const at = src.indexOf('function resolveCors(');
+  // The rule lives in corsOriginAllowed (2026-12-08), shared by resolveCors and the signed-out Problem Reports door.
+  const rc = src.slice(src.indexOf('function resolveCors('), src.indexOf('\n}', src.indexOf('function resolveCors(')));
+  ok(/const allowed = corsOriginAllowed\(origin, env\);/.test(rc), 'resolveCors takes its rule from corsOriginAllowed');
+  const at = src.indexOf('function corsOriginAllowed(');
   const fn = src.slice(at, src.indexOf('\n}', at));
   ok(/env && env\.APP_ORIGIN/.test(fn), 'resolveCors derives the environment from APP_ORIGIN');
   ok(/!isProd && LOCALHOST_RE\.test\(origin\)/.test(fn), '...and only then consults LOCALHOST_RE');

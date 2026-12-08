@@ -5716,11 +5716,14 @@ function isAllowedWebauthnOrigin(o) { return ALLOWED_ORIGINS.includes(o) || LOCA
 // LOCALHOST_RE. That path validates an assertion rather than handing back a secret,
 // and a passkey is bound to its RP ID regardless, so it is a separate decision and
 // folding it in here would conflate two of them.
+// Whether an Origin is one of the Hub's own pages: resolveCors's rule, shared with the signed-out Problem Reports door.
+function corsOriginAllowed(origin, env) {
+  const isProd = !(env && env.APP_ORIGIN);
+  return ALLOWED_ORIGINS.includes(origin) || (!isProd && LOCALHOST_RE.test(origin));
+}
 function resolveCors(request, env) {
   const origin = request.headers.get("Origin") || "";
-  const isProd = !(env && env.APP_ORIGIN);
-  const allowed = ALLOWED_ORIGINS.includes(origin)
-    || (!isProd && LOCALHOST_RE.test(origin));
+  const allowed = corsOriginAllowed(origin, env);
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Snapshot-Secret, Range",
@@ -11068,24 +11071,31 @@ const PROBLEM_MAX_BYTES = 32 * 1024, PROBLEM_PER_HOUR = 30, PROBLEM_KEEP_DAYS = 
 const PROBLEM_DEVICE = { ua: 300, screen: 20, window: 20, dpr: 8, standalone: 0, online: 0, theme: 10 };
 const problemCut = (v, n) => (v == null ? "" : String(v)).slice(0, n);
 
-async function handleProblemReport(request, env, currentUser, corsJson) {
-  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
-  if (request.method !== "POST") return J({ error: "Method not allowed" }, 405);
-  // The X-Snapshot-Secret door skips sign-in, so there is no person to file it under.
-  if (!currentUser || !currentUser.id) return J({ error: "Forbidden", code: "NO_USER" }, 403);
+// Phase 2 (2026-12-08, docs/plans/problem-reports-phase-2.md): 80 steps; signed-out reports; a push per new kind.
+const PROBLEM_STEPS = 80, PROBLEM_PUSH_PER_HOUR = 6;
+// Signed out, anyone on the internet can try: fewer kinds, a smaller body, and a day's cap per bucket, notes apart, so
+// junk can't crowd out a real "Trouble signing in?". Stored under this fixed user_id (real ids look like usr_…).
+const PROBLEM_SIGNED_OUT = "signed-out";
+const PROBLEM_SIGNED_OUT_KINDS = new Set(["error", "server", "user"]);
+const PROBLEM_MAX_BYTES_SIGNED_OUT = 24 * 1024;
+const PROBLEM_SIGNED_OUT_PER_DAY = { auto: 150, user: 50 };
+const PROBLEM_KIND_LABEL = { error: "Crash", server: "Server call", print: "Printing", user: "Reported" };
+
+// The body, read and checked. → { error: Response } or { b, kind }
+async function problemReadBody(request, J, maxBytes, kinds) {
+  // By its Content-Length first, so a huge body (on a door anyone can reach) is never read into memory.
+  if (+(request.headers.get("Content-Length") || 0) > maxBytes) return { error: J({ error: "Report too large", code: "TOO_LARGE" }, 413) };
   const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > PROBLEM_MAX_BYTES) return J({ error: "Report too large", code: "TOO_LARGE" }, 413);
+  if (new TextEncoder().encode(text).byteLength > maxBytes) return { error: J({ error: "Report too large", code: "TOO_LARGE" }, 413) };
   let b = null;
   try { b = JSON.parse(text); } catch (_) {}
-  if (!b || typeof b !== "object" || Array.isArray(b)) return J({ error: "Invalid JSON", code: "BAD_BODY" }, 400);
+  if (!b || typeof b !== "object" || Array.isArray(b)) return { error: J({ error: "Invalid JSON", code: "BAD_BODY" }, 400) };
   const kind = String(b.kind || "");
-  if (!PROBLEM_KINDS.has(kind)) return J({ error: "Unknown kind", code: "BAD_KIND" }, 400);
-
-  const now = Date.now();
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM problem_reports WHERE user_id = ? AND at > ?")
-    .bind(currentUser.id, new Date(now - 3600e3).toISOString()).first();
-  if ((recent && recent.n) >= PROBLEM_PER_HOUR) return J({ error: "Too many reports this hour", code: "TOO_MANY" }, 429);
-
+  if (!kinds.has(kind)) return { error: J({ error: "Unknown kind", code: "BAD_KIND" }, 400) };
+  return { b, kind };
+}
+// The fields a report keeps, each cut to its limit.
+function problemFields(b, kind, now) {
   const device = {};
   if (b.device && typeof b.device === "object" && !Array.isArray(b.device)) {
     for (const [k, n] of Object.entries(PROBLEM_DEVICE)) {
@@ -11097,16 +11107,143 @@ async function handleProblemReport(request, env, currentUser, corsJson) {
   }
   // A step's time is the phone's clock: kept only if it could be real (after 2020, at most a day ahead of ours).
   const stepTime = t => (Number.isFinite(+t) && +t > 1577836800000 && +t <= now + 864e5 ? +t : null);
-  const steps = (Array.isArray(b.steps) ? b.steps : []).slice(-50).filter(x => x && typeof x === "object")
+  const steps = (Array.isArray(b.steps) ? b.steps : []).slice(-PROBLEM_STEPS).filter(x => x && typeof x === "object")
     .map(x => ({ t: stepTime(x.t), m: problemCut(x.m, 120) }));
-  const count = Math.max(1, Math.min(1000, Math.floor(+b.count) || 1));
-  const note = kind === "user" ? problemCut(b.note, 1000) || null : null;
-  await env.DB.prepare(`INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(new Date(now).toISOString(), kind, currentUser.id, currentUser.is_associate ? "associate" : currentUser.role,
-          problemCut(b.page, 60), problemCut(b.message, 200), note, problemCut(b.appVersion, 40),
-          JSON.stringify(device), JSON.stringify(steps), count).run();
+  return {
+    page: problemCut(b.page, 60), message: problemCut(b.message, 200),
+    note: kind === "user" ? problemCut(b.note, 1000) || null : null, appVersion: problemCut(b.appVersion, 40),
+    device: JSON.stringify(device), steps: JSON.stringify(steps), count: Math.max(1, Math.min(1000, Math.floor(+b.count) || 1)),
+  };
+}
+
+async function handleProblemReport(request, env, currentUser, corsJson, ctx) {
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+  if (request.method !== "POST") return J({ error: "Method not allowed" }, 405);
+  // The X-Snapshot-Secret door skips sign-in, so there is no person to file it under.
+  if (!currentUser || !currentUser.id) return J({ error: "Forbidden", code: "NO_USER" }, 403);
+  const got = await problemReadBody(request, J, PROBLEM_MAX_BYTES, PROBLEM_KINDS);
+  if (got.error) return got.error;
+  const { b, kind } = got;
+
+  const now = Date.now();
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM problem_reports WHERE user_id = ? AND at > ?")
+    .bind(currentUser.id, new Date(now - 3600e3).toISOString()).first();
+  if ((recent && recent.n) >= PROBLEM_PER_HOUR) return J({ error: "Too many reports this hour", code: "TOO_MANY" }, 429);
+
+  const f = problemFields(b, kind, now), at = new Date(now).toISOString();
+  const role = currentUser.is_associate ? "associate" : currentUser.role;
+  const row = await env.DB.prepare(`INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count)
+                                    VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id`)
+    .bind(at, kind, currentUser.id, role, f.page, f.message, f.note, f.appVersion, f.device, f.steps, f.count).first();
+  await problemAfterStore(env, ctx, { id: row && row.id, at, now, kind, role, page: f.page, message: f.message, note: f.note });
   return J({ ok: true });
+}
+
+// The rate-limit key for an address: IPv4 as it is, IPv6 by its /64 (one phone or household holds a whole /64).
+function problemAddrKey(ip) {
+  ip = String(ip || "").trim().toLowerCase();
+  if (!ip) return "unknown";
+  if (!ip.includes(":")) return ip;
+  const [l, r = ""] = ip.split("::");
+  const L = l ? l.split(":") : [], R = r ? r.split(":") : [];
+  const groups = ip.includes("::") ? [...L, ...Array(Math.max(0, 8 - L.length - R.length)).fill("0"), ...R] : L;
+  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, "") || "0").join(":") + "::/64";
+}
+
+// POST ?action=problem-report with no session (Phase 2): the sign-in screens' crashes and failed calls, and "Trouble
+// signing in?". Routed ABOVE the auth gate. Only the Hub's own pages may send one: JSON (another site's page needs a
+// preflight for that, which CORS refuses) from an allowed Origin. Nothing about the address is stored.
+async function handleProblemReportSignedOut(request, env, corsJson) {
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+  if (!corsOriginAllowed(request.headers.get("Origin") || "", env)) return J({ error: "Forbidden", code: "BAD_ORIGIN" }, 403);
+  if (!/^application\/json\b/i.test(request.headers.get("Content-Type") || "")) return J({ error: "Forbidden", code: "NEED_JSON" }, 403);
+  // Cloudflare's binding: per location, approximate by design. Missing (tests, local): the daily caps still hold.
+  if (env.PROBLEM_SIGNED_OUT_LIMIT) {
+    const { success } = await env.PROBLEM_SIGNED_OUT_LIMIT.limit({ key: problemAddrKey(request.headers.get("CF-Connecting-IP")) });
+    if (!success) return J({ error: "Too many reports", code: "TOO_MANY" }, 429);
+  }
+  const got = await problemReadBody(request, J, PROBLEM_MAX_BYTES_SIGNED_OUT, PROBLEM_SIGNED_OUT_KINDS);
+  if (got.error) return got.error;
+  const { b, kind } = got;
+  const now = Date.now(), f = problemFields(b, kind, now), isNote = kind === "user" ? 1 : 0;
+  // One statement: the day's cap for this bucket and the insert together, so two at once can't both slip past it.
+  const r = await env.DB.prepare(`INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count)
+      SELECT ?,?,?,NULL,?,?,?,?,?,?,?
+       WHERE (SELECT COUNT(*) FROM problem_reports WHERE user_id = ? AND at > ? AND (kind = 'user') = ?) < ?`)
+    .bind(new Date(now).toISOString(), kind, PROBLEM_SIGNED_OUT, f.page, f.message, f.note, f.appVersion, f.device, f.steps, f.count,
+          PROBLEM_SIGNED_OUT, new Date(now - 864e5).toISOString(), isNote,
+          isNote ? PROBLEM_SIGNED_OUT_PER_DAY.user : PROBLEM_SIGNED_OUT_PER_DAY.auto).run();
+  if (!(r && r.meta && r.meta.changes)) return J({ error: "Too many reports today", code: "TOO_MANY" }, 429);
+  return J({ ok: true });
+}
+
+// A kind: the report kind + its message without the line number (it moves with every release; the function stays).
+const problemFingerprint = (kind, message) =>
+  `${kind}|${String(message || "").replace(/( @ [^\s:]+):\d+/, "$1").replace(/\s+/g, " ").trim()}`.slice(0, 300);
+const problemHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (((h << 5) + h) + s.charCodeAt(i)) >>> 0; return h.toString(36); };
+
+// Once, on the first report after migration-104: every kind already in problem_reports is recorded as seen, with no
+// push, so the release doesn't push old problems as new. The last minute is left out: a report sent alongside this
+// one must not be filed as already seen.
+async function problemSeedKinds(env, now) {
+  if (await env.DB.prepare("SELECT 1 AS x FROM problem_kinds LIMIT 1").first()) return;
+  const { results } = await env.DB.prepare(`SELECT kind, message, MIN(at) AS first, MAX(at) AS last, COUNT(*) AS n
+      FROM problem_reports WHERE kind != 'user' AND user_id != ? AND at < ? GROUP BY kind, message`)
+    .bind(PROBLEM_SIGNED_OUT, new Date(now - 60e3).toISOString()).all();
+  const byFp = new Map();
+  for (const x of results || []) {
+    const fp = problemFingerprint(x.kind, x.message), o = byFp.get(fp);
+    if (!o) byFp.set(fp, { kind: x.kind, sample: x.message, first: x.first, last: x.last, n: x.n });
+    else { if (x.first < o.first) o.first = x.first; if (x.last > o.last) o.last = x.last; o.n += x.n; }
+  }
+  const stmts = [...byFp].map(([fp, o]) => env.DB.prepare(
+    "INSERT OR IGNORE INTO problem_kinds (fingerprint, kind, sample, first_seen, last_seen, seen) VALUES (?,?,?,?,?,?)")
+    .bind(fp, o.kind, o.sample, o.first, o.last, o.n));
+  if (stmts.length) await env.DB.batch(stmts);   // one batch: D1 runs it as one transaction
+}
+
+// After a signed-in report is stored: a new kind, or a Report a problem note, pushes to the superusers, at most 6 an
+// hour. 🛑 Never fails the report, which is already in: anything here (no migration-104 yet, a push error) logs and stops.
+async function problemAfterStore(env, ctx, r) {
+  try {
+    let candidate = r.kind === "user", fp = null;
+    if (!candidate) {
+      fp = problemFingerprint(r.kind, r.message);
+      await problemSeedKinds(env, r.now);
+      // D1 runs writes one at a time: of two reports of the same new kind at once, only one sees seen = 1.
+      const k = await env.DB.prepare(`INSERT INTO problem_kinds (fingerprint, kind, sample, first_seen, last_seen, seen)
+          VALUES (?,?,?,?,?,1)
+          ON CONFLICT(fingerprint) DO UPDATE SET last_seen = excluded.last_seen, seen = problem_kinds.seen + 1
+          RETURNING seen`).bind(fp, r.kind, r.message, r.at, r.at).first();
+      // A dropped connection or a timeout is store Wi-Fi far more often than the Hub: recorded, never pushed.
+      candidate = !!k && k.seen === 1 && !/ → (no response|timed out)$/.test(r.message);
+      // Phase 1's page sent no " in <function>": a kind first stored without it (before the Phase 2 page) is not new.
+      const base = / in [A-Za-z_$][\w$]*$/.test(fp) ? fp.replace(/ in [A-Za-z_$][\w$]*$/, "") : null;
+      if (candidate && base && await env.DB.prepare("SELECT 1 AS x FROM problem_kinds WHERE fingerprint = ?").bind(base).first()) candidate = false;
+    }
+    if (!candidate || env.PROBLEM_PUSH !== "on" || !r.id) return;   // PROBLEM_PUSH is "on" in prod [vars] only
+    // One statement takes a slot in the hour's budget, so two at once can't both take the last one.
+    const take = await env.DB.prepare(`UPDATE problem_reports SET push = 'pushed' WHERE id = ?
+        AND (SELECT COUNT(*) FROM problem_reports WHERE push = 'pushed' AND at > ?) < ?`)
+      .bind(r.id, new Date(r.now - 3600e3).toISOString(), PROBLEM_PUSH_PER_HOUR).run();
+    if (!(take && take.meta && take.meta.changes)) {
+      await env.DB.prepare("UPDATE problem_reports SET push = 'not pushed' WHERE id = ?").bind(r.id).run();
+      return;
+    }
+    // One tag per kind, so a repeat replaces its own notification; one per note, so a note never replaces another.
+    const tag = r.kind === "user" ? `problem-user-${r.id}` : `problem-kind-${problemHash(fp)}`, url = "/#problem-reports";
+    const title = r.kind === "user" ? "Problem reported" : "New problem in the Hub";
+    // A note's own words never go in a push: it can land on a lock screen. Who and where; the note is in the Hub.
+    const body = (r.kind === "user" ? `${r.role || "Someone"} on ${r.page || "the Hub"}. Tap to read it.`
+      : `${PROBLEM_KIND_LABEL[r.kind] || r.kind} on ${r.page || "the Hub"} (${r.role || "?"}): ${r.message}`).slice(0, 160);
+    console.log(JSON.stringify({ problem_push: { id: r.id, kind: r.kind, tag, url, title, body } }));   // no note: see body
+    const send = pushSuperusers(env, { title, body, tag, url })
+      .then(res => ((res && res.sent > 0) ? null : env.DB.prepare("UPDATE problem_reports SET push = 'not sent' WHERE id = ?").bind(r.id).run()))
+      .catch(e => console.error("problem push failed:", e && e.message));
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(send); else await send;
+  } catch (e) {
+    console.error(JSON.stringify({ problem_after_store_failed: String((e && e.message) || e).slice(0, 200) }));
+  }
 }
 
 async function handleProblemReports(env, url, currentUser, corsJson) {
@@ -11116,31 +11253,39 @@ async function handleProblemReports(env, url, currentUser, corsJson) {
   const range = url.searchParams.get("range") || "7d";
   const span = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 }[range];
   if (!span) return J({ error: "Unknown range", code: "BAD_RANGE" }, 400);
-  const now = Date.now(), where = ["p.at >= ?"], args = [new Date(now - span).toISOString()];
+  const now = Date.now(), base = ["p.at >= ?"], args = [new Date(now - span).toISOString()];
   const kind = url.searchParams.get("kind");
-  if (kind && PROBLEM_KINDS.has(kind)) { where.push("p.kind = ?"); args.push(kind); }
+  if (kind && PROBLEM_KINDS.has(kind)) { base.push("p.kind = ?"); args.push(kind); }
   const who = url.searchParams.get("user");
-  if (who) { where.push("p.user_id = ?"); args.push(who.slice(0, 80)); }
+  // Signed-out reports stay out unless asked for: anyone can send one, and they must not push real reports past 500.
+  const where = [...base, who ? "p.user_id = ?" : "p.user_id != ?"];
   const { results } = await env.DB.prepare(
     `SELECT p.*, u.email AS email, u.name AS name FROM problem_reports p LEFT JOIN users u ON u.id = p.user_id
-      WHERE ${where.join(" AND ")} ORDER BY p.at DESC, p.id DESC LIMIT 500`).bind(...args).all();
+      WHERE ${where.join(" AND ")} ORDER BY p.at DESC, p.id DESC LIMIT 500`)
+    .bind(...args, who ? who.slice(0, 80) : PROBLEM_SIGNED_OUT).all();
   const parse = (s, d) => { try { return JSON.parse(s) || d; } catch (_) { return d; } };
   const reports = (results || []).map(r => ({
     id: r.id, at: r.at, kind: r.kind, userId: r.user_id, name: r.name || null, email: r.email || null, role: r.role,
-    page: r.page, message: r.message, note: r.note, appVersion: r.app_version, count: r.count,
+    page: r.page, message: r.message, note: r.note, appVersion: r.app_version, count: r.count, push: r.push || null,
     device: parse(r.device, {}), steps: parse(r.steps, []),
   }));
+  const hidden = who ? 0 : ((await env.DB.prepare(`SELECT COUNT(*) AS n FROM problem_reports p WHERE ${base.join(" AND ")} AND p.user_id = ?`)
+    .bind(...args, PROBLEM_SIGNED_OUT).first()) || {}).n || 0;
   const people = (await env.DB.prepare(
     `SELECT DISTINCT p.user_id AS userId, u.name AS name, u.email AS email FROM problem_reports p
        LEFT JOIN users u ON u.id = p.user_id WHERE p.at >= ? ORDER BY u.email`)
     .bind(new Date(now - PROBLEM_KEEP_DAYS * 864e5).toISOString()).all()).results || [];
-  return J({ ok: true, range, reports, people });
+  return J({ ok: true, range, reports, people, signedOutHidden: hidden });
 }
 
 async function purgeProblemReports(env) {
   const cutoff = new Date(Date.now() - PROBLEM_KEEP_DAYS * 864e5).toISOString();
   const r = await env.DB.prepare("DELETE FROM problem_reports WHERE at < ?").bind(cutoff).run();
-  console.log(JSON.stringify({ problem_reports_purged: (r && r.meta && r.meta.changes) || 0, before: cutoff }));
+  // Kinds not seen for 30 days are forgotten, so one that comes back pushes again. Before migration-104: nothing to do.
+  let kinds = 0;
+  try { kinds = ((await env.DB.prepare("DELETE FROM problem_kinds WHERE last_seen < ?").bind(cutoff).run()).meta || {}).changes || 0; }
+  catch (e) { console.error("problem_kinds purge skipped:", e && e.message); }
+  console.log(JSON.stringify({ problem_reports_purged: (r && r.meta && r.meta.changes) || 0, problem_kinds_purged: kinds, before: cutoff }));
 }
 
 async function handleSiteAnalyticsAction(request, env, url, currentUser, corsJson, readThrough = false) {
@@ -23625,6 +23770,14 @@ export default {
       }
     }
 
+    // ── Problem Reports, signed out (Phase 2, 2026-12-08) ──
+    // 🔑 ABOVE the auth gate, like associate-login below: the sign-in screens have no session, and they are where
+    // "the code never came" happens. A live session falls through to the signed-in path; the X-Snapshot-Secret door
+    // is not a person and falls through too, to be refused there.
+    if (request.method === "POST" && url.searchParams.get("action") === "problem-report" && !hasSnapshotSecret(request, env)) {
+      if (!(await getAuthUser(request, env))) return handleProblemReportSignedOut(request, env, corsJson);
+    }
+
     // ── Associate: POST ?action=associate-login — name + six-digit code ──
     //
     // 🔑 ABOVE the auth gate, like auth-verify-otp below it: there is no session
@@ -24393,7 +24546,7 @@ export default {
     }
     // ── Problem Reports (2026-12-07, docs/plans/problem-reports.md) ──
     if (url.searchParams.get("action") === "problem-report") {
-      return handleProblemReport(request, env, currentUser, corsJson);
+      return handleProblemReport(request, env, currentUser, corsJson, ctx);
     }
     if (url.searchParams.get("action") === "problem-reports") {
       return handleProblemReports(env, url, currentUser, corsJson);
