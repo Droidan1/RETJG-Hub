@@ -11079,6 +11079,9 @@ const PROBLEM_SIGNED_OUT = "signed-out";
 const PROBLEM_SIGNED_OUT_KINDS = new Set(["error", "server", "user"]);
 const PROBLEM_MAX_BYTES_SIGNED_OUT = 24 * 1024;
 const PROBLEM_SIGNED_OUT_PER_DAY = { auto: 150, user: 50 };
+// …and per address in any 24 hours (2026-12-08), so one address can't use up the day: notes leave room for a store's
+// staff behind one Wi-Fi address. Counted by a keyed hash (problemAddrHash), never the address itself; IPv6 by /48.
+const PROBLEM_SIGNED_OUT_PER_ADDR_DAY = { auto: 30, user: 10 };
 const PROBLEM_KIND_LABEL = { error: "Crash", server: "Server call", print: "Printing", user: "Reported" };
 
 // The body, read and checked. → { error: Response } or { b, kind }
@@ -11139,40 +11142,83 @@ async function handleProblemReport(request, env, currentUser, corsJson, ctx) {
   return J({ ok: true });
 }
 
-// The rate-limit key for an address: IPv4 as it is, IPv6 by its /64 (one phone or household holds a whole /64).
-function problemAddrKey(ip) {
+// An address as a bucket: IPv4 as it is (an IPv4 address written as IPv6, ::ffff:a.b.c.d, is the same one), IPv6 by
+// its first `groups` groups. The per-minute limiter uses the /64 (one phone or household holds a whole /64); the daily
+// cap uses the /48, because one home line or a free tunnel holds hundreds or thousands of /64s.
+function problemAddrKey(ip, groups = 4) {
   ip = String(ip || "").trim().toLowerCase();
   if (!ip) return "unknown";
+  const v4 = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (v4) return v4[1];
   if (!ip.includes(":")) return ip;
   const [l, r = ""] = ip.split("::");
   const L = l ? l.split(":") : [], R = r ? r.split(":") : [];
-  const groups = ip.includes("::") ? [...L, ...Array(Math.max(0, 8 - L.length - R.length)).fill("0"), ...R] : L;
-  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, "") || "0").join(":") + "::/64";
+  const all = ip.includes("::") ? [...L, ...Array(Math.max(0, 8 - L.length - R.length)).fill("0"), ...R] : L;
+  return all.slice(0, groups).map(g => g.replace(/^0+(?=.)/, "") || "0").join(":") + "::/" + groups * 16;
+}
+
+// The address as a keyed hash (migration-105): HMAC-SHA-256 with the PROBLEM_ADDR_KEY secret over a UTC date and the
+// address's bucket (problemAddrKey, IPv6 by /48), first 32 hex characters. The key stops anyone reversing it by trying
+// every address (an unkeyed hash of an IPv4 address is reversible in minutes); the date means one day's hash can't be
+// linked to the day after next. No secret → null, and no per-address cap (as before).
+let problemAddrCryptoKey = null;   // [secret, CryptoKey], imported once per isolate
+async function problemAddrHash(env, addr, day) {
+  const secret = env && env.PROBLEM_ADDR_KEY;
+  if (!secret) return null;
+  if (!problemAddrCryptoKey || problemAddrCryptoKey[0] !== secret) {
+    problemAddrCryptoKey = [secret, await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"])];
+  }
+  const mac = await crypto.subtle.sign("HMAC", problemAddrCryptoKey[1],
+    new TextEncoder().encode(`${day}|${addr}`));
+  return [...new Uint8Array(mac)].slice(0, 16).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
 // POST ?action=problem-report with no session (Phase 2): the sign-in screens' crashes and failed calls, and "Trouble
 // signing in?". Routed ABOVE the auth gate. Only the Hub's own pages may send one: JSON (another site's page needs a
-// preflight for that, which CORS refuses) from an allowed Origin. Nothing about the address is stored.
+// preflight for that, which CORS refuses) from an allowed Origin. The address is never stored: only a keyed hash of it
+// for its UTC day (problemAddrHash), which the daily purge clears after 2–3 days.
 async function handleProblemReportSignedOut(request, env, corsJson) {
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
   if (!corsOriginAllowed(request.headers.get("Origin") || "", env)) return J({ error: "Forbidden", code: "BAD_ORIGIN" }, 403);
   if (!/^application\/json\b/i.test(request.headers.get("Content-Type") || "")) return J({ error: "Forbidden", code: "NEED_JSON" }, 403);
+  const addr = problemAddrKey(request.headers.get("CF-Connecting-IP"));
   // Cloudflare's binding: per location, approximate by design. Missing (tests, local): the daily caps still hold.
   if (env.PROBLEM_SIGNED_OUT_LIMIT) {
-    const { success } = await env.PROBLEM_SIGNED_OUT_LIMIT.limit({ key: problemAddrKey(request.headers.get("CF-Connecting-IP")) });
+    const { success } = await env.PROBLEM_SIGNED_OUT_LIMIT.limit({ key: addr });
     if (!success) return J({ error: "Too many reports", code: "TOO_MANY" }, 429);
   }
   const got = await problemReadBody(request, J, PROBLEM_MAX_BYTES_SIGNED_OUT, PROBLEM_SIGNED_OUT_KINDS);
   if (got.error) return got.error;
   const { b, kind } = got;
   const now = Date.now(), f = problemFields(b, kind, now), isNote = kind === "user" ? 1 : 0;
-  // One statement: the day's cap for this bucket and the insert together, so two at once can't both slip past it.
-  const r = await env.DB.prepare(`INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count)
-      SELECT ?,?,?,NULL,?,?,?,?,?,?,?
-       WHERE (SELECT COUNT(*) FROM problem_reports WHERE user_id = ? AND at > ? AND (kind = 'user') = ?) < ?`)
+  // This address's last 24 hours are today's hash and yesterday's (each holds its date), so the cap is rolling: no fresh
+  // allowance at UTC midnight (7 PM Eastern, store hours).
+  const bucket = problemAddrKey(request.headers.get("CF-Connecting-IP"), 3), day = 864e5;
+  const hash = await problemAddrHash(env, bucket, new Date(now).toISOString().slice(0, 10));
+  const hashBefore = hash && await problemAddrHash(env, bucket, new Date(now - day).toISOString().slice(0, 10));
+  if (!hash) console.log(JSON.stringify({ problem_addr_key_missing: true }));   // set it: see migration-105's header
+  // One statement: the day's totals for this bucket, this address's last 24 hours, and the insert together, so two at
+  // once can't both slip past a cap.
+  const insert = (withHash) => env.DB.prepare(
+    `INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count${withHash ? ", addr_hash" : ""})
+      SELECT ?,?,?,NULL,?,?,?,?,?,?,?${withHash ? ",?" : ""}
+       WHERE (SELECT COUNT(*) FROM problem_reports WHERE user_id = ? AND at > ? AND (kind = 'user') = ?) < ?`
+    + (withHash ? ` AND (? IS NULL OR (SELECT COUNT(*) FROM problem_reports WHERE addr_hash IN (?, ?) AND at > ? AND (kind = 'user') = ?) < ?)` : ""))
     .bind(new Date(now).toISOString(), kind, PROBLEM_SIGNED_OUT, f.page, f.message, f.note, f.appVersion, f.device, f.steps, f.count,
+          ...(withHash ? [hash] : []),
           PROBLEM_SIGNED_OUT, new Date(now - 864e5).toISOString(), isNote,
-          isNote ? PROBLEM_SIGNED_OUT_PER_DAY.user : PROBLEM_SIGNED_OUT_PER_DAY.auto).run();
+          isNote ? PROBLEM_SIGNED_OUT_PER_DAY.user : PROBLEM_SIGNED_OUT_PER_DAY.auto,
+          ...(withHash ? [hash, hash, hashBefore, new Date(now - day).toISOString(), isNote,
+                          isNote ? PROBLEM_SIGNED_OUT_PER_ADDR_DAY.user : PROBLEM_SIGNED_OUT_PER_ADDR_DAY.auto] : []))
+    .run();
+  let r;
+  try { r = await insert(true); }
+  catch (e) {
+    // Before migration-105 there is no addr_hash column: store it without the per-address cap; the day's totals hold.
+    if (!/addr_hash/.test(String(e && e.message))) throw e;
+    r = await insert(false);
+  }
   if (!(r && r.meta && r.meta.changes)) return J({ error: "Too many reports today", code: "TOO_MANY" }, 429);
   return J({ ok: true });
 }
@@ -11281,6 +11327,11 @@ async function handleProblemReports(env, url, currentUser, corsJson) {
 async function purgeProblemReports(env) {
   const cutoff = new Date(Date.now() - PROBLEM_KEEP_DAYS * 864e5).toISOString();
   const r = await env.DB.prepare("DELETE FROM problem_reports WHERE at < ?").bind(cutoff).run();
+  // Address hashes are only needed for the last 24 hours: cleared once over 2 days old, so each lives 2–3 days at most
+  // with this cron once a day (migration-105; before it, nothing to do).
+  try { await env.DB.prepare("UPDATE problem_reports SET addr_hash = NULL WHERE addr_hash IS NOT NULL AND at < ?")
+    .bind(new Date(Date.now() - 2 * 864e5).toISOString()).run(); }
+  catch (e) { console.error("problem addr_hash purge skipped:", e && e.message); }
   // Kinds not seen for 30 days are forgotten, so one that comes back pushes again. Before migration-104: nothing to do.
   let kinds = 0;
   try { kinds = ((await env.DB.prepare("DELETE FROM problem_kinds WHERE last_seen < ?").bind(cutoff).run()).meta || {}).changes || 0; }
