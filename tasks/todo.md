@@ -1,3 +1,16 @@
+# Invite modal: no business pre-ticked (2026-12-08) — branch `claude/invite-no-preticked`
+
+**Ask:** Brian, inviting a Live Sales counter: the modal asked for a Bargain Lane store ("Select at least one store
+in Bargain Lane") because Bargain Lane started ticked. "Stop pre-ticking it."
+
+- [x] `renderInviteGrants`: with several businesses none starts ticked; a one-business inviter's block is still
+      included (its tick-box is hidden). Nothing ticked already says "Tick at least one business". Cache v352.
+- [x] `scripts/browser-invite-multi-business.mjs` (dark + light): nothing starts ticked, ticking Bargain Lane shows
+      its grid, a Live Sales-only manager POSTs exactly `[{business_id: 'live', units: null}]`. 94/0; with the old
+      line put back, 7 checks per theme fail, including the Live Sales-only invite never being sent.
+- [x] `npm test`
+- [ ] PR (page only: merging is the deploy)
+
 # Backroom Inventory: Live Sales location + half pallets (2026-12-08) — branch `claude/backroom-live-sales`
 
 **Ask:** Brian: "on the Backroom inventory let's add 'Live Sales' channel with the stores and FW2 warehouse. Also add
