@@ -26,7 +26,9 @@ push to me when a new kind of error shows up." Plan: [docs/plans/problem-reports
         and PROBLEM_PUSH bound; live script byte-identical to the local bundle, 100%, api.retjghub.com answering, and
         a write-free probe (foreign Origin) answered BAD_ORIGIN, 3/3 passes
       - page: GitHub Pages deploy of 78d0fbb succeeded; live / and /sw.js byte-identical to main, cache v348, 3/3 passes
-- [ ] Not seen yet: a first real tap trail, a signed-out report, and a push on Brian's phone
+- [x] Seen 2026-12-08 ~02:30 UTC: a tap trail with code-name labels (`tap data-tab=menu`, `tap data-step=3`…), a
+      signed-out "Trouble signing in?" report from page sign-in (not pushed, as designed), and a signed-in note
+      marked pushed, which arrived on Brian's phone (his confirmation)
 
 # Problem Reports, Phase 1 (2026-12-07) — branch `claude/problem-reports`
 
