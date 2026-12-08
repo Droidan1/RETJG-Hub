@@ -125,8 +125,8 @@ One `click` listener (capture phase) and one `change` listener in hubLog, the fi
      out by junk, and two at once can't both slip past the cap. 0 rows inserted → 429.
 - Stored with `user_id = 'signed-out'` and `role = NULL`, under Phase 1's field limits. `user_id` is `NOT NULL`, so a
   fixed value avoids rebuilding the table; real ids look like `usr_…`.
-- **Nothing about the address goes in D1.** Cloudflare's own Workers Logs (on since Phase 1) keep request metadata
-  for 7 days, as for every request.
+- **The address never goes in D1,** only a keyed hash of it for its UTC day (added 2026-12-08, migration-105).
+  Cloudflare's own Workers Logs (on since Phase 1) keep request metadata for 7 days, as for every request.
 - **`wrangler.toml`:**
   - `[[ratelimits]]` for prod and `[[env.staging.ratelimits]]` for staging (bindings aren't inherited), each with its
     own `namespace_id`. 🛑 Before choosing the ids, check no other Worker on the account (the bargainlane site) uses
@@ -198,8 +198,8 @@ already scrubbed (digits are `#`), and a server call is its label + status + cod
 - **A tap step is** `tap ` + a slug, an id, a function name, or `row in #<id>` / `button in #<id>`. Never text from
   the screen, never an `aria-label` or `title`, never a select's value.
 - **A function name** in an error message is an identifier from the code.
-- **A signed-out report holds** no person and nothing in D1 about the sender's address. Its note is the sender's own
-  words.
+- **A signed-out report holds** no person and, about the sender's address, only a keyed hash for its UTC day (cleared
+  after 2–3 days). Its note is the sender's own words.
 - **A push holds** only the kind's label, the page, the role and the scrubbed message. It goes through the browser's
   push service, which encrypts it.
 
@@ -325,7 +325,11 @@ problems; all are fixed, each with a check that fails without it.
 - **Ids:** the rate-limit `namespace_id`s are 4301 (prod) and 4302 (staging). No Worker on the account had a rate
   limiter.
 
-**Open: one address can use up a day's signed-out cap.** At 5 a minute it fills the 50 notes in about 10 minutes,
+**Resolved 2026-12-08 (branch `claude/problem-reports-addr-cap`, Brian's call): a per-address daily cap, by a keyed
+hash.** Each address gets 10 notes and 30 automatic reports in any 24 hours, with IPv6 counted by /48. The worker
+counts them by `addr_hash` = HMAC-SHA-256 with the `PROBLEM_ADDR_KEY` secret over the UTC date and the address
+(migration-105), checking today's hash and yesterday's. The address itself is never stored, a hash can't be linked to
+one two days on, hashes are cleared after 2–3 days, and the list never returns them. It was open because: one address can use up a day's signed-out cap. At 5 a minute it fills the 50 notes in about 10 minutes,
 after which "Trouble signing in?" refuses everyone until the next day. The Origin check stops other sites' pages, not
 a script. A per-address daily cap would need something stored about addresses (a keyed hash), which this plan
 promised not to keep, so that's Brian's decision.

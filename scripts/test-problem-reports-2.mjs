@@ -4,7 +4,7 @@
 // service (test-backroom-reminders.mjs's recipe), so the worker's own signing and encryption run as in production.
 import fs from 'node:fs';
 import path from 'node:path';
-import { webcrypto } from 'node:crypto';
+import { webcrypto, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, applyMigrationAlters } from './lib/worker-harness.mjs';
 
@@ -35,7 +35,7 @@ const P256DH = b64u(await webcrypto.subtle.exportKey('raw', device.publicKey));
 const AUTH = b64u(webcrypto.getRandomValues(new Uint8Array(16)));
 
 const worker = await loadWorker(repo);
-function env0({ push = 'on', keys = true, m104 = true } = {}) {
+function env0({ push = 'on', keys = true, m104 = true, m105 = true } = {}) {
   const { db, env } = makeEnv(repo);
   db.exec(fs.readFileSync(path.join(repo, 'migration-103.sql'), 'utf8'));
   if (m104) {
@@ -44,8 +44,15 @@ function env0({ push = 'on', keys = true, m104 = true } = {}) {
       try { db.exec(st); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
     }
   }
+  if (m105) {
+    for (const st of fs.readFileSync(path.join(repo, 'migration-105.sql'), 'utf8').replace(/--[^\n]*/g, '').split(';').map(s => s.trim()).filter(Boolean)) {
+      try { db.exec(st); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
+    }
+  }
   applyMigrationAlters(db, repo);
   if (!m104) { try { db.exec('ALTER TABLE problem_reports DROP COLUMN push'); } catch (_) {} }
+  // applyMigrationAlters adds every ALTER in the repo, 105's included: take it back off to be a worker before 105.
+  if (!m105) { try { db.exec('DROP INDEX IF EXISTS idx_problem_reports_addr'); db.exec('ALTER TABLE problem_reports DROP COLUMN addr_hash'); } catch (_) {} }
   if (keys) {
     env.VAPID_PUBLIC_KEY = 'set-below'; env.VAPID_PRIVATE_KEY = 'set-below'; env.VAPID_SUBJECT = 'mailto:test@example.com';
   } else { env.VAPID_PUBLIC_KEY = ''; env.VAPID_PRIVATE_KEY = ''; }
@@ -265,6 +272,108 @@ await section('the purge forgets kinds idle 30 days', async () => {
   await worker.scheduled({ cron: '30 10 * * *', scheduledTime: NOW }, e.env, c);
   await Promise.all(c.waits);
   eq(e.db.prepare('SELECT fingerprint FROM problem_kinds ORDER BY fingerprint').all().map(r => r.fingerprint), ['error|recent'], 'the 31-day-idle kind is gone');
+});
+
+// ══ Per-address daily cap (2026-12-08) ═══════════════════════════════════════
+// A keyed hash of the address (HMAC-SHA-256 with PROBLEM_ADDR_KEY over the UTC date and the address), so one address
+// can't use up the day's 50 "Trouble signing in?" notes, and no address is ever stored.
+const KEY = 'test-addr-key-0123456789abcdef';
+await section('one address: 10 notes and 30 automatic reports in 24 hours; other addresses still get in', async () => {
+  const e = withKeys(env0()); e.env.PROBLEM_ADDR_KEY = KEY;
+  const note = (ip, i) => call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'n' + i }), ip });
+  const ten = []; for (let i = 0; i < 10; i++) ten.push((await note('198.51.100.9', i)).status);
+  eq(ten, Array(10).fill(200), '10 notes from one address go in');
+  const over = await note('198.51.100.9', 10);
+  eq([over.status, over.body && over.body.code], [429, 'TOO_MANY'], 'the 11th note from that address in 24 h → 429');
+  eq((await note('198.51.100.10', 0)).status, 200, 'a note from another address still goes in');
+  const auto = []; for (let i = 0; i < 30; i++) auto.push((await call(e, { body: R({ message: 'Error: a' + i }), ip: '198.51.100.9' })).status);
+  eq(auto, Array(30).fill(200), 'automatic reports have their own 30 for that address');
+  eq((await call(e, { body: R({ message: 'Error: a30' }), ip: '198.51.100.9' })).status, 429, 'the 31st automatic report from it → 429');
+  for (let i = 0; i < 10; i++) await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'v6 ' + i }), ip: '2001:db8:1:2::a' });
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'v6 more' }), ip: '2001:db8:1:2:ffff::b' })).status, 429, 'an IPv6 /64 is one address');
+  eq(e.db.prepare("SELECT COUNT(*) n FROM problem_reports WHERE note = 'n10'").get().n, 0, 'a refused report is not stored');
+});
+
+await section('the stored hash is keyed, changes each UTC day, and never leaves the worker', async () => {
+  const e = withKeys(env0()); e.env.PROBLEM_ADDR_KEY = KEY;
+  await call(e, { body: R({ message: 'Error: h1' }), ip: '198.51.100.20' });
+  const h1 = rows(e.db).at(-1).addr_hash;
+  const plain = createHash('sha256').update('198.51.100.20').digest('hex');
+  ok(/^[0-9a-f]{32}$/.test(h1 || '') && !plain.includes(h1), `stored: a keyed hash (hex), not the address or its plain hash (${h1})`);
+  await call(e, { body: R({ message: 'Error: h2' }), ip: '198.51.100.20' });
+  eq(rows(e.db).at(-1).addr_hash, h1, 'the same address the same day → the same hash');
+  NOW += D;
+  await call(e, { body: R({ message: 'Error: h3' }), ip: '198.51.100.20' });
+  ok(rows(e.db).at(-1).addr_hash !== h1, "the next UTC day → another hash, so days can't be linked");
+  NOW -= D;
+  e.env.PROBLEM_ADDR_KEY = KEY + '-other';
+  await call(e, { body: R({ message: 'Error: h4' }), ip: '198.51.100.20' });
+  ok(rows(e.db).at(-1).addr_hash !== h1, 'another key → another hash');
+  const l = await call(e, { method: 'GET', q: 'problem-reports&range=7d&user=signed-out', session: 'sess-u-su' });
+  ok(l.body.reports.length === 4 && !JSON.stringify(l.body).includes(h1) && l.body.reports.every(r => !('addr_hash' in r) && !('addrHash' in r)), 'the list never returns it');
+  eq(e.db.prepare("SELECT COUNT(*) n FROM problem_reports WHERE user_id != 'signed-out' AND addr_hash IS NOT NULL").get().n, 0, 'a signed-in report never gets one');
+});
+
+await section('without PROBLEM_ADDR_KEY: no per-address cap (as before Phase 2½), and a log line says so', async () => {
+  const e = withKeys(env0()); logs.length = 0;
+  const st = []; for (let i = 0; i < 12; i++) st.push((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'k' + i }), ip: '198.51.100.30' })).status);
+  eq(st, Array(12).fill(200), '12 notes from one address go in');
+  eq(e.db.prepare('SELECT COUNT(*) n FROM problem_reports WHERE addr_hash IS NOT NULL').get().n, 0, 'no hash stored');
+  ok(logs.some(l => l.includes('"problem_addr_key_missing"')), 'the worker logs that the key is missing');
+});
+
+await section('before migration-105, a signed-out report is still stored', async () => {
+  const e = withKeys(env0({ m105: false })); e.env.PROBLEM_ADDR_KEY = KEY;
+  const r = await call(e, { body: R({ message: 'Error: before 105' }), ip: '198.51.100.40' });
+  eq([r.status, rows(e.db).length], [200, 1], 'stored, without the cap');
+});
+
+await section('the purge clears address hashes over 2 days old', async () => {
+  const e = withKeys(env0());
+  const ins = e.db.prepare("INSERT INTO problem_reports (at,kind,user_id,role,page,message,count,addr_hash) VALUES (?,?,'signed-out',NULL,'sign-in',?,1,?)");
+  ins.run(iso(NOW - 3 * D), 'error', 'old', 'aaaa'); ins.run(iso(NOW - 1 * D), 'error', 'recent', 'bbbb');
+  const c = ctx0();
+  await worker.scheduled({ cron: '30 10 * * *', scheduledTime: NOW }, e.env, c);
+  await Promise.all(c.waits);
+  eq(e.db.prepare('SELECT message, addr_hash FROM problem_reports ORDER BY id').all().map(r => [r.message, r.addr_hash]), [['old', null], ['recent', 'bbbb']], 'the 3-day-old hash is cleared, the report kept');
+});
+
+await section('the address cap is a rolling 24 hours, not a fresh 10 at UTC midnight', async () => {
+  const e = withKeys(env0()); e.env.PROBLEM_ADDR_KEY = KEY;
+  const saved = NOW;
+  NOW = Date.parse('2026-12-08T23:58:00Z');
+  for (let i = 0; i < 10; i++) await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'late ' + i }), ip: '198.51.100.60' });
+  NOW = Date.parse('2026-12-09T00:01:00Z');
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'after midnight' }), ip: '198.51.100.60' })).status, 429, '10 notes at 23:58 UTC, an 11th at 00:01 → still 429');
+  NOW = Date.parse('2026-12-09T23:59:00Z');
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'a day on' }), ip: '198.51.100.60' })).status, 200, 'over 24 hours after them → allowed again');
+  NOW = saved;
+});
+
+await section('the daily cap counts IPv6 by /48, and an IPv4 address written as IPv6 is the same address', async () => {
+  const e = withKeys(env0()); e.env.PROBLEM_ADDR_KEY = KEY;
+  for (let i = 0; i < 10; i++) await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'v6 ' + i }), ip: `2001:db8:5:${i + 1}::1` });
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'v6 11' }), ip: '2001:db8:5:ff::1' })).status, 429, '10 notes from ten /64s of one /48 → the 11th is 429');
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'other /48' }), ip: '2001:db8:6::1' })).status, 200, 'another /48 still gets in');
+  for (let i = 0; i < 10; i++) await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'm' + i }), ip: '::ffff:198.51.100.70' });
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'plain' }), ip: '198.51.100.70' })).status, 429, '::ffff:198.51.100.70 and 198.51.100.70 share a cap');
+});
+
+await section('with the key, the day-wide 50 still holds across addresses; nothing about an address is logged', async () => {
+  const e = withKeys(env0()); e.env.PROBLEM_ADDR_KEY = KEY; logs.length = 0;
+  for (let a = 1; a <= 5; a++) for (let i = 0; i < 10; i++) await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: `a${a} ${i}` }), ip: `203.0.113.${a}` });
+  eq(e.db.prepare("SELECT COUNT(*) n FROM problem_reports WHERE kind = 'user'").get().n, 50, '5 addresses × 10 notes = the day\'s 50');
+  eq((await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'sixth address' }), ip: '203.0.113.6' })).status, 429, 'a 6th address → 429 (the day is full)');
+  const hashes = e.db.prepare('SELECT DISTINCT addr_hash FROM problem_reports WHERE addr_hash IS NOT NULL').all().map(r => r.addr_hash);
+  const blob = logs.join('\n');
+  ok(hashes.length === 5 && !/203\.0\.113/.test(blob) && hashes.every(h => !blob.includes(h)), 'no log line holds an address or a hash');
+});
+
+await section('a database error that is not about addr_hash is never retried without the cap', async () => {
+  const e = withKeys(env0()); e.env.PROBLEM_ADDR_KEY = KEY;
+  e.db.exec('ALTER TABLE problem_reports RENAME TO problem_reports_gone');
+  const r = await call(e, { body: R({ message: 'Error: no table' }) }).catch(() => ({ status: 'threw' }));
+  ok(r.status !== 200, `the error surfaces (got ${r.status}), not a silent second insert`);
 });
 
 // ══ Config ═══════════════════════════════════════════════════════════════════

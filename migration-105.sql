@@ -1,0 +1,27 @@
+-- Migration 105: Problem Reports, a per-address daily cap for signed-out reports (2026-12-08).
+--
+-- problem_reports.addr_hash: for a SIGNED-OUT report only, HMAC-SHA-256 (key: the PROBLEM_ADDR_KEY worker secret) of
+-- the UTC date and the sender's address (an IPv6 address by its /48), first 32 hex characters. It lets the worker cap
+-- one address at 10 "Trouble signing in?" notes and 30 automatic reports in any 24 hours (it counts today's hash and
+-- yesterday's) without storing the address. The key stops anyone reversing it by trying every address; the date means
+-- a hash can't be linked to one two days on. The daily 10:30 UTC cron clears hashes over 2 days old, so each lives 2–3
+-- days. Signed-in reports never get one. The Admin list never returns it. Everyone behind one address shares its cap,
+-- as does every request with no CF-Connecting-IP (Cloudflare always sets it). ⚠️ Cloudflare's "Pseudo IPv4: Overwrite
+-- headers" would put a made-up IPv4 address there for IPv6 visitors and undo the /48 grouping; it was not checked
+-- (the token used could not read zone settings), so check it is not on "Overwrite headers" for retjghub.com.
+--
+-- Additive. The ALTER comes first because the index needs its column; a second run stops on it with "duplicate column"
+-- having changed nothing (the index is already there).
+--
+-- ── Apply ────────────────────────────────────────────────────────────────────────────────
+-- By database NAME, staging first, with --command= (see migration-103's header):
+--   staging:     npx wrangler d1 execute labor-dashboard-db-staging --env staging --remote -y --command="$(cat migration-105.sql)"
+--   production:  npx wrangler d1 execute labor-dashboard-db --remote -y --command="$(cat migration-105.sql)"
+-- Confirm ("addr_hash" is the last column, and the index exists):
+--   npx wrangler d1 execute labor-dashboard-db --remote --json --command="SELECT name FROM pragma_table_info('problem_reports'); SELECT name FROM sqlite_master WHERE name = 'idx_problem_reports_addr'"
+-- The key: a random one, never typed or shown (prod; staging takes its own with --env staging):
+--   openssl rand -hex 32 | npx wrangler secret put PROBLEM_ADDR_KEY
+-- 🔑 DEPLOY ORDER: the secret and this, then the worker (CLAUDE.md rule 6). A worker deployed before this still stores
+-- signed-out reports, without the per-address cap; one without the secret logs problem_addr_key_missing.
+ALTER TABLE problem_reports ADD COLUMN addr_hash TEXT;
+CREATE INDEX IF NOT EXISTS idx_problem_reports_addr ON problem_reports (addr_hash, kind);

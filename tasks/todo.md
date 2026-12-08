@@ -1,3 +1,23 @@
+# Problem Reports: a per-address daily cap for signed-out reports (2026-12-08) — branch `claude/problem-reports-addr-cap`
+
+**Ask:** Brian: "Add the per-address daily cap for signed-out problem reports using a keyed hash of the address, so
+one address can't use up the day's 50 Trouble signing in? notes." (The open item in problem-reports-phase-2.md.)
+
+- [x] Tests first (scripts/test-problem-reports-2.mjs, 10 failures before the worker change): 10 notes / 30 automatic per address per UTC day; another
+      address still gets in; the stored hash is neither the address nor its plain hash, and changes with the day and
+      the key; no key → today's behaviour; before migration-105 → still stored; purge clears hashes over 2 days old;
+      the list never returns the hash
+- [x] migration-105 (`problem_reports.addr_hash` + index); worker: HMAC-SHA-256(PROBLEM_ADDR_KEY, UTC date | address)
+      checked in the same conditional insert as the day's totals; no key → as before + a log line; before 105 → old insert
+- [x] Fresh-eyes review: no correctness bugs; two abuse gaps fixed. IPv6 is now counted by /48 for the day (a home
+      line or tunnel holds many /64s), and the cap is a rolling 24 h (today's + yesterday's hash), so there's no fresh 10 at
+      UTC midnight. Also: ::ffff:IPv4 = IPv4, wording (hashes live 2–3 days), and tests for the full day cap with the
+      key, logs, and errors not being retried
+- [x] npm test 15,188 assertions across 162 suites, all passed; 9 deliberate breakages each caught
+- [ ] ⚠️ Not checked: retjghub.com's "Pseudo IPv4" setting must not be "Overwrite headers" (the token couldn't read it)
+- [ ] PR; Brian: `openssl rand -hex 32 | npx wrangler secret put PROBLEM_ADDR_KEY` (prod, then --env staging),
+      migration-105 (staging, prod), worker deploy, merge
+
 # Problem Reports, Phase 2 (2026-12-08) — plan only, branch `claude/problem-reports-phase-2`
 
 **Ask:** Brian: "Write the Phase 2 plan for Problem Reports: button taps in the steps, sign-in screen errors, and a
