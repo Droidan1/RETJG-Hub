@@ -25,7 +25,11 @@ deployed without his OK.
       line breaks / hidden characters refused, store switch mid-save, open edit kept; test-bin-tickets 127/0,
       browser-bin-tickets 303/0, npm test 165 suites all passed (after rebasing on #461 and #463: cache v356)
 - [x] pushed + PR opened on Brian's OK ("Push and open PR", 2026-12-09)
-- [ ] Brian runs the migration (staging, then prod) and deploys the worker; then T2 (site /tickets + reserve + email)
+- [x] PR #466. Worker LIVE 2026-12-09 (version a1e2d7f6, deployed by Brian from the branch; live script byte-identical
+      to the branch's dry-run bundle; /public/v1/tickets 200 ×3). migration-107 run by Brian on staging + prod; both
+      have the 4 tables (ticket_settings 13 cols, ticket_events 14, ticket_orders 26, marketing_contacts 11) + 2 indexes
+- [ ] Brian merges #466 (ships the page, cache v356); then an admin saves Coliseum's settings; then T2 (site
+      /tickets + reserve + email)
 
 # Friday bin tickets on bargainlane.com: plan (2026-12-02) — Hub branch `claude/bin-tickets-plan`
 
