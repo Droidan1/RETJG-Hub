@@ -17,15 +17,22 @@ Assumptions (defaults taken; Brian can overrule):
    name; no match → pick the pallet from the list. A pallet can also be picked without a scan.
 
 Plan:
-- [ ] migration-109: `mos_pallets` table; `mos_entries.kind`
-- [ ] worker: MOS store guard (stores + FW2) on lookup/log/list/update/delete; `mos-pallets` (read),
-      `mos-pallets-save` (one or bulk), `mos-pallets-delete` (admin); `mos-pallet-scan`; `mos-log` pallet path;
-      `mos-list` returns kind
-- [ ] page: FW2 in the store picker (admins/superusers); Sticker | Pallet switch on Mark out; Scan pallet tag button;
-      pallet picker; Log/Today/CSV show pallets
-- [ ] Admin › Bargain Lane › MOS pallets: list, add/edit/delete, bulk upload (file or paste) with a preview
-- [ ] tests: scripts/test-mos-pallets.mjs (worker.fetch); browser check (both themes, phone + desktop); npm test
-- [ ] PR; ask for migration + worker deploy
+- [x] migration-109: `mos_pallets` table; `mos_entries.kind`
+- [x] worker: `mosStoreGuard` (stores + FW2) on lookup/log/list/update/delete; `mos-pallets` (read, MOS view),
+      `mos-pallets-save` (one or bulk, all or nothing, merges), `mos-pallets-delete` (admins); `mos-pallet-scan`
+      (Bin Dump's read via `readPalletTagPhoto`, matched by item # then name, writes nothing); `mos-log` pallet
+      path; `mos-list` carries kind and counts pallets apart from units
+- [x] page: FW2 in the picker (admins/superusers); Sticker | Pallet on Mark out; Scan pallet tag; pallet picker;
+      Today/months/CSV show pallets (CSV `Type` column; blank Total Retail when there is no price — it said 0.00)
+- [x] Admin › Bargain Lane › MOS pallets: list, add/edit/delete, bulk upload (file or pasted cells) with a preview
+- [x] tests: test-mos-pallets 115/0 (6 of 6 mutants caught); browser-mos-pallets 232/0 (light/dark/OLED, phone +
+      desktop, lowest contrast 4.69:1); browser-mos 83/0, browser-admin-page 164/0, browser-backroom 646/0;
+      npm test 15836/0 across 168 suites. Cache v359
+- [ ] PR; Brian: migration-109 (staging, prod), then the worker, then merge (the page)
+
+Review: one trade-off to see — with nine Bargain Lane tools, a superuser's Admin sidebar (Bargain Lane open) needs
+a ~940px-tall window; at 900px it scrolls one row. browser-admin-page now pins 940. ⚠️ bin-dump-scan and the
+receiver's tag read still carry their own copy of the read that `readPalletTagPhoto` now holds (left alone).
 
 # Bin tickets slice T5: plan to go live at Coliseum for one Friday (2026-12-09) — Hub `claude/bin-tickets-t5-plan`
 
