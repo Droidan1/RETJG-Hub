@@ -314,6 +314,36 @@ await section(2, 'neutral tiles', async () => {
   }
 });
 
+// ── 3. One name per store: Marketing says Indy East; Holland only when it spent ─────────────
+// The names maps themselves are pinned by scripts/test-store-names.mjs; this checks what the
+// page draws from them.
+await section(3, 'store names', async () => {
+  for (const theme of ['dark', 'light']) {
+    const t = `[${theme}]`;
+    const { ctx, page, errs } = await open({ theme, fixtures: MK_FIX, page: 'marketing' });
+    await page.waitForSelector('#mk-store-chips button', { timeout: 5000 });
+    const chips = () => page.$$eval('#mk-store-chips button', bs => bs.map(x => x.textContent.trim()));
+    const c7 = await chips();
+    check(c7.includes('Indy East') && !c7.includes('Indianapolis'), `${t} Marketing's chips say Indy East (${c7.join(', ')})`);
+    check(c7.includes('Coliseum/Dupont'), `${t} …and keep Coliseum/Dupont as one market`);
+    check(!c7.includes('Holland'), `${t} no Holland chip in a window with no Holland spend`);
+    // The Store column (mkStoreCell); a campaign's own NAME carries the Meta tag, as real ones do.
+    const cells = await page.$$eval('#mk-panel-perf table tbody td > span.inline-flex', cs => cs.map(c => c.textContent.trim()));
+    check(cells.includes('Indy East') && !cells.includes('Indianapolis'), `${t} the Campaigns table's Store column says Indy East too (${cells.join(', ')})`);
+    // The filter still matches the Meta tag underneath.
+    await page.evaluate(() => mkSetFilter('store', 'Indianapolis'));
+    await page.waitForTimeout(200);
+    const only = await page.$$eval('#mk-panel-perf table tbody tr', rs => rs.map(r => r.textContent));
+    check(only.length >= 1 && only.every(x => x.includes('Indy East')), `${t} picking Indy East filters to its campaigns (${only.length})`);
+    await page.evaluate(() => mkSetWindow('90d'));
+    await page.waitForFunction(() => [...document.querySelectorAll('#mk-store-chips button')].some(x => x.textContent.trim() === 'Holland'), null, { timeout: 4000 }).catch(() => {});
+    const c90 = await chips();
+    check(c90.includes('Holland'), `${t} the 90-day window, which had Holland spend, shows its chip (${c90.join(', ')})`);
+    check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);
+    await ctx.close();
+  }
+});
+
 await b.close();
 srv.close();
 const failed = results.filter(([ok]) => !ok);

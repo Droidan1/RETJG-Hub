@@ -20861,9 +20861,17 @@
   //  filters. Reads ?action=marketing-insights per window (cached).
   // ═══════════════════════════════════════════════════════════════
   const MK_WINDOWS = [['7d', '7d'], ['14d', '14d'], ['30d', '30d'], ['90d', '90d']];
-  // Canonical store roster — always shown as filter chips (matches STORE_LABELS
-  // in worker.js, plus Indianapolis as an active new market).
+  // Canonical store roster — the filter chips. Each is a Meta location TAG, the name the
+  // worker matches in a campaign's name (STORE_LABELS in worker.js), and stays the key here
+  // so filtering still matches c.store. What a person reads is mkStoreName(): the Hub's own
+  // name for a one-store tag (Indianapolis → Indy East), the tag for the Coliseum/Dupont
+  // market (one ad market, kept as is: Brian, 2026-12-09). A closed store's chip shows only
+  // in a window that has its spend; CLOSED_STORES says which, not this list.
   const MK_STORES = ['Coliseum/Dupont', 'South Bend', 'Holland', 'Battle Creek', 'Indianapolis'];
+  const MK_STORE_CODES = { 'Coliseum/Dupont': ['BL1', 'BL4'], 'South Bend': ['BL2'], 'Holland': ['BL8'],
+    'Battle Creek': ['BL14'], 'Indianapolis': ['BL16'] };
+  const mkStoreName = s => { const c = MK_STORE_CODES[s]; return (c && c.length === 1 && WRS_STORE_NAMES[c[0]]) || s; };
+  const mkStoreClosed = s => !!MK_STORE_CODES[s] && MK_STORE_CODES[s].every(c => CLOSED_STORES[c]);
   // Per-store accent for the Campaigns table's Store indicator (dot + name).
   // Extra/unknown location tags and the brand-wide "Unattributed" bucket fall
   // back to neutral gray.
@@ -20872,7 +20880,7 @@
     const s = store || 'Unattributed';
     const color = MK_STORE_COLOR[s] || '#94a3b8';
     const dim = !MK_STORE_COLOR[s];
-    return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap ${dim ? 'text-opl-inkDim dark:text-op-inkDim' : 'text-gray-700 dark:text-gray-200'}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span>${mkEsc(s)}</span>`;
+    return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap ${dim ? 'text-opl-inkDim dark:text-op-inkDim' : 'text-gray-700 dark:text-gray-200'}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span>${mkEsc(mkStoreName(s))}</span>`;
   }
   const MK_PALETTE = ['#7F77DD', '#378ADD', '#1D9E75', '#EF9F27', '#D4537E'];
   const MK_OBJLABEL = { E: 'Engagement', L: 'Leads', V: 'Events', T: 'Traffic', A: 'Awareness', O: 'Other' };
@@ -20937,16 +20945,17 @@
       const on = w === mkState.window;
       return `<button onclick="mkSetWindow('${w}')" class="px-3 py-2 ${on ? 'bg-accent-green text-[#06210f]' : 'text-opl-inkDim dark:text-op-inkDim hover:bg-[rgba(20,16,8,0.04)] dark:hover:bg-[rgba(255,255,255,0.04)]'} transition-colors">${lbl}</button>`;
     }).join('');
-    // Fixed store roster — every store is always selectable. Stores with no
-    // name-tagged campaign in this window are dimmed (not hidden). Extra
+    // Fixed store roster — every open store is always selectable. Stores with no
+    // name-tagged campaign in this window are dimmed (not hidden); a closed one is left out
+    // unless the window has its spend. Extra
     // location tags found in the data (e.g. Fort Wayne, Lansing) are appended,
     // then the brand-wide "Unattributed" bucket last.
     const storeAgg = {};
     (data.campaigns || []).filter(c => c.spend > 0).forEach(c => { const s = c.store || 'Unattributed'; storeAgg[s] = (storeAgg[s] || 0) + (c.spend || 0); });
     const extras = Object.keys(storeAgg).filter(s => s !== 'Unattributed' && !MK_STORES.includes(s)).sort((a, b) => storeAgg[b] - storeAgg[a]);
-    const roster = MK_STORES.concat(extras);
+    const roster = MK_STORES.filter(s => !mkStoreClosed(s) || storeAgg[s]).concat(extras);
     if (storeAgg['Unattributed']) roster.push('Unattributed');
-    const schips = [['all', 'All', false]].concat(roster.map(s => [s, s, !storeAgg[s]]));
+    const schips = [['all', 'All', false]].concat(roster.map(s => [s, mkStoreName(s), !storeAgg[s]]));
     el('mk-store-chips').innerHTML = schips.map(([id, lbl, empty]) => mkChip('store', id, lbl, mkState.store === id, empty)).join('');
     const achips = [['all', 'All']].concat((data.byAccount || []).map(a => [a.accountId, mkAcctShort(a.accountName)]));
     el('mk-acct-chips').innerHTML = achips.map(([id, lbl]) => mkChip('acct', id, lbl, mkState.acct === id)).join('');
@@ -21025,7 +21034,7 @@
     mkList = mkCampaigns(data).slice().sort((a, b) => {
       const k = mkState.sortKey;
       if (k === 'name') return mkState.sortDir * String(a.name || '').localeCompare(String(b.name || ''));
-      if (k === 'store') return mkState.sortDir * String(a.store || 'Unattributed').localeCompare(String(b.store || 'Unattributed'));
+      if (k === 'store') return mkState.sortDir * mkStoreName(a.store || 'Unattributed').localeCompare(mkStoreName(b.store || 'Unattributed'));
       if (k === 'created') {
         const ta = a.createdTime ? new Date(a.createdTime).getTime() : 0;
         const tb = b.createdTime ? new Date(b.createdTime).getTime() : 0;
@@ -44005,9 +44014,11 @@
   // lives in the worker (?action=labor-plan). This file renders what comes back
   // and computes nothing — deliberately, so the number on screen is the same
   // number the worker's tests pin. The one thing done here is formatting.
+  // [name, code]. The code is the Hub's own (BL1), not the labor Sheet's tab pair ("BL1/BL6"):
+  // the second number meant nothing on screen, so it was dropped (Brian, 2026-12-09).
   const LABOR_NAMES = {
-    BL1: ['Coliseum', 'BL1/6'], BL2: ['South Bend', 'BL2/7'], BL4: ['Dupont', 'BL4/5'],
-    BL14: ['Battle Creek', 'BL14/15'], BL16: ['Indy East', 'BL16/17'],
+    BL1: ['Coliseum', 'BL1'], BL2: ['South Bend', 'BL2'], BL4: ['Dupont', 'BL4'],
+    BL14: ['Battle Creek', 'BL14'], BL16: ['Indy East', 'BL16'],
   };
   const laborState = { week: null, store: 'all', tab: 'plan', grain: 'w',
                        data: null, busy: false, actData: null, actBusy: false };
