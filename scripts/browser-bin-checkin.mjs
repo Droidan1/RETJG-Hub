@@ -519,8 +519,15 @@ await section('5 camera', async () => {
   await page.click('#ck-scan-btn');
   await page.waitForFunction(() => /Next Week/.test(document.getElementById('ck-result').textContent), null, { timeout: 8000 });
   eq((await posts(page, 'ticket-lookup')).pop(), { store: 'BL1', date: '2026-12-11', code: 'NXT-8W9' }, 'a QR for another Friday is looked up with its own date');
-  eq(await banner(page), 'This ticket is for Friday, December 11, not today.', 'NOT_TODAY reads red');
+  eq([await banner(page), await bannerTone(page)], ['This ticket is for Friday, December 11. Check-in opens that morning.', 'info'],
+    'a good ticket for a Friday still to come reads blue, not red (Brian, 2026-12-09)');
   eq(await cardButtons(page), [], 'with no Admit');
+  // A Friday gone by is a real problem: red.
+  await page.evaluate(() => { window.__st.orders.find(o => o.id === 6).date = '2026-11-27'; window.__reads = ['BLT1:BL1:2026-11-27:NXT-8W9']; });
+  await page.click('#ck-scan-btn');
+  await page.waitForFunction(() => /November 27/.test(document.getElementById('ck-result').textContent), null, { timeout: 8000 });
+  eq([await banner(page), await bannerTone(page)], ['This ticket was for Friday, November 27, which has passed.', 'bad'], 'a ticket for a Friday gone by reads red');
+  eq(await cardButtons(page), [], 'with no Admit either');
   // Leaving the page, and the app going to the background, end the camera.
   await page.evaluate(() => { window.__reads = [null]; window.jsQR = () => null; });
   await page.click('#ck-scan-btn');

@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v357';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v358';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -24679,12 +24679,17 @@
         : "This reservation was never confirmed, so it isn't a ticket.";
     }
     if (it.releasedAt) return `Forfeited at ${ckTime(it.releasedAt)}: not in line by ${ckLineBy()}.`;
-    if (!isToday) return `This ticket is for ${ckDayLong(date)}, not today.`;
+    if (!isToday) return date < ((ck.data && ck.data.today) || '') ? `This ticket was for ${ckDayLong(date)}, which has passed.`
+      : `This ticket is for ${ckDayLong(date)}, not today.`;
     if (it.admitted >= it.qty) return `Already checked in: ${it.admitted} of ${it.qty}${ckWhoWhen(it)}.`;
     return null;
   }
   // What a found ticket says before anyone presses anything.
   function ckFoundSay(it, isToday, date) {
+    // A good ticket for a Friday still to come is nothing wrong (Brian, 2026-12-09): said calmly, in blue.
+    if (!isToday && it.status === 'confirmed' && !it.releasedAt && date > ((ck.data && ck.data.today) || '9999')) {
+      return [`This ticket is for ${ckDayLong(date)}. Check-in opens that morning.`, 'info'];
+    }
     const stop = ckBlocked(it, isToday, date);
     if (stop) return [stop, 'bad'];
     if (it.admitted > 0) return [`${it.admitted} of ${it.qty} already in${ckWhoWhen(it)}.`, 'info'];
