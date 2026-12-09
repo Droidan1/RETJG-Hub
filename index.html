@@ -7965,9 +7965,12 @@
       .lv .lv-facts .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
       .lv .lv-facts .l { font-size:12px; color:var(--lv-dim); }
       .lv .lv-tiles { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
-      .lv .lv-tile { border-radius:10px; border:1px solid rgb(var(--accent-green) / .20); background:rgb(var(--accent-green) / .10); padding:12px 14px; }
-      .lv .lv-tile .l { font-size:11px; font-weight:600;   color:var(--lv-brand); }
-      .lv .lv-tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:4px; }
+      /* §4.3 neutral tile (2026-12-09), as on the store cards: no brand tint, so the channel
+         colours above and the good/bad delta are the only colour on the Overview. */
+      .lv .lv-tile { border-radius:8px; border:1px solid var(--lv-card); background:rgba(20,16,8,.03); padding:12px 14px; }
+      .dark .lv .lv-tile { background:rgba(255,255,255,.025); }
+      .lv .lv-tile .l { font-size:11px; font-weight:500; color:var(--lv-dim); }
+      .lv .lv-tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:4px; color:var(--lv-ink); }
       .lv .lv-tile .s, .lv .lv-sub { font-size:12px; color:var(--lv-dim); margin-top:2px; }
       .lv .lv-chsplit { margin-top:14px; display:flex; flex-direction:column; gap:2px; max-width:520px; }
       .lv .lv-chrow { display:flex; align-items:center; gap:8px; font-size:13px; }
@@ -20979,23 +20982,24 @@
       : 'Tap campaigns below to see their combined metrics above.';
   }
   function mkRenderKPI(data) {
-    const k = mkMetrics(data), d = mkIsDark();
-    const A = (bar, l, dk) => ({ bar, val: d ? dk : l });
+    const k = mkMetrics(data);
+    // §4.3 neutral tile (2026-12-09): none of these five is good or bad on its own, so none is
+    // coloured. MK_PALETTE stays on the charts, where a colour tells two series apart.
     const cards = [
-      [A('#7F77DD', '#534AB7', '#AFA9EC'), 'Spend', mkMoney0(k.spend), 'spend'],
-      [A('#378ADD', '#185FA5', '#85B7EB'), 'Impressions', mkInt(k.impr), 'impr'],
-      [A('#1D9E75', '#0F6E56', '#5DCAA5'), 'Clicks', mkInt(k.clicks), 'clicks'],
-      [A('#97C459', '#3B6D11', '#97C459'), 'CPC', mkMoney(k.cpc), 'cpc'],
-      [A('#EF9F27', '#854F0B', '#FAC775'), 'CTR', mkPct(k.ctr), 'ctr'],
+      ['Spend', mkMoney0(k.spend), 'spend'],
+      ['Impressions', mkInt(k.impr), 'impr'],
+      ['Clicks', mkInt(k.clicks), 'clicks'],
+      ['CPC', mkMoney(k.cpc), 'cpc'],
+      ['CTR', mkPct(k.ctr), 'ctr'],
     ];
-    el('mk-kpis').innerHTML = cards.map(c => { const key = c[3]; return `<div class="relative">
-      <button data-jump="${key}" class="w-full text-left bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border p-3.5 pr-8" style="border-left:4px solid ${c[0].bar};border-radius:0 0.5rem 0.5rem 0">
-        <div class="text-[11px] text-opl-inkDim dark:text-op-inkDim">${c[1]}</div>
-        <div class="text-xl font-semibold mt-1 tabular-nums" style="color:${c[0].val}">${c[2]}</div></button>
-      <span data-mpop="${key}" onclick="mkMetricInfo('${key}', event)" title="What is ${c[1]}?" aria-label="What is ${c[1]}?"
+    el('mk-kpis').innerHTML = cards.map(([label, val, key]) => `<div class="relative">
+      <button data-jump="${key}" class="w-full text-left rounded-[8px] border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-[rgba(20,16,8,0.03)] dark:bg-[rgba(255,255,255,0.025)] p-3.5 pr-8">
+        <div class="text-[11px] font-medium text-opl-inkDim dark:text-op-inkDim">${label}</div>
+        <div class="text-xl font-semibold mt-1 tabular-nums text-opl-ink dark:text-op-ink">${val}</div></button>
+      <span data-mpop="${key}" onclick="mkMetricInfo('${key}', event)" title="What is ${label}?" aria-label="What is ${label}?"
         class="absolute top-2 right-2 w-4 h-4 rounded-full border border-[rgba(20,16,8,0.2)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim text-[11px] font-semibold italic leading-none flex items-center justify-center cursor-pointer hover:bg-[rgba(20,16,8,0.06)] dark:hover:bg-[rgba(255,255,255,0.08)]">i</span>
-      <div id="mk-mpop-${key}" class="mk-mpop hidden absolute top-9 right-1 z-30 w-56 bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.12)] dark:border-op-border rounded-lg shadow-lg p-3 text-[11px] normal-case tracking-normal font-normal text-gray-600 dark:text-gray-300 text-left"><b class="text-gray-700 dark:text-gray-200">${c[1]}</b> — ${MK_METRIC_DEFS[key]}</div>
-    </div>`; }).join('');
+      <div id="mk-mpop-${key}" class="mk-mpop hidden absolute top-9 right-1 z-30 w-56 bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.12)] dark:border-op-border rounded-lg shadow-lg p-3 text-[11px] normal-case tracking-normal font-normal text-gray-600 dark:text-gray-300 text-left"><b class="text-gray-700 dark:text-gray-200">${label}</b> — ${MK_METRIC_DEFS[key]}</div>
+    </div>`).join('');
     const t = data.topline || {};
     el('mk-subtitle').textContent = (t.dateStart && t.dateStop) ? `Meta ad performance · ${t.dateStart} – ${t.dateStop}` : 'Meta ad performance';
   }

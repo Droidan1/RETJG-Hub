@@ -420,6 +420,12 @@ card and left the pace colour nothing to stand out from. Contrast of the
 label on the tile: 5.53 light, 5.41 dark, 7.99 pure black, 7.46 Halloween.
 Store Detail's Matrix, the Retail Summary's reporting tiles and the landing page's business
 tiles use the same neutral tile since 2026-11-05, and `matrixTileWatermark()` is gone.
+Marketing's KPI tiles (`mkRenderKPI`, still `<button data-jump>`) and Live Sales' Overview
+tiles (`.lv .lv-tile`) joined on 2026-12-09; their old coloured left edges, coloured values and
+green tint are gone, and `MK_PALETTE` and the Whatnot/auction colours stay on the charts and the
+split bar, where a colour tells two series apart. Marketing's tiles sit on the page ground, not a
+panel, so their label measures 4.98 light, 5.91 dark, 8.52 pure black, 7.94 Halloween;
+`scripts/browser-design-consistency.mjs` §2 measures both pages in all four themes.
 **Responsive grid:** `grid-cols-4 lg:grid-cols-2` — single row on
 mobile, 2×2 on desktop (because the Matrix sits in a narrower 1fr
 column at lg+ where 4-up would crowd).

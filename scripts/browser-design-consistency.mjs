@@ -84,13 +84,15 @@ const DESKTOP = { width: 1568, height: 713 }, PHONE = { width: 390, height: 844 
 const b = await chromium.launch({ executablePath: CHROME });
 
 // Every request is answered here and recorded; nothing reaches the network. `fixtures` maps an
-// `action=` to the JSON it returns; anything else gets { ok: true }.
-function pageMocks({ theme, user, fixtures }) {
+// `action=` to the JSON it returns, or `action&param=value` for one variant of it (checked
+// first); anything else gets { ok: true }.
+function pageMocks({ theme, user, fixtures, session }) {
   try {
     localStorage.setItem('darkMode', String(theme !== 'light'));
     if (theme !== 'light') localStorage.setItem('darkFlavor', theme);
     localStorage.setItem('bioPromptDismissed', '1');
     localStorage.setItem('coachTipsDisabled', '1');
+    for (const [k, v] of Object.entries(session || {})) sessionStorage.setItem(k, v);
   } catch (e) {}
   const calls = window.__calls = [];
   window.fetch = async (u, opt) => {
@@ -99,6 +101,8 @@ function pageMocks({ theme, user, fixtures }) {
     calls.push({ action, url, method: (opt && opt.method) || 'GET' });
     const J = x => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
     if (action === 'auth-me') return J(user);
+    const exact = Object.keys(fixtures || {}).find(k => k.includes('&') && url.includes('action=' + k));
+    if (exact) return J(fixtures[exact]);
     if (fixtures && action in fixtures) return J(fixtures[action]);
     return J({ ok: true });
   };
@@ -106,7 +110,7 @@ function pageMocks({ theme, user, fixtures }) {
 const SUPER = { authenticated: true, email: 'b@example.com', name: 'Brian', role: 'superuser', associate: false,
   pages: {}, stores: [], businesses: [{ id: 'bl', name: 'Bargain Lane' }] };
 
-async function open({ size = DESKTOP, theme = 'dark', user = SUPER, fixtures = {}, page: start } = {}) {
+async function open({ size = DESKTOP, theme = 'dark', user = SUPER, fixtures = {}, session = {}, page: start } = {}) {
   const phone = size.width < 1024;
   const ctx = await b.newContext({ viewport: size, isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 2 : 1,
     timezoneId: 'America/New_York', locale: 'en-US', serviceWorkers: 'block' });
@@ -114,7 +118,7 @@ async function open({ size = DESKTOP, theme = 'dark', user = SUPER, fixtures = {
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await page.route(u => !u.href.startsWith(ORIGIN), r => r.abort());
-  await page.addInitScript(pageMocks, { theme, user, fixtures });
+  await page.addInitScript(pageMocks, { theme, user, fixtures, session });
   await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof window.navigateToPage === 'function'
     && window.__calls.some(c => c.action === 'auth-me'), null, { timeout: 10000 });
@@ -204,6 +208,109 @@ await section(1, 'app bar', async () => {
     }
     check(!errs.length, `${tag(theme, size)} no page errors (${errs.slice(0, 2).join(' | ')})`);
     await ctx.close();
+  }
+});
+
+// ── fixtures shared by the sections below ───────────────────────────────
+const etToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const camp = (id, store, spend, x = {}) => ({ id, name: `${store || 'Brand'} campaign ${id}`, accountId: 'a1', objective: 'OUTCOME_ENGAGEMENT',
+  store, spend, impressions: spend * 80, clicks: spend * 2, ctr: 2.5, cpc: 0.5, status: 'ACTIVE', ...x });
+const insights = (campaigns) => {
+  const sp = campaigns.reduce((a, c) => a + c.spend, 0);
+  return { topline: { spend: sp, impressions: sp * 80, clicks: sp * 2, ctr: 2.5, cpc: 0.5, dateStart: addDays(etToday, -7), dateStop: addDays(etToday, -1) },
+    byAccount: [{ accountId: 'a1', accountName: 'Bargain Lane - Main', spend: sp, impressions: sp * 80, clicks: sp * 2, ctr: 2.5, cpc: 0.5 }], campaigns };
+};
+// Holland has spend only in the 90-day window: it closed Jul 25, and an old campaign can still
+// fall inside 90 days. The Meta tag for Indy East is "Indianapolis".
+const MK_FIX = {
+  'marketing-insights': insights([camp('c1', 'Coliseum/Dupont', 400), camp('c2', 'Indianapolis', 250), camp('c3', 'Battle Creek', 120), camp('c4', 'Holland', 0)]),
+  'marketing-insights&window=90d': insights([camp('c1', 'Coliseum/Dupont', 4000), camp('c2', 'Indianapolis', 2500), camp('c4', 'Holland', 310)]),
+};
+const LIVE_USER = { ...SUPER, businesses: [{ id: 'bl', name: 'Bargain Lane', unitNoun: 'store', unitCount: 6, connected: true },
+  { id: 'live', name: 'Live Sales', unitNoun: 'store', unitCount: 4, connected: true }] };
+const LIVE_FIX = { 'live-sales': (() => {
+  const channels = [], shows = [];
+  for (let i = 1; i <= 6; i++) {
+    const d = addDays(etToday, -i);
+    channels.push({ channel: 'whatnot', store: 'BL1', date: d, total: 1000 + i, count: 2, meta: { items: 100 + i, shipments: 40, new_buyers: 5 } });
+    channels.push({ channel: 'auction', store: 'BL14', date: d, total: 300, count: 50, meta: null });
+    shows.push({ showId: 's' + i, title: '$1 Starts : Fashion Finds', store: 'BL1', date: d, startAt: d + 'T12:30:00Z',
+      calculationStatus: 'GENERATED', sales: 1000 + i, orders: 50, buyers: 20, newBuyers: 3, viewers: 300, lost: null });
+  }
+  return { ok: true, units: [{ code: 'BL1', name: 'Coliseum' }, { code: 'BL14', name: 'Battle Creek' }, { code: 'BL16', name: 'Indy East' }],
+    channels, shows, ledger: [], bl: [], calendar: [], recent: {},
+    coverage: [{ channel: 'auction', first: addDays(etToday, -70), last: addDays(etToday, -1) }, { channel: 'whatnot', first: addDays(etToday, -70), last: addDays(etToday, -1) }],
+    ledgerSync: { ready: true, through: new Date().toISOString(), error: null, waitingSince: null }, sync: { connected: true, lastRun: { at: new Date().toISOString() } } };
+})() };
+
+// The §4.3 neutral tile as the dashboard draws it (Matrix · Today), in the same theme: what a
+// tile's chrome, label and value must compute to. Hidden is fine; computed colours still resolve.
+const refTile = page => page.evaluate(() => {
+  const v = document.getElementById('mx-cart'), tile = v.parentElement, l = v.previousElementSibling;
+  const t = getComputedStyle(tile);
+  return { bg: t.backgroundColor, border: t.borderTopColor, radius: t.borderTopLeftRadius,
+    label: getComputedStyle(l).color, value: getComputedStyle(v).color };
+});
+const tileOf = (page, sel, lSel, vSel) => page.evaluate(([s, ls, vs]) => [...document.querySelectorAll(s)].map(t => {
+  const c = getComputedStyle(t), w = ['Top', 'Right', 'Bottom', 'Left'].map(k => c['border' + k + 'Width']);
+  const cols = ['Top', 'Right', 'Bottom', 'Left'].map(k => c['border' + k + 'Color']);
+  return { bg: c.backgroundColor, border: cols[0], sameSides: new Set(w).size === 1 && new Set(cols).size === 1, width: w[3],
+    radius: c.borderTopLeftRadius, label: getComputedStyle(t.querySelector(ls)).color, value: getComputedStyle(t.querySelector(vs)).color,
+    text: t.querySelector(ls).textContent.trim() };
+}), [sel, lSel, vSel]);
+function sameAsRef(t, ref, what) {
+  for (const x of t) {
+    check(x.sameSides && x.width === '1px', `${what} "${x.text}": one hairline on every side, no coloured edge (${x.width})`);
+    check(x.bg === ref.bg && x.border === ref.border && x.radius === ref.radius,
+          `${what} "${x.text}": the §4.3 tile's ground, border and radius (${x.bg} ${x.border} ${x.radius} vs ${ref.bg} ${ref.border} ${ref.radius})`);
+    check(x.label === ref.label && x.value === ref.value,
+          `${what} "${x.text}": inkDim label, ink value (${x.label} / ${x.value} vs ${ref.label} / ${ref.value})`);
+  }
+}
+
+// ── 2. Marketing KPI tiles and Live Sales overview tiles are the §4.3 neutral tile ─────────
+await section(2, 'neutral tiles', async () => {
+  for (const theme of THEMES) for (const size of [DESKTOP, PHONE]) {
+    const t = tag(theme, size);
+    {
+      const { ctx, page, errs } = await open({ size, theme, fixtures: MK_FIX, page: 'marketing' });
+      await page.waitForSelector('#mk-kpis button[data-jump]', { timeout: 5000 });
+      const ref = await refTile(page);
+      const tiles = await tileOf(page, '#mk-kpis button[data-jump]', 'div', 'div + div');
+      check(tiles.length === 5, `${t} Marketing: five KPI tiles (${tiles.length})`);
+      sameAsRef(tiles, ref, `${t} Marketing`);
+      for (let i = 0; i < tiles.length; i++) {
+        const r = await readsAt(page, `#mk-kpis > div:nth-child(${i + 1}) button div`);
+        check(r >= 4.5, `${t} Marketing "${tiles[i].text}" label reads ${r.toFixed(2)}:1`);
+      }
+      check(await page.evaluate(() => document.querySelector('#mk-kpis [data-jump]').tagName) === 'BUTTON', `${t} Marketing: each tile is still a button`);
+      await page.click('#mk-kpis [data-jump="clicks"]');
+      await page.waitForTimeout(250);
+      check(await page.evaluate(() => !document.getElementById('mk-panel-charts')?.classList.contains('hidden')),
+            `${t} Marketing: …and a tile still jumps to Charts`);
+      check(!errs.length, `${t} Marketing: no page errors (${errs.slice(0, 2).join(' | ')})`);
+      await ctx.close();
+    }
+    {
+      const { ctx, page, errs } = await open({ size, theme, user: LIVE_USER, fixtures: LIVE_FIX,
+        session: { 'retjg.activeBusiness': 'live' }, page: 'live-overview' });
+      await page.waitForSelector('#page-live-overview .lv-tile', { timeout: 5000 });
+      const ref = await refTile(page);
+      const tiles = await tileOf(page, '#page-live-overview .lv-tile', '.l', '.v');
+      check(tiles.length === 4, `${t} Live Sales: four overview tiles (${tiles.length})`);
+      sameAsRef(tiles, ref, `${t} Live Sales`);
+      for (let i = 0; i < tiles.length; i++) {
+        const r = await readsAt(page, `#page-live-overview .lv-tile:nth-child(${i + 1}) .l`);
+        check(r >= 4.5, `${t} Live Sales "${tiles[i].text}" label reads ${r.toFixed(2)}:1`);
+      }
+      // The channel colours stay where they tell Whatnot from the auction: the split bar and its dots.
+      const sw = await page.evaluate(() => [...document.querySelectorAll('#page-live-overview .lv-sw')].map(e => getComputedStyle(e).backgroundColor));
+      const two = [...new Set(sw)];
+      check(sw.length >= 2 && two.length === 2, `${t} Live Sales: the channel dots keep their two colours (${two.join(' / ')})`);
+      check(!errs.length, `${t} Live Sales: no page errors (${errs.slice(0, 2).join(' | ')})`);
+      await ctx.close();
+    }
   }
 });
 
