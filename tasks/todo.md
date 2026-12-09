@@ -15,9 +15,12 @@ Plan (two PRs: Hub first, then site):
       Origin + Sec-Fetch-Site checked; `TICKETS_LIMIT` (IPv6 /64); `TICKETS_LIVE` gate. npm test 260/0 (11 new fail on
       main); browser-tickets 148/148 both themes (worst 5.05:1); browser-check 1238/0
 - [x] fresh-eyes security review of both: no way in; fixes above. Brian kept deals consent = the ticked box
-- [ ] Brian: secrets (SITE_TICKETS_KEY both, TICKETS_SIGNING_KEY Hub), migration-108 staging + prod, Hub deploy, merge
-      #467 + site #38, site deploy (commands in the PRs); then try it on the workers.dev address
-- [ ] after migration-108: on staging D1, a double confirm leaves no orphan ticket_numbers rows (changes() chain)
+- [x] Brian 2026-12-09: secrets set (Hub: SITE_TICKETS_KEY + TICKETS_SIGNING_KEY; site: SITE_TICKETS_KEY; names checked);
+      migration-108 on staging + prod (both tables, 3 cols each, + indexes, checked read-only); Hub worker LIVE
+      (version 2c55d740, byte-identical to the branch bundle; feed dealsLabel + keyless POST 401 BAD_KEY, 3/3)
+- [ ] Brian: merge #467 + site #38, site deploy (command in #38); then try it on the workers.dev address
+- [ ] after the first real reservations: read-only check that every confirmed reservation has exactly qty rows in
+      ticket_numbers and no row lacks a confirmed reservation (the changes() chain on real D1)
 - [ ] Not in T2: QR code (with the door scanner, T3); the 30-day purge of names/emails (needs Brian's explicit OK,
       it deletes data); BIN_TICKETS_URL → /tickets (T5)
 
