@@ -1,3 +1,46 @@
+# Every page's app bar stays at the top on scroll (2026-12-09) — branch `claude/sticky-app-bar`
+
+**Ask:** the shell fix #461 found and left: make every §3.3 app bar (`sticky top-0 z-10`, 42 pages) stay at the top
+while the page scrolls, at 1568 × 713 and 390 × 844, in all four themes.
+
+**Cause (measured):** `#main-scroll` was `overflow-y-auto` (+ `overflow-x-hidden` on phones, which forces y to auto), so
+it was every bar's sticky container; `#app` is `min-h-screen`, so it never scrolls (the document does). All 42 bars
+were at top −600 after a 600px scroll, Supply Request's included.
+
+Plan / verify:
+- [x] Audit what un-scrolling `#main-scroll` wakes up: every `position:sticky` rule and its wrapper. All table heads
+      (`.txn-tbl`, `#ct-tbl`, `.invtbl`, `.bk-dt`, `.bp-tbl`, `.sld-tbl`, `.lv-dt`, `.dr-tbl`) and `.bd-bar`/`.ir-bar`
+      stick inside their own `overflow:auto` wrappers: unchanged. Woken on purpose: Content's live preview
+      (`lg:top-24`, 96px, below the 87px bar) and Backroom's count footer (`bottom:0`; 78px up on a phone).
+      `#ad-rail` (top 92px) is display:none ≥ 1024 and static below: never sticks. No positioned page content at
+      z ≥ 10 except dropdowns (z-30+), no fixed element under z-10. PTR and swipe-back read `window.scrollY` /
+      translate the page: unaffected. `scrollIntoView` start/nearest (Store Preview, Home Slides, Backroom, MOS…)
+      would land under the bar → `html { scroll-padding-top: var(--app-bar-h) }`, kept by a ResizeObserver.
+- [x] `#main-scroll`: `flex-1 min-w-0 max-lg:overflow-x-clip max-lg:pb-24` (no scroll container; `clip` keeps phones
+      from scrolling sideways; `@supports not (overflow-x: clip)` falls back to hidden). Comment + DESIGN.md §3.1–3.3.
+- [x] New `scripts/browser-sticky-app-bar.mjs`: every page with a bar (42, three businesses), four themes, both sizes:
+      the document scrolled, bar top 0, the bar painted at its edges, opaque, title ≥ 4.5:1, no other sticky stuck
+      under it, no sideways scroll on a phone, scrollIntoView(start) lands at the bar's bottom; Content's preview at
+      1024 and 1568. 3236/3236; on main's build 1884/3236 (336 per bar assertion = 42 × 8).
+- [x] browser-design-consistency §1 now requires top 0 (was "same as Supply Request", which scrolled away): 715/0.
+- [x] browser-backroom §13: the count footer at innerHeight − 78 on a phone (above the floating bar), innerHeight on a
+      desktop, below the app bar, at the top / 900px down / back up.
+- [x] CACHE_NAME + HUB_VERSION v354 → v355, shell-cache.json re-pinned.
+- [x] `npm test` 15,329 / 164 suites. browser-sticky-app-bar 3236/0, -design-consistency 715/0, -backroom 646/0,
+      -sidebar-scroll 18/0, -main-scroll-swipe 18/0 (15 of 16 runs; one run 17/1, not repeated in 15 more, and the
+      failing line was not captured; main 6/6 clean), -mobile-menu 189/1 (Live Sales' Menu lists Backroom, #457: same on
+      main). Every other browser-*.mjs run on this build: the ones that fail (content-buffer-cap 2, discounts-page 2,
+      inventory-receiver 2, live-sales 4, inventory-delete 9, site-slides 2, today-eastern 27, sign-studio 6,
+      halloween-theme 3, holland-budget 1) fail identically on main's build; the rest pass.
+- [ ] PR (Brian merges; frontend only, merging deploys it at cache v355)
+
+**Found, not fixed here:**
+- Tall bars now stay on a phone: Marketing's is 352px of an 844px screen (its filters live in the bar), Store Preview /
+  Store settings 218px. A product call: stick only the title row on phones, or accept it.
+- browser-inventory-delete: the passkey prompt (`#biometric-prompt-modal`) pops over the page mid-run and blocks
+  clicks (9 failures, main too); browser-inventory-nav already dismisses it (#461).
+- browser-mobile-menu expects no Backroom in Live Sales' Menu; #457 put it there.
+
 # Hub design & consistency, 7 tasks (2026-12-09) — branch `claude/hub-design-consistency`
 
 **Ask:** Brian's list from the Dec 9 Hub review ("Design and consistency"), `hub-design-consistency.md`.

@@ -271,11 +271,16 @@ V1 "comfortable" density:
   so the list scrolls; `scripts/browser-sidebar-scroll.mjs` proves it reaches
   the last item.
   Active nav item = `bg-accent-green/10` + `text-accent-green` pill.
-- **Main scroller** (`#main-scroll`): `flex-1 overflow-y-auto`. The
-  document itself scrolls (the flex parent is `min-h-screen`), so
+- **Main column** (`#main-scroll`): `flex-1 min-w-0`, and
+  `max-lg:overflow-x-clip` on phones. Despite its id it does **not**
+  scroll: the document does (the flex parent is `min-h-screen`), so
   the window's scroll position is the source of truth for "Am I at
   the top?" / scroll-hide logic — listen on `window`, not the inner
-  div.
+  div. 🛑 It must not be a scroll container either: no
+  `overflow-*-auto`/`scroll`/`hidden` on it (`hidden` on one axis forces
+  the other to `auto`; `clip` does not). Until 2026-12-09 it was
+  `overflow-y-auto`, which made it every app bar's sticky container,
+  and since it never scrolls no bar ever stuck (§3.3).
 
 ### 3.2 Mobile (<1024 px) — bottom nav + main
 
@@ -341,8 +346,9 @@ V1 "comfortable" density:
     tabs clear the home-indicator gesture area.
   - Sticky app-bar headers use `pt-[calc(env(safe-area-inset-top)+1rem)]`
     so the header background covers the notch strip and content
-    sits below it. Applied to every `.bg-opl-panel.dark:bg-op-panel.border-b…sticky.top-0` header
-    (8 instances across pages).
+    sits below it, which matters now that the bar stays at the top while
+    content scrolls under it. Applied to every
+    `.bg-opl-panel.dark:bg-op-panel.border-b…sticky.top-0` header (all 42).
 
 ### 3.3 Page app bar
 
@@ -351,6 +357,31 @@ border-b ... sticky top-0 z-10`) holding the page heading and any
 top-right actions (refresh, etc.). Heading uses Lilita One brand font
 (`font-brand`), uppercase, accent green: `text-2xl font-brand
 text-accent-green uppercase tracking-wide`.
+
+The bar **stays at the top while the page scrolls**, at every width
+(since 2026-12-09; before that no bar stuck, §3.1). What that asks of
+the rest of a page:
+
+- **Nothing in the page paints over it.** It is `z-10` and opaque;
+  positioned page content stays below `z-10` (dropdowns and popovers that
+  open over it are `z-30` and up).
+- **An in-page sticky sticks inside its own scroller, or below the bar.**
+  A table's sticky `thead` lives in an `overflow-x:auto` wrapper (§4.8),
+  which is its scroller, so it never meets the bar. One that sticks to the
+  window needs a `top` at least the bar's height: Content's live preview
+  is `lg:top-24` (96px) under an 87px bar. Bottom-stickies are fine
+  (Backroom's count footer: `bottom:0`, 78px + the safe area on a phone to
+  clear the floating bar).
+- **A scroll to "the top" of something stops below the bar.**
+  `html { scroll-padding-top: var(--app-bar-h) }`, with `--app-bar-h`
+  kept at the shown bar's height by a `ResizeObserver` on every bar, so
+  `scrollIntoView({ block: 'start' })` and a focused field land in view.
+- Some bars are tall on a phone because the page's filters live in them
+  (measured 2026-12-09 at 390 × 844: Marketing 352px, Store Preview and
+  Store settings 218px), and they now stay on screen.
+
+`scripts/browser-sticky-app-bar.mjs` scrolls every page with a bar in all
+four themes at 1568 × 713 and 390 × 844 and proves each of these.
 
 The subtitle under it is **`text-sm text-opl-inkDim dark:text-op-inkDim`**
 (5.88:1 light, 5.74:1 dark). It used to be `text-gray-400 dark:text-gray-500`

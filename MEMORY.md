@@ -64,7 +64,7 @@ _Deeper per-topic notes are in Claude's auto-memory at `~/.claude/projects/-User
 - **D1 caps bound parameters at 100 per query.** Never build `IN (?,?,…)` from an unbounded list — query by range bounds.
 - **Native `confirm()` / `alert()` freeze the installed PWA.** Use `uiConfirm()` / `uiAlert()`.
 - **A count of exactly 1000 from Clover means pagination, not a total.** A truncated category map cached for 24 h mis-costed a store's bins.
-- **Viewport-pinned `fixed` elements must not live inside the `#main-scroll` overflow scroller** or they unpin on iOS.
+- **Viewport-pinned `fixed` elements must not live inside `#main-scroll`**: they unpinned on iOS while it was an overflow scroller. It stopped being one on 2026-12-09 (so the app bars stick); the rule stands, untested on a real iPhone since.
 - **The service worker serves the app shell stale-while-revalidate.** Bump `CACHE_NAME` in `sw.js` or installed apps keep the old bundle; open apps never self-update.
 - 🛑 **Clover REDUCES `order.total` for a same-day refund but leaves `payment.amount` at the original value.** Read `order.total` and then subtract a refund total and you have deducted it twice. The worker was fixed for this ("Phase 2G"); the browser's duplicate loop was not, so Net sat **below** retail + bin on every live card — $8.01 on BL1, $22.47 on BL4 at 21:55 on 2026-08-09.
 - 🛑 **A defect that is wrong all day and correct by morning is invisible to after-the-fact checking.** The nightly job rewrites total, retail and bin from one pipeline, so every *stored* day reconciles perfectly. Measuring yesterday reported everything clean while managers watched numbers that did not add up. **Reproduce a live-path complaint on the live path**, at the time of day it was seen.
