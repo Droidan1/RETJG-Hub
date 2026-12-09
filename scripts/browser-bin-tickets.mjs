@@ -565,7 +565,7 @@ await section('4 who', async () => {
   await page.click('#bn-menu'); await settle(page);
   const web = await page.evaluate(() => [...document.querySelectorAll('#menu-list [data-menu-sec]')].filter(s => !s.hidden && s.querySelector('h2').textContent === 'Website')
     .map(s => [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page))[0] || null);
-  eq(web, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], "the phone's Menu lists it under Website, last");
+  eq(web, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], "the phone's Menu lists it under Website, before Check in");
   await page.click('#menu-list .menu-row[data-page="bin-tickets"]'); await page.waitForTimeout(700);
   eq(await visiblePages(page), ['page-bin-tickets'], 'and its row opens the page');
   check(await page.evaluate(() => window.navBusinessAudit().length === 0), 'every nav id, Bin Tickets included, is classified for the business switch');

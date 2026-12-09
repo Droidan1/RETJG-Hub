@@ -160,10 +160,10 @@ for (const dark of [true, false]) {
     check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
     const s = await sidebar(page);
     check(s.websiteAfterMarketing, `[${t}] Website is a top-level group right after Marketing (${JSON.stringify(s.groups)})`);
-    eq(s.website, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], `[${t}] 🛑 Website holds exactly Store Preview, Store Settings, Home Slides, then Analytics and Bin Tickets`);
+    eq(s.website, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], `[${t}] 🛑 Website holds exactly Store Preview, Store Settings, Home Slides, then Analytics, Bin Tickets and Check in`);
     eq(s.marketing, ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'], `[${t}] 🛑 Marketing no longer lists them, and keeps the rest in order`);
     check(s.websiteShown && s.marketingShown, `[${t}] a superuser sees both groups`);
-    eq(s.websiteKids, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], `[${t}] and all five Website pages`);
+    eq(s.websiteKids, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], `[${t}] and all six Website pages`);
     const head = await page.evaluate(() => {
       const w = document.getElementById('nav-website'), m = document.getElementById('nav-marketing');
       const pick = e => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(), svg = e.querySelector('.nav-icon svg').getBoundingClientRect();
@@ -214,8 +214,8 @@ for (const dark of [true, false]) {
       .map(s => [s.querySelector('h2').textContent, [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page)]));
     const titles = secs.map(x => x[0]);
     check(titles.indexOf('Website') === titles.indexOf('Marketing') + 1, `[${t}] phone: a Website section right after Marketing (${JSON.stringify(titles)})`);
-    eq((secs.find(x => x[0] === 'Website') || [])[1], ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], `[${t}] phone: with Store Preview, Store Settings, Home Slides, then Analytics and Bin Tickets`);
-    check(!(secs.find(x => x[0] === 'Marketing') || [, []])[1].some(p => ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'].includes(p)), `[${t}] phone: and not under Marketing`);
+    eq((secs.find(x => x[0] === 'Website') || [])[1], ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], `[${t}] phone: with Store Preview, Store Settings, Home Slides, then Analytics, Bin Tickets and Check in`);
+    check(!(secs.find(x => x[0] === 'Marketing') || [, []])[1].some(p => ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'].includes(p)), `[${t}] phone: and not under Marketing`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${t}] phone: no sideways scroll`);
     await readable(page, '#menu-list', `${t} phone menu`);
     if (SHOTS) {
@@ -233,9 +233,9 @@ for (const dark of [true, false]) {
 
 // ── 4. Who sees what: same audience as before the move ─────────────────────
 for (const [who, web, kids, label] of [
-  ['admin', true, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], 'an admin sees Website with all five pages'],
-  ['pilot', true, ['bin-preview', 'bin-tickets'], 'a Dupont (pilot) manager sees Website with Store Preview and Bin Tickets'],
-  ['manager', true, ['bin-tickets'], 'a Coliseum manager sees Website with Bin Tickets only'],
+  ['admin', true, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], 'an admin sees Website with all six pages'],
+  ['pilot', true, ['bin-preview', 'bin-tickets', 'bin-checkin'], 'a Dupont (pilot) manager sees Website with Store Preview, Bin Tickets and Check in'],
+  ['manager', true, ['bin-tickets', 'bin-checkin'], 'a Coliseum manager sees Website with Bin Tickets and Check in only'],
   ['outsider', false, [], 'a South Bend manager sees no Website header at all'],
 ]) {
   await section(`4 ${who}`, async () => {
@@ -268,7 +268,7 @@ await section('4 pilot phone', async () => {
   await page.click('#bn-menu'); await settle(page);
   const web = await page.evaluate(() => [...document.querySelectorAll('#menu-list [data-menu-sec]')].filter(s => !s.hidden && s.querySelector('h2').textContent === 'Website')
     .map(s => [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page))[0] || null);
-  eq(web, ['bin-preview', 'bin-tickets'], "the pilot manager's phone Menu has Website › Bin Preview, Bin Tickets");
+  eq(web, ['bin-preview', 'bin-tickets', 'bin-checkin'], "the pilot manager's phone Menu has Website › Bin Preview, Bin Tickets, Check in");
 });
 await section('4 outsider phone', async () => {
   const { page } = await open('outsider', { dark: true, width: 390, height: 844, mobile: true });
