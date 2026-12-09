@@ -759,6 +759,83 @@ await section('11 scoped style', async () => {
   eq(leak, ['0px', '0px', '0px', 'rgba(0, 0, 0, 0)'], "a ck-* class outside the page gets none of the page's rules");
 });
 
+// ── 12. Answers out of order, and what the second review found (2026-12-09) ──
+// A slow answer must never put an old count back, wipe the next ticket's message, or leave another store's list to print.
+const slow = (page, action, ms, which = 1) => page.evaluate(([action, ms, which]) => {
+  const f = window.fetch; let n = 0;
+  window.fetch = async (u, o) => {
+    const a = new URL(String(u), location.href).searchParams.get('action');
+    const r = await f(u, o);   // the server's answer is decided NOW
+    if (a === action && ++n === which) await new Promise(z => setTimeout(z, ms));
+    return r;
+  };
+}, [action, ms, which]);
+await section('12 races', async () => {
+  // An older list refresh landing after a newer admit (the first refresh slow).
+  {
+    const { page, errs } = await open(MANAGER, { dark: true });
+    await typeCode(page, 'K7Q-4M2');
+    await slow(page, 'ticket-door', 1500);
+    await page.click('#ck-result [data-act="admit"][data-count="1"]'); await page.waitForTimeout(250);
+    await page.click('#ck-result [data-act="admit"]'); await page.waitForTimeout(1900);
+    const server = await page.evaluate(() => window.__st.orders.find(o => o.id === 2).admitted);
+    eq([server, await page.$$eval('#ck-result [data-act="admit"]', b => b.length)], [2, 0], '🛑 a slow old refresh doesn\'t put the old count back: 2 of 2 in, no Admit left on the card');
+    const facts = await text(page, '#ck-result'), rowNow = await rowText(page, 2);
+    check(/2 of 2/.test(facts) && /In 2 of 2/.test(rowNow), `card and row both say 2 of 2 (${facts.slice(0, 80)} | ${rowNow})`);
+    check(errs.length === 0, `no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+  }
+  // Admit, then the next person's code before the admit answers: the next card's message stays; the admit is said on its row.
+  {
+    const { page } = await open(MANAGER, { dark: true });
+    await typeCode(page, 'K7Q-4M2');
+    await slow(page, 'ticket-admit', 1200);
+    await page.click('#ck-result [data-act="admit"][data-count="1"]'); await page.waitForTimeout(100);
+    await page.fill('#ck-code', 'ZZZ-999'); await page.click('#ck-find-btn'); await page.waitForTimeout(1600);
+    check(/No ticket ZZZ-999/.test(await banner(page)), `🛑 the newer "No ticket ZZZ-999" stays after the late admit answers (${await banner(page)})`);
+    check(/Checked in 1 person/.test(await msgUnder(page, 2)), `and the admit's own answer is said under its row (${await msgUnder(page, 2)})`);
+  }
+  // Switching store while an admit is on its way: refused until it answers.
+  {
+    const { page } = await open(ADMIN, { dark: true });
+    await typeCode(page, 'K7Q-4M2');
+    await slow(page, 'ticket-admit', 1000);
+    await page.click('#ck-result [data-act="admit"][data-count="1"]'); await page.waitForTimeout(100);
+    await page.selectOption('#ck-store', 'BL4'); await page.waitForTimeout(200);
+    eq(await page.evaluate(() => document.getElementById('ck-store').value), 'BL1', '🛑 no store switch while an admit is on its way (the picker goes back)');
+    await page.waitForTimeout(1200);
+    check(/Checked in 1 person/.test(await text(page, '#ck-result')), 'and the admit\'s answer is shown');
+  }
+  // Print, then another store: nothing of the first store's list is left ready to print.
+  {
+    const { page } = await open(ADMIN, { dark: true });
+    await page.click('#ck-print-btn'); await settle(page);
+    await page.selectOption('#ck-store', 'BL4'); await settle(page);
+    eq(await page.evaluate(() => [document.documentElement.classList.contains('printing-checkin'), document.getElementById('ck-print').childElementCount]),
+      [false, 0], '🛑 after Print list, another store leaves nothing of the first list to print');
+  }
+  // Coming back to the app refreshes the list (admits on another phone show).
+  {
+    const { page } = await open(MANAGER, { dark: true });
+    await page.evaluate(() => { const o = window.__st.orders.find(x => x.id === 2); o.admitted = 2; });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await settle(page);
+    check(/In 2 of 2/.test(await rowText(page, 2)), `coming back to the app shows another phone's admits (${await rowText(page, 2)})`);
+  }
+  // The paper list: numbers, names and people; no codes, no email letters.
+  {
+    const { page } = await open(MANAGER, { dark: false });
+    await page.click('#ck-print-btn'); await settle(page);
+    const paper = await text(page, '#ck-print');
+    check(!/K7Q-4M2|ABC-2D2|LRN-3X4|DDN-7Y8/.test(paper) && !/[…@]/.test(paper) && /Pat Smith/.test(paper),
+      '🛑 the printed list has names and numbers, but no codes and no email letters (a photo of it can\'t make QR codes)');
+  }
+  // A QR in the right shape with a day that doesn't exist isn't one of ours.
+  {
+    const { page } = await open(MANAGER, { dark: true });
+    eq(await page.evaluate(() => [window.ckTicketQr('BLT1:BL1:2026-02-31:K7Q-4M2'), window.ckTicketQr('BLT1:BL1:2026-13-01:K7Q-4M2')]), [null, null],
+      'a QR dated February 31st (or month 13) is refused like any foreign QR');
+  }
+});
+
 await b.close(); srv.close();
 const failed = results.filter(r => !r[0]);
 for (const [ok, m] of results) console.log(`${ok ? '  ok ' : '  ✗  '} ${m}`);

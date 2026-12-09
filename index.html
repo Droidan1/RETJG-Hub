@@ -24496,7 +24496,7 @@
   const ck = {
     data: null, err: null, code: null,   // the last ticket-door answer, or why it failed
     store: null,                         // the store picked (null: the worker's first)
-    seq: 0, look: 0, busy: false, wired: false,
+    seq: 0, look: 0, ref: 0, busy: false, wired: false, timer: null,
     found: null,                         // the card: { item, date, isToday, say: [text, tone] | null }
     miss: null,                          // a lookup with no ticket to show: [text, tone]
     rowMsg: {},                          // per ticket id: [text, tone], under its row
@@ -24540,7 +24540,10 @@
   const CK_QR_RE = /^BLT1:(BL\d{1,2}):(\d{4}-\d{2}-\d{2}):([A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3})$/;
   function ckTicketQr(text) {
     const m = typeof text === 'string' ? CK_QR_RE.exec(text) : null;
-    return m ? { store: m[1], date: m[2], code: m[3] } : null;
+    // A date that isn't a real day (2026-02-31) isn't one of our tickets either.
+    const t = m ? Date.parse(m[2] + 'T12:00:00Z') : NaN;
+    if (!m || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== m[2]) return null;
+    return { store: m[1], date: m[2], code: m[3] };
   }
   window.ckTicketQr = ckTicketQr;
 
@@ -24584,28 +24587,35 @@
   function initBinCheckin() {
     const page = el('page-bin-checkin');
     if (!ck.wired && page) { ck.wired = true; ckWire(page); }
+    // The list keeps itself current while the page is in front: admits on other phones, Release at the line-by
+    // time, Thursday's list becoming Friday's. Every minute, and on coming back to the app.
+    if (!ck.timer) ck.timer = setInterval(() => { if (ckShown()) ckRefresh(); }, 60000);
     ckLoad();
   }
+  const ckShown = () => document.visibilityState === 'visible' && !!el('page-bin-checkin') && !el('page-bin-checkin').classList.contains('hidden');
   window.initBinCheckin = initBinCheckin;
 
   // Everything again (opening the page, another store, Retry): the card and every message go with the old list.
   async function ckLoad() {
     const seq = ++ck.seq;
     if (ckScanning || ckStarting) ckStopScan();
+    ckEndPrint();   // another store's list must never be the one left ready to print
     Object.assign(ck, { data: null, err: null, code: null, found: null, miss: null, rowMsg: {}, headMsg: null, busy: false });
     ckSay('');
     ckRender();
     const r = await ckApi('ticket-door', ck.store ? { store: ck.store } : null);
     if (seq !== ck.seq) return;
-    if (r.err) { ck.err = r.err; ck.code = r.code; } else ck.data = r.j;
+    if (r.err) { ck.err = r.err; ck.code = r.code; if (r.code === 'STORE') ck.store = null; } else ck.data = r.j;
     ckRender();
   }
   // The same Friday again after a write: no skeleton, and the card and messages stay.
+  // 🛑 Only the newest answer lands (ck.ref): an older refresh arriving after a newer admit would put the old count
+  // back on screen (review 2026-12-09). A write in flight makes every refresh started before it stale too (ckBusy).
   async function ckRefresh() {
-    const seq = ck.seq, d = ck.data;
+    const seq = ck.seq, d = ck.data, ref = ++ck.ref;
     if (!d || !d.store) return;
     const r = await ckApi('ticket-door', { store: d.store, date: d.date });
-    if (seq !== ck.seq || r.err || !r.j.store) return;
+    if (seq !== ck.seq || ref !== ck.ref || ck.busy || r.err || !r.j.store) return;
     ck.data = r.j;
     const fresh = ck.found && (r.j.orders || []).find(o => o.id === ck.found.item.id);
     if (fresh) ck.found.item = fresh;
@@ -24786,10 +24796,11 @@
   }
   function ckBusy(on) {
     ck.busy = on;
+    if (on) ck.ref++;   // a refresh asked for before this write is out of date when it lands
     ckRenderResult(); ckRenderRows(); ckSyncBar();
   }
 
-  // ── Finding a ticket: its QR (the token) or its code ──
+  // ── Finding a ticket: its QR (store, Friday, code) or its typed code ──
   function ckFindCode() {
     const box = el('ck-code'), raw = box ? box.value : '';
     const c = String(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -24859,9 +24870,11 @@
     } else {
       say = [r.err, 'bad'];
     }
-    if (from === 'row') ck.rowMsg[id] = say;
-    if (ck.found && ck.found.item.id === id) ck.found.say = say;
-    ck.miss = null;
+    // The card may have moved on to the next person (a scan right after tapping Admit): the answer is then said on
+    // its row, and the newer card's own message stays.
+    const onCard = ck.found && ck.found.item.id === id;
+    if (from === 'row' || !onCard) ck.rowMsg[id] = say;
+    if (onCard) { ck.found.say = say; ck.miss = null; }
     ckBusy(false);
     ckRefresh();
   }
@@ -24922,11 +24935,12 @@
       + `<div class="ckp-brand">Bin tickets · ${ckEsc(ckStoreName(d.store))}</div>`
       + `<div class="ckp-sub">${ckEsc(ckDayLong(d.date))} · in line by ${ckEsc(ckLineBy())}</div></div>`
       + `<div class="ckp-meta">${ckEsc(ckPl(all.length, 'ticket', 'tickets'))} · ${ckEsc(ckPl(people, 'person', 'people'))}<br>Printed ${ckEsc(printed)}</div></div>`
-      + '<table><thead><tr><th class="ckp-box">In</th><th>Numbers</th><th>Name</th><th>Code</th><th class="ckp-r">People</th><th>Already</th></tr></thead><tbody>'
+      // 🛑 No codes and no email letters on paper (review 2026-12-09): a ticket's code is all its QR needs, and a
+      // photo of a printed list would otherwise make every ticket not yet in. Numbers and names are enough to tick.
+      + '<table><thead><tr><th class="ckp-box">In</th><th>Numbers</th><th>Name</th><th class="ckp-r">People</th><th>Already</th></tr></thead><tbody>'
       + all.map(o => '<tr><td class="ckp-box"><span class="ckp-tick"></span></td>'
         + `<td class="ckp-nums">${ckEsc((o.numbers || []).join(', ') || '—')}</td>`
-        + `<td>${ckEsc(o.name || '')}${o.emailEnd ? ` <span class="ckp-dim">…${ckEsc(o.emailEnd)}@</span>` : ''}</td>`
-        + `<td class="ckp-code">${ckEsc(o.shortCode || '')}</td><td class="ckp-r">${ckNum(o.qty)}</td>`
+        + `<td>${ckEsc(o.name || '')}</td><td class="ckp-r">${ckNum(o.qty)}</td>`
         + `<td>${o.releasedAt ? 'Forfeited' : o.admitted ? `${ckNum(o.admitted)} in` : ''}</td></tr>`).join('')
       + '</tbody></table>'
       + `<div class="ckp-ft">Not in line by ${ckEsc(ckLineBy())}: the ticket is forfeited. Tick each one as it comes in; anything ticked here can be checked in on the Hub later.</div>`;
@@ -25100,6 +25114,10 @@
   }
   async function ckPickStore(v) {
     if (!v || (ck.data && v === ck.data.store)) return;
+    if (ck.busy) {   // an admit, release or restore is on its way: its answer belongs to this store's screen
+      const sel = el('ck-store'); if (sel && ck.data) sel.value = ck.data.store;
+      return ckSay('One moment: finishing the last check-in before switching store.');
+    }
     ck.store = v;
     ckLoad();
   }
@@ -25128,6 +25146,7 @@
       else if (e.target.id === 'ck-code') ckSay('');
     });
     page.addEventListener('change', e => { if (e.target.id === 'ck-store') ckPickStore(e.target.value); });
+    document.addEventListener('visibilitychange', () => { if (ckShown()) ckRefresh(); });
     page.addEventListener('keydown', e => {
       if (e.target.id === 'ck-code' && e.key === 'Enter') { e.preventDefault(); ckFindCode(); }
     });
