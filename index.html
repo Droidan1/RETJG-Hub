@@ -15359,6 +15359,40 @@
   }
   document.addEventListener('visibilitychange', stopCamerasWhenHidden);
 
+  // ── Sidebar groups: Marketing, Website, Merchandising, Inventory ──────────────────────
+  // One open at a time, as Admin's sidebar already is (DESIGN.md §3.1): opening a group closes
+  // the other three; closing one touches nothing else. They used to open independently and
+  // stay open together, and on a 713px laptop two open groups pushed Inventory, Labor and
+  // Supply Request off the bottom (Hub review, 2026-12-09). The only state is `hidden` on each
+  // .nav-sub and the chevron's inline rotation. navigateToPage opens the active page's group
+  // through navGroupFor(). The four window.toggle*Menu names are what the headers' onclick and
+  // applyRoleUI call, so they stay; pass true/false to force open/closed, omit to toggle.
+  const NAV_GROUPS = ['marketing', 'website', 'merch', 'inventory'];
+  function setNavGroup(name, open) {
+    const sub = el(`nav-${name}-sub`), chev = el(`nav-${name}-chev`);
+    if (!sub) return;
+    sub.classList.toggle('hidden', !open);
+    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
+  }
+  function toggleNavGroup(name, force) {
+    const sub = el(`nav-${name}-sub`);
+    if (!sub) return;
+    const open = force === true ? true : force === false ? false : sub.classList.contains('hidden');
+    if (open) for (const g of NAV_GROUPS) if (g !== name) setNavGroup(g, false);
+    setNavGroup(name, open);
+  }
+  // The group holding a page's sidebar item, from the markup (no page list to keep in step).
+  function navGroupFor(page) {
+    const sub = [...document.querySelectorAll('#sidebar .nav-sub .nav-subitem[data-page]')]
+      .find(n => n.dataset.page === page)?.closest('.nav-sub');
+    const name = sub && (sub.id.match(/^nav-(.+)-sub$/) || [])[1];
+    return NAV_GROUPS.includes(name) ? name : null;
+  }
+  window.toggleMarketingMenu = force => toggleNavGroup('marketing', force);
+  window.toggleWebsiteMenu = force => toggleNavGroup('website', force);
+  window.toggleMerchMenu = force => toggleNavGroup('merch', force);
+  window.toggleInventoryMenu = force => toggleNavGroup('inventory', force);
+
   function navigateToPage(page, pushHistory = true) {
     // Users and Associates live in Admin › People (2026-11-19). The old page id still works —
     // the sidebar item, the phone's Menu, deep links and history entries all say 'users' —
@@ -15549,20 +15583,11 @@
     if (page === 'comments') {
       if (typeof fbcLoad === 'function') fbcLoad();
     }
-    // Keep the owning sidebar dropdown expanded while on any of its pages.
-    //
-    // This was one hardcoded page-id list per group — the single spot a new child
-    // page could be forgotten, and landing on Inventory would have made a third.
-    // Derive it from the markup instead: find the sub-item carrying this data-page,
-    // open the .nav-sub it lives in, and rotate that group's chevron. Structural, so
-    // it needs no id convention and no edit when a child is added anywhere.
-    const _openSub = [...document.querySelectorAll('#sidebar .nav-sub .nav-subitem[data-page]')]
-      .find(n => n.dataset.page === page)?.closest('.nav-sub');
-    if (_openSub) {
-      _openSub.classList.remove('hidden');
-      const _chev = _openSub.previousElementSibling?.querySelector('.nav-chev');
-      if (_chev) _chev.style.transform = 'rotate(90deg)';
-    }
+    // The active page's sidebar group is open and the other three are closed (one at a
+    // time, 2026-12-09). Derived from the markup by navGroupFor, so a child page added to
+    // any group needs no edit here. A page outside the groups closes them all.
+    const _group = navGroupFor(page);
+    for (const g of NAV_GROUPS) setNavGroup(g, g === _group);
     if (page === 'ebay-cases') {
       if (typeof initEbayCases === 'function') initEbayCases();
     }
@@ -29373,34 +29398,6 @@
   window.adCloseTool = adCloseTool;
   window.adSaveManual = adSaveManual;
 
-  // Marketing sidebar dropdown: toggle (or force) the Ad Reporting / Flow
-  // Calendar sub-menu. Pass true/false to force open/closed; omit to toggle.
-  function toggleMarketingMenu(force) {
-    const sub = el('nav-marketing-sub');
-    const chev = el('nav-marketing-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleMarketingMenu = toggleMarketingMenu;
-
-  // Website sidebar dropdown (Bin Preview, Home Slides). Same shape as toggleMarketingMenu.
-  function toggleWebsiteMenu(force) {
-    const sub = el('nav-website-sub');
-    const chev = el('nav-website-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleWebsiteMenu = toggleWebsiteMenu;
-
-
   // ═══════════════════════════════════════════════════════════════
   //  MERCHANDISING — Price Scan + Products
   //
@@ -29409,32 +29406,7 @@
   //  are L3, all inside `Consumable Food`. The L2 is used for the group headings only.
   // ═══════════════════════════════════════════════════════════════
 
-  function toggleMerchMenu(force) {
-    const sub = el('nav-merch-sub');
-    const chev = el('nav-merch-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleMerchMenu = toggleMerchMenu;
 
-  // Inventory sidebar dropdown. Same shape as toggleMarketingMenu / toggleMerchMenu:
-  // the only state is the `hidden` class on the sub-list, and the chevron is rotated
-  // by inline style. Pass true/false to force open/closed; omit to toggle.
-  function toggleInventoryMenu(force) {
-    const sub = el('nav-inventory-sub');
-    const chev = el('nav-inventory-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleInventoryMenu = toggleInventoryMenu;
 
   // ── Price Scan ────────────────────────────────────────────────────────────
   // One item, priced by the same ladder the Manifest Scorer uses.
@@ -45494,17 +45466,13 @@
     // sub-list ships closed. Without this an associate granted Bin Dump gets an empty
     // sidebar. Derived from what is actually visible rather than from a second copy of
     // the page list, so a future child added to either group is covered without editing
-    // this; a page in a third group needs one more row here.
-    for (const [sub, group, header, open] of [
-      ['nav-inventory-sub', 'nav-inventory-group', 'nav-inventory', window.toggleInventoryMenu],
-      ['nav-merch-sub', 'nav-merch-group', 'nav-merch', window.toggleMerchMenu],
-      ['nav-marketing-sub', 'nav-marketing-group', 'nav-marketing', window.toggleMarketingMenu],
-      ['nav-website-sub', 'nav-website-group', 'nav-website', window.toggleWebsiteMenu],
-    ]) {
-      if (!el(sub)?.querySelector('.nav-subitem:not(.hidden)')) continue;
-      el(group)?.classList.remove('hidden');
-      el(header)?.classList.remove('hidden');
-      if (typeof open === 'function') open(true);
+    // this; a page in a fifth group needs one more name in NAV_GROUPS. Which group is OPEN
+    // is navigateToPage's call (one at a time, 2026-12-09): the one holding the page they
+    // land on. Forcing each open here would now just leave the last one open.
+    for (const g of NAV_GROUPS) {
+      if (!el(`nav-${g}-sub`)?.querySelector('.nav-subitem:not(.hidden)')) continue;
+      el(`nav-${g}-group`)?.classList.remove('hidden');
+      el(`nav-${g}`)?.classList.remove('hidden');
     }
     // The badge is the name a pallet gets logged under. On a shared phone that is
     // the one thing worth showing — it is how the next person knows to sign out.
