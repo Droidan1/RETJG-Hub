@@ -11831,7 +11831,7 @@ async function servePublicTickets(request, env, url, base) {
     if (!f) continue;
     bounds.push(Date.parse(f.salesOpenAt), Date.parse(f.salesCloseAt));
     // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
-    out.push({ store, friday: {
+    out.push({ store, timezone: loaded.tz, friday: {
       date: f.date, lineBy: f.lineBy, salesOpenAt: f.salesOpenAt, salesCloseAt: f.salesCloseAt, state: f.state,
       left: f.state === "on_sale" || f.state === "full" ? f.left : null, maxPerOrder: f.maxPerOrder,
     } });
