@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v354';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v355';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1427,6 +1427,15 @@
     @media not all and (min-width: 1024px) {
       #main-scroll { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
     }
+    /* A browser without overflow: clip (Safari < 16) keeps the old hidden: no sideways page scroll, and no sticky
+       app bar either. */
+    @supports not (overflow-x: clip) {
+      @media not all and (min-width: 1024px) { #main-scroll { overflow-x: hidden; } }
+    }
+    /* The page app bars stick (DESIGN.md §3.3), so a scroll to "the top" of something (scrollIntoView block start,
+       a focused field) must stop below the bar, not under it. --app-bar-h is the shown bar's height, kept by
+       the ResizeObserver at the end of <body>. */
+    html { scroll-padding-top: var(--app-bar-h, 0px); }
 
     /* ── Print (Settings → Print dashboard; web only) ────────────────────────
        #print-report is a body-level sibling of #app and is the ONLY thing that
@@ -1994,10 +2003,14 @@
     <div id="lc-sheet-root" class="lv"></div>
 
     <!-- Main content -->
-    <!-- No overscroll-behavior here: #main-scroll never scrolls (#app is min-h-screen, so the document does), and Chrome
-         now honours it on a box with nothing to scroll: in Chrome 158 (emulated touch), a swipe on the content stopped
-         moving the page. Native pull-to-refresh is off at `html, body`. scripts/browser-main-scroll-swipe.mjs -->
-    <div id="main-scroll" class="flex-1 min-w-0 overflow-y-auto max-lg:overflow-x-hidden max-lg:pb-24">
+    <!-- 🛑 NOT A SCROLL CONTAINER. #app is min-h-screen, so the document scrolls and this box only grows (DESIGN.md §3.1).
+         Any overflow other than visible/clip (overflow-y-auto until 2026-12-09, or overflow-x-hidden, which forces
+         y to auto) makes it every page app bar's sticky container, and since it never scrolls, `sticky top-0` never
+         engaged: every bar scrolled away. Phones clip sideways overflow with `clip`, which is not a scroll container
+         (old Safari without clip falls back to hidden, below). No overscroll-behavior either: Chrome honours it even on a
+         box with nothing to scroll, and in Chrome 158 a swipe on the content stopped moving the page. Native
+         pull-to-refresh is off at `html, body`. scripts/browser-sticky-app-bar.mjs, browser-main-scroll-swipe.mjs -->
+    <div id="main-scroll" class="flex-1 min-w-0 max-lg:overflow-x-clip max-lg:pb-24">
       <!-- Mobile hamburger (retired on mobile — bottom nav replaces it) -->
       <button id="mobile-menu-btn" class="!hidden fixed top-4 left-4 z-30 w-10 h-10 rounded-lg bg-white dark:bg-gray-800 shadow-md border border-gray-200 dark:border-gray-700 grid place-content-center" onclick="document.getElementById('sidebar').classList.remove('collapsed');document.getElementById('sidebar-overlay').style.display='block';localStorage.setItem('sidebarCollapsed','false')">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-gray-600 dark:text-gray-300"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
@@ -47851,6 +47864,20 @@
     // Role gating can be applied async after session load — re-sync shortly.
     setTimeout(init, 800);
     setTimeout(init, 2200);
+  })();
+  </script>
+  <script>
+  /* --app-bar-h: the shown page app bar's height, for html's scroll-padding-top (DESIGN.md §3.3). Every bar is
+     observed: a page switch hides one (size → 0) and shows another, and a bar that wraps changes size. */
+  (function () {
+    if (!('ResizeObserver' in window)) return;
+    var bars = document.querySelectorAll('#main-scroll .sticky.top-0.z-10');
+    var ro = new ResizeObserver(function () {
+      var h = 0;
+      for (var i = 0; i < bars.length && !h; i++) h = bars[i].offsetHeight;
+      document.documentElement.style.setProperty('--app-bar-h', h + 'px');
+    });
+    for (var i = 0; i < bars.length; i++) ro.observe(bars[i]);
   })();
   </script>
 </body>

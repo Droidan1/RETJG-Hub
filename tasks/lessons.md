@@ -1636,6 +1636,16 @@ chain, and a phone swipe on the content no longer moved the document. A non-over
 box is still a scroll container: any `overscroll-behavior` on it is live. Prove a swipe moves the page
 with trusted (CDP) touch on the real build (`scripts/browser-main-scroll-swipe.mjs`), not by geometry.
 
+### Extended again (2026-12-09): it was also every page's sticky container, so no app bar ever stuck
+
+Same box, third effect. `position: sticky` sticks to the nearest scroll container, scrolling or not, so all
+42 `sticky top-0` app bars were pinned to `#main-scroll`, which never moves, and scrolled away with the
+document. Nobody noticed because a bar at the top of an unscrolled page looks stuck. `#main-scroll` is no
+longer a scroll container (no `overflow-*-auto/hidden`; phones use `overflow-x: clip`, which is not one).
+The rule that would have caught all three: **a box that never scrolls must not be a scroll container.** If
+it needs to clip, use `clip`. Before trusting any `sticky`, measure its rect after a scroll
+(`scripts/browser-sticky-app-bar.mjs`).
+
 **Related:** `currentUser` is a top-level `let` (index.html:18168), so the harness must set
 it with a BARE assignment — `window.currentUser = …` does not reach the binding and every
 role guard silently returns early.

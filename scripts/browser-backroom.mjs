@@ -40,6 +40,9 @@
 //      the edits; not set up yet; a failed load + Try again; the test push and no device; Recent reminders;
 //      contrast + 390px in all three themes; Settings › Notifications' "Backroom count" switch, hidden before
 //      migration-101 and for executives.
+//  13. the count's total + Submit footer (`.bk-foot`, sticky bottom) stays in reach on a long scroll: above the
+//      phone's floating bar, at the window's bottom on a desktop, and below the page's app bar. It was inert
+//      until 2026-12-09, when #main-scroll stopped being every page's (never-scrolling) sticky container.
 //
 // BK_SHOTS=<dir> also saves a full-page screenshot of every tab, theme and width there.
 //
@@ -2255,6 +2258,38 @@ await section('13c. Live Sales: the team, admins, and the sidebar', async () => 
   await contrast(page, '[light] All stores with Live Sales', '#bk-pane-all');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
   await ctx.close();
+});
+
+await section('13. the count footer stays in reach on a long scroll (phone and desktop)', async () => {
+  for (const vp of [PHONE, DESK]) {
+    const { ctx, page, errs } = await open({ vp });
+    await page.waitForSelector('#bk-pane-count .bk-cnt');
+    const t = `[${vp.width}]`;
+    // The count's rows made long, so the panel runs well past the window whatever its real length.
+    const m = await page.evaluate(async () => {
+      const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const foot = document.querySelector('#bk-pane-count .bk-foot'), cnt = document.querySelector('#bk-pane-count .bk-cnt');
+      cnt.style.minHeight = '2400px';
+      const bar = document.querySelector('#page-backroom > .sticky'), nav = document.getElementById('bottom-nav');
+      const at = async y => { window.scrollTo(0, y); await frame();
+        const f = foot.getBoundingClientRect(), n = nav.getBoundingClientRect();
+        return { y: Math.round(scrollY), top: Math.round(f.top), bottom: Math.round(f.bottom), barBottom: Math.round(bar.getBoundingClientRect().bottom),
+          navTop: nav.offsetParent ? Math.round(n.top) : null, navHidden: nav.classList.contains('translate-y-full'),
+          hit: (h => !!h && foot.contains(h))(document.elementFromPoint(f.left + 20, f.top + f.height / 2)) }; };
+      const r = { start: await at(0), mid: await at(900), back: await at(700) };
+      cnt.style.minHeight = ''; window.scrollTo(0, 0);
+      return { ...r, inner: innerHeight };
+    });
+    for (const [k, s] of Object.entries({ 'at the top': m.start, 'scrolled 900px': m.mid, 'scrolled back up': m.back })) {
+      const want = vp === PHONE ? m.inner - 78 : m.inner;   // the phone's offset clears the floating bar (CSS: 78px + safe area)
+      check(s.bottom === want, `${t} ${k}: the footer sits at ${want} (bottom ${s.bottom}, scrollY ${s.y})`);
+      check(s.top >= s.barBottom && s.hit, `${t} ${k}: …painted, below the app bar (top ${s.top}, bar ${s.barBottom}, hit ${s.hit})`);
+      if (vp === PHONE && s.navTop != null && !s.navHidden) check(s.bottom <= s.navTop, `${t} ${k}: …and above the floating bar (${s.bottom} ≤ ${s.navTop})`);
+    }
+    check(m.mid.y >= 890, `${t} precondition: the document really scrolled (${m.mid.y})`);
+    check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);
+    await ctx.close();
+  }
 });
 
 await b.close();

@@ -155,11 +155,10 @@ await section(1, 'app bar', async () => {
       return { font: cs.fontFamily, color: cs.color, size: cs.fontSize, tt: cs.textTransform, sub: getComputedStyle(p).color };
     });
     // A long page, then a long scroll of whatever actually scrolls; where does the bar end up?
-    // 🛑 NOT "it stays at the top". Measured 2026-12-09: Supply Request's own bar scrolls away
-    // too, like every page's. #main-scroll is overflow-y:auto, so it is the bars' sticky
-    // container, but it grows to its content and never scrolls (the document does, §3.1), so
-    // `sticky top-0` never engages anywhere. That is a shell fix of its own; this asks only
-    // that these two bars do what the reference does, which holds before and after it.
+    // At the top, like the reference's. Until 2026-12-09 no bar stuck, Supply Request's included:
+    // #main-scroll was overflow-y:auto, so it was every bar's sticky container, and it never
+    // scrolls (the document does, §3.1). It is not a scroll container any more; every page's bar
+    // is proved in scripts/browser-sticky-app-bar.mjs.
     const scrolled = (n) => page.evaluate(n => {
       const pg = document.getElementById('page-' + n), bar = pg.querySelector('h1').closest('.sticky');
       const body = bar.nextElementSibling, pad = document.createElement('div');
@@ -189,8 +188,8 @@ await section(1, 'app bar', async () => {
       const sub = await readsAt(page, `#page-${name} h1 + p`);
       check(sub >= 4.5, `${t} subtitle reads ${sub.toFixed(2)}:1`);
       const s = await scrolled(name);
-      check(s.moved > 500 && s.barTop === refScroll.barTop,
-            `${t} on a long scroll the bar does what Supply Request's does (${JSON.stringify(s)} vs ${JSON.stringify(refScroll)})`);
+      check(s.moved > 500 && s.barTop === 0 && refScroll.barTop === 0,
+            `${t} on a long scroll the bar stays at the top, as Supply Request's does (${JSON.stringify(s)} vs ${JSON.stringify(refScroll)})`);
     }
     // Price Scan is an associate's phone page with a scanner on it: the bar must not push the
     // barcode box out of sight, and the box still has focus for the scanner's Enter.
