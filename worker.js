@@ -9471,6 +9471,8 @@ async function servePublicSite(request, env, url, ctx) {
   const base = { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" };
   // A 404 is not cached: a preview that starts a second later must not stay hidden for a minute.
   const notFound = () => new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { ...base, "Cache-Control": "no-store" } });
+  // Bin tickets T2: the site's server reserves, confirms and cancels here (POST, with the site's key).
+  if (url.pathname.startsWith("/public/v1/tickets/")) return await servePublicTicketPost(request, env, url, ctx);
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD", "Access-Control-Allow-Origin": "*" } });
   }
@@ -11814,7 +11816,7 @@ async function servePublicTickets(request, env, url, base) {
   const nowIso = new Date(now).toISOString();
   const reply = (body, maxAge) => new Response(request.method === "HEAD" ? null : JSON.stringify(body),
     { headers: { ...base, "Cache-Control": `public, max-age=${maxAge}` } });
-  if (!(await ticketHasTables(env))) return reply({ version: 1, generatedAt: nowIso, stores: [] }, SITE_MAX_AGE);
+  if (!(await ticketHasTables(env))) return reply({ version: 1, generatedAt: nowIso, dealsLabel: TICKET_DEALS_LABEL, stores: [] }, SITE_MAX_AGE);
   // Only stores on the website (store_settings.public) with tickets turned on.
   const { results } = await env.DB.prepare(
     "SELECT t.store FROM ticket_settings t JOIN store_settings s ON s.store = t.store WHERE t.enabled = 1 AND s.public = 1"
@@ -11829,12 +11831,457 @@ async function servePublicTickets(request, env, url, base) {
     if (!f) continue;
     bounds.push(Date.parse(f.salesOpenAt), Date.parse(f.salesCloseAt));
     // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
-    out.push({ store, friday: {
+    out.push({ store, timezone: loaded.tz, friday: {
       date: f.date, lineBy: f.lineBy, salesOpenAt: f.salesOpenAt, salesCloseAt: f.salesCloseAt, state: f.state,
       left: f.state === "on_sale" || f.state === "full" ? f.left : null, maxPerOrder: f.maxPerOrder,
     } });
   }
-  return reply({ version: 1, generatedAt: nowIso, stores: out }, siteMaxAge(now, bounds));
+  return reply({ version: 1, generatedAt: nowIso, dealsLabel: TICKET_DEALS_LABEL, stores: out }, siteMaxAge(now, bounds));
+}
+
+// ── Friday bin tickets, slice T2: reservations (docs/plans/bin-tickets.md §4, §6.2–6.4) ──────────────────────
+// Four routes for the website's SERVER, never a browser: POST /public/v1/tickets/{reserve,order,cancel,unsubscribe}.
+// 🛑 Each needs the site's key (X-Site-Key = secret SITE_TICKETS_KEY, compared in constant time). Without it anyone
+// could reserve straight at api.retjghub.com, past the site's per-address limit, or try tokens for free.
+// A customer's only credential is the token in their email link (32 random bytes); only its SHA-256 is stored.
+const TICKET_HOLD_MS = 30 * 60 * 1000;
+const TICKET_DEALS_LABEL = "Email me Bargain Lane deals";     // the box's words (the site shows them from the feed)
+const TICKET_FROM_DEFAULT = "Bargain Lane <noreply@retjghub.com>"; // env.TICKETS_FROM overrides (mail.bargainlane.com)
+const TICKET_REPLY_TO = "assistance@bargainlane.com";         // Brian, 2026-12-09
+const TICKET_SITE_DEFAULT = "https://bargainlane.com";
+// Links in emails go back to the site that took the reservation: the live site, or its own workers.dev test address.
+const TICKET_SITE_ORIGIN = /^https:\/\/(?:bargainlane\.com|bargainlane-site\.[a-z0-9-]+\.workers\.dev)$/;
+// Unconfirmed holds one address (its /64 for IPv6) may have on one Friday. A household reserving for its people fits;
+// a script holding a Friday full for 30 minutes at a time doesn't. Confirmed tickets don't count.
+const TICKET_HOLDS_PER_ADDRESS = 5;
+const TICKET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const TICKET_NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const TICKET_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L: it is read out at the door
+const TICKET_NAME_MAX = 60;
+const TICKET_EMAIL_MAX = 254;
+const TICKET_EMAIL_RE = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const TICKET_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+// A name is letters, spaces and ' . - (J. O'Brien-Smith), and a dot is never followed by a letter: the first name
+// goes into an email, and "www.prize.example" there would be a link signed by Bargain Lane.
+const TICKET_NAME_RE = /^[\p{L}\p{M}' .-]+$/u;
+
+// Uniform in [0, n): rejection, so no number is likelier than another.
+function ticketRandInt(n) {
+  const lim = Math.floor(0x100000000 / n) * n, a = new Uint32Array(1);
+  for (;;) { crypto.getRandomValues(a); if (a[0] < lim) return a[0] % n; }
+}
+function ticketB64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function ticketNewToken() { return ticketB64url(crypto.getRandomValues(new Uint8Array(32))); }
+function ticketNewCode() {
+  let c = "";
+  for (let i = 0; i < 6; i++) c += TICKET_CODE_CHARS[ticketRandInt(TICKET_CODE_CHARS.length)];
+  return `${c.slice(0, 3)}-${c.slice(3)}`;
+}
+// 🛑 Its own secret, TICKETS_SIGNING_KEY, that only the Hub holds: not SITE_TICKETS_KEY, which the site holds too. It
+// signs every unsubscribe link ever sent, so it is never rotated casually (a new key breaks those links).
+let ticketCryptoKey = null;   // [secret, CryptoKey], imported once per isolate
+async function ticketMac(env, text) {
+  const secret = env.TICKETS_SIGNING_KEY;
+  if (!ticketCryptoKey || ticketCryptoKey[0] !== secret) {
+    ticketCryptoKey = [secret, await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"])];
+  }
+  return new Uint8Array(await crypto.subtle.sign("HMAC", ticketCryptoKey[1], new TextEncoder().encode(text)));
+}
+// The unsubscribe token: the same for an address every time, so every email's link works; unguessable without
+// the key. A new key gives new tokens, and the stored hash catches up at that address's next confirmation.
+async function ticketUnsubToken(env, email) { return ticketB64url(await ticketMac(env, `unsub|${email}`)); }
+// The customer's address as a keyed hash, per Friday: a pattern within one Friday shows; Fridays don't link up.
+async function ticketAddrHash(env, eventId, ip) {
+  if (!ip) return null;
+  const mac = await ticketMac(env, `ip|${eventId}|${problemAddrKey(ip)}`);
+  return [...mac].slice(0, 16).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function ticketHasNumbers(env) {
+  const r = await env.DB.prepare(
+    "SELECT (SELECT COUNT(*) FROM pragma_table_info('ticket_numbers')) AS n, (SELECT COUNT(*) FROM pragma_table_info('ticket_email_keys')) AS k"
+  ).first();
+  return !!(r && r.n > 0 && r.k > 0);
+}
+function ticketCleanName(v) {
+  if (typeof v !== "string") return null;
+  const s = v.replace(/\s+/g, " ").trim();
+  return s && s.length <= TICKET_NAME_MAX && !TICKET_HIDDEN.test(s) && TICKET_NAME_RE.test(s) && !/\.\p{L}/u.test(s) ? s : null;
+}
+// The once-per-Friday key of an address: pat+2@x.com and pat@x.com are one person.
+const ticketEmailKey = (email) => { const at = email.lastIndexOf("@"); return email.slice(0, at).replace(/\+.*$/, "") + email.slice(at); };
+function ticketCleanEmail(v) {
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  return s.length <= TICKET_EMAIL_MAX && TICKET_EMAIL_RE.test(s) ? s : null;
+}
+const ticketFirstName = (name) => (name ? String(name).split(" ")[0] : null);
+const ticketUniqueOn = (e, what) => { const m = String((e && e.message) || e); return /UNIQUE/i.test(m) && m.includes(what); };
+
+// Places in line, at random, among the numbers no confirmed reservation holds: 1…capacity, and above it only
+// once those run out (spots can be added after numbers are drawn). A party gets numbers side by side when a free
+// run exists, else numbers apart. Returned in order.
+function ticketDraw(taken, capacity, qty) {
+  const used = new Set(taken);
+  let top = Math.max(1, capacity);
+  let free = [];
+  for (;;) {
+    free = [];
+    for (let n = 1; n <= top; n++) if (!used.has(n)) free.push(n);
+    if (free.length >= qty) break;
+    top += qty - free.length;
+  }
+  if (qty === 1) return [free[ticketRandInt(free.length)]];
+  const starts = free.filter(n => n + qty - 1 <= top && Array.from({ length: qty }, (_, i) => n + i).every(k => !used.has(k)));
+  if (starts.length) { const s = starts[ticketRandInt(starts.length)]; return Array.from({ length: qty }, (_, i) => s + i); }
+  const pick = [];
+  for (let i = 0; i < qty; i++) { const j = i + ticketRandInt(free.length - i); [free[i], free[j]] = [free[j], free[i]]; pick.push(free[i]); }
+  return pick.sort((a, b) => a - b);
+}
+
+async function ticketOrderRow(env, tokenHash) {
+  return env.DB.prepare(
+    `SELECT o.*, e.store, e.event_date, e.line_by, e.sales_close_at, e.capacity AS event_capacity
+     FROM ticket_orders o JOIN ticket_events e ON e.id = o.event_id WHERE o.token_hash = ?`
+  ).bind(tokenHash).first();
+}
+// What the site may show of one reservation. 🔑 Built field by field: no email, id, hash or address hash.
+async function ticketView(env, o, nowIso) {
+  const site = await siteSettings(env, o.store);
+  const pr = (site && site.profile) || {};
+  const ad = pr.address && typeof pr.address === "object" ? pr.address : null;
+  const confirmed = o.status === "confirmed";
+  let numbers = [], coupon = null, deals = null;
+  if (confirmed) {
+    const { results } = await env.DB.prepare("SELECT number FROM ticket_numbers WHERE order_id = ? ORDER BY number").bind(o.id).all();
+    numbers = (results || []).map(r => r.number);
+    const s = await env.DB.prepare("SELECT coupon_text, coupon_code FROM ticket_settings WHERE store = ?").bind(o.store).first();
+    if (s && s.coupon_text) coupon = { text: s.coupon_text, code: s.coupon_code || null };
+    if (o.marketing_opt_in === 1 && o.email) {
+      const c = await env.DB.prepare("SELECT unsubscribed_at FROM marketing_contacts WHERE email = ?").bind(o.email).first();
+      deals = !c ? null : c.unsubscribed_at ? "unsubscribed" : "subscribed";
+    }
+  }
+  return {
+    status: o.status, store: o.store, storeName: pr.displayName || o.store,
+    address: ad ? { street: ad.street || null, city: ad.city || null, state: ad.state || null, zip: ad.zip || null } : null,
+    timezone: site ? site.tz : "America/New_York",
+    date: o.event_date, lineBy: o.line_by, qty: o.qty, firstName: ticketFirstName(o.name),
+    numbers, shortCode: confirmed ? o.short_code : null, admitted: o.admitted_qty || 0,
+    holdUntil: o.status === "held" ? o.hold_until : null, salesCloseAt: o.sales_close_at,
+    canCancel: (o.status === "held" || o.status === "confirmed") && nowIso < o.sales_close_at && !o.admitted_qty,
+    coupon, deals,
+  };
+}
+
+// ── The two emails. Plain words; every value escaped. (T4: Brian approves the wording before go-live.) ──
+function ticketDayLong(date) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(new Date(`${date}T12:00:00Z`));
+}
+function ticketClock(hm) {
+  const [h, m] = String(hm).split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+function ticketTimeAt(iso, tz) {
+  try { return new Date(iso).toLocaleString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }); }
+  catch (_) { return new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }); }
+}
+const ticketNumbersText = (ns) => ns.map(n => `#${n}`).join(" and ");
+function ticketAddressLine(v) {
+  const a = v.address;
+  return a ? [a.street, [a.city, a.state].filter(Boolean).join(", "), a.zip].filter(Boolean).join(" ") : "";
+}
+function ticketMail(paras, text) {
+  const e = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#14110a;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5">`
+    + paras.map(p => {
+      if (p.link) return `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;padding:12px 20px;background:#166534;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">${e(p.label)}</a></p>`;
+      if (p.big) return `<p style="margin:0 0 16px;font-size:28px;font-weight:bold">${e(p.big)}</p>`;
+      if (p.small) return `<p style="margin:0 0 16px;font-size:13px;color:#4b4536">${e(p.small)}${p.href ? ` <a href="${e(p.href)}" style="color:#4b4536">${e(p.hrefLabel)}</a>` : ""}</p>`;
+      return `<p style="margin:0 0 16px">${e(p.text)}</p>`;
+    }).join("") + `</body></html>`;
+  return { html, text };
+}
+// 🛑 No name in it: this email goes to whatever address was typed, before anyone has shown it is theirs.
+function ticketHoldEmail(v, link) {
+  const day = ticketDayLong(v.date), until = ticketTimeAt(v.holdUntil, v.timezone);
+  const subject = `Confirm your Friday bin ticket: ${v.storeName}, ${day}`;
+  const lead = `Tap the button by ${until} to confirm your ticket for the Bargain Bins at ${v.storeName} on ${day}${v.qty > 1 ? ` for ${v.qty} people` : ""}.`;
+  const after = "If you don't confirm by then, the spot goes back to others. If you didn't ask for a ticket, you can ignore this email.";
+  return { subject, ...ticketMail(
+    [{ text: "Hello," }, { text: lead }, { link, label: "Confirm my ticket" }, { small: after }, { text: "Bargain Lane" }],
+    `Hello,\n\n${lead}\n\nConfirm: ${link}\n\n${after}\n\nBargain Lane\n`) };
+}
+function ticketTicketEmail(v, link, unsubLink) {
+  const day = ticketDayLong(v.date), nums = ticketNumbersText(v.numbers), lineBy = ticketClock(v.lineBy);
+  const subject = `Your Friday bin ticket: ${nums} at ${v.storeName}, ${day}`;
+  const where = [v.storeName, ticketAddressLine(v)].filter(Boolean).join(", ");
+  const rule = `Be in line before ${lineBy}. Anyone not in line by then forfeits their ticket and joins the line without tickets.`;
+  const who = v.qty > 1 ? `Your ticket is for ${v.qty} people.` : "Your ticket is for 1 person.";
+  const paras = [{ text: `Hi ${v.firstName || "there"}, you're in line for the Bargain Bins on ${day} at ${where}.` },
+    { big: `${v.numbers.length > 1 ? "Your numbers" : "Your number"}: ${nums}` }, { text: `${who} Your code: ${v.shortCode}` },
+    { text: rule }, { link, label: "See or cancel my ticket" }];
+  let text = `Hi ${v.firstName || "there"}, you're in line for the Bargain Bins on ${day} at ${where}.\n\n`
+    + `${v.numbers.length > 1 ? "Your numbers" : "Your number"}: ${nums}\n${who} Your code: ${v.shortCode}\n\n${rule}\n\nSee or cancel your ticket: ${link}\n`;
+  if (v.coupon) {
+    const c = `Your coupon: ${v.coupon.text}${v.coupon.code ? ` (code ${v.coupon.code})` : ""}`;
+    paras.push({ text: c }); text += `\n${c}\n`;
+  }
+  if (unsubLink) {
+    paras.push({ small: "You're on our deals emails.", href: unsubLink, hrefLabel: "Unsubscribe" });
+    text += `\nYou're on our deals emails. Unsubscribe: ${unsubLink}\n`;
+  }
+  paras.push({ text: "See you Friday! Bargain Lane" }); text += "\nSee you Friday! Bargain Lane\n";
+  return { subject, ...ticketMail(paras, text) };
+}
+function ticketSendMail(env, to, mail, key) {
+  return resendSend(env, { from: env.TICKETS_FROM || TICKET_FROM_DEFAULT, to: [to], reply_to: TICKET_REPLY_TO,
+    subject: mail.subject, html: mail.html, text: mail.text }, key);
+}
+
+// ── POST /public/v1/tickets/<route> ──
+async function servePublicTicketPost(request, env, url, ctx) {
+  const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: H });
+  const route = url.pathname.slice("/public/v1/tickets/".length);
+  if (!["reserve", "order", "cancel", "unsubscribe"].includes(route)) return send(404, { error: "not_found" });
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+  if (!env.SITE_TICKETS_KEY || !env.TICKETS_SIGNING_KEY) return send(503, { ok: false, code: "NOT_CONFIGURED" });
+  if (!timingSafeEqualStr(request.headers.get("X-Site-Key"), env.SITE_TICKETS_KEY)) return send(401, { ok: false, code: "BAD_KEY" });
+  if (!env.DB) return send(503, { ok: false, code: "UNAVAILABLE" });
+  let b;
+  try {
+    if (Number(request.headers.get("Content-Length")) > 4096) return send(413, { ok: false, code: "TOO_LARGE" });
+    const raw = await request.text();
+    if (raw.length > 4096) return send(413, { ok: false, code: "TOO_LARGE" });
+    b = JSON.parse(raw);
+  } catch (_) { return send(400, { ok: false, code: "INVALID", error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { ok: false, code: "INVALID", error: "Body must be a JSON object" });
+  try {
+    if (!(await ticketHasTables(env)) || !(await ticketHasNumbers(env))) return send(503, { ok: false, code: "NOT_MIGRATED" });
+    const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+    const origin = typeof b.siteOrigin === "string" && TICKET_SITE_ORIGIN.test(b.siteOrigin) ? b.siteOrigin : TICKET_SITE_DEFAULT;
+    if (route === "reserve") return await ticketReserve(env, request, b, send, nowMs, nowIso, origin);
+    if (route === "unsubscribe") return await ticketUnsubscribe(env, b, send, nowIso);
+    const bad = siteOnlyKeys(b, ["token", "siteOrigin"]);
+    if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
+    if (typeof b.token !== "string" || !TICKET_TOKEN_RE.test(b.token)) return send(404, { ok: false, code: "NOT_FOUND" });
+    const tokenHash = await sha256Hex(b.token);
+    if (route === "order") return await ticketOrder(env, b.token, tokenHash, send, nowIso, origin, ctx);
+    return await ticketCancel(env, tokenHash, send, nowIso);
+  } catch (e) {
+    console.log(JSON.stringify({ ticket_error: String((e && e.message) || e).slice(0, 200), route }));
+    return send(503, { ok: false, code: "UNAVAILABLE" });
+  }
+}
+
+async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
+  const bad = siteOnlyKeys(b, ["store", "date", "qty", "name", "email", "deals", "formNonce", "siteOrigin"]);
+  if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
+  const invalid = (field, error) => send(400, { ok: false, code: "INVALID", field, error });
+  if (typeof b.store !== "string" || !ALL_STORES.includes(b.store)) return invalid("store", "Unknown store");
+  if (!siteValidDate(b.date) || siteWeekday(b.date) !== "fri") return invalid("date", "date must be a Friday, YYYY-MM-DD");
+  if (typeof b.formNonce !== "string" || !TICKET_NONCE_RE.test(b.formNonce)) return invalid("formNonce", "formNonce is missing");
+  const name = ticketCleanName(b.name);
+  if (!name) return invalid("name", `Your name, up to ${TICKET_NAME_MAX} characters`);
+  const email = ticketCleanEmail(b.email);
+  if (!email) return invalid("email", "An email address, like name@example.com");
+  if (typeof b.deals !== "boolean") return invalid("deals", "deals is true or false");
+  if (!Number.isInteger(b.qty) || b.qty < 1) return invalid("qty", "qty is a whole number");
+  // The same form sent again (a double tap, a refresh): its first answer, and no second email.
+  const prior = await env.DB.prepare("SELECT email FROM ticket_orders WHERE form_nonce = ?").bind(b.formNonce).first();
+  if (prior) return prior.email === email ? send(200, { ok: true, sent: true }) : send(409, { ok: false, code: "FORM_USED" });
+
+  // 🛑 Tickets on and the store on the website, checked HERE: a Friday's row outlives tickets being turned off.
+  const loaded = await ticketLoad(env, b.store, [b.date], nowMs);
+  const f = loaded.fridays[0];
+  const open = loaded.settings.enabled && loaded.public && ticketFridays(loaded.today, TICKET_WEEKS).includes(b.date);
+  if (!open || (f.state !== "on_sale" && f.state !== "full")) return send(409, { ok: false, code: "NOT_ON_SALE" });
+  if (b.qty > f.maxPerOrder) return invalid("qty", `At most ${f.maxPerOrder} people on one reservation`);
+  if (f.state === "full") return send(409, { ok: false, code: "FULL", left: 0 });
+
+  // A Friday nobody has changed has no row yet: make it from the settings, as a staff change would.
+  let eventId = f.id;
+  if (eventId === null) {
+    await env.DB.prepare(
+      `INSERT INTO ticket_events (store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'on_sale', 1, 'website', ?) ON CONFLICT (store, event_date) DO NOTHING`
+    ).bind(b.store, b.date, f.capacity, f.maxPerOrder, f.salesOpenAt, f.salesCloseAt, f.lineBy, nowIso).run();
+    eventId = (await env.DB.prepare("SELECT id FROM ticket_events WHERE store = ? AND event_date = ?").bind(b.store, b.date).first()).id;
+  }
+  const ipHash = await ticketAddrHash(env, eventId, request.headers.get("X-Client-IP"));
+  const emailKey = ticketEmailKey(email);
+  // 30 minutes, but never past the close of sales: a ticket can't be confirmed after the line has formed.
+  const holdUntil = new Date(Math.min(nowMs + TICKET_HOLD_MS, Date.parse(f.salesCloseAt))).toISOString();
+  let token, tokenHash, res;
+  for (let attempt = 0; ; attempt++) {
+    token = ticketNewToken(); tokenHash = await sha256Hex(token);
+    try {
+      res = await env.DB.batch([
+        // A hold past its time stops counting already; marking it frees its email for a new reservation.
+        env.DB.prepare("UPDATE ticket_orders SET status = 'expired' WHERE event_id = ? AND status = 'held' AND hold_until <= ?").bind(eventId, nowIso),
+        env.DB.prepare("DELETE FROM ticket_email_keys WHERE event_id = ? AND order_id IN (SELECT id FROM ticket_orders WHERE event_id = ? AND status = 'expired')").bind(eventId, eventId),
+        // 🔑 One statement decides (§6.2): another reservation can't land between the count and the write.
+        env.DB.prepare(
+          `INSERT INTO ticket_orders (event_id, qty, name, email, status, form_nonce, hold_until, token_hash, short_code, ip_hash, marketing_opt_in, created_at)
+           SELECT ?, ?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?
+           WHERE EXISTS (SELECT 1 FROM ticket_events e WHERE e.id = ? AND e.status = 'on_sale' AND e.sales_open_at <= ? AND e.sales_close_at > ?
+             AND ? <= e.max_per_order
+             AND e.capacity >= ? + (SELECT COALESCE(SUM(o.qty), 0) FROM ticket_orders o
+               WHERE o.event_id = e.id AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))
+             AND (? IS NULL OR (SELECT COUNT(*) FROM ticket_orders o WHERE o.event_id = e.id AND o.ip_hash = ?
+               AND o.status = 'held' AND o.hold_until > ?) < ?))`
+        ).bind(eventId, b.qty, name, email, b.formNonce, holdUntil, tokenHash, ticketNewCode(), ipHash, b.deals ? 1 : 0, nowIso,
+          eventId, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_HOLDS_PER_ADDRESS),
+        // 🔑 Once per Friday per address (Brian, 2026-12-09): this key's PRIMARY KEY fails the whole batch for an address
+        // that already reserved this Friday, live or cancelled, +tags included.
+        env.DB.prepare(
+          "INSERT INTO ticket_email_keys (event_id, email_key, order_id) SELECT ?, ?, (SELECT id FROM ticket_orders WHERE token_hash = ?) WHERE changes() = 1"
+        ).bind(eventId, emailKey, tokenHash),
+      ]);
+      break;
+    } catch (e) {
+      if (ticketUniqueOn(e, "ticket_orders.email") || ticketUniqueOn(e, "ticket_email_keys.")) return send(409, { ok: false, code: "ALREADY_RESERVED" });
+      if (ticketUniqueOn(e, "ticket_orders.form_nonce")) {
+        const again = await env.DB.prepare("SELECT email FROM ticket_orders WHERE form_nonce = ?").bind(b.formNonce).first();
+        return again && again.email === email ? send(200, { ok: true, sent: true }) : send(409, { ok: false, code: "FORM_USED" });
+      }
+      // Two reservations drew the same short code for one Friday: draw again.
+      if (ticketUniqueOn(e, "ticket_orders.short_code") && attempt < 4) continue;
+      throw e;
+    }
+  }
+  if (res[2].meta.changes !== 1) {
+    if (ipHash) {
+      const h = await env.DB.prepare("SELECT COUNT(*) AS n FROM ticket_orders WHERE event_id = ? AND ip_hash = ? AND status = 'held' AND hold_until > ?")
+        .bind(eventId, ipHash, nowIso).first();
+      if (h && h.n >= TICKET_HOLDS_PER_ADDRESS) return send(409, { ok: false, code: "TOO_MANY_HOLDS" });
+    }
+    const cur = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays[0];
+    if (cur.state === "full" || (cur.state === "on_sale" && cur.left < b.qty)) return send(409, { ok: false, code: "FULL", left: cur.state === "on_sale" ? cur.left : 0 });
+    return send(409, { ok: false, code: "NOT_ON_SALE" });
+  }
+  const o = await ticketOrderRow(env, tokenHash);
+  const mail = ticketHoldEmail(await ticketView(env, o, nowIso), `${origin}/ticket/${token}`);
+  const sent = await ticketSendMail(env, email, mail, `ticket-hold-${o.id}`);
+  if (!sent.ok) {
+    // Undelivered, so nobody can confirm it: give the spots straight back, and let the same form try again.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM ticket_email_keys WHERE order_id = ?").bind(o.id),
+      env.DB.prepare("DELETE FROM ticket_orders WHERE id = ? AND status = 'held' AND hold_email_id IS NULL").bind(o.id),
+    ]);
+    return send(502, { ok: false, code: "EMAIL_FAILED" });
+  }
+  await env.DB.prepare("UPDATE ticket_orders SET hold_email_id = ? WHERE id = ?").bind(sent.id || "sent", o.id).run();
+  return send(200, { ok: true, sent: true });
+}
+
+// Confirm a held reservation: draw its numbers and write them in one batch. Two confirmations drawing the same
+// number at once: the ticket_numbers primary key fails one batch whole (D1 batches are transactions) and it draws
+// again. Answers whether THIS call confirmed it.
+async function ticketConfirm(env, o, nowIso) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const { results } = await env.DB.prepare("SELECT number FROM ticket_numbers WHERE event_id = ?").bind(o.event_id).all();
+    const nums = ticketDraw((results || []).map(r => r.number), o.event_capacity, o.qty);
+    const stmts = [env.DB.prepare(
+      `UPDATE ticket_orders SET status = 'confirmed', confirmed_at = ?, line_from = ?, line_to = ?
+       WHERE id = ? AND status = 'held' AND hold_until > ?
+         AND (SELECT sales_close_at FROM ticket_events WHERE id = ticket_orders.event_id) > ?`
+    ).bind(nowIso, nums[0], nums[nums.length - 1], o.id, nowIso, nowIso)];
+    // Each number only if the row before it was written: the confirmation, then each earlier number.
+    for (const n of nums) {
+      stmts.push(env.DB.prepare("INSERT INTO ticket_numbers (event_id, number, order_id) SELECT ?, ?, ? WHERE changes() = 1").bind(o.event_id, n, o.id));
+    }
+    try {
+      const res = await env.DB.batch(stmts);
+      return res[0].meta.changes === 1;
+    } catch (e) {
+      if (ticketUniqueOn(e, "ticket_numbers.")) continue;
+      throw e;
+    }
+  }
+  throw new Error("no free line number after 8 draws");
+}
+
+async function ticketOrder(env, token, tokenHash, send, nowIso, origin, ctx) {
+  let o = await ticketOrderRow(env, tokenHash);
+  if (!o) return send(404, { ok: false, code: "NOT_FOUND" });
+  if (o.status === "held" && o.hold_until <= nowIso) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE ticket_orders SET status = 'expired' WHERE id = ? AND status = 'held' AND hold_until <= ?").bind(o.id, nowIso),
+      // Unconfirmed in time: the address may try again this Friday.
+      env.DB.prepare("DELETE FROM ticket_email_keys WHERE order_id = ? AND (SELECT status FROM ticket_orders WHERE id = ?) = 'expired'").bind(o.id, o.id),
+    ]);
+    o = await ticketOrderRow(env, tokenHash);
+  } else if (o.status === "held" && await ticketConfirm(env, o, nowIso)) {
+    o = await ticketOrderRow(env, tokenHash);
+    let unsubLink = null;
+    if (o.marketing_opt_in === 1 && o.email) {
+      // 🛑 Brian, 2026-12-09: an unsubscribe sticks. DO NOTHING keeps a past unsubscribe, and keeps the first
+      // consent (its words and time) of someone already on the list.
+      const ut = await ticketUnsubToken(env, o.email), uh = await sha256Hex(ut);
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO marketing_contacts (email, name, source, store, ticket_order_id, consent_text, consented_at, unsubscribe_token_hash, updated_at)
+           VALUES (?, ?, 'bin_tickets', ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`
+        ).bind(o.email, o.name, o.store, o.id, TICKET_DEALS_LABEL, nowIso, uh, nowIso),
+        env.DB.prepare("UPDATE marketing_contacts SET unsubscribe_token_hash = ?, updated_at = ? WHERE email = ? AND unsubscribe_token_hash != ?")
+          .bind(uh, nowIso, o.email, uh),
+      ]);
+      const c = await env.DB.prepare("SELECT unsubscribed_at FROM marketing_contacts WHERE email = ?").bind(o.email).first();
+      if (c && !c.unsubscribed_at) unsubLink = `${origin}/unsubscribe/${ut}`;
+    }
+    const v = await ticketView(env, o, nowIso);
+    // The ticket is confirmed either way: the page they are on shows it. The email goes after the answer, in
+    // waitUntil, so a slow Resend can't make the site give up and lose it (this branch runs once). A failure is logged.
+    const mail = (async () => {
+      const sent = await ticketSendMail(env, o.email, ticketTicketEmail(v, `${origin}/ticket/${token}`, unsubLink), `ticket-ok-${o.id}`);
+      if (sent.ok) await env.DB.prepare("UPDATE ticket_orders SET confirm_email_id = ? WHERE id = ?").bind(sent.id || "sent", o.id).run();
+      else console.log(JSON.stringify({ ticket_email_failed: o.id, status: sent.status || null }));
+    })().catch(e => console.log(JSON.stringify({ ticket_email_failed: o.id, error: String((e && e.message) || e).slice(0, 200) })));
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(mail); else await mail;
+    return send(200, { ok: true, ticket: v, confirmedNow: true });
+  } else if (o.status === "held") {
+    o = await ticketOrderRow(env, tokenHash);   // another request confirmed or expired it first
+  }
+  return send(200, { ok: true, ticket: await ticketView(env, o, nowIso) });
+}
+
+async function ticketCancel(env, tokenHash, send, nowIso) {
+  const o = await ticketOrderRow(env, tokenHash);
+  if (!o) return send(404, { ok: false, code: "NOT_FOUND" });
+  const refuse = async (code) => send(409, { ok: false, code, ticket: await ticketView(env, o, nowIso) });
+  if (o.status !== "held" && o.status !== "confirmed") return refuse("NOT_ACTIVE");
+  if (nowIso >= o.sales_close_at) return refuse("CLOSED");
+  if (o.admitted_qty > 0) return refuse("ADMITTED");
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE ticket_orders SET status = 'cancelled', cancelled_at = ?, cancelled_by = 'customer'
+       WHERE id = ? AND status IN ('held', 'confirmed') AND admitted_qty = 0`
+    ).bind(nowIso, o.id),
+    // Its numbers can be drawn again.
+    env.DB.prepare("DELETE FROM ticket_numbers WHERE order_id = ? AND (SELECT status FROM ticket_orders WHERE id = ?) = 'cancelled'").bind(o.id, o.id),
+  ]);
+  return send(200, { ok: true, ticket: await ticketView(env, await ticketOrderRow(env, tokenHash), nowIso) });
+}
+
+// The address, partly hidden: "b•••@gmail.com". Enough to know which inbox, not enough to read it off a screen.
+const ticketMaskEmail = (email) => { const [u, d] = String(email).split("@"); return `${u.slice(0, 1)}•••@${d || ""}`; };
+async function ticketUnsubscribe(env, b, send, nowIso) {
+  const bad = siteOnlyKeys(b, ["token", "confirm", "siteOrigin"]);
+  if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
+  if (typeof b.token !== "string" || !TICKET_TOKEN_RE.test(b.token)) return send(404, { ok: false, code: "NOT_FOUND" });
+  const hash = await sha256Hex(b.token);
+  const c = await env.DB.prepare("SELECT email, unsubscribed_at FROM marketing_contacts WHERE unsubscribe_token_hash = ?").bind(hash).first();
+  if (!c) return send(404, { ok: false, code: "NOT_FOUND" });
+  if (b.confirm === true && !c.unsubscribed_at) {
+    await env.DB.prepare("UPDATE marketing_contacts SET unsubscribed_at = ?, updated_at = ? WHERE unsubscribe_token_hash = ? AND unsubscribed_at IS NULL")
+      .bind(nowIso, nowIso, hash).run();
+  }
+  const now = b.confirm === true || !!c.unsubscribed_at;
+  return send(200, { ok: true, unsubscribed: now, email: ticketMaskEmail(c.email) });
 }
 
 // ── Hub actions ──────────────────────────────────────────────────────────────

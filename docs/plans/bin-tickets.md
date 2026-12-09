@@ -324,6 +324,33 @@ About four sessions to T5. T0 is worth doing whether or not the rest goes ahead.
 
 ---
 
+## 10a. T2 as built (2026-12-09)
+
+- **Hub** (`worker.js`, migration-108): `POST /public/v1/tickets/{reserve,order,cancel,unsubscribe}`, refused without
+  `X-Site-Key` = secret `SITE_TICKETS_KEY` (503 `NOT_CONFIGURED` until it is set). Reserve takes store + date (a
+  Friday with no row gets one from the settings, `created_by = 'website'`), refuses a store with tickets off or off the
+  website, and writes the hold in one statement. `ticket_numbers (event_id, number)` PRIMARY KEY makes a number one
+  reservation's; a collision fails the batch and draws again. The tickets feed gains `dealsLabel` (the box's words =
+  the stored consent text) and each store's `timezone`.
+- **Emails**: from `env.TICKETS_FROM` (default `Bargain Lane <noreply@retjghub.com>`; set it to an address on a
+  Resend-verified `mail.bargainlane.com` before go-live), reply-to assistance@bargainlane.com; keys `ticket-hold-<id>`,
+  `ticket-ok-<id>`. A hold whose email fails is deleted (spots back, the same form can retry). The ticket email has
+  an unsubscribe link when they are on the deals list; its token is an HMAC of the address (same link every time).
+- **Site**: `/tickets` (one form per store on sale; deals box ticked by default), `/tickets/sent`, `/ticket/<token>`
+  (+ `/cancel`, a page that asks first), `/unsubscribe/<token>` (a visit only asks; the button unsubscribes). Origin
+  checked on every post; `TICKETS_LIMIT` 5 posts/min per address; `referrer-policy: same-origin` (no-referrer makes
+  Chrome send `Origin: null` on our own posts). Live only with `TICKETS_LIVE = "1"`.
+- **After the security review (2026-12-09)**: once per Friday per address (Brian: a cancel is final, `pat+tag@` =
+  `pat@`; `ticket_email_keys` in migration-108, an expired hold gives its address back); a hold never outlasts the
+  close of sales (nothing confirms after the line forms); at most 5 unconfirmed holds per address (IPv6 /64) per
+  Friday; unsubscribe links and address hashes signed by a Hub-only secret `TICKETS_SIGNING_KEY` (never rotated
+  casually: a new key breaks every sent unsubscribe link); names are letters, spaces and `' . -` (no link-like names
+  in emails) and the hold email carries no name; the ticket email is sent in `waitUntil`. Brian kept the deals consent
+  as the ticked box on the form (a mail scanner confirming a ticket for an address someone else typed is accepted).
+  Open: on staging D1, check a double confirm leaves no orphan `ticket_numbers` rows (the `changes() = 1` chain).
+- **Not in T2**: the QR (with the scanner, T3); the 30-day purge of names and emails (needs Brian's explicit OK: it
+  deletes data); `BIN_TICKETS_URL` → `/tickets` (T5).
+
 ## 11. Out of scope
 
 - Choosing a seat on a map; waves or time slots (a `slot` column can come later).
