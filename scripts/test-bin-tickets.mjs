@@ -75,7 +75,7 @@ await section('N', async () => {
   const { env: env0 } = setup(false);
   const f = await pub('/public/v1/tickets', 'GET', env0);
   eq([f.status, f.body?.stores], [200, []], 'N 🛑 with no ticket tables the feed is a 200 with no stores');
-  eq(Object.keys(f.body || {}), ['version', 'generatedAt', 'stores'], 'N   in the feed\'s shape');
+  eq(Object.keys(f.body || {}), ['version', 'generatedAt', 'dealsLabel', 'stores'], 'N   in the feed\'s shape');
   for (const a of ACTIONS) {
     const r = await call(a, { e: env0, qs: READS.includes(a) ? '&store=BL1' : '', body: READS.includes(a) ? undefined : { store: 'BL1' } });
     eq([r.status, r.body?.code], [503, 'NOT_MIGRATED'], `N 🛑 ${a} answers a clear 503, not a crash`);
@@ -178,10 +178,11 @@ await section('P', async () => {
   const r = await pub();
   eq(r.status, 200, 'P the feed answers 200');
   eq((r.body?.stores || []).map(s => s.store), ['BL1'], 'P 🛑 only BL1: BL14 has tickets off, BL4 is not on the website');
-  eq(Object.keys(r.body || {}), ['version', 'generatedAt', 'stores'], 'P   top level is exactly version, generatedAt, stores');
+  eq(Object.keys(r.body || {}), ['version', 'generatedAt', 'dealsLabel', 'stores'], 'P   top level is exactly version, generatedAt, dealsLabel, stores');
+  eq(r.body?.dealsLabel, 'Email me Bargain Lane deals', 'P   dealsLabel: the deals box\'s words, so the site shows what the Hub stores as consent');
   eq(Object.keys(r.body?.stores?.[0] || {}), ['store', 'friday'], 'P   a store is exactly store, friday');
   eq(Object.keys(r.body?.stores?.[0]?.friday || {}), ['date', 'lineBy', 'salesOpenAt', 'salesCloseAt', 'state', 'left', 'maxPerOrder'], 'P 🛑 a Friday carries only the allowlisted fields');
-  ok(!/@|"id"|revision|created_by|updated_by|email|name/i.test(r.text), 'P 🛑 no email, name, id or audit field anywhere in the body');
+  ok(!/@|"id"|revision|created_by|updated_by|email|name/i.test(JSON.stringify(r.body?.stores)), 'P 🛑 no email, name, id or audit field anywhere in the stores');
   db.prepare("UPDATE ticket_settings SET coupon_text = '$5 off $25', coupon_code = 'BINS5' WHERE store = 'BL1'").run();
   const withCoupon = await pub();
   ok(withCoupon.body?.stores?.length === 1 && !/BINS5|\$5 off|coupon/i.test(withCoupon.text), 'P 🛑 the coupon is for ticket holders: never in the public feed');

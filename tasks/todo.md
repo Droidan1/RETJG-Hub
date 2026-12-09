@@ -1,3 +1,26 @@
+# Bin tickets slice T2: reservations on bargainlane.com (2026-12-09) — Hub `claude/bin-tickets-t2`, site `bin-tickets-t2`
+
+**Ask:** Brian: "Do this task here" (T2 of docs/plans/bin-tickets.md). Decisions today: an unsubscribe sticks (a ticked
+box never re-adds someone who left); ticket emails reply to assistance@bargainlane.com; sender = a setting, default
+"Bargain Lane <noreply@retjghub.com>", moving to a Resend-verified `mail.bargainlane.com` before go-live (Brian sets
+it up; company mail on bargainlane.com is untouched).
+
+Plan (two PRs: Hub first, then site):
+- [ ] Hub: migration-108 `ticket_numbers` (event, number) PRIMARY KEY, so two confirmations can never share a number
+- [ ] Hub: `POST /public/v1/tickets/reserve | order | cancel | unsubscribe`, only with the site's key (`X-Site-Key` =
+      secret `SITE_TICKETS_KEY`, constant-time); one-statement capacity check; 30-min hold; hold email, then the
+      ticket email on confirm (Resend idempotency keys); random numbers (adjacent pair for 2); coupon on the ticket;
+      deals → `marketing_contacts` on confirm only, never re-adding an unsubscribe, never overwriting first consent;
+      the feed gains `dealsLabel` so the box's words and the stored consent are the same text
+- [ ] Site: `/tickets` (form, no script, no-store), `/tickets/sent`, `/ticket/<token>` (+ cancel),
+      `/unsubscribe/<token>`; POST only on these; `form-action 'self'` only on them; per-IP rate limit binding;
+      served on the preview address only until `TICKETS_LIVE` is set (go-live = T5)
+- [ ] Tests: last spot → one winner; form resubmit → one reservation; same email twice refused; hold expiry frees
+      spots; each email once; numbers never collide; wrong/missing key refused; site pages + browser check both themes
+- [ ] fresh-eyes security review of the public routes; PRs on Brian's OK
+- [ ] Not in T2: QR code (with the door scanner, T3); the 30-day purge of names/emails (needs Brian's explicit OK,
+      it deletes data); BIN_TICKETS_URL → /tickets (T5)
+
 # Bin tickets slice T1: Hub settings + Fridays (2026-12-02) — Hub branch `claude/bin-tickets-t1`
 
 **Ask:** Brian: "Build our own" (free reservations, plan docs/plans/bin-tickets.md §10 T1). Nothing pushed, migrated or
@@ -28,8 +51,8 @@ deployed without his OK.
 - [x] PR #466. Worker LIVE 2026-12-09 (version a1e2d7f6, deployed by Brian from the branch; live script byte-identical
       to the branch's dry-run bundle; /public/v1/tickets 200 ×3). migration-107 run by Brian on staging + prod; both
       have the 4 tables (ticket_settings 13 cols, ticket_events 14, ticket_orders 26, marketing_contacts 11) + 2 indexes
-- [ ] Brian merges #466 (ships the page, cache v356); then an admin saves Coliseum's settings; then T2 (site
-      /tickets + reserve + email)
+- [x] #466 merged by Brian 2026-12-09 (b811c77); page LIVE (www.retjghub.com / and /sw.js byte-identical to main 3/3,
+      cache v356); prod worker == main
 
 # Friday bin tickets on bargainlane.com: plan (2026-12-02) — Hub branch `claude/bin-tickets-plan`
 
