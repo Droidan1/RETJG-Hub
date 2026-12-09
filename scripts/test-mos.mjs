@@ -528,19 +528,25 @@ console.log('\n── 11. The store an entry goes into (oppbuys-mos-3) ──');
   // mosReset ends the entry; a store change keeps the typed code.
   const box = (v = '') => ({ value: v, hidden: false, textContent: '' });
   const E = { 'mos-resolved': box(), 'mos-teach': box(), 'mos-teach-input': box('x'),
-              'mos-code': box('BL-50038-1_5'), 'mos-qty': box('3'), 'mos-save': box() };
+              'mos-code': box('BL-50038-1_5'), 'mos-qty': box('3'), 'mos-save': box(),
+              // The pallet side (migration-109): its picker, the tag read, and the no-match note.
+              'mos-pallet': box('2'), 'mos-ptag-read': box(), 'mos-ptag-nomatch': box() };
   E['mos-save'].textContent = 'Mark out at Dupont';
-  const rs = { resolved: {}, store: 'BL4', lookupGen: 7 };
+  const rs = { resolved: {}, store: 'BL4', lookupGen: 7, pallet: { id: 2 }, ptag: { barcode: 'PRM-1-1' } };
   const mosReset = new Function('el', 'mosState', 'mosSetStatus', 'mosRecalc',
     `${src('mosReset')}; return mosReset;`)(id => E[id], rs, () => {}, () => {});
   mosReset(true);
   ok(rs.store === '' && rs.resolved === null && rs.lookupGen === 8,
      'a reset ends the entry: no sticker, no claimed store, and a lookup still out is now late');
   eq(E['mos-code'].value, 'BL-50038-1_5', '🔑 mosReset(true) keeps the typed code');
+  ok(rs.pallet === null && E['mos-pallet'].value === '2' && rs.ptag !== null,
+     '...and a picked pallet stays picked (mosStoreChange claims the new store for it), its tag read kept');
   eq(E['mos-save'].textContent, 'Mark out of stock', '...and the button stops naming a store');
   mosReset();
   eq(E['mos-code'].value, '', 'a full reset (after a save) clears it');
-  ok(/function mosStoreChange\(\) \{ mosReset\(true\);/.test(client),
+  ok(E['mos-pallet'].value === '' && rs.ptag === null && E['mos-ptag-read'].hidden === true,
+     '...and the pallet and its tag read with it');
+  ok(/function mosStoreChange\(\) \{\s*mosReset\(true\);/.test(client),
      'a store change is the reset that keeps it — "Pick the store…", pick one, and the code is still there');
 
   // mosLookup with the fetch held open: a late answer never fills the form.
@@ -592,7 +598,9 @@ console.log('\n── 11. The store an entry goes into (oppbuys-mos-3) ──');
      && /onclick="mosPhotoPick\(\)"/.test(client) && !/getElementById\('mos-photo'\)\.click\(\)/.test(client),
      'the Photo button claims before the camera opens, and nothing else opens it');
   const save = src('mosSave');
-  ok(/const store = mosState\.store;/.test(save) && /const body = \{ store, code: r\.code/.test(save)
+  // Both bodies — a sticker's and a pallet's (migration-109) — carry that one claimed `store`.
+  ok(/const store = mosState\.store;/.test(save) && /body = \{ store, code: r\.code/.test(save)
+     && /body = \{ store, kind: 'pallet'/.test(save)
      && !/mosEntryStore\(|mosClaimStore\(|el\('mos-store'\)/.test(save),
      '🛑 mosSave posts the claimed store, never a fresh read of the picker');
   ok(at(save, 'const store = mosState.store;') < at(save, 'await fetch('),

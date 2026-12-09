@@ -57,8 +57,8 @@ ok(/id="ad-manual-save" onclick="adSaveManual\(\)"/.test(page), '…and is the b
 // 3. Rail ↔ tools
 const rows = [...page.matchAll(/class="ad-item" data-tool="([\w-]+)"/g)].map(m => m[1]);
 const tools = [...page.matchAll(/class="ad-tool" data-tool="([\w-]+)"/g)].map(m => m[1]);
-// 12 rows since Hub › Problem reports (2026-12-07).
-ok(rows.length === 12 && rows.every(r => tools.includes(r)), `every rail row (${rows.join(', ')}) has its tool`);
+// 13 rows since Bargain Lane › MOS pallets (2026-12-09).
+ok(rows.length === 13 && rows.every(r => tools.includes(r)), `every rail row (${rows.join(', ')}) has its tool`);
 ok(tools.filter(t => t !== 'biz').every(t => rows.includes(t)), 'every tool has its rail row (the empty-business view is reached from the business groups)');
 ok(/id="ad-biz-groups"/.test(page) && /userBusinesses\(currentUser\)\.filter\(b => b\.id !== 'bl'\)/.test(html),
   'every other business gets a group from userBusinesses, not from a list in the page');

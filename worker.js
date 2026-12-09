@@ -35916,14 +35916,15 @@ export default {
       for (const r of (totRows || [])) {
         const m = mosMonthOf(r.logged_at);
         if (!byMonth.has(m)) {
-          byMonth.set(m, { month: m, lines: 0, units: 0, cost_cents: 0, retail_cents: 0,
+          // `units` counts sticker units and `pallets` whole pallets (migration-109): one is not the other.
+          byMonth.set(m, { month: m, lines: 0, units: 0, pallets: 0, cost_cents: 0, retail_cents: 0,
                            shrink_cents: 0, store_use_cents: 0,
                            lines_without_cost: 0, lines_without_price: 0 });
         }
         const t = byMonth.get(m);
         const q = Number(r.qty) || 0;
         t.lines += 1;
-        t.units += q;
+        if (r.kind === "pallet") t.pallets += q; else t.units += q;
         // A sticker with no price contributes no retail value and is COUNTED as such —
         // the same treatment as a missing cost. `Number(null) || 0` would have added
         // zero and said nothing, leaving a short total looking complete.

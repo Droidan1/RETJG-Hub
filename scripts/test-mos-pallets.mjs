@@ -169,7 +169,8 @@ console.log('\n── 4. Marking out a pallet ──');
   eq(r.status, 200, 'the log lists');
   const m = j.months[0];
   eq(m.lines, 2, 'both pallet lines are in the month');
-  eq(m.units, 3, 'units count the pallets');
+  eq(m.pallets, 3, 'pallets are counted as pallets');
+  eq(m.units, 0, 'and not as units');
   // Two pallets at $125.50, then one at $1.00 — the cost was changed between the two saves.
   eq(m.cost_cents, 2 * 12550 + 100, 'the month cost includes them, each at the cost it was saved with');
   eq(m.shrink_cents, 2 * 12550 + 100, 'as shrink');
@@ -182,6 +183,8 @@ console.log('\n── 4. Marking out a pallet ──');
   eq(db.prepare('SELECT kind FROM mos_entries WHERE id = ?').get((await json(r)).id).kind, null, 'with kind NULL');
   j = await json(await call('/?action=mos-list&store=BL1', { user: 'u-mgr1', env }));
   eq(j.months[0].lines_without_price, 1, 'and a priceless sticker still counts as one without a price');
+  eq(j.months[0].units, 1, 'its unit is a unit');
+  eq(j.months[0].pallets, 3, 'beside the three pallets');
 }
 
 console.log('\n── 5. FW2 ──');
