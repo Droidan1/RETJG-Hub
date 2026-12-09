@@ -1,3 +1,32 @@
+# MOS: FW2, pallets, pallet catalog (2026-12-09) — Hub `claude/mos-pallets`
+
+**Ask:** Brian: "add FW2 to the MOS page and since this is a warehouse they also need the ability to MOS a pallet (allow
+for all stores too). Also need to add in the admin tools a way to add pallet names (bulk upload also) and the cost for
+those pallets. add a button to scan a pallet tag just like the bin dump."
+
+Assumptions (defaults taken; Brian can overrule):
+1. FW2 on MOS follows Backroom's FW2 rule: only Bargain Lane admins and superusers mark out at FW2 (it has no manager or
+   team); those who see the warehouse (admins, superusers, all-store executives) read its log.
+2. A pallet MOS is a row in `mos_entries` (`kind = 'pallet'`), so the Log, month totals and CSV carry it; its cost is
+   the catalog's pallet cost snapshotted at entry (as a sticker's category cost is); it has no retail price.
+3. Quantity for a pallet is whole pallets; reasons are the same four.
+4. Catalog: name (unique, case/space-insensitive), cost per pallet (required, ≥ $0), optional item # (the tag's
+   `Item:`). Bulk upload = CSV file or pasted rows `name, cost[, item #]`, merged (never deletes what it doesn't list).
+   Admins and superusers edit it (Admin › Bargain Lane › MOS pallets); MOS users read it for the picker.
+5. Scan pallet tag = Bin Dump's photo read (same prompt, same fields), then matched to the catalog by item #, else
+   name; no match → pick the pallet from the list. A pallet can also be picked without a scan.
+
+Plan:
+- [ ] migration-109: `mos_pallets` table; `mos_entries.kind`
+- [ ] worker: MOS store guard (stores + FW2) on lookup/log/list/update/delete; `mos-pallets` (read),
+      `mos-pallets-save` (one or bulk), `mos-pallets-delete` (admin); `mos-pallet-scan`; `mos-log` pallet path;
+      `mos-list` returns kind
+- [ ] page: FW2 in the store picker (admins/superusers); Sticker | Pallet switch on Mark out; Scan pallet tag button;
+      pallet picker; Log/Today/CSV show pallets
+- [ ] Admin › Bargain Lane › MOS pallets: list, add/edit/delete, bulk upload (file or paste) with a preview
+- [ ] tests: scripts/test-mos-pallets.mjs (worker.fetch); browser check (both themes, phone + desktop); npm test
+- [ ] PR; ask for migration + worker deploy
+
 # Bin tickets slice T5: plan to go live at Coliseum for one Friday (2026-12-09) — Hub `claude/bin-tickets-t5-plan`
 
 **Ask:** Brian: "Plan T5: going live at Coliseum for one Friday — TICKETS_LIVE, BIN_TICKETS_URL to /tickets, and what I

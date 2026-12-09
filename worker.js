@@ -5889,6 +5889,9 @@ const ACTION_BUSINESS = new Map([
   ["mos-list", "bl"],
   ["mos-update", "bl"],
   ["mos-delete", "bl"],
+  // Whole pallets and FW2 (migration-109): the pallet list (read by the MOS page, written by admins in
+  // Admin › MOS pallets) and the pallet-tag read.
+  ["mos-pallets", "bl"], ["mos-pallets-save", "bl"], ["mos-pallets-delete", "bl"], ["mos-pallet-scan", "bl"],
   ["cancel-sale-schedule", "bl"],
   ["category-costs", "bl"],
   ["channel-range", "bl"],
@@ -12971,6 +12974,46 @@ function palletTagTruckHint(fields) {
   if (!m) return null;
   if (m[1] === fields.truck_no) return null;
   return `The barcode reads truck ${m[1]}, but Truck # reads ${fields.truck_no}. One of them was misread.`;
+}
+
+// One pallet-tag photo → { ok, fields } through BIN_TAG_PROMPT, as bin-dump-scan reads it (same model, same
+// prompt, same normalising). Used by MOS's pallet scan (2026-12-09). ⚠️ bin-dump-scan and the receiver's scan
+// still carry this block inline: folding them onto this is a separate change.
+async function readPalletTagPhoto(env, b64, mediaType, detail) {
+  const mt = ["image/jpeg", "image/png", "image/webp"].includes(mediaType) ? mediaType : "image/jpeg";
+  const t0 = Date.now();
+  let ok = false, got = {}, status = null;
+  try {
+    const vis = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 500,
+        thinking: { type: "disabled" },
+        system: BIN_TAG_PROMPT,
+        messages: [{ role: "user", content: [
+          { type: "image", source: { type: "base64", media_type: mt, data: b64 } },
+          { type: "text", text: "Read this pallet tag." },
+        ]}],
+      }),
+    });
+    status = vis.status;
+    ok = vis.ok;
+    if (ok) {
+      const vj = await vis.json();
+      const txt = (vj.content || []).filter(c => c.type === "text").map(c => c.text).join("");
+      try { got = JSON.parse((txt.match(/\{[\s\S]*\}/) || ["{}"])[0]); } catch (_) { got = {}; }
+    } else {
+      const err = await vis.text().catch(() => "");
+      console.error(`Pallet tag read (${detail}) API ${vis.status}: ${err.slice(0, 200)}`);
+    }
+  } catch (e) {
+    ok = false;
+    console.error(`Pallet tag read (${detail}) failed:`, (e && e.message) || e);
+  }
+  await retailLog(env, { provider: "claude", detail, ok, status, ms: Date.now() - t0 });
+  return { ok, fields: palletTagFields(got) };
 }
 
 // Store gate for any per-store floor action: a real store, one this user holds, and one
@@ -20181,6 +20224,71 @@ function mosMonthOf(iso) {
   return et.slice(0, 7);
 }
 
+// ── MOS at FW2, and whole pallets (migration-109, Brian 2026-12-09) ─────────────────────
+//
+// FW2 is the warehouse: not in ALL_STORES, so storeActionGuard refuses it. Its rule is Backroom's
+// (backroomSeesLocation / backroomCountsLocation): those who see the warehouse read its log, and only
+// Bargain Lane's admins and superusers mark out there — it has no manager and no team. Every other
+// location goes through storeActionGuard exactly as before. `opts.write` is set by the actions that
+// add to or change the log.
+const MOS_WAREHOUSE = "FW2";
+function mosStoreGuard(storeRaw, currentUser, isAdminSecret, corsJson, opts) {
+  const store = String(storeRaw || "").trim().toUpperCase();
+  if (store !== MOS_WAREHOUSE) return storeActionGuard(store, currentUser, isAdminSecret, corsJson, opts);
+  if (isAdminSecret) return null;
+  const no = (error, code) => new Response(JSON.stringify({ error, code }), { status: 403, headers: corsJson });
+  if (!backroomSeesLocation(currentUser, MOS_WAREHOUSE)) return no("Forbidden for this store", "NO_STORE_ACCESS");
+  if (opts && opts.write && !backroomCountsLocation(currentUser, MOS_WAREHOUSE)) {
+    return no("Only admins and superusers mark out at FW2", "ADMIN_ONLY");
+  }
+  return null;
+}
+
+// A pallet's name as the list keys it: upper case, single spaces. "Pallet Amazon  ind8" is "PALLET AMAZON IND8".
+const mosPalletKey = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+
+// Cost per pallet → cents, or null. "$1,250.50", "1250.5" and 1250.5 all read; a third decimal, a minus sign,
+// letters and anything from $1,000,000 up do not. 🛑 Math.round, not truncation: 0.29 * 100 is 28.999…
+function mosPalletCents(raw) {
+  const t = typeof raw === "number" ? (Number.isFinite(raw) ? String(raw) : "")
+    : String(raw ?? "").trim().replace(/^\$\s*/, "").replace(/,(?=\d{3}(\D|$))/g, "");
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(t)) return null;
+  return Math.round(Number(t) * 100);
+}
+
+// One row of the pallet list, from the admin's form or a bulk upload → { row } or { error }.
+function mosPalletInput(raw) {
+  const name = String(raw?.name ?? "").trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 160 || !/[a-z0-9]/i.test(name)) {
+    return { error: "A pallet needs a name (2 to 160 characters)" };
+  }
+  const cost = mosPalletCents(raw?.cost);
+  if (cost === null) return { error: `"${name}" needs a cost, like 125 or 125.50` };
+  const item = tagText(raw?.item_no, 40);
+  if (item !== null && !/^[A-Za-z0-9._\/-]+$/.test(item)) return { error: `"${name}": the item # is letters and digits only` };
+  return { row: { name, name_key: mosPalletKey(name), item_no: item, cost_cents: cost } };
+}
+
+// The pallet a tag read names: by item # when exactly one listed pallet carries it (several = ask the name),
+// else by name. → { pallet, by: 'item' | 'name' } or null. The tag's name wraps across lines and the read joins
+// them with single spaces, which mosPalletKey matches.
+function mosPalletMatch(pallets, fields) {
+  const item = fields && fields.item_no ? String(fields.item_no).trim().toUpperCase() : "";
+  const key = fields && fields.pallet_name ? mosPalletKey(fields.pallet_name) : "";
+  if (item) {
+    const hits = pallets.filter(p => p.item_no && String(p.item_no).toUpperCase() === item);
+    if (hits.length === 1) return { pallet: hits[0], by: "item" };
+    const named = key && hits.find(p => p.name_key === key);
+    if (named) return { pallet: named, by: "name" };
+  }
+  const byName = key && pallets.find(p => p.name_key === key);
+  return byName ? { pallet: byName, by: "name" } : null;
+}
+
+const mosPalletOut = (p) => ({ id: p.id, name: p.name, item_no: p.item_no, cost_cents: p.cost_cents,
+  updated_by: p.updated_by, updated_at: p.updated_at });
+const mosNotMigrated = (e) => /no such (table: mos_pallets|column: kind)/i.test(String((e && e.message) || e));
+
 /* ── Saved signs (Sign Studio) ────────────────────────────────────────────────────────────
    Brian, 2026-09-29: folders by sign type, then by month. A manager sees only the signs they
    saved, plus one shared All stores folder. Admins and superusers see All stores only, and
@@ -21548,6 +21656,10 @@ const ACTION_PAGE = new Map([
   ["mos-lookup",      ["mos", "edit"]],
   ["mos-log",         ["mos", "edit"]],
   ["mos-update",      ["mos", "edit"]],
+  // The pallet list is read to pick a pallet, and a pallet tag is read to mark one out. Writing the list
+  // (mos-pallets-save / -delete) is absent on purpose: admins and superusers only (requireAdminAccess).
+  ["mos-pallets",     ["mos", "view"]],
+  ["mos-pallet-scan", ["mos", "edit"]],
   // Bin ticket check-in (T3): door staff are often associates. view = the list and finding a ticket; edit = admit, release.
   ["ticket-door",     ["bin-checkin", "view"]],
   ["ticket-lookup",   ["bin-checkin", "view"]],
@@ -35583,8 +35695,8 @@ export default {
       if (pageDenied) return pageDenied;
       if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
       const store = String(url.searchParams.get("store") || "").trim().toUpperCase();
-      const denied = storeActionGuard(store, currentUser, isAdminSecret, corsJson,
-        { closedMsg: "nothing can be marked out of it" });
+      const denied = mosStoreGuard(store, currentUser, isAdminSecret, corsJson,
+        { closedMsg: "nothing can be marked out of it", write: true });
       if (denied) return denied;
 
       const code = mosNormalizeCode(url.searchParams.get("code"));
@@ -35615,10 +35727,56 @@ export default {
       if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
       try {
         const body = await request.json();
-        const denied = storeActionGuard(body?.store, currentUser, isAdminSecret, corsJson,
-          { closedMsg: "nothing can be marked out of it" });
+        const denied = mosStoreGuard(body?.store, currentUser, isAdminSecret, corsJson,
+          { closedMsg: "nothing can be marked out of it", write: true });
         if (denied) return denied;
         const store = String(body.store).trim().toUpperCase();
+
+        // ── Whole pallets (migration-109) ──
+        // { store, kind: "pallet", pallet_id, qty, reason, barcode? }. The pallet comes from the list by id, and its
+        // name and cost are snapshotted onto the row, as a sticker's category and cost are. qty counts pallets.
+        if (body?.kind === "pallet") {
+          const qty = mosQty(body?.qty);
+          if (qty === null) {
+            return new Response(JSON.stringify({ error: "Quantity must be a whole number of pallets", code: "BAD_QTY" }),
+              { status: 400, headers: corsJson });
+          }
+          const reason = String(body?.reason || "").trim();
+          if (!MOS_REASONS.includes(reason)) {
+            return new Response(JSON.stringify({ error: "Pick a reason", code: "BAD_REASON", reasons: MOS_REASONS }),
+              { status: 400, headers: corsJson });
+          }
+          const pid = Number(body?.pallet_id);
+          let pallet = null;
+          try {
+            pallet = Number.isInteger(pid)
+              ? await env.DB.prepare("SELECT * FROM mos_pallets WHERE id = ?").bind(pid).first() : null;
+          } catch (e) {
+            if (mosNotMigrated(e)) return new Response(JSON.stringify({ error: "Pallets are not set up yet", code: "NOT_MIGRATED" }), { status: 503, headers: corsJson });
+            throw e;
+          }
+          if (!pallet) {
+            return new Response(JSON.stringify({ error: "Pick a pallet from the list", code: "BAD_PALLET" }),
+              { status: 400, headers: corsJson });
+          }
+          // The tag's barcode, when one was read, is the line's code: it names the physical pallet. Upper case,
+          // letters, digits and . _ / - only, so a misread can't put anything else in the log.
+          const bc = tagText(body?.barcode, 60);
+          const code = bc && /^[A-Za-z0-9._\/-]+$/.test(bc) ? bc.toUpperCase() : "PALLET";
+          const at = new Date().toISOString();
+          const res = await env.DB.prepare(
+            `INSERT INTO mos_entries (store, code, item_no, description, qty,
+               unit_cost_cents, unit_price_cents, reason, logged_by, logged_at, po, kind)
+             VALUES (?,?,?,?,?,?,NULL,?,?,?,NULL,'pallet')`
+          ).bind(store, code, pallet.item_no || "", pallet.name, qty, pallet.cost_cents,
+                 reason, actorLabel(currentUser), at).run();
+          return new Response(JSON.stringify({
+            ok: true, id: res.meta?.last_row_id ?? null, store, code, kind: "pallet", pallet_id: pallet.id,
+            item_no: pallet.item_no || "", description: pallet.name, qty,
+            unit_cost_cents: pallet.cost_cents, unit_price_cents: null,
+            reason, logged_at: at, month: mosMonthOf(at),
+          }), { headers: corsJson });
+        }
 
         const code = mosNormalizeCode(body?.code);
         const parsed = code ? mosParseCode(code) : null;
@@ -35715,15 +35873,18 @@ export default {
       let where = " WHERE 1=1";
       const binds = [];
       if (storeRaw && storeRaw !== "ALL") {
-        const denied = storeActionGuard(storeRaw, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+        const denied = mosStoreGuard(storeRaw, currentUser, isAdminSecret, corsJson, { allowClosed: true });
         if (denied) return denied;
         where += " AND store = ?"; binds.push(storeRaw);
       } else if (allow) {
-        // "All stores" means all the stores THIS USER holds, never all stores.
-        if (!allow.length) {
+        // "All stores" means all the stores THIS USER holds, never all stores — plus FW2 for an executive
+        // who holds every store and so sees the warehouse (mosStoreGuard). A null list (admins, superusers)
+        // already reads everything, FW2 included.
+        const held = allow.concat(currentUser && backroomSeesLocation(currentUser, MOS_WAREHOUSE) ? [MOS_WAREHOUSE] : []);
+        if (!held.length) {
           return new Response(JSON.stringify({ ok: true, rows: [], months: [], truncated: false }), { headers: corsJson });
         }
-        where += ` AND store IN (${allow.map(() => "?").join(",")})`; binds.push(...allow);
+        where += ` AND store IN (${held.map(() => "?").join(",")})`; binds.push(...held);
       }
       const monthsRaw = String(url.searchParams.get("months") || "3").trim().toLowerCase();
       const allTime = monthsRaw === "all";
@@ -35745,7 +35906,7 @@ export default {
       // exactly as authoritative. The totals query is unlimited and narrow (five small
       // columns), so it is correct whether or not the list beneath it is truncated.
       const { results: totRows } = await env.DB.prepare(
-        `SELECT logged_at, qty, unit_cost_cents, unit_price_cents, reason FROM mos_entries${where}`
+        `SELECT logged_at, qty, unit_cost_cents, unit_price_cents, reason, kind FROM mos_entries${where}`
       ).bind(...binds).all();
 
       // Grouped in JS rather than by strftime, because the month boundary is EASTERN and
@@ -35766,8 +35927,9 @@ export default {
         // A sticker with no price contributes no retail value and is COUNTED as such —
         // the same treatment as a missing cost. `Number(null) || 0` would have added
         // zero and said nothing, leaving a short total looking complete.
+        // A pallet has no retail price by nature (migration-109), so it is not a sticker missing one.
         if (r.unit_price_cents === null || r.unit_price_cents === undefined) {
-          t.lines_without_price += 1;
+          if (r.kind !== "pallet") t.lines_without_price += 1;
         } else {
           t.retail_cents += q * Number(r.unit_price_cents);
         }
@@ -35785,7 +35947,7 @@ export default {
 
       const { results } = await env.DB.prepare(
         `SELECT id, store, code, item_no, description, qty, unit_cost_cents, unit_price_cents,
-                reason, logged_by, logged_at, edited_by, edited_at FROM mos_entries${where}
+                reason, logged_by, logged_at, edited_by, edited_at, kind FROM mos_entries${where}
          ORDER BY logged_at DESC LIMIT ?`
       ).bind(...binds, limit + 1).all();
       const found = results || [];
@@ -35818,7 +35980,7 @@ export default {
         if (!row) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
         // Store comes FROM THE ROW, never from the body — otherwise anyone could edit any
         // store's entry by naming their own.
-        const denied = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+        const denied = mosStoreGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true, write: true });
         if (denied) return denied;
 
         const qty = mosQty(body?.qty);
@@ -35858,12 +36020,150 @@ export default {
         }
         const row = await env.DB.prepare("SELECT store FROM mos_entries WHERE id = ?").bind(id).first();
         if (!row) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
-        const denied = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
+        const denied = mosStoreGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true, write: true });
         if (denied) return denied;
         await env.DB.prepare("DELETE FROM mos_entries WHERE id = ?").bind(id).run();
         return new Response(JSON.stringify({ ok: true, id }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // ── MOS pallets (migration-109, Brian 2026-12-09) ──────────────────────────────────
+    // The pallet list: a name, a cost per pallet and (optionally) the tag's Item #. Read by the MOS page to pick a
+    // pallet; written by Bargain Lane's admins and superusers in Admin › MOS pallets. A row deleted here leaves past
+    // MOS lines as they were — each snapshotted its pallet's name and cost.
+
+    // GET ?action=mos-pallets
+    if (url.searchParams.get("action") === "mos-pallets" && request.method === "GET") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "mos", "view", corsJson);
+      if (pageDenied) return pageDenied;
+      if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
+      try {
+        const { results } = await env.DB.prepare("SELECT * FROM mos_pallets ORDER BY name_key").all();
+        return new Response(JSON.stringify({ ok: true, pallets: (results || []).map(mosPalletOut) }), { headers: corsJson });
+      } catch (e) {
+        if (mosNotMigrated(e)) return new Response(JSON.stringify({ error: "Pallets are not set up yet", code: "NOT_MIGRATED" }), { status: 503, headers: corsJson });
+        return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // POST ?action=mos-pallets-save  { rows: [{ id?, name, cost, item_no? }] }
+    //
+    // One row from the form, or a whole bulk upload. 🔑 ALL OR NOTHING: every row is checked before any is written,
+    // and one bad row refuses the lot with its line number, so a file is never half-applied. A row with `id` edits
+    // that pallet exactly (its item # can be cleared). A row without one adds the pallet, or — when the name is
+    // already listed — updates its cost, keeping its item # if this row leaves it blank. Nothing not named is
+    // removed: an upload merges.
+    if (url.searchParams.get("action") === "mos-pallets-save" && request.method === "POST") {
+      const unauth = requireAdminAccess(request, currentUser, isAdminSecret, corsJson, { allowAdminMutation: true });
+      if (unauth) return unauth;
+      if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
+      const bad = (error, extra) => new Response(JSON.stringify(Object.assign({ error, code: "BAD_ROWS" }, extra || {})), { status: 400, headers: corsJson });
+      let body;
+      try { body = await request.json(); } catch (_) { return bad("Not JSON"); }
+      const rows = Array.isArray(body?.rows) ? body.rows : null;
+      if (!rows || !rows.length) return bad("Nothing to save");
+      if (rows.length > 2000) return bad("At most 2,000 pallets at a time");
+      const errors = [], clean = [], seen = new Map();
+      rows.forEach((raw, i) => {
+        const line = i + 1;
+        const got = mosPalletInput(raw);
+        if (got.error) { errors.push({ line, error: got.error }); return; }
+        const id = raw && raw.id !== undefined && raw.id !== null ? Number(raw.id) : null;
+        if (id !== null && !Number.isInteger(id)) { errors.push({ line, error: "Invalid id" }); return; }
+        if (seen.has(got.row.name_key)) { errors.push({ line, error: `"${got.row.name}" is also on line ${seen.get(got.row.name_key)}` }); return; }
+        seen.set(got.row.name_key, line);
+        clean.push(Object.assign({ id }, got.row));
+      });
+      if (errors.length) return bad(errors.length === 1 ? `Line ${errors[0].line}: ${errors[0].error}` : `${errors.length} lines need fixing`, { errors: errors.slice(0, 50) });
+      try {
+        const by = actorLabel(currentUser), at = new Date().toISOString();
+        // An edit that renames a pallet onto another listed name would fail the UNIQUE index mid-batch; say so first.
+        const { results: have } = await env.DB.prepare("SELECT id, name, name_key FROM mos_pallets").all();
+        const keyOwner = new Map((have || []).map(p => [p.name_key, p]));
+        const ids = new Set((have || []).map(p => p.id));
+        for (const r of clean) {
+          if (r.id === null) continue;
+          if (!ids.has(r.id)) return new Response(JSON.stringify({ error: `"${r.name}" is no longer on the list — reload`, code: "NOT_FOUND" }), { status: 404, headers: corsJson });
+          const owner = keyOwner.get(r.name_key);
+          if (owner && owner.id !== r.id) return new Response(JSON.stringify({ error: `"${owner.name}" is already on the list`, code: "DUPLICATE" }), { status: 409, headers: corsJson });
+        }
+        const stmts = clean.map(r => r.id !== null
+          ? env.DB.prepare("UPDATE mos_pallets SET name = ?, name_key = ?, item_no = ?, cost_cents = ?, updated_by = ?, updated_at = ? WHERE id = ?")
+              .bind(r.name, r.name_key, r.item_no, r.cost_cents, by, at, r.id)
+          : env.DB.prepare(`INSERT INTO mos_pallets (name, name_key, item_no, cost_cents, updated_by, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(name_key) DO UPDATE SET name = excluded.name,
+                 item_no = COALESCE(excluded.item_no, mos_pallets.item_no), cost_cents = excluded.cost_cents,
+                 updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+              .bind(r.name, r.name_key, r.item_no, r.cost_cents, by, at));
+        const added = clean.filter(r => r.id === null && !keyOwner.has(r.name_key)).length;
+        await env.DB.batch(stmts);
+        return new Response(JSON.stringify({ ok: true, saved: clean.length, added, updated: clean.length - added }), { headers: corsJson });
+      } catch (e) {
+        if (mosNotMigrated(e)) return new Response(JSON.stringify({ error: "Pallets are not set up yet", code: "NOT_MIGRATED" }), { status: 503, headers: corsJson });
+        return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // POST ?action=mos-pallets-delete  { id }
+    if (url.searchParams.get("action") === "mos-pallets-delete" && request.method === "POST") {
+      const unauth = requireAdminAccess(request, currentUser, isAdminSecret, corsJson, { allowAdminMutation: true });
+      if (unauth) return unauth;
+      if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
+      try {
+        const body = await request.json().catch(() => ({}));
+        const id = Number(body?.id);
+        if (!Number.isInteger(id)) return new Response(JSON.stringify({ error: "Invalid id" }), { status: 400, headers: corsJson });
+        const res = await env.DB.prepare("DELETE FROM mos_pallets WHERE id = ?").bind(id).run();
+        if (!res.meta || !res.meta.changes) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
+        return new Response(JSON.stringify({ ok: true, id }), { headers: corsJson });
+      } catch (e) {
+        if (mosNotMigrated(e)) return new Response(JSON.stringify({ error: "Pallets are not set up yet", code: "NOT_MIGRATED" }), { status: 503, headers: corsJson });
+        return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // POST ?action=mos-pallet-scan  { image_b64, media_type }
+    //
+    // Bin Dump's tag read (readPalletTagPhoto), then the pallet it names on the list (mosPalletMatch). 🛑 STORES
+    // NOTHING, like bin-dump-scan: the page shows what was read and which pallet it matched, and mos-log writes only
+    // once a person has picked the pallet and a reason. No match is an answer, not an error — the person picks.
+    if (url.searchParams.get("action") === "mos-pallet-scan" && request.method === "POST") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "mos", "edit", corsJson);
+      if (pageDenied) return pageDenied;
+      if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
+      if (!env.ANTHROPIC_API_KEY) {
+        return new Response(JSON.stringify({ error: "Tag reading is not configured on this environment" }), { status: 400, headers: corsJson });
+      }
+      try {
+        const body = await request.json();
+        const b64 = String(body?.image_b64 || "");
+        if (!b64) return new Response(JSON.stringify({ error: "No photo" }), { status: 400, headers: corsJson });
+        if (b64.length > 8_000_000) {
+          return new Response(JSON.stringify({ error: "That photo is too large — try again a little further back" }), { status: 400, headers: corsJson });
+        }
+        let pallets;
+        try {
+          pallets = (await env.DB.prepare("SELECT * FROM mos_pallets").all()).results || [];
+        } catch (e) {
+          if (mosNotMigrated(e)) return new Response(JSON.stringify({ error: "Pallets are not set up yet", code: "NOT_MIGRATED" }), { status: 503, headers: corsJson });
+          throw e;
+        }
+        const { ok, fields } = await readPalletTagPhoto(env, b64, body?.media_type, "mos pallet tag");
+        if (!ok) {
+          return new Response(JSON.stringify({ error: "Could not read that photo — try again, or pick the pallet from the list" }),
+            { status: 502, headers: corsJson });
+        }
+        const m = mosPalletMatch(pallets, fields);
+        return new Response(JSON.stringify({
+          ok: true, fields,
+          read: PALLET_TAG_FIELDS.filter(k => fields[k] !== null).length, of: PALLET_TAG_FIELDS.length,
+          match: m ? mosPalletOut(m.pallet) : null, match_by: m ? m.by : null,
+        }), { headers: corsJson });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: corsJson });
       }
     }
 
