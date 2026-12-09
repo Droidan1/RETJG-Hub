@@ -378,7 +378,8 @@ the rest of a page:
   `scrollIntoView({ block: 'start' })` and a focused field land in view.
 - Some bars are tall on a phone because the page's filters live in them
   (measured 2026-12-09 at 390 × 844: Marketing 352px, Store Preview and
-  Store settings 218px), and they now stay on screen.
+  Store settings 218px), and they now stay on screen. Brian's call
+  (2026-12-09): keep the whole bar sticky on phones too.
 
 `scripts/browser-sticky-app-bar.mjs` scrolls every page with a bar in all
 four themes at 1568 × 713 and 390 × 844 and proves each of these.

@@ -32,11 +32,11 @@ Plan / verify:
       main). Every other browser-*.mjs run on this build: the ones that fail (content-buffer-cap 2, discounts-page 2,
       inventory-receiver 2, live-sales 4, inventory-delete 9, site-slides 2, today-eastern 27, sign-studio 6,
       halloween-theme 3, holland-budget 1) fail identically on main's build; the rest pass.
-- [x] PR #462 opened (Brian merges; frontend only, merging deploys it at cache v355)
+- [x] PR #462 merged (fdb8256) and LIVE: www.retjghub.com serves sw.js v355 and the new #main-scroll, 3/3 passes
 
 **Found, not fixed here:**
 - Tall bars now stay on a phone: Marketing's is 352px of an 844px screen (its filters live in the bar), Store Preview /
-  Store settings 218px. A product call: stick only the title row on phones, or accept it.
+  Store settings 218px. **Decided (Brian, 2026-12-09): keep as is**, the whole bar sticks on phones too.
 - browser-inventory-delete: the passkey prompt (`#biometric-prompt-modal`) pops over the page mid-run and blocks
   clicks (9 failures, main too); browser-inventory-nav already dismisses it (#461).
 - browser-mobile-menu expects no Backroom in Live Sales' Menu; #457 put it there.
