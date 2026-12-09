@@ -28,7 +28,11 @@ Plan:
 - [x] tests: test-mos-pallets 115/0 (6 of 6 mutants caught); browser-mos-pallets 232/0 (light/dark/OLED, phone +
       desktop, lowest contrast 4.69:1); browser-mos 83/0, browser-admin-page 164/0, browser-backroom 646/0;
       npm test 15836/0 across 168 suites. Cache v359
-- [ ] PR; Brian: migration-109 (staging, prod), then the worker, then merge (the page)
+- [x] PR #471. migration-109 applied by Brian, staging + prod 2026-12-09 (read-only check: `mos_pallets` empty,
+      `mos_entries.kind` present, 0 rows with kind set)
+- [x] Worker deployed by Brian from the frozen folder (d9df778): version b6d452a5, 1,681.79 KiB; live `content/v2`
+      byte-identical to the dry-run build, 3 passes 21:49–21:52Z, 100% on b6d452a5, api.retjghub.com 200
+- [ ] Brian: merge #471 (the page, cache v359); then check live `/` and `/sw.js` against main
 
 Review: one trade-off to see — with nine Bargain Lane tools, a superuser's Admin sidebar (Bargain Lane open) needs
 a ~940px-tall window; at 900px it scrolls one row. browser-admin-page now pins 940. ⚠️ bin-dump-scan and the
