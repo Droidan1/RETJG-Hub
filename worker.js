@@ -5822,6 +5822,8 @@ const ACTION_BUSINESS = new Map([
   ["photo-upload-link-status", "bl"],
   // Friday Bargain Bins tickets (migration-107, docs/plans/bin-tickets.md).
   ["ticket-settings", "bl"], ["ticket-settings-save", "bl"], ["ticket-events", "bl"], ["ticket-event-save", "bl"],
+  // Bin tickets T3: the door (Check in). Page "bin-checkin"; store-scoped inside handleTicketDoorAction.
+  ["ticket-door", "bl"], ["ticket-lookup", "bl"], ["ticket-admit", "bl"], ["ticket-release", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -11972,6 +11974,7 @@ async function ticketView(env, o, nowIso) {
     numbers, shortCode: confirmed ? o.short_code : null, admitted: o.admitted_qty || 0,
     holdUntil: o.status === "held" ? o.hold_until : null, salesCloseAt: o.sales_close_at,
     canCancel: (o.status === "held" || o.status === "confirmed") && nowIso < o.sales_close_at && !o.admitted_qty,
+    released: !!o.released_at,   // T3: the 8:45 rule took what wasn't in line
     coupon, deals,
   };
 }
@@ -12282,6 +12285,171 @@ async function ticketUnsubscribe(env, b, send, nowIso) {
   }
   const now = b.confirm === true || !!c.unsubscribed_at;
   return send(200, { ok: true, unsubscribed: now, email: ticketMaskEmail(c.email) });
+}
+
+// ── Friday bin tickets, slice T3: the door (Website › Bin Tickets › Check in, page "bin-checkin") ─────────────
+// One Friday's list for one store, finding a ticket by its QR or code, admitting n people of it, and at the line-by
+// time releasing what nobody came for (the 8:45 rule: plan §7). Session only. Who: anyone who can open the Check in
+// page AND can reach that store: managers, admins and superusers by role; staff and associates through the page grant
+// ("view" sees the list and finds tickets; "edit" admits and releases). Executives see every store and change none.
+// Each route checks the page (requirePage) before it gets here; this checks the store.
+const TICKET_CODE_RE = /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/;
+function ticketDoorItem(o, numbers) {
+  const local = String(o.email || "").split("@")[0];
+  // 🔑 Built field by field: the door needs the name, the numbers and the code; of the email only its last 4 letters
+  // before the @, for telling two people of one name apart.
+  return { id: o.id, status: o.status, name: o.name, qty: o.qty, numbers: numbers || [], shortCode: o.short_code,
+    admitted: o.admitted_qty || 0, admittedAt: o.admitted_at, admittedBy: o.admitted_by, releasedAt: o.released_at,
+    emailEnd: local ? local.slice(-4) : null };
+}
+async function ticketDoorNumbers(env, eventId, orderId = null) {
+  const { results } = await env.DB.prepare(
+    `SELECT order_id, number FROM ticket_numbers WHERE event_id = ?${orderId === null ? "" : " AND order_id = ?"} ORDER BY number`
+  ).bind(...(orderId === null ? [eventId] : [eventId, orderId])).all();
+  const m = new Map();
+  for (const r of results || []) { if (!m.has(r.order_id)) m.set(r.order_id, []); m.get(r.order_id).push(r.number); }
+  return m;
+}
+async function ticketDoorOrder(env, where, ...binds) {
+  return env.DB.prepare(
+    `SELECT o.*, e.store, e.event_date, e.line_by FROM ticket_orders o JOIN ticket_events e ON e.id = o.event_id WHERE ${where}`
+  ).bind(...binds).first();
+}
+
+async function handleTicketDoorAction(request, env, url, currentUser, corsJson) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  const isRead = action === "ticket-door";
+  if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
+  if (!env.DB) return send(503, { error: "Database unavailable" });
+  if (!(await ticketHasTables(env)) || !(await ticketHasNumbers(env))) {
+    return send(503, { error: "Bin tickets aren't set up on the server yet.", code: "NOT_MIGRATED" });
+  }
+  let b = {};
+  if (!isRead) {
+    try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+    if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+  }
+  const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+  const storeOk = (s) => typeof s === "string" && ALL_STORES.includes(s) && canAccessStore(currentUser, s);
+  const canChange = currentUser.role !== "executive";
+  const tzOf = async (store) => (await siteSettings(env, store))?.tz || "America/New_York";
+
+  // GET ?action=ticket-door[&store=BL1][&date=YYYY-MM-DD]: the stores this person can work the door for (tickets on),
+  // and one Friday's tickets at one of them (today's, or the next).
+  if (action === "ticket-door") {
+    const { results: on } = await env.DB.prepare("SELECT store FROM ticket_settings WHERE enabled = 1").all();
+    const stores = ALL_STORES.filter(s => (on || []).some(r => r.store === s) && storeOk(s));
+    const store = url.searchParams.get("store") || stores[0] || null;
+    if (!store) return send(200, { ok: true, stores: [], store: null, canEdit: false });
+    if (!storeOk(store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
+    const tz = await tzOf(store), today = siteLocal(nowMs, tz).date;
+    const date = url.searchParams.get("date") || ticketFridays(today, 1)[0];
+    if (!siteValidDate(date) || siteWeekday(date) !== "fri") return send(400, { error: "date must be a Friday, YYYY-MM-DD" });
+    const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date = ?").bind(store, date).first();
+    const settings = ticketSettingsView(await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first());
+    const lineBy = ev ? ev.line_by : settings.lineBy;
+    const lineByAt = ticketAt(date, lineBy, tz);
+    let orders = [];
+    if (ev) {
+      const { results } = await env.DB.prepare("SELECT * FROM ticket_orders WHERE event_id = ? AND status = 'confirmed'").bind(ev.id).all();
+      const nums = await ticketDoorNumbers(env, ev.id);
+      orders = (results || []).map(o => ticketDoorItem(o, nums.get(o.id)))
+        .sort((x, y) => (x.numbers[0] ?? 1e9) - (y.numbers[0] ?? 1e9) || x.id - y.id);
+    }
+    const people = orders.reduce((n, o) => n + o.qty, 0), admitted = orders.reduce((n, o) => n + o.admitted, 0);
+    const notIn = orders.filter(o => !o.releasedAt && o.admitted < o.qty).reduce((n, o) => n + o.qty - o.admitted, 0);
+    return send(200, { ok: true, stores, store, date, today, timezone: tz, lineBy, lineByAt,
+      isToday: date === today, canEdit: canChange, canRelease: canChange && date === today && nowIso >= lineByAt && notIn > 0,
+      counts: { reservations: orders.length, people, admitted, notIn, released: orders.filter(o => o.releasedAt).length },
+      orders });
+  }
+
+  // POST ticket-lookup { store, token } (the QR) or { store, date, code } (typed): one ticket, for this store's door.
+  if (action === "ticket-lookup") {
+    const bad = siteOnlyKeys(b, ["store", "token", "date", "code"]);
+    if (bad) return send(400, { error: bad });
+    if (!storeOk(b.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
+    let o = null;
+    if (b.token !== undefined) {
+      if (typeof b.token !== "string" || !TICKET_TOKEN_RE.test(b.token)) return send(404, { error: "Not a ticket", code: "NOT_FOUND" });
+      o = await ticketDoorOrder(env, "o.token_hash = ?", await sha256Hex(b.token));
+    } else {
+      const code = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const shaped = `${code.slice(0, 3)}-${code.slice(3)}`;
+      if (!TICKET_CODE_RE.test(shaped)) return send(400, { error: "A code is 6 letters and numbers, like K7Q-4M2", code: "BAD_CODE" });
+      if (!siteValidDate(b.date)) return send(400, { error: "date is YYYY-MM-DD" });
+      o = await ticketDoorOrder(env, "e.store = ? AND e.event_date = ? AND o.short_code = ?", b.store, b.date, shaped);
+    }
+    if (!o) return send(404, { error: "No ticket matches", code: "NOT_FOUND" });
+    // A ticket for another store says which, and nothing more about it.
+    if (o.store !== b.store) return send(409, { error: "This ticket is for another store", code: "WRONG_STORE", store: o.store });
+    const nums = await ticketDoorNumbers(env, o.event_id, o.id);
+    const today = siteLocal(nowMs, await tzOf(o.store)).date;
+    return send(200, { ok: true, date: o.event_date, isToday: o.event_date === today, item: ticketDoorItem(o, nums.get(o.id)) });
+  }
+
+  if (!canChange) return send(403, { error: "Your account can see the door list but not check people in.", code: "EDIT" });
+
+  // POST ticket-admit { id, count, expectedAdmitted }: n more people of one ticket, on its Friday, never past its qty.
+  // 🔑 expectedAdmitted is what the screen showed: a second scan, or a second phone at the door, gets a 409 with the
+  // ticket as it is now ("already admitted 2 of 2 at 8:41 by Sam"), never a quiet second admit.
+  if (action === "ticket-admit") {
+    const bad = siteOnlyKeys(b, ["id", "count", "expectedAdmitted"]);
+    if (bad) return send(400, { error: bad });
+    if (!Number.isInteger(b.id) || !Number.isInteger(b.count) || b.count < 1 || !Number.isInteger(b.expectedAdmitted) || b.expectedAdmitted < 0) {
+      return send(400, { error: "id, count (1 or more) and expectedAdmitted are whole numbers" });
+    }
+    const o = await ticketDoorOrder(env, "o.id = ?", b.id);
+    if (!o) return send(404, { error: "No ticket matches", code: "NOT_FOUND" });
+    if (!storeOk(o.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
+    const current = async () => { const r = await ticketDoorOrder(env, "o.id = ?", b.id); return ticketDoorItem(r, (await ticketDoorNumbers(env, r.event_id, r.id)).get(r.id)); };
+    const today = siteLocal(nowMs, await tzOf(o.store)).date;
+    if (o.event_date !== today) return send(409, { error: `This ticket is for ${o.event_date}, not today.`, code: "NOT_TODAY", item: await current() });
+    if (o.status !== "confirmed") return send(409, { error: "This ticket isn't confirmed.", code: "NOT_ACTIVE", item: await current() });
+    if (o.released_at) return send(409, { error: "This ticket was forfeited at the line-by time.", code: "RELEASED", item: await current() });
+    if (b.expectedAdmitted + b.count > o.qty) return send(400, { error: `This ticket is for ${o.qty}.`, code: "TOO_MANY", item: await current() });
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE ticket_orders SET admitted_qty = admitted_qty + ?, admitted_at = ?, admitted_by = ?
+         WHERE id = ? AND status = 'confirmed' AND released_at IS NULL AND admitted_qty = ? AND admitted_qty + ? <= qty`
+      ).bind(b.count, nowIso, actorLabel(currentUser), b.id, b.expectedAdmitted, b.count),
+      siteAuditStmt(env, "ticket_order", b.id, "admit", currentUser, { count: b.count, store: o.store, date: o.event_date }),
+    ]);
+    const item = await current();
+    if (res[0].meta.changes !== 1) {
+      return send(409, item.admitted >= item.qty
+        ? { error: `Already checked in: ${item.admitted} of ${item.qty}.`, code: "ALREADY", item }
+        : { error: "This ticket changed since you opened it.", code: "STALE", item });
+    }
+    return send(200, { ok: true, item });
+  }
+
+  // POST ticket-release { store, date }: on the Friday, from the line-by time, everyone not yet in forfeits (§7).
+  if (action === "ticket-release") {
+    const bad = siteOnlyKeys(b, ["store", "date"]);
+    if (bad) return send(400, { error: bad });
+    if (!storeOk(b.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
+    const tz = await tzOf(b.store), today = siteLocal(nowMs, tz).date;
+    if (b.date !== today) return send(409, { error: "Only today's Friday can be released.", code: "NOT_TODAY" });
+    const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date = ?").bind(b.store, b.date).first();
+    if (!ev) return send(200, { ok: true, released: 0 });
+    const lineByAt = ticketAt(b.date, ev.line_by, tz);
+    if (nowIso < lineByAt) return send(409, { error: `Not before ${ticketClock(ev.line_by)}.`, code: "TOO_EARLY", lineByAt });
+    const res = await env.DB.prepare(
+      `UPDATE ticket_orders SET released_at = ?, released_by = ?
+       WHERE event_id = ? AND status = 'confirmed' AND released_at IS NULL AND admitted_qty < qty`
+    ).bind(nowIso, actorLabel(currentUser), ev.id).run();
+    const released = res.meta.changes || 0;
+    if (released) {
+      await env.DB.prepare(
+        "INSERT INTO content_audit (entity, entity_id, action, actor_id, actor_email, at, detail_json) VALUES ('ticket_event', ?, 'release', ?, ?, ?, ?)"
+      ).bind(`${b.store}:${b.date}`, currentUser.id, currentUser.email, nowIso, JSON.stringify({ released })).run();
+    }
+    return send(200, { ok: true, released });
+  }
+  return send(404, { error: "Unknown action" });
 }
 
 // ── Hub actions ──────────────────────────────────────────────────────────────
@@ -21350,6 +21518,11 @@ const ACTION_PAGE = new Map([
   ["mos-lookup",      ["mos", "edit"]],
   ["mos-log",         ["mos", "edit"]],
   ["mos-update",      ["mos", "edit"]],
+  // Bin ticket check-in (T3): door staff are often associates. view = the list and finding a ticket; edit = admit, release.
+  ["ticket-door",     ["bin-checkin", "view"]],
+  ["ticket-lookup",   ["bin-checkin", "view"]],
+  ["ticket-admit",    ["bin-checkin", "edit"]],
+  ["ticket-release",  ["bin-checkin", "edit"]],
   // Inventory Receiver. Its OWN grantable page, not Bin Dump's: the people who unload
   // trucks are not necessarily the people who dump bins, and Brian wants to hand out one
   // without the other. GRANTABLE_PAGES below derives itself from this map, so these
@@ -25590,6 +25763,27 @@ export default {
     if (url.searchParams.get("action") === "ticket-settings" || url.searchParams.get("action") === "ticket-settings-save"
       || url.searchParams.get("action") === "ticket-events" || url.searchParams.get("action") === "ticket-event-save") {
       return handleTicketAction(request, env, url, currentUser, corsJson);
+    }
+    // Bin tickets T3, the door: each route checks its page level here (staff and associates reach it by page grant).
+    if (url.searchParams.get("action") === "ticket-door") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "bin-checkin", "view", corsJson);
+      if (pageDenied) return pageDenied;
+      return handleTicketDoorAction(request, env, url, currentUser, corsJson);
+    }
+    if (url.searchParams.get("action") === "ticket-lookup") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "bin-checkin", "view", corsJson);
+      if (pageDenied) return pageDenied;
+      return handleTicketDoorAction(request, env, url, currentUser, corsJson);
+    }
+    if (url.searchParams.get("action") === "ticket-admit") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "bin-checkin", "edit", corsJson);
+      if (pageDenied) return pageDenied;
+      return handleTicketDoorAction(request, env, url, currentUser, corsJson);
+    }
+    if (url.searchParams.get("action") === "ticket-release") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "bin-checkin", "edit", corsJson);
+      if (pageDenied) return pageDenied;
+      return handleTicketDoorAction(request, env, url, currentUser, corsJson);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────

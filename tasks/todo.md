@@ -1,3 +1,21 @@
+# Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
+
+**Ask:** Brian: "Start T3 with the QR on the ticket page" (QR on the page only, not in the email). Replaces scanning in
+TicketLeap's app at the door (plan §4.5, §5).
+
+Plan (two PRs):
+- [ ] Site: the ticket page draws a QR of its own address (server-side SVG from the `qrcode` package's encoder core,
+      error correction M, navy on white in both themes); "Checked in" / "Forfeited" states; test: decodes back
+- [ ] Hub: `ticket-door` (one Friday's list for a store), `ticket-lookup` (by QR token or short code), `ticket-admit`
+      (n more, never past qty, only on the Friday, optimistic on admitted count: a second scan says "already admitted
+      2 of 2 at 8:41 by Sam"), `ticket-release` (after line-by: the unadmitted are forfeited); audited; store-scoped;
+      associates/staff through a page grant `bin-checkin`; the order view gains `released`
+- [ ] Hub page Website › Bin Tickets › Check in (`bin-checkin`): store + Friday, Scan (jsQR, shape-checked: only our
+      ticket address), type the code, search a name, Admit 1…N, Release at 8:45, print the list; phone first
+- [ ] Tests: worker suite (scoping, staff via grant, over-admit, double scan, release timing, foreign QR refused);
+      browser check both themes; site QR decodes (Chrome BarcodeDetector)
+- [ ] Not in T3: QR in the email (PNG); undoing an admit (admin, later if needed)
+
 # Bin tickets slice T2: reservations on bargainlane.com (2026-12-09) — Hub `claude/bin-tickets-t2`, site `bin-tickets-t2`
 
 **Ask:** Brian: "Do this task here" (T2 of docs/plans/bin-tickets.md). Decisions today: an unsubscribe sticks (a ticked
