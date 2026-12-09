@@ -5823,7 +5823,7 @@ const ACTION_BUSINESS = new Map([
   // Friday Bargain Bins tickets (migration-107, docs/plans/bin-tickets.md).
   ["ticket-settings", "bl"], ["ticket-settings-save", "bl"], ["ticket-events", "bl"], ["ticket-event-save", "bl"],
   // Bin tickets T3: the door (Check in). Page "bin-checkin"; store-scoped inside handleTicketDoorAction.
-  ["ticket-door", "bl"], ["ticket-lookup", "bl"], ["ticket-admit", "bl"], ["ticket-release", "bl"],
+  ["ticket-door", "bl"], ["ticket-lookup", "bl"], ["ticket-admit", "bl"], ["ticket-release", "bl"], ["ticket-unrelease", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -12291,16 +12291,22 @@ async function ticketUnsubscribe(env, b, send, nowIso) {
 // One Friday's list for one store, finding a ticket by its QR or code, admitting n people of it, and at the line-by
 // time releasing what nobody came for (the 8:45 rule: plan §7). Session only. Who: anyone who can open the Check in
 // page AND can reach that store: managers, admins and superusers by role; staff and associates through the page grant
-// ("view" sees the list and finds tickets; "edit" admits and releases). Executives see every store and change none.
+// ("view" sees the list and finds tickets; "edit" admits). Releasing at 8:45, and restoring a ticket released by
+// mistake, are for managers, admins and superusers only (review 2026-12-09: a release can't be told apart from a
+// no-show afterwards). Executives change nothing (and, holding no store list, have no door to work).
 // Each route checks the page (requirePage) before it gets here; this checks the store.
 const TICKET_CODE_RE = /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/;
 function ticketDoorItem(o, numbers) {
   const local = String(o.email || "").split("@")[0];
-  // 🔑 Built field by field: the door needs the name, the numbers and the code; of the email only its last 4 letters
-  // before the @, for telling two people of one name apart.
-  return { id: o.id, status: o.status, name: o.name, qty: o.qty, numbers: numbers || [], shortCode: o.short_code,
-    admitted: o.admitted_qty || 0, admittedAt: o.admitted_at, admittedBy: o.admitted_by, releasedAt: o.released_at,
-    emailEnd: local ? local.slice(-4) : null };
+  const confirmed = o.status === "confirmed";
+  // 🔑 Built field by field: the door needs the name, the numbers and the code. Of the email, a few letters before the
+  // @ (4 of a long one, 2 of a short one, none of a tiny one), for telling two people of one name apart. Who admitted
+  // them: a first name, never an email. A ticket that isn't confirmed: its first name only.
+  const by = String(o.admitted_by || "");
+  return { id: o.id, status: o.status, name: confirmed ? o.name : ticketFirstName(o.name), qty: o.qty, numbers: numbers || [],
+    shortCode: o.short_code, admitted: o.admitted_qty || 0, admittedAt: o.admitted_at,
+    admittedBy: !by ? null : by.includes("@") ? "staff" : by.split(" ")[0], releasedAt: o.released_at,
+    emailEnd: !confirmed ? null : local.length > 6 ? local.slice(-4) : local.length > 3 ? local.slice(-2) : null };
 }
 async function ticketDoorNumbers(env, eventId, orderId = null) {
   const { results } = await env.DB.prepare(
@@ -12334,6 +12340,7 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
   const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
   const storeOk = (s) => typeof s === "string" && ALL_STORES.includes(s) && canAccessStore(currentUser, s);
   const canChange = currentUser.role !== "executive";
+  const isManager = ["manager", "admin", "superuser"].includes(currentUser.role);
   const tzOf = async (store) => (await siteSettings(env, store))?.tz || "America/New_York";
 
   // GET ?action=ticket-door[&store=BL1][&date=YYYY-MM-DD]: the stores this person can work the door for (tickets on),
@@ -12361,7 +12368,8 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     const people = orders.reduce((n, o) => n + o.qty, 0), admitted = orders.reduce((n, o) => n + o.admitted, 0);
     const notIn = orders.filter(o => !o.releasedAt && o.admitted < o.qty).reduce((n, o) => n + o.qty - o.admitted, 0);
     return send(200, { ok: true, stores, store, date, today, timezone: tz, lineBy, lineByAt,
-      isToday: date === today, canEdit: canChange, canRelease: canChange && date === today && nowIso >= lineByAt && notIn > 0,
+      isToday: date === today, canEdit: canChange, canRelease: isManager && date === today && nowIso >= lineByAt && notIn > 0,
+      canRestore: isManager,
       counts: { reservations: orders.length, people, admitted, notIn, released: orders.filter(o => o.releasedAt).length },
       orders });
   }
@@ -12428,6 +12436,7 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
 
   // POST ticket-release { store, date }: on the Friday, from the line-by time, everyone not yet in forfeits (§7).
   if (action === "ticket-release") {
+    if (!isManager) return send(403, { error: "Only a manager can release at the line-by time.", code: "MANAGER_ONLY" });
     const bad = siteOnlyKeys(b, ["store", "date"]);
     if (bad) return send(400, { error: bad });
     if (!storeOk(b.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
@@ -12437,17 +12446,38 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     if (!ev) return send(200, { ok: true, released: 0 });
     const lineByAt = ticketAt(b.date, ev.line_by, tz);
     if (nowIso < lineByAt) return send(409, { error: `Not before ${ticketClock(ev.line_by)}.`, code: "TOO_EARLY", lineByAt });
-    const res = await env.DB.prepare(
-      `UPDATE ticket_orders SET released_at = ?, released_by = ?
-       WHERE event_id = ? AND status = 'confirmed' AND released_at IS NULL AND admitted_qty < qty`
-    ).bind(nowIso, actorLabel(currentUser), ev.id).run();
-    const released = res.meta.changes || 0;
-    if (released) {
-      await env.DB.prepare(
-        "INSERT INTO content_audit (entity, entity_id, action, actor_id, actor_email, at, detail_json) VALUES ('ticket_event', ?, 'release', ?, ?, ?, ?)"
-      ).bind(`${b.store}:${b.date}`, currentUser.id, currentUser.email, nowIso, JSON.stringify({ released })).run();
-    }
-    return send(200, { ok: true, released });
+    // The release and its audit row in one batch: the row only when tickets were released, with how many.
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE ticket_orders SET released_at = ?, released_by = ?
+         WHERE event_id = ? AND status = 'confirmed' AND released_at IS NULL AND admitted_qty < qty`
+      ).bind(nowIso, actorLabel(currentUser), ev.id),
+      env.DB.prepare(
+        `INSERT INTO content_audit (entity, entity_id, action, actor_id, actor_email, at, detail_json)
+         SELECT 'ticket_event', ?, 'release', ?, ?, ?, json_object('released', changes()) WHERE changes() > 0`
+      ).bind(`${b.store}:${b.date}`, currentUser.id, currentUser.email, nowIso),
+    ]);
+    return send(200, { ok: true, released: res[0].meta.changes || 0 });
+  }
+
+  // POST ticket-unrelease { id }: a manager restores one ticket released by mistake (say, its people were ticked on
+  // the paper list before Release was tapped). Audited.
+  if (action === "ticket-unrelease") {
+    if (!isManager) return send(403, { error: "Only a manager can restore a released ticket.", code: "MANAGER_ONLY" });
+    const bad = siteOnlyKeys(b, ["id"]);
+    if (bad) return send(400, { error: bad });
+    if (!Number.isInteger(b.id)) return send(400, { error: "id is a whole number" });
+    const o = await ticketDoorOrder(env, "o.id = ?", b.id);
+    if (!o) return send(404, { error: "No ticket matches", code: "NOT_FOUND" });
+    if (!storeOk(o.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
+    const res = await env.DB.batch([
+      env.DB.prepare("UPDATE ticket_orders SET released_at = NULL, released_by = NULL WHERE id = ? AND released_at IS NOT NULL").bind(b.id),
+      siteAuditStmt(env, "ticket_order", b.id, "unrelease", currentUser, { store: o.store, date: o.event_date }),
+    ]);
+    const r = await ticketDoorOrder(env, "o.id = ?", b.id);
+    const item = ticketDoorItem(r, (await ticketDoorNumbers(env, r.event_id, r.id)).get(r.id));
+    if (res[0].meta.changes !== 1) return send(409, { error: "This ticket isn't released.", code: "NOT_RELEASED", item });
+    return send(200, { ok: true, item });
   }
   return send(404, { error: "Unknown action" });
 }
@@ -21523,6 +21553,7 @@ const ACTION_PAGE = new Map([
   ["ticket-lookup",   ["bin-checkin", "view"]],
   ["ticket-admit",    ["bin-checkin", "edit"]],
   ["ticket-release",  ["bin-checkin", "edit"]],
+  ["ticket-unrelease", ["bin-checkin", "edit"]],
   // Inventory Receiver. Its OWN grantable page, not Bin Dump's: the people who unload
   // trucks are not necessarily the people who dump bins, and Brian wants to hand out one
   // without the other. GRANTABLE_PAGES below derives itself from this map, so these
@@ -25781,6 +25812,11 @@ export default {
       return handleTicketDoorAction(request, env, url, currentUser, corsJson);
     }
     if (url.searchParams.get("action") === "ticket-release") {
+      const pageDenied = requirePage(currentUser, isAdminSecret, "bin-checkin", "edit", corsJson);
+      if (pageDenied) return pageDenied;
+      return handleTicketDoorAction(request, env, url, currentUser, corsJson);
+    }
+    if (url.searchParams.get("action") === "ticket-unrelease") {
       const pageDenied = requirePage(currentUser, isAdminSecret, "bin-checkin", "edit", corsJson);
       if (pageDenied) return pageDenied;
       return handleTicketDoorAction(request, env, url, currentUser, corsJson);

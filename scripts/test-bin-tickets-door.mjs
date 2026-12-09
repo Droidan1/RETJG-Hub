@@ -3,7 +3,8 @@
 //
 // What it pins (plan §4.5, §5, §7):
 // - who reaches the door: managers of the store and admins by role; staff and associates only with the "bin-checkin"
-//   page (view sees, edit admits and releases); executives see and change nothing; the public secret reaches none
+//   page (view sees, edit admits); releasing and restoring are managers' and admins'; executives change nothing;
+//   the public secret reaches none
 // - one Friday's list for one store, and nothing private but the name and 4 letters of the email
 // - a ticket found by its QR (token) or typed code, for this store only
 // - admitting never goes past the ticket's people, a second scan says so (409, the ticket as it is now), only on
@@ -102,8 +103,9 @@ await section('P', async () => {
   eq((await call('ticket-admit', { user: 'u-staff', body: { id: pat, count: 1, expectedAdmitted: 0 } })).body?.code, 'NEED_PAGE_EDIT', 'P 🛑 but not admitting');
   eq((await call('ticket-release', { user: 'u-staff', body: { store: 'BL1', date: '2026-12-04' } })).body?.code, 'NEED_PAGE_EDIT', 'P 🛑 nor releasing');
   eq((await call('ticket-door', { user: 'u-staff', qs: '&store=BL4' })).body?.code, 'STORE', 'P 🛑 and only at their own store');
+  // An executive's Bargain Lane access carries no store list (the real shape), so no door to work: said, not hidden.
   const ex = await call('ticket-door', { user: 'u-exec' });
-  eq([ex.status, ex.body?.canEdit], [200, false], 'P   an executive sees the list');
+  eq([ex.status, ex.body?.stores, ex.body?.canEdit], [200, [], false], 'P   an executive has no store to work the door for');
   eq((await call('ticket-admit', { user: 'u-exec', body: { id: pat, count: 1, expectedAdmitted: 0 } })).body?.code, 'EDIT', 'P 🛑 and admits no one');
   eq((await call('ticket-door', { secret: env.SNAPSHOT_SECRET })).body?.code, 'SESSION_ONLY', 'P 🛑 the public secret reaches none of it');
   eq((await call('ticket-door', { user: null })).status, 401, 'P   signed out: 401');
@@ -121,13 +123,15 @@ await section('F', async () => {
   eq((await call('ticket-lookup', { body: { store: 'BL1', token: 'X'.repeat(43) } })).body?.code, 'NOT_FOUND', 'F   an unknown token: not found');
   eq((await call('ticket-lookup', { body: { store: 'BL1', token: 'https://evil.example/x' } })).body?.code, 'NOT_FOUND', 'F   a foreign QR\'s text: not found');
   eq((await call('ticket-lookup', { body: { store: 'BL1', date: '2026-12-04', code: 'K7Q' } })).body?.code, 'BAD_CODE', 'F   half a code is refused');
+  const cancelled = (await call('ticket-lookup', { body: { store: 'BL1', token: tokens[gone] } })).body?.item;
+  eq([cancelled?.status, cancelled?.name, cancelled?.emailEnd], ['cancelled', 'Gone', null], 'F   a ticket that isn\'t confirmed: its status and first name only');
   eq((await call('ticket-lookup', { body: { store: 'BL4', token: tokens[pat] } })).body?.code, 'STORE', 'F 🛑 a BL1 manager can\'t look at BL4\'s door');
 });
 
 // ── A: admitting ─────────────────────────────────────────────────────────────
 await section('A', async () => {
   const one = await call('ticket-admit', { body: { id: pat, count: 1, expectedAdmitted: 0 } });
-  eq([one.status, one.body?.item?.admitted, one.body?.item?.admittedBy, one.body?.item?.admittedAt], [200, 1, 'howardbrian260@gmail.com', '2026-12-04T13:00:00.000Z'], 'A one of Pat\'s two is in: who and when');
+  eq([one.status, one.body?.item?.admitted, one.body?.item?.admittedBy, one.body?.item?.admittedAt], [200, 1, 'staff', '2026-12-04T13:00:00.000Z'], 'A one of Pat\'s two is in: when, and by whom as a first name (this manager has none on file, so "staff": never the email)');
   const again = await call('ticket-admit', { body: { id: pat, count: 1, expectedAdmitted: 0 } });
   eq([again.status, again.body?.code, again.body?.item?.admitted], [409, 'STALE', 1], 'A 🛑 the same scan again (screen showed 0): 409 with the ticket as it is, no second admit');
   eq((await call('ticket-admit', { body: { id: pat, count: 2, expectedAdmitted: 1 } })).body?.code, 'TOO_MANY', 'A 🛑 never past the ticket\'s people');
@@ -141,8 +145,9 @@ await section('A', async () => {
   grant({ 'bin-checkin': 'edit' });
   eq((await call('ticket-admit', { user: 'u-staff', body: { id: sam, count: 1, expectedAdmitted: 0 } })).body?.item?.admitted, 1, 'A   staff with the page to edit admit (Sam is in)');
   eq(audits('admit'), 3, 'A   every admit is audited, refusals are not');
-  const c = (await call('ticket-door')).body?.counts;
-  eq(c, { reservations: 3, people: 5, admitted: 3, notIn: 2, released: 0 }, 'A   the counts follow');
+  const list = await call('ticket-door');
+  eq(list.body?.counts, { reservations: 3, people: 5, admitted: 3, notIn: 2, released: 0 }, 'A   the counts follow');
+  ok(!list.text.includes('@'), 'A 🛑 after admits, still no email anywhere in the list (who admitted is a first name)');
 });
 
 // ── R: the 8:45 rule ─────────────────────────────────────────────────────────
@@ -152,15 +157,28 @@ await section('R', async () => {
   eq([early.status, early.body?.code], [409, 'TOO_EARLY'], 'R 🛑 8:44: not yet');
   eq((await call('ticket-release', { body: { store: 'BL1', date: '2026-12-11' } })).body?.code, 'NOT_TODAY', 'R   only today\'s Friday');
   at('2026-12-04T13:46:00Z');
-  eq((await call('ticket-door')).body?.canRelease, true, 'R   8:46: the list offers Release');
+  eq((await call('ticket-door')).body?.canRelease, true, 'R   8:46: the list offers Release (to a manager)');
+  const staffList = (await call('ticket-door', { user: 'u-staff' })).body;
+  eq([staffList?.canRelease, staffList?.canRestore], [false, false], 'R   not to staff, even with the page to edit');
+  eq((await call('ticket-release', { user: 'u-staff', body: { store: 'BL1', date: '2026-12-04' } })).body?.code, 'MANAGER_ONLY', 'R 🛑 staff can\'t release');
   const r = await call('ticket-release', { body: { store: 'BL1', date: '2026-12-04' } });
   eq([r.status, r.body?.released], [200, 1], 'R 8:46: the one ticket nobody came for (Lone Ranger, 2 people) is released');
   eq(db.prepare('SELECT released_at FROM ticket_orders WHERE id = ?').get(pat).released_at, null, 'R   a ticket all in is untouched');
   eq((await call('ticket-release', { body: { store: 'BL1', date: '2026-12-04' } })).body?.released, 0, 'R   releasing again changes nothing');
-  eq(audits('release'), 1, 'R   audited once');
+  eq([audits('release'), db.prepare("SELECT detail_json d FROM content_audit WHERE action = 'release'").get().d], [1, '{"released":1}'], 'R   audited once, in the same batch, with how many');
   eq((await call('ticket-admit', { body: { id: lone, count: 1, expectedAdmitted: 0 } })).body?.code, 'RELEASED', 'R 🛑 a late arrival with a released ticket isn\'t admitted');
   const after = (await call('ticket-door')).body;
   eq([after.canRelease, after.counts.notIn, after.counts.released], [false, 0, 1], 'R   nothing left to release');
+  // Released by mistake (they were on the paper list): a manager restores it, then admits them.
+  eq((await call('ticket-unrelease', { user: 'u-staff', body: { id: lone } })).body?.code, 'MANAGER_ONLY', 'R 🛑 staff can\'t restore');
+  const back = await call('ticket-unrelease', { body: { id: lone } });
+  eq([back.status, back.body?.item?.releasedAt], [200, null], 'R   a manager restores the ticket');
+  eq((await call('ticket-admit', { body: { id: lone, count: 2, expectedAdmitted: 0 } })).body?.item?.admitted, 2, 'R   and its people can be admitted');
+  eq((await call('ticket-unrelease', { body: { id: lone } })).body?.code, 'NOT_RELEASED', 'R   restoring one that isn\'t released is refused');
+  eq((await call('ticket-unrelease', { body: { id: dup } })).body?.code, 'STORE', 'R 🛑 not another store\'s');
+  eq(audits('unrelease'), 1, 'R   the restore is audited');
+  // Put it back for the customer-view check below.
+  db.prepare("UPDATE ticket_orders SET released_at = '2026-12-04T13:46:00.000Z', admitted_qty = 0 WHERE id = ?").run(lone);
   // The customer's ticket says so (the site shows "Forfeited").
   const t = await worker.fetch(new Request('https://api.retjghub.com/public/v1/tickets/order', { method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Site-Key': 'site-key' }, body: JSON.stringify({ token: tokens[lone] }) }), env, ctx);
