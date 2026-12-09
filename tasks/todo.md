@@ -20,7 +20,7 @@ there is no F27 flow calendar yet, so the calendar says so after W52. One commit
       Mac passkey prompt, which had covered the page). browser-sign-studio 294/6: all six fail on main too (print/PDF in
       this Chrome; admins start on Landing, #406; Shelf Count removed Nov 24). mobile-menu's one: Live Sales' Menu lists
       Backroom (#457), same on main.
-- [ ] Push + PR (waiting on Brian's go-ahead)
+- [x] Pushed; PR #461 (Brian merges; frontend only, merging deploys it at cache v354)
 
 **Found, not fixed here (see the PR):**
 - No page's app bar actually sticks. `#main-scroll` is `overflow-y:auto`, so it is every bar's sticky container,
