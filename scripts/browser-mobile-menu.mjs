@@ -113,10 +113,11 @@ const EXPECT = {
     bar: ['Overview', 'eBay Cases', 'Menu'],
     menu: [['E-Commerce', ['ecom-overview', 'ebay-cases']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   // Live Sales (migration-085): four tabs + Menu. The Show Calendar took Auction's tab (2026-11-03), so
-  // Online Auction and Promotion are reached from the Menu.
+  // Online Auction and Promotion are reached from the Menu. Backroom Inventory joined the group on
+  // 2026-12-08 (#457): the Live Sales team counts its own backroom location, opened on Live Sales.
   live: { role: 'superuser', businesses: [BL, ECOM, LIVE], biz: 'live',
     bar: ['Overview', 'Shows', 'Calendar', 'Money', 'Menu'],
-    menu: [['Live Sales', ['live-overview', 'live-shows', 'live-calendar', 'live-auction', 'live-promotion', 'live-money']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
+    menu: [['Live Sales', ['live-overview', 'live-shows', 'live-calendar', 'live-auction', 'live-promotion', 'live-money', 'backroom']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
 };
 
 const results = [];
