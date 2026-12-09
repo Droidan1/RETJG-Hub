@@ -3573,10 +3573,10 @@
         <div class="invp">
           <div class="invp-bar">
             <span class="invp-lbl">Catalog</span>
-            <!-- No onchange. invViewStore is the store the ROWS came from, and only a load
-                 changes it: this used to write it on change, before anything loaded, so a
-                 BL1 row was edited or deleted "in BL2". -->
-            <select id="inv-view-store" class="invi invi-sm">
+            <!-- onchange only redraws the before-Load prompt. invViewStore is the store the
+                 ROWS came from, and only a load changes it: this used to write it on change,
+                 before anything loaded, so a BL1 row was edited or deleted "in BL2". -->
+            <select id="inv-view-store" class="invi invi-sm" onchange="invViewEmpty()">
               <option value="BL1">BL1 · Coliseum</option>
               <option value="BL2">BL2 · South Bend</option>
               <option value="BL4">BL4 · Dupont</option>
@@ -3594,6 +3594,13 @@
           </div>
 
           <div id="inv-view-status" class="hidden invp-status"></div>
+
+          <!-- Before the first Load, and after Clear: which store, and what Load does, so the
+               page is never just a toolbar (Hub review, 2026-12-09). invViewEmpty() fills it. -->
+          <div id="inv-view-empty" class="invempty">
+            <div class="t">Press Load to pull <span id="inv-view-empty-store">this store</span>'s Clover catalog</div>
+            <div class="d" id="inv-view-empty-d">It reads the live register, so it loads only when you ask.</div>
+          </div>
 
           <div id="inv-view-table-wrap" class="hidden invscroll">
             <table class="invtbl">
@@ -15654,6 +15661,7 @@
     }
     if (page === 'inventory-viewer') {
       if (typeof updateSelectionUI === 'function') updateSelectionUI();
+      if (typeof invViewEmpty === 'function') invViewEmpty();
     }
     if (page === 'inventory-sale') {
       if (typeof invLoadSaleComposer === 'function') invLoadSaleComposer(null);
@@ -40810,6 +40818,8 @@
     }
     invViewSetStatus('Loading…', 'info');
     el('inv-view-table-wrap').classList.add('hidden');
+    el('inv-view-empty').classList.add('hidden');
+    const t0 = Date.now();
     try {
       let offset = 0;
       while (true) {
@@ -40827,6 +40837,11 @@
         invViewSetStatus(`Loading… ${invViewAllItems.length} items so far`, 'info');
       }
       invViewItems = invViewAllItems;
+      try {   // for the before-Load prompt's "last time it took": a measurement, never a guess
+        const ms = JSON.parse(localStorage.getItem('invLoadMs') || '{}');
+        ms[invViewStore] = Date.now() - t0;
+        localStorage.setItem('invLoadMs', JSON.stringify(ms));
+      } catch (e) {}
       // Count the duplicates up front so the summary can name them; findDuplicates()
       // still exists to FILTER to them, but the count should not need a click.
       invDupCodes = invFindDupCodes(invViewAllItems);
@@ -40921,8 +40936,10 @@
 
     const tbody = el('inv-view-tbody');
     if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10"><div class="invempty"><div class="t">Nothing matches</div>'
-        + '<div class="d">No item in this store matches that search or filter.</div></div></td></tr>';
+      // Say which search found nothing; a filter (No cost, duplicates) keeps the general line.
+      tbody.innerHTML = '<tr><td colspan="10"><div class="invempty"><div class="t">'
+        + (query ? `No items match “${escapeHtml(el('inv-view-search').value.trim())}”` : 'Nothing matches') + '</div>'
+        + `<div class="d">No item in this store matches that ${query ? 'search' : 'filter'}.</div></div></td></tr>`;
     } else {
       tbody.innerHTML = rows.map(item => {
         const isDup = invDupCodes.has(dupKey(item));
@@ -41166,7 +41183,25 @@
     el('inv-view-search').value = '';
     invViewSetStatus('', '');
     clearInvSelection();
+    invViewEmpty();
   }
+
+  // The before-Load prompt (#inv-view-empty): shown while no catalog is on screen and none is
+  // loading. Loading stays manual, since it reads the live POS. The time is this device's last
+  // load of that store, shown only past a few seconds; with none measured it says nothing.
+  function invViewEmpty() {
+    const box = el('inv-view-empty'), sel = el('inv-view-store');
+    if (!box || !sel) return;
+    const shown = invViewAllItems.length > 0 || !el('inv-view-table-wrap').classList.contains('hidden');
+    box.classList.toggle('hidden', shown);
+    if (shown) return;
+    el('inv-view-empty-store').textContent = sel.options[sel.selectedIndex]?.textContent || sel.value;
+    let ms = null;
+    try { ms = JSON.parse(localStorage.getItem('invLoadMs') || '{}')[sel.value]; } catch (e) {}
+    el('inv-view-empty-d').textContent = 'It reads the live register, so it loads only when you ask.'
+      + (ms > 5000 ? ` Last time it took about ${Math.round(ms / 1000)} seconds.` : '');
+  }
+  window.invViewEmpty = invViewEmpty;
 
   function openEditModal(item) {
     el('inv-edit-title').textContent = `Edit Item — ${invViewStore}`;
