@@ -1,3 +1,43 @@
+# MOS: FW2, pallets, pallet catalog (2026-12-09) — Hub `claude/mos-pallets`
+
+**Ask:** Brian: "add FW2 to the MOS page and since this is a warehouse they also need the ability to MOS a pallet (allow
+for all stores too). Also need to add in the admin tools a way to add pallet names (bulk upload also) and the cost for
+those pallets. add a button to scan a pallet tag just like the bin dump."
+
+Assumptions (defaults taken; Brian can overrule):
+1. FW2 on MOS follows Backroom's FW2 rule: only Bargain Lane admins and superusers mark out at FW2 (it has no manager or
+   team); those who see the warehouse (admins, superusers, all-store executives) read its log.
+2. A pallet MOS is a row in `mos_entries` (`kind = 'pallet'`), so the Log, month totals and CSV carry it; its cost is
+   the catalog's pallet cost snapshotted at entry (as a sticker's category cost is); it has no retail price.
+3. Quantity for a pallet is whole pallets; reasons are the same four.
+4. Catalog: name (unique, case/space-insensitive), cost per pallet (required, ≥ $0), optional item # (the tag's
+   `Item:`). Bulk upload = CSV file or pasted rows `name, cost[, item #]`, merged (never deletes what it doesn't list).
+   Admins and superusers edit it (Admin › Bargain Lane › MOS pallets); MOS users read it for the picker.
+5. Scan pallet tag = Bin Dump's photo read (same prompt, same fields), then matched to the catalog by item #, else
+   name; no match → pick the pallet from the list. A pallet can also be picked without a scan.
+
+Plan:
+- [x] migration-109: `mos_pallets` table; `mos_entries.kind`
+- [x] worker: `mosStoreGuard` (stores + FW2) on lookup/log/list/update/delete; `mos-pallets` (read, MOS view),
+      `mos-pallets-save` (one or bulk, all or nothing, merges), `mos-pallets-delete` (admins); `mos-pallet-scan`
+      (Bin Dump's read via `readPalletTagPhoto`, matched by item # then name, writes nothing); `mos-log` pallet
+      path; `mos-list` carries kind and counts pallets apart from units
+- [x] page: FW2 in the picker (admins/superusers); Sticker | Pallet on Mark out; Scan pallet tag; pallet picker;
+      Today/months/CSV show pallets (CSV `Type` column; blank Total Retail when there is no price — it said 0.00)
+- [x] Admin › Bargain Lane › MOS pallets: list, add/edit/delete, bulk upload (file or pasted cells) with a preview
+- [x] tests: test-mos-pallets 115/0 (6 of 6 mutants caught); browser-mos-pallets 232/0 (light/dark/OLED, phone +
+      desktop, lowest contrast 4.69:1); browser-mos 83/0, browser-admin-page 164/0, browser-backroom 646/0;
+      npm test 15836/0 across 168 suites. Cache v359
+- [x] PR #471. migration-109 applied by Brian, staging + prod 2026-12-09 (read-only check: `mos_pallets` empty,
+      `mos_entries.kind` present, 0 rows with kind set)
+- [x] Worker deployed by Brian from the frozen folder (d9df778): version b6d452a5, 1,681.79 KiB; live `content/v2`
+      byte-identical to the dry-run build, 3 passes 21:49–21:52Z, 100% on b6d452a5, api.retjghub.com 200
+- [ ] Brian: merge #471 (the page, cache v359); then check live `/` and `/sw.js` against main
+
+Review: one trade-off to see — with nine Bargain Lane tools, a superuser's Admin sidebar (Bargain Lane open) needs
+a ~940px-tall window; at 900px it scrolls one row. browser-admin-page now pins 940. ⚠️ bin-dump-scan and the
+receiver's tag read still carry their own copy of the read that `readPalletTagPhoto` now holds (left alone).
+
 # Bin tickets slice T5: plan to go live at Coliseum for one Friday (2026-12-09) — Hub `claude/bin-tickets-t5-plan`
 
 **Ask:** Brian: "Plan T5: going live at Coliseum for one Friday — TICKETS_LIVE, BIN_TICKETS_URL to /tickets, and what I

@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v358';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v359';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -5877,6 +5877,18 @@
         .mos-row-btn:hover{color:var(--mi)}
         .mos-empty{padding:22px 15px;text-align:center;font-size:12.5px;color:var(--md)}
         .mos-legend{border-top:1px solid var(--mh);padding:10px 16px;font-size:11px;color:var(--md);line-height:1.6}
+
+        /* Sticker | Pallet (migration-109, 2026-12-09). The pressed side is the brand wash, as a picked reason is. */
+        .mos-seg{display:inline-flex;border:1px solid var(--mb);border-radius:9px;overflow:hidden;margin-left:auto}
+        .mos-seg button{font:inherit;font-size:12px;font-weight:600;padding:7px 14px;border:0;cursor:pointer;
+          background:var(--mp);color:var(--md)}
+        .mos-seg button + button{border-left:1px solid var(--mb)}
+        .mos-seg button[aria-pressed="true"]{background:var(--mokw);color:var(--mok)}
+        .mos-sel{font-family:inherit;font-size:15px;letter-spacing:0;padding:11px 12px}
+        #page-mos .mos-sel option{background:var(--mp);color:var(--mi)}
+        .dark #page-mos .mos-scan, .dark #page-mos .mos-sel{color-scheme:dark}
+        .mos-kind{display:inline-block;font-family:inherit;font-size:11px;font-weight:600;padding:1px 6px;margin-right:6px;
+          border-radius:5px;border:1px solid var(--minfoe);background:var(--minfow);color:var(--minfo)}
       </style>
 
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -5903,8 +5915,14 @@
         <!-- ── Mark out ─────────────────────────────────────────────── -->
         <div id="mos-pane-mark" role="tabpanel" aria-labelledby="mos-tab-mark" class="space-y-4">
           <div class="mos-panel">
-            <div class="mos-bar"><span class="mos-bar-l">The sticker</span></div>
+            <div class="mos-bar"><span class="mos-bar-l" id="mos-what-l">The sticker</span>
+              <div class="mos-seg" role="group" aria-label="What is being marked out">
+                <button type="button" id="mos-mode-sticker" aria-pressed="true" onclick="mosSetMode('sticker')">Sticker</button>
+                <button type="button" id="mos-mode-pallet" aria-pressed="false" onclick="mosSetMode('pallet')">Pallet</button>
+              </div>
+            </div>
 
+            <div id="mos-sticker-sec">
             <div class="mos-scan">
               <div class="mos-codebox">
                 <label class="mos-lbl" for="mos-code">Sticker code</label>
@@ -5969,10 +5987,46 @@
               <input id="mos-teach-input" type="text" maxlength="120" spellcheck="false"
                      placeholder="FG BL SEASONAL - SPRING/SUMMER">
             </div>
+            </div><!-- end #mos-sticker-sec -->
+
+            <!-- ── A whole pallet (migration-109): scan its tag, as Bin Dump does, or pick it from the list ── -->
+            <div id="mos-pallet-sec" hidden>
+              <div class="mos-scan">
+                <div class="mos-codebox">
+                  <label class="mos-lbl" for="mos-pallet">Pallet</label>
+                  <select id="mos-pallet" class="mos-in mos-sel" onchange="mosPalletPick()"></select>
+                </div>
+                <button class="mos-btn go" type="button" id="mos-ptag-btn" onclick="mosPalletScan()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  <span id="mos-ptag-lbl">Scan pallet tag</span>
+                </button>
+                <input id="mos-ptag" type="file" accept="image/*" class="hidden" onchange="mosPalletPhoto(this)">
+              </div>
+              <p class="mos-hint" id="mos-pallet-hint">Photograph the pallet tag and it is matched to the pallet list, or pick the pallet.
+                Each pallet's cost is set in Admin › MOS pallets.</p>
+
+              <div id="mos-ptag-read" class="mos-resolved" hidden>
+                <div class="mos-rtop">
+                  <span class="mos-tick"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span>
+                  <strong>Read from the tag</strong>
+                  <span class="src" id="mos-ptag-src"></span>
+                </div>
+                <dl class="mos-fields">
+                  <div class="mos-fld"><dt>Barcode</dt><dd id="mos-pt-barcode">—</dd></div>
+                  <div class="mos-fld"><dt>Item number</dt><dd id="mos-pt-item">—</dd></div>
+                  <div class="mos-fld"><dt>Name on the tag</dt><dd class="sm" id="mos-pt-name">—</dd></div>
+                  <div class="mos-fld cost"><dt>Cost each</dt><dd id="mos-pt-cost">—</dd></div>
+                </dl>
+              </div>
+              <div id="mos-ptag-nomatch" class="mos-teach" hidden>
+                <h4>No pallet on the list matches this tag</h4>
+                <p>Pick it from the list above. If it isn't there, an admin adds it in Admin › MOS pallets with its cost.</p>
+              </div>
+            </div>
 
             <div class="mos-entry">
               <div>
-                <label class="mos-lbl" for="mos-qty">Quantity</label>
+                <label class="mos-lbl" for="mos-qty" id="mos-qty-l">Quantity</label>
                 <div class="mos-qty">
                   <button type="button" aria-label="One fewer" onclick="mosBump(-1)">&minus;</button>
                   <input id="mos-qty" type="text" inputmode="numeric" value="1" aria-label="Quantity" oninput="mosRecalc()">
@@ -6002,7 +6056,7 @@
             <div class="mos-scroll">
               <table class="mos-tbl">
                 <thead><tr>
-                  <th>Sticker</th><th>Item #</th><th>Description</th>
+                  <th>Sticker / tag</th><th>Item #</th><th>Description</th>
                   <th class="n" style="text-align:right">Qty</th>
                   <th class="n" style="text-align:right">Cost</th>
                   <th class="n" style="text-align:right">Retail</th>
@@ -6034,6 +6088,7 @@
               A line whose category has no cost on file is listed but left out of the cost total, and the
               month says how many. Same for a sticker printed without a price — <code>BL-10380</code> is a
               whole sticker — which still counts toward cost, because cost comes from the category.
+              A <b>pallet</b> is counted in pallets, not units, at its cost from the pallet list; it has no retail value.
             </div>
           </div>
         </div>
@@ -9589,6 +9644,22 @@
         #prb-pane .prb-muted li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;overflow-wrap:anywhere}
         #page-admin-settings .ad-tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ad-ink)}
         #page-admin-settings .ad-tbl thead th{height:34px;padding:0 12px;font-size:11px;font-weight:600;color:var(--ad-dim);background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);white-space:nowrap}
+        /* Admin › MOS pallets (2026-12-09). Every colour from the panel's tokens (§4.8 trap 3). */
+        #mp-pane .mp-h3{margin:0 0 4px;font-size:15px;font-weight:600;color:var(--ad-ink)}
+        #mp-pane .mp-scroll{max-height:460px;overflow:auto;border:1px solid var(--ad-hair);border-radius:10px}
+        #mp-pane .mp-tbl thead th{text-align:left;position:sticky;top:0;z-index:1}
+        #mp-pane .mp-tbl th.n, #mp-pane .mp-tbl td.n{text-align:right}
+        #mp-pane .mp-tbl tbody td{padding:8px 12px;border-bottom:1px solid var(--ad-hair);color:var(--ad-ink);font-size:13px;vertical-align:middle;background:var(--ad-panel)}
+        #mp-pane .mp-tbl tbody tr:last-child td{border-bottom:0}
+        #mp-pane .mp-tbl td.dim{color:var(--ad-dim);font-size:12px;white-space:nowrap}
+        #mp-pane .mp-tbl td.act{text-align:right;white-space:nowrap}
+        #mp-pane .mp-tbl tr.mp-editing td{background:var(--ad-activeBg)}
+        #mp-pane .mp-tbl td.bad{color:var(--ad-bad)}
+        #mp-pane .mp-tbl td.new{color:var(--ad-brand);font-weight:600}
+        #mp-pane .mp-tbl td.upd{color:var(--ad-warn);font-weight:600}
+        #mp-pane .mp-tbl td.empty{text-align:center;color:var(--ad-dim);padding:18px 12px}
+        #mp-pane #mp-status.err, #mp-pane #mp-bulk-sum.err{color:var(--ad-bad)}
+        #mp-pane #mp-status.ok{color:var(--ad-brand)}
         #page-admin-settings .ad-off{display:none !important}
         /* Admin's own sidebar: #sidebar.ad-mode swaps the business's items for #ad-side. */
         /* Report a problem too (2026-12-07): Admin is where its reports are read, and its own list needs the height. */
@@ -9663,6 +9734,8 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M8 21H3v-5M21 3l-7 7M3 21l7-7"/></svg><span>Compare with Clover</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="costs" data-kw="item master l3 category costs cpu gpm margin">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2A2 2 0 0 1 3 12V5a2 2 0 0 1 2-2h7a2 2 0 0 1 1.4.6l7.2 7.2a2 2 0 0 1 0 2.6z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg><span>Costs</span><span class="ad-chev">›</span></button>
+            <button type="button" class="ad-item" data-tool="mos-pallets" data-ad-needs="bl" data-kw="mos mark out of stock pallets pallet names cost bulk upload csv warehouse fw2 tag">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h18M3 19h18M5 15v4M12 15v4M19 15v4"/><rect x="5" y="5" width="14" height="10" rx="1"/></svg><span>MOS pallets</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="categories" data-kw="custom sales categorization uncategorized l2 l3 rules overrides unmapped">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Categories</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="repull" data-kw="re-snapshot resnapshot re-pull backfill rebuild week summaries basket counts t13">
@@ -10067,6 +10140,50 @@
                 <div id="cc-list" class="max-h-[460px] overflow-y-auto border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-lg divide-y divide-[rgba(20,16,8,0.08)] dark:divide-op-border"></div>
               </div>
             </div>
+          </div>
+
+          <!-- ═══ Bargain Lane › MOS pallets (migration-109, 2026-12-09) ═══
+               The pallets Mark Out of Stock can write off, and what one costs. mpLoad() reads ?action=mos-pallets;
+               mos-pallets-save takes one row from the form or a whole bulk upload (all or nothing, merged). -->
+          <div class="ad-tool" data-tool="mos-pallets" id="mp-pane" hidden>
+            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
+            <div><span class="ad-scope">Bargain Lane · every store and FW2</span><h2 class="ad-h2">MOS pallets</h2>
+              <p class="ad-lede">The pallets Mark Out of Stock can write off, and what one costs. A scanned pallet tag is matched here by its Item #, then by its name. Changing a cost never changes a pallet already marked out.</p></div>
+            <div class="ad-panel"><div class="ad-body">
+              <div class="ad-row">
+                <label class="ad-field" style="flex:1 1 240px"><span>Pallet name</span><input id="mp-name" type="text" maxlength="160" class="ad-in" placeholder="PALLET AMAZON IND8" autocomplete="off"></label>
+                <label class="ad-field"><span>Cost per pallet ($)</span><input id="mp-cost" type="text" inputmode="decimal" class="ad-in" style="width:140px" placeholder="125.00" autocomplete="off"></label>
+                <label class="ad-field"><span>Item # (optional)</span><input id="mp-item" type="text" maxlength="40" class="ad-in" style="width:130px" placeholder="50201" autocomplete="off"></label>
+                <span class="ad-act"><button type="button" id="mp-add" onclick="mpSaveOne()" class="ad-btn ad-primary">Add pallet</button><span class="ad-tag ad-save">Saves changes</span></span>
+                <button type="button" id="mp-cancel" onclick="mpCancelEdit()" class="ad-btn" hidden>Cancel</button>
+              </div>
+              <div id="mp-status" class="ad-note" role="status"></div>
+              <div class="ad-row">
+                <input id="mp-q" type="search" placeholder="Filter pallets…" class="ad-in" style="flex:1 1 220px" oninput="mpRender()" aria-label="Filter pallets">
+                <span id="mp-count" class="ad-note"></span>
+              </div>
+              <div class="ad-tbl-wrap mp-scroll"><table class="ad-tbl mp-tbl">
+                <thead><tr><th>Pallet</th><th>Item #</th><th class="n">Cost</th><th>Changed</th><th></th></tr></thead>
+                <tbody id="mp-list"></tbody>
+              </table></div>
+            </div></div>
+
+            <div class="ad-panel"><div class="ad-body">
+              <div><h3 class="mp-h3">Bulk upload</h3>
+                <p class="ad-note">One pallet per line: <b>name, cost, item #</b> (item # optional). Upload a CSV saved from a spreadsheet, or paste the rows below (copied cells paste as columns). A header row is read for which column is which. A name already on the list takes the new cost; nothing is removed.</p></div>
+              <div class="ad-row">
+                <label class="ad-field" style="flex:1 1 260px"><span>CSV file</span>
+                  <input id="mp-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onchange="mpFile(this)" class="block w-full text-sm text-opl-ink dark:text-op-ink file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-[#3BB54A]/10 file:text-[#3BB54A] hover:file:bg-[#3BB54A]/20"></label>
+              </div>
+              <label class="ad-field"><span>Or paste rows</span>
+                <textarea id="mp-paste" class="ad-ta" rows="6" spellcheck="false" oninput="mpPreview()" placeholder="Name, Cost, Item #&#10;PALLET AMAZON IND8, 125.00, 50201&#10;GM MIXED, 90"></textarea></label>
+              <div class="ad-row">
+                <span class="ad-act"><button type="button" id="mp-bulk-save" onclick="mpBulkSave()" class="ad-btn ad-primary" disabled>Save pallets</button><span class="ad-tag ad-save">Saves changes</span></span>
+                <button type="button" onclick="mpBulkClear()" class="ad-btn">Clear</button>
+                <span id="mp-bulk-sum" class="ad-note"></span>
+              </div>
+              <div id="mp-preview"></div>
+            </div></div>
           </div>
 
           <!-- ═══ Bargain Lane › Categories (was Custom Sales Categorization) ═══
@@ -30314,6 +30431,8 @@
     if (tool === 'associates') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
     // Page reminders: admins and superusers in Bargain Lane, as the worker's backroom-reminders actions are.
     if (tool === 'page-reminders') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
+    // MOS pallets: admins and superusers in Bargain Lane, as the worker's mos-pallets-save is.
+    if (tool === 'mos-pallets') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
     return adIsSu() || AD_PEOPLE.includes(tool);
   }
   const adIsPhone = () => window.matchMedia('(max-width: 1023.98px)').matches;
@@ -30368,6 +30487,7 @@
     if (AD_PEOPLE.includes(tool) && !AD_PEOPLE.includes(adShown) && typeof loadUsers === 'function') loadUsers();
     if (tool === 'page-reminders' && adShown !== 'page-reminders') rmdLoad();
     if (tool === 'problems' && adShown !== 'problems') prbLoad();
+    if (tool === 'mos-pallets' && adShown !== 'mos-pallets') mpLoad();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -30389,6 +30509,258 @@
     adWrap().classList.remove('ad-open');
     window.scrollTo(0, 0);
   }
+
+  // ── Admin › Bargain Lane › MOS pallets (migration-109, Brian 2026-12-09) ─────────────────────────────────────
+  // The list Mark Out of Stock costs a pallet from. One pallet at a time from the form (Edit fills it), or a bulk
+  // upload (a CSV file, or rows pasted from a sheet) checked here row by row before anything is sent. The worker
+  // checks again and refuses the lot on one bad row, so a file is never half-saved. 🛑 Every field through
+  // escapeHtml: names come from a file.
+  const mpState = { rows: [], editing: null, bulk: [], busy: false };
+  const mpMoney = (c) => '$' + (c / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const mpKey = (n) => String(n || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  // The worker's mosPalletCents: "$1,250.50", "1250.5" → cents; null for anything else.
+  function mpCents(raw) {
+    const t = String(raw == null ? '' : raw).trim().replace(/^\$\s*/, '').replace(/,(?=\d{3}(\D|$))/g, '');
+    return /^\d{1,6}(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null;
+  }
+  function mpSay(msg, tone) {
+    const n = el('mp-status');
+    n.textContent = msg || '';
+    n.className = 'ad-note' + (tone ? ' ' + tone : '');
+  }
+  function mpErr(j, r) {
+    if (j && j.code === 'NOT_MIGRATED') return 'Pallets are not set up yet — the database half of the deploy is missing.';
+    if (j && (j.code === 'NEED_ADMIN' || j.code === 'NEED_SUPERUSER')) return 'Only admins and superusers change the pallet list.';
+    if (j && j.errors && j.errors.length > 1) return j.error + ': ' + j.errors.slice(0, 3).map(e => `line ${e.line}: ${e.error}`).join('; ') + (j.errors.length > 3 ? '…' : '');
+    return (j && j.error) || `HTTP ${r.status}`;
+  }
+  async function mpLoad() {
+    mpSay('Loading…');
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=mos-pallets`, { credentials: 'include' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(mpErr(j, r));
+      mpState.rows = j.pallets || [];
+      mpSay('');
+    } catch (e) {
+      mpState.rows = [];
+      mpSay((e && e.message) || String(e), 'err');
+    }
+    mpRender();
+    if (el('mp-paste').value.trim()) mpPreview();
+  }
+  function mpRender() {
+    const q = mpKey(el('mp-q').value);
+    const rows = mpState.rows.filter(p => !q || mpKey(p.name).includes(q) || String(p.item_no || '').toUpperCase().includes(q));
+    el('mp-count').textContent = mpState.rows.length
+      ? (q ? `${rows.length} of ${mpState.rows.length} pallets` : `${mpState.rows.length} pallet${mpState.rows.length === 1 ? '' : 's'}`) : '';
+    el('mp-list').innerHTML = rows.length ? rows.map(p => {
+      const when = p.updated_at ? new Date(p.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      return `<tr data-id="${p.id}"${mpState.editing === p.id ? ' class="mp-editing"' : ''}>
+        <td>${escapeHtml(p.name)}</td>
+        <td class="dim">${escapeHtml(p.item_no || '—')}</td>
+        <td class="n">${mpMoney(p.cost_cents)}</td>
+        <td class="dim">${escapeHtml(when)}${p.updated_by ? ' · ' + escapeHtml(p.updated_by) : ''}</td>
+        <td class="act"><button type="button" class="ad-btn ad-small" onclick="mpEdit(${p.id})">Edit</button>
+          <button type="button" class="ad-btn ad-small ad-danger" onclick="mpDelete(${p.id})">Delete</button></td>
+      </tr>`;
+    }).join('') : `<tr><td colspan="5" class="empty">${mpState.rows.length ? 'No pallet matches that filter.'
+      : 'No pallets yet. Add one above, or upload a list below.'}</td></tr>`;
+  }
+  function mpEdit(id) {
+    const p = mpState.rows.find(x => x.id === id);
+    if (!p) return;
+    mpState.editing = id;
+    el('mp-name').value = p.name;
+    el('mp-cost').value = (p.cost_cents / 100).toFixed(2);
+    el('mp-item').value = p.item_no || '';
+    el('mp-add').textContent = 'Save pallet';
+    el('mp-cancel').hidden = false;
+    mpSay(`Editing ${p.name}. A new cost applies to pallets marked out from now on.`);
+    mpRender();
+    try { el('mp-cost').focus(); } catch (e) {}
+  }
+  function mpCancelEdit() {
+    mpState.editing = null;
+    ['mp-name', 'mp-cost', 'mp-item'].forEach(id => { el(id).value = ''; });
+    el('mp-add').textContent = 'Add pallet';
+    el('mp-cancel').hidden = true;
+    mpSay('');
+    mpRender();
+  }
+  async function mpPost(action, body) {
+    const r = await fetch(`${WORKER_BASE}?action=${action}`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(mpErr(j, r));
+    return j;
+  }
+  async function mpSaveOne() {
+    if (mpState.busy) return;
+    const name = el('mp-name').value.trim().replace(/\s+/g, ' ');
+    const cost = el('mp-cost').value.trim();
+    const item = el('mp-item').value.trim();
+    if (name.length < 2) { mpSay('Type the pallet name.', 'err'); el('mp-name').focus(); return; }
+    if (mpCents(cost) === null) { mpSay('Type the cost of one pallet, like 125 or 125.50.', 'err'); el('mp-cost').focus(); return; }
+    // Adding a name that is already listed would quietly change that pallet's cost: say so first.
+    const twin = mpState.rows.find(p => mpKey(p.name) === mpKey(name) && p.id !== mpState.editing);
+    if (twin && mpState.editing !== null) { mpSay(`${twin.name} is already on the list — edit that one instead.`, 'err'); return; }
+    if (twin && !(await uiConfirm(`${twin.name} is already on the list at ${mpMoney(twin.cost_cents)}.\n\nChange its cost to ${mpMoney(mpCents(cost))}?`,
+      { title: 'Already on the list', okText: 'Change cost' }))) return;
+    const row = { name, cost, item_no: item };
+    if (mpState.editing !== null) row.id = mpState.editing;
+    mpState.busy = true; el('mp-add').disabled = true;
+    try {
+      await mpPost('mos-pallets-save', { rows: [row] });
+      const was = mpState.editing !== null;
+      mpCancelEdit();
+      mpSay(`${was || twin ? 'Saved' : 'Added'} ${name} · ${mpMoney(mpCents(cost))} a pallet.`, 'ok');
+      await mpLoadQuiet();
+      try { el('mp-name').focus(); } catch (e) {}
+    } catch (e) {
+      mpSay((e && e.message) || String(e), 'err');
+    } finally {
+      mpState.busy = false; el('mp-add').disabled = false;
+    }
+  }
+  // Reload without wiping the status line a save just wrote.
+  async function mpLoadQuiet() {
+    const keep = [el('mp-status').textContent, el('mp-status').className];
+    await mpLoad();
+    if (keep[0] && !/err/.test(el('mp-status').className)) { el('mp-status').textContent = keep[0]; el('mp-status').className = keep[1]; }
+  }
+  async function mpDelete(id) {
+    const p = mpState.rows.find(x => x.id === id);
+    if (!p || mpState.busy) return;
+    const go = await uiConfirm(`${p.name} · ${mpMoney(p.cost_cents)} a pallet\n\nIt comes off the list, so it can't be picked or matched by a scan any more. Pallets already marked out keep their cost.`,
+      { title: 'Delete this pallet?', okText: 'Delete', danger: true });
+    if (!go) return;
+    mpState.busy = true;
+    try {
+      await mpPost('mos-pallets-delete', { id });
+      if (mpState.editing === id) mpCancelEdit();
+      mpSay(`Deleted ${p.name}.`, 'ok');
+      await mpLoadQuiet();
+    } catch (e) {
+      mpSay((e && e.message) || String(e), 'err');
+    } finally { mpState.busy = false; }
+  }
+
+  // ── Bulk: rows → { name, cost, item_no } with what each will do ──
+  // A line with a tab is cells pasted from a sheet; otherwise it is CSV, quotes and all.
+  function mpSplit(line) {
+    if (line.includes('\t')) return line.split('\t');
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') q = false;
+        else cur += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === ',') { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+  function mpParse(text) {
+    const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).map(l => l.trim() ? mpSplit(l).map(c => c.trim()) : null);
+    let cols = { name: 0, cost: 1, item: 2 }, first = lines.findIndex(Boolean);
+    if (first >= 0) {
+      const h = lines[first];
+      const at = (re) => h.findIndex(c => re.test(c));
+      // A header is words only: no cell reads as a cost, and one says what a column is. "PALLET AMAZON, abc" is a
+      // data line with a bad cost (flagged below), not a header to skip.
+      const isHead = h.every(c => mpCents(c) === null) && h.some(c => /^(pallet\s*)?(name|description|cost|price|item)\b/i.test(c));
+      if (isHead) {
+        const n = at(/name|pallet|description/i), c = at(/cost|price|\$/i), i = at(/item/i);
+        cols = { name: n >= 0 ? n : 0, cost: c >= 0 ? c : 1, item: i };
+        lines[first] = null;
+      }
+    }
+    const have = new Map(mpState.rows.map(p => [mpKey(p.name), p]));
+    const seen = new Map(), out = [];
+    lines.forEach((cells, idx) => {
+      if (!cells) return;
+      const name = (cells[cols.name] || '').replace(/\s+/g, ' ');
+      const costRaw = cells[cols.cost] || '';
+      const item = cols.item >= 0 ? (cells[cols.item] || '') : '';
+      const row = { line: idx + 1, name, cost: costRaw, item_no: item, cents: mpCents(costRaw) };
+      const key = mpKey(name);
+      if (name.length < 2) row.problem = 'no name';
+      else if (row.cents === null) row.problem = costRaw ? `"${costRaw}" is not a cost` : 'no cost';
+      else if (item && !/^[A-Za-z0-9._\/-]+$/.test(item)) row.problem = 'the item # is letters and digits only';
+      else if (seen.has(key)) row.problem = `also on line ${seen.get(key)}`;
+      if (!row.problem) {
+        seen.set(key, row.line);
+        const was = have.get(key);
+        row.what = !was ? 'new' : was.cost_cents === row.cents && (!item || item === (was.item_no || '')) ? 'same' : 'update';
+        row.was = was || null;
+      }
+      out.push(row);
+    });
+    return out;
+  }
+  function mpPreview() {
+    const rows = mpState.bulk = mpParse(el('mp-paste').value);
+    const bad = rows.filter(r => r.problem), add = rows.filter(r => r.what === 'new').length,
+      upd = rows.filter(r => r.what === 'update').length, same = rows.filter(r => r.what === 'same').length;
+    const sum = el('mp-bulk-sum');
+    sum.className = 'ad-note' + (bad.length ? ' err' : '');
+    sum.textContent = !rows.length ? '' : bad.length
+      ? `${bad.length} line${bad.length === 1 ? '' : 's'} to fix before anything can be saved`
+      : [add && `${add} new`, upd && `${upd} change${upd === 1 ? 's' : ''} a pallet`, same && `${same} already listed as is`].filter(Boolean).join(' · ');
+    const btn = el('mp-bulk-save');
+    btn.disabled = !rows.length || !!bad.length || !(add + upd);
+    btn.textContent = add + upd ? `Save ${add + upd} pallet${add + upd === 1 ? '' : 's'}` : 'Save pallets';
+    // Problems first, then the rest: the lines that stop the save are the ones to see.
+    const shown = bad.concat(rows.filter(r => !r.problem)).slice(0, 300);
+    el('mp-preview').innerHTML = rows.length ? `<div class="ad-tbl-wrap mp-scroll"><table class="ad-tbl mp-tbl">
+      <thead><tr><th>Line</th><th>Pallet</th><th>Item #</th><th class="n">Cost</th><th>What happens</th></tr></thead>
+      <tbody>${shown.map(r => `<tr>
+        <td class="dim">${r.line}</td><td>${escapeHtml(r.name || '—')}</td><td class="dim">${escapeHtml(r.item_no || '—')}</td>
+        <td class="n">${r.cents === null ? escapeHtml(r.cost || '—') : mpMoney(r.cents)}</td>
+        ${r.problem ? `<td class="bad">${escapeHtml(r.problem)}</td>`
+          : r.what === 'new' ? '<td class="new">Added</td>'
+          : r.what === 'update' ? `<td class="upd">${r.was.cost_cents === r.cents ? 'Item # set' : `Cost ${mpMoney(r.was.cost_cents)} → ${mpMoney(r.cents)}`}</td>`
+          : '<td class="dim">Already listed</td>'}
+      </tr>`).join('')}</tbody></table></div>`
+      + (rows.length > shown.length ? `<p class="ad-note">Showing ${shown.length} of ${rows.length} lines.</p>` : '') : '';
+  }
+  function mpFile(input) {
+    const f = input.files && input.files[0];
+    input.value = '';
+    if (!f) return;
+    if (f.size > 2_000_000) { el('mp-bulk-sum').className = 'ad-note err'; el('mp-bulk-sum').textContent = 'That file is over 2 MB — is it the right one?'; return; }
+    const rd = new FileReader();
+    rd.onload = () => { el('mp-paste').value = String(rd.result || ''); mpPreview(); };
+    rd.onerror = () => { el('mp-bulk-sum').className = 'ad-note err'; el('mp-bulk-sum').textContent = "Couldn't read that file."; };
+    rd.readAsText(f);
+  }
+  function mpBulkClear() { el('mp-paste').value = ''; mpPreview(); }
+  async function mpBulkSave() {
+    const rows = mpState.bulk.filter(r => !r.problem && r.what !== 'same');
+    if (!rows.length || mpState.busy || mpState.bulk.some(r => r.problem)) return;
+    mpState.busy = true;
+    const btn = el('mp-bulk-save'); btn.disabled = true;
+    try {
+      const j = await mpPost('mos-pallets-save', { rows: rows.map(r => ({ name: r.name, cost: r.cost, item_no: r.item_no })) });
+      el('mp-paste').value = '';
+      mpState.bulk = [];
+      el('mp-preview').innerHTML = '';
+      el('mp-bulk-sum').className = 'ad-note';
+      el('mp-bulk-sum').textContent = `Saved: ${j.added} added, ${j.updated} changed.`;
+      btn.textContent = 'Save pallets';
+      await mpLoad();
+    } catch (e) {
+      el('mp-bulk-sum').className = 'ad-note err';
+      el('mp-bulk-sum').textContent = (e && e.message) || String(e);
+      btn.disabled = false;
+    } finally { mpState.busy = false; }
+  }
+  Object.assign(window, { mpLoad, mpRender, mpEdit, mpCancelEdit, mpSaveOne, mpDelete, mpPreview, mpFile, mpBulkClear, mpBulkSave });
 
   // ── Admin › Hub › Problem reports (2026-12-07; plan docs/plans/problem-reports.md) ─────────────────────────────
   // GET ?action=problem-reports, superuser only: the worker checks, and the Hub group is the superuser's alone.
@@ -30535,7 +30907,7 @@
     document.querySelectorAll('#ad-rail .ad-search, #ad-rail .ad-legend').forEach(n => n.classList.toggle('ad-off', !su));
     const sub = document.querySelector('#page-admin-settings h1 + p');
     if (sub) sub.textContent = su ? "People, hub settings and each business's data tools"
-      : adAllowed('page-reminders') ? 'People and page reminders in the businesses you administer' : 'People in the businesses you administer';
+      : adAllowed('page-reminders') ? 'People, page reminders and MOS pallets in the businesses you administer' : 'People in the businesses you administer';
     if (su) adRenderAudience();
     adFilter();
     adRenderSide();
@@ -37502,8 +37874,12 @@
   // total recomputed here would silently follow a later cost import and disagree
   // with what the month actually was.
 
-  const MOS_LABELS = { BL1: 'Coliseum', BL2: 'South Bend', BL4: 'Dupont', BL8: 'Holland', BL14: 'Battle Creek', BL16: 'Indy East' };
+  const MOS_LABELS = { BL1: 'Coliseum', BL2: 'South Bend', BL4: 'Dupont', BL8: 'Holland', BL14: 'Battle Creek', BL16: 'Indy East',
+                       FW2: 'FW2 (warehouse)' };
   const MOS_ALL_STORES = ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'];
+  // FW2, the warehouse (2026-12-09): a place to mark out for admins and superusers only — the worker's
+  // mosStoreGuard, which is Backroom's FW2 rule. Not a store, so it is never in MOS_ALL_STORES.
+  const MOS_WAREHOUSE = 'FW2';
   // Mirrors MOS_REASONS in worker.js. The worker is the gate; this only draws the
   // buttons. Pinned by test-mos.mjs so the two lists cannot drift.
   const MOS_REASON_LIST = ['Stolen', 'Damaged', 'Expired', 'Store Use'];
@@ -37514,14 +37890,17 @@
                      store: '',
                      // One number per lookup, bumped again by mosReset: an answer carrying an
                      // older number is ignored, so a late one cannot refill a cleared form.
-                     lookupGen: 0 };
+                     lookupGen: 0,
+                     // Sticker | Pallet (migration-109). `pallets` is the list from mos-pallets; `pallet` the one
+                     // picked for this entry; `ptag` what a tag read saw (its barcode becomes the line's code).
+                     mode: 'sticker', pallets: [], palletsErr: '', pallet: null, ptag: null };
 
   const mosMoney = (cents) => (cents === null || cents === undefined)
     ? null : '$' + (cents / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
   function mosStores() {
     if (!currentUser) return [];
-    if (currentUser.role === 'superuser' || currentUser.role === 'admin') return MOS_ALL_STORES;
+    if (currentUser.role === 'superuser' || currentUser.role === 'admin') return MOS_ALL_STORES.concat(MOS_WAREHOUSE);
     const s = currentUser.stores;
     const held = Array.isArray(s) ? s : (() => { try { return JSON.parse(s || '[]'); } catch (e) { return []; } })();
     return held.filter(x => MOS_ALL_STORES.includes(x));
@@ -37549,6 +37928,9 @@
       case 'BAD_CODE':            return "That doesn't read as a shelf sticker. It looks like BL-50038-1_5.";
       case 'BAD_QTY':             return 'Enter how many units, as a whole number.';
       case 'BAD_REASON':          return 'Pick a reason before saving.';
+      case 'ADMIN_ONLY':          return 'Only admins and superusers mark out at FW2.';
+      case 'BAD_PALLET':          return 'Pick a pallet from the list.';
+      case 'NOT_MIGRATED':        return 'Pallets are not set up yet — the database half of the deploy is missing.';
     }
     return (j && j.error) || `HTTP ${r.status}`;
   }
@@ -40311,7 +40693,12 @@
 
   // Keeps the typed code: after "Pick the store…", picking one must not throw away what
   // was typed or scanned. The entry itself belonged to the old store, so it goes.
-  function mosStoreChange() { mosReset(true); mosState.open.clear(); mosLoad(); }
+  function mosStoreChange() {
+    mosReset(true); mosState.open.clear(); mosLoad();
+    // A pallet still picked goes to the store now chosen, which the Save button names. Quietly: switching to
+    // All stores to read the log is not a mistake to report.
+    if (mosState.mode === 'pallet' && el('mos-pallet').value && mosEntryStore()) mosPalletPick();
+  }
   window.mosStoreChange = mosStoreChange;
 
   // The store a NEW entry lands in. "All stores" is a way of reading the log, never a place
@@ -40349,6 +40736,15 @@
     el('mos-teach').hidden = true;
     el('mos-teach-input').value = '';
     if (!keepCode) el('mos-code').value = '';
+    // The pallet goes with the entry; a picked pallet stays picked through a store change (keepCode), as a typed
+    // code does, and mosStoreChange claims the new store for it.
+    mosState.pallet = null;
+    if (!keepCode) {
+      el('mos-pallet').value = '';
+      mosState.ptag = null;
+      el('mos-ptag-read').hidden = true;
+      el('mos-ptag-nomatch').hidden = true;
+    }
     el('mos-qty').value = '1';
     el('mos-save').textContent = 'Mark out of stock';
     mosSetStatus('');
@@ -40374,6 +40770,13 @@
   function mosRecalc() {
     const r = mosState.resolved;
     const q = parseInt(el('mos-qty').value, 10) || 0;
+    if (mosState.mode === 'pallet') {
+      const p = mosState.pallet;
+      el('mos-v-cost').textContent = p ? mosMoney(q * p.cost_cents) : '—';
+      el('mos-v-retail').textContent = p ? 'none for a pallet' : '—';
+      el('mos-save').disabled = !(p && q >= 1 && mosState.reason && mosState.store);
+      return;
+    }
     const cost = r && r.unit_cost_cents !== null && r.unit_cost_cents !== undefined
       ? mosMoney(q * r.unit_cost_cents) : null;
     const retail = r && r.unit_price_cents !== null && r.unit_price_cents !== undefined
@@ -40446,6 +40849,138 @@
     el('mos-teach').hidden = !j.needs_description;
     if (j.needs_description) setTimeout(() => { try { el('mos-teach-input').focus(); } catch (e) {} }, 40);
     mosRecalc();
+  }
+
+  // ── Whole pallets (migration-109, Brian 2026-12-09) ──────────────────────
+  // A pallet is picked from the list (Admin › MOS pallets) or found by reading its tag, which is Bin Dump's read
+  // (the worker's readPalletTagPhoto) matched to the list by item #, then name. Its cost is the list's, per pallet.
+  function mosSetMode(mode) {
+    const m = mode === 'pallet' ? 'pallet' : 'sticker';
+    if (mosState.busy) return;
+    mosState.mode = m;
+    el('mos-mode-sticker').setAttribute('aria-pressed', String(m === 'sticker'));
+    el('mos-mode-pallet').setAttribute('aria-pressed', String(m === 'pallet'));
+    el('mos-sticker-sec').hidden = m !== 'sticker';
+    el('mos-pallet-sec').hidden = m !== 'pallet';
+    el('mos-what-l').textContent = m === 'pallet' ? 'The pallet' : 'The sticker';
+    el('mos-qty-l').textContent = m === 'pallet' ? 'Pallets' : 'Quantity';
+    mosStopScan();
+    mosReset();
+    if (m === 'pallet') mosLoadPallets();
+  }
+  window.mosSetMode = mosSetMode;
+
+  // Read every time the Pallet side opens, so a pallet an admin added a minute ago is there.
+  async function mosLoadPallets() {
+    const sel = el('mos-pallet');
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=mos-pallets`, { credentials: 'include' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(mosErr(j, r));
+      mosState.pallets = j.pallets || [];
+      mosState.palletsErr = '';
+    } catch (e) {
+      mosState.palletsErr = (e && e.message) || String(e);
+    }
+    const keep = sel.value;
+    const list = mosState.pallets;
+    sel.innerHTML = `<option value="">${mosState.palletsErr ? "Couldn't load the pallet list"
+        : list.length ? 'Pick a pallet…' : 'No pallets on the list yet'}</option>`
+      + list.map(p => `<option value="${p.id}">${escapeHtml(p.name)} · ${escapeHtml(mosMoney(p.cost_cents))}</option>`).join('');
+    sel.value = list.some(p => String(p.id) === keep) ? keep : '';
+    if (mosState.palletsErr) mosSetStatus(mosState.palletsErr, 'err');
+    else if (!list.length) mosSetStatus('No pallets are on the list yet. An admin adds them, with their cost, in Admin › MOS pallets.', 'err');
+    if (sel.value) mosPalletPick();
+  }
+
+  // The pallet in the picker becomes this entry's, and claims the store it is marked out at.
+  function mosPalletPick() {
+    const id = Number(el('mos-pallet').value);
+    const p = mosState.pallets.find(x => x.id === id) || null;
+    mosState.pallet = p;
+    if (p && !mosClaimStore()) { mosState.pallet = null; el('mos-pallet').value = ''; }
+    if (mosState.pallet) {
+      mosSetStatus('');
+      el('mos-save').textContent = `Mark out at ${MOS_LABELS[mosState.store] || mosState.store}`;
+    } else {
+      el('mos-save').textContent = 'Mark out of stock';
+    }
+    // The tag read stays on screen (its barcode is still this pallet's), and its cost follows the pick.
+    if (mosState.ptag) {
+      el('mos-pt-cost').textContent = mosState.pallet ? mosMoney(mosState.pallet.cost_cents) : 'pick a pallet';
+      el('mos-pt-cost').className = mosState.pallet ? '' : 'none';
+      el('mos-ptag-nomatch').hidden = !!mosState.pallet;
+    }
+    mosRecalc();
+  }
+  window.mosPalletPick = mosPalletPick;
+
+  function mosPalletScan() {
+    if (mosState.busy || !mosClaimStore()) return;
+    syncCameraCapture(el('mos-ptag'));
+    el('mos-ptag').click();
+  }
+  window.mosPalletScan = mosPalletScan;
+
+  // No read may hang the page: abandoned after this long (Bin Dump's BD_READ_TIMEOUT_MS), and the person picks.
+  const MOS_TAG_TIMEOUT_MS = 45000;
+  async function mosPalletPhoto(input) {
+    const f = input.files && input.files[0];
+    input.value = '';
+    if (!f || mosState.busy) return;
+    const gen = ++mosState.lookupGen;
+    const btn = el('mos-ptag-btn'), lbl = el('mos-ptag-lbl');
+    btn.disabled = true; lbl.textContent = 'Reading the tag…';
+    mosSetStatus('Reading the pallet tag…');
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer = null, timedOut = false;
+    try {
+      const b64 = await psShrink(f);             // Bin Dump's downscaler: EXIF orientation, the API's size cap
+      if (gen !== mosState.lookupGen) return;
+      if (ctl) timer = setTimeout(() => { timedOut = true; ctl.abort(); }, MOS_TAG_TIMEOUT_MS);
+      const r = await fetch(`${WORKER_BASE}?action=mos-pallet-scan`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_b64: b64, media_type: 'image/jpeg' }),
+        signal: ctl ? ctl.signal : undefined,
+      });
+      const j = await r.json().catch(() => ({}));
+      if (gen !== mosState.lookupGen) return;
+      if (!r.ok) throw new Error(mosErr(j, r));
+      if (!j.ok) throw new Error('the answer from the reader was cut off');
+      mosPalletApplyScan(j);
+    } catch (e) {
+      if (gen !== mosState.lookupGen) return;
+      mosSetStatus(timedOut ? 'The tag reader took too long. Pick the pallet from the list, or retake the photo.'
+        : `Couldn't read the tag — ${(e && e.message) || e}. Pick the pallet from the list, or retake the photo.`, 'err');
+    } finally {
+      clearTimeout(timer);
+      btn.disabled = false; lbl.textContent = 'Scan pallet tag';
+    }
+  }
+  window.mosPalletPhoto = mosPalletPhoto;
+
+  function mosPalletApplyScan(j) {
+    const f = j.fields || {};
+    mosState.ptag = { barcode: f.barcode || null, item_no: f.item_no || null, pallet_name: f.pallet_name || null };
+    const put = (id, v, sm) => { const d = el(id); d.textContent = v || 'not read'; d.className = (v ? '' : 'none') + (sm ? ' sm' : ''); };
+    put('mos-pt-barcode', f.barcode); put('mos-pt-item', f.item_no); put('mos-pt-name', f.pallet_name, true);
+    el('mos-ptag-src').textContent = j.match ? (j.match_by === 'item' ? 'Matched by item #' : 'Matched by name') : 'No match';
+    el('mos-ptag-read').hidden = false;
+    mosSetStatus('');
+    if (j.match) {
+      // Added since the list loaded: put it in the picker rather than refuse a pallet the worker just named.
+      if (!mosState.pallets.some(p => p.id === j.match.id)) {
+        mosState.pallets.push(j.match);
+        el('mos-pallet').insertAdjacentHTML('beforeend',
+          `<option value="${j.match.id}">${escapeHtml(j.match.name)} · ${escapeHtml(mosMoney(j.match.cost_cents))}</option>`);
+      }
+      el('mos-pallet').value = String(j.match.id);
+    } else {
+      el('mos-pallet').value = '';
+    }
+    mosPalletPick();
+    if (!j.match) setTimeout(() => { try { el('mos-pallet').focus(); } catch (e) {} }, 40);
   }
 
   // ── The QR decoder, loaded on demand ─────────────────────────────────────
@@ -40733,14 +41268,21 @@
     // 🛑 The store CLAIMED when this entry started, never a fresh read of the picker — and
     // held here, because a store change mid-save resets the entry (oppbuys-mos-3).
     const store = mosState.store;
-    if (!r || !store || mosState.busy) return;
+    const pallet = mosState.mode === 'pallet' ? mosState.pallet : null;
+    if (!(pallet || (mosState.mode === 'sticker' && r)) || !store || mosState.busy) return;
     const qty = parseInt(el('mos-qty').value, 10) || 0;
     const btn = el('mos-save');
     mosState.busy = true; btn.disabled = true;
     mosSetStatus('');
     try {
-      const body = { store, code: r.code, qty, reason: mosState.reason };
-      if (r.needs_description) body.description = el('mos-teach-input').value.trim();
+      let body;
+      if (pallet) {
+        body = { store, kind: 'pallet', pallet_id: pallet.id, qty, reason: mosState.reason };
+        if (mosState.ptag && mosState.ptag.barcode) body.barcode = mosState.ptag.barcode;
+      } else {
+        body = { store, code: r.code, qty, reason: mosState.reason };
+        if (r.needs_description) body.description = el('mos-teach-input').value.trim();
+      }
       const resp = await fetch(`${WORKER_BASE}?action=mos-log`, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -40752,9 +41294,9 @@
       const where = j.store || store;             // the store the worker actually filed it under
       mosReset();
       // Plain text: mosSetStatus writes textContent, so escaping here printed "&amp;".
-      mosSetStatus(`Marked out at ${MOS_LABELS[where] || where} · ${qty} × ${j.description}`
+      mosSetStatus(`Marked out at ${MOS_LABELS[where] || where} · ${qty} ${pallet ? (qty === 1 ? 'pallet' : 'pallets') + ' of' : '×'} ${j.description}`
         + (worth ? ` · ${worth} cost` : ' · no cost on file'));
-      el('mos-code').focus();
+      el(pallet ? 'mos-pallet' : 'mos-code').focus();
       await mosLoad();
     } catch (e) {
       mosSetStatus((e && e.message) || String(e), 'err');
@@ -40802,14 +41344,15 @@
     const cost = r.unit_cost_cents === null || r.unit_cost_cents === undefined
       ? '<span class="mos-ea">no cost on file</span>'
       : `${mosMoney(r.qty * r.unit_cost_cents)}<span class="mos-ea">${mosMoney(r.unit_cost_cents)} ea</span>`;
+    const isPallet = r.kind === 'pallet';
     const retail = r.unit_price_cents === null || r.unit_price_cents === undefined
-      ? '<span class="mos-ea">no price on sticker</span>'
+      ? `<span class="mos-ea">${isPallet ? 'none for a pallet' : 'no price on sticker'}</span>`
       : `${mosMoney(r.qty * r.unit_price_cents)}<span class="mos-ea">${mosMoney(r.unit_price_cents)} ea</span>`;
     const when = new Date(r.logged_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const act = (mosCanEdit() ? `<button class="mos-row-btn" onclick="mosEdit(${r.id})">Edit</button>` : '')
       + (mosCanDelete() ? ` <button class="mos-row-btn" onclick="mosRemove(${r.id})">Remove</button>` : '');
     return `<tr>
-      <td class="code">${escapeHtml(r.code)}</td>
+      <td class="code">${isPallet ? `<span class="mos-kind">Pallet</span>${r.code === 'PALLET' ? '' : escapeHtml(r.code)}` : escapeHtml(r.code)}</td>
       <td>${escapeHtml(r.item_no)}</td>
       <td class="desc">${escapeHtml(r.description || '—')}</td>
       <td class="n" style="text-align:right">${r.qty}</td>
@@ -40842,7 +41385,8 @@
           ${isNow ? '<span class="mos-badge">This month</span>' : ''}
           <span class="mos-mo-meta">
             <span>${m.lines} line${m.lines === 1 ? '' : 's'}</span>
-            <span><b>${m.units}</b> units</span>
+            ${m.units || !m.pallets ? `<span><b>${m.units}</b> units</span>` : ''}
+            ${m.pallets ? `<span><b>${m.pallets}</b> pallet${m.pallets === 1 ? '' : 's'}</span>` : ''}
             <span><b>${mosMoney(m.cost_cents)}</b> cost</span>
           </span>
         </button>
@@ -40857,7 +41401,7 @@
           <div class="mos-scroll">
             <table class="mos-tbl">
               <thead><tr>
-                <th>Sticker</th><th>Item #</th><th>Description</th>
+                <th>Sticker / tag</th><th>Item #</th><th>Description</th>
                 <th style="text-align:right">Qty</th><th style="text-align:right">Cost</th>
                 <th style="text-align:right">Retail</th><th>Reason</th><th>When</th><th></th>
               </tr></thead>
@@ -40887,10 +41431,12 @@
     el('mos-today').innerHTML = mine.length
       ? mine.map(r => mosRowHtml(r, { when: false })).join('')
       : '<tr><td colspan="8" class="mos-empty">Nothing marked out today.</td></tr>';
-    const units = mine.reduce((a, r) => a + r.qty, 0);
+    const units = mine.reduce((a, r) => a + (r.kind === 'pallet' ? 0 : r.qty), 0);
+    const pallets = mine.reduce((a, r) => a + (r.kind === 'pallet' ? r.qty : 0), 0);
     const cost = mine.reduce((a, r) => a + (r.unit_cost_cents || 0) * r.qty, 0);
     el('mos-today-meta').textContent = mine.length
-      ? `${mine.length} line${mine.length === 1 ? '' : 's'} · ${units} units · ${mosMoney(cost)} cost` : '—';
+      ? `${mine.length} line${mine.length === 1 ? '' : 's'} · ${units || !pallets ? `${units} units · ` : ''}`
+        + `${pallets ? `${pallets} pallet${pallets === 1 ? '' : 's'} · ` : ''}${mosMoney(cost)} cost` : '—';
   }
 
   // ── Editing and removing ─────────────────────────────────────────────────
@@ -40900,12 +41446,12 @@
   async function mosEdit(id) {
     const row = mosState.rows.find(r => r.id === id);
     if (!row) return;
-    const qty = await uiPrompt('How many units?',
+    const qty = await uiPrompt(row.kind === 'pallet' ? 'How many pallets?' : 'How many units?',
       `${row.description || row.code} · logged ${new Date(row.logged_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
       { value: String(row.qty) });
     if (qty === null) return;
     const n = parseInt(qty, 10);
-    if (!Number.isFinite(n) || n < 1) { await uiAlert('Enter a whole number of units.'); return; }
+    if (!Number.isFinite(n) || n < 1) { await uiAlert(`Enter a whole number of ${row.kind === 'pallet' ? 'pallets' : 'units'}.`); return; }
     const reason = await uiChoose('Why did it leave the floor?', 'Currently ' + row.reason + '.',
       MOS_REASON_LIST.map(r => ({ label: r, value: r })));
     if (!reason) return;
@@ -40977,12 +41523,15 @@
       const money = (c) => (c === null || c === undefined) ? '' : (c / 100).toFixed(2);
       const head = ['Store', 'Retail Sticker', 'Item Number', 'Item Description', 'Quantity',
                     'Unit Cost', 'Total Cost', 'Unit Retail', 'Total Retail',
-                    'Reason Code', 'Date of MOS', 'Logged By'];
+                    'Reason Code', 'Date of MOS', 'Logged By', 'Type'];
       const lines = [head.join(',')].concat(rows.map(x => [
         x.store, x.code, x.item_no, x.description, x.qty,
         money(x.unit_cost_cents), money(x.unit_cost_cents === null ? null : x.unit_cost_cents * x.qty),
-        money(x.unit_price_cents), money(x.unit_price_cents * x.qty),
+        // 🛑 null × qty is 0 in JS: a line with no retail price (a priceless sticker, every pallet) exported
+        // "0.00" as its Total Retail. Blank, as its Unit Retail is.
+        money(x.unit_price_cents), money(x.unit_price_cents === null ? null : x.unit_price_cents * x.qty),
         x.reason, new Date(x.logged_at).toLocaleDateString('en-US'), x.logged_by,
+        x.kind === 'pallet' ? 'Pallet' : 'Sticker',
       ].map(cell).join(',')));
       // 🔑 A BOM, so Excel opens it as UTF-8 rather than mangling the first header.
       const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });

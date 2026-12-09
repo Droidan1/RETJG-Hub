@@ -222,6 +222,13 @@ restore a file it did not write.** Before trusting a MISSED, reproduce it alone.
   removed it. **Guard the link with `[ -L L ] ||`, or use `ln -sfn`, and never chain a fallback
   behind `&& … ||`**: the `||` also fires when the first command fails.
 
+### Extended (2026-12-09, MOS pallets): a symlinked suite tests the REPO, and every mutant "survives"
+- I built a lane by symlinking every repo entry except `worker.js`, `scripts/` included. Node resolves a symlinked
+  main module to its real path, so `import.meta.url` — and the suite's `repo` — was the real checkout, and all six
+  mutants ran against the unmutated worker: 6 of 6 survived. **Copy `scripts/` into the lane; symlink only what the
+  suite reads by path.** A run where EVERY mutant survives is a broken lane until shown otherwise, as one where
+  every mutant is caught is.
+
 ### Recurred (2026-10-13, `retjg` CLI): I mutated the real file, and the restore did not stick
 
 I ran six mutations against `cli/retjg.mjs` in place, restoring from a scratch backup with `cp`
