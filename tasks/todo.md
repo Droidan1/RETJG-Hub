@@ -6,18 +6,18 @@ box never re-adds someone who left); ticket emails reply to assistance@bargainla
 it up; company mail on bargainlane.com is untouched).
 
 Plan (two PRs: Hub first, then site):
-- [ ] Hub: migration-108 `ticket_numbers` (event, number) PRIMARY KEY, so two confirmations can never share a number
-- [ ] Hub: `POST /public/v1/tickets/reserve | order | cancel | unsubscribe`, only with the site's key (`X-Site-Key` =
-      secret `SITE_TICKETS_KEY`, constant-time); one-statement capacity check; 30-min hold; hold email, then the
-      ticket email on confirm (Resend idempotency keys); random numbers (adjacent pair for 2); coupon on the ticket;
-      deals → `marketing_contacts` on confirm only, never re-adding an unsubscribe, never overwriting first consent;
-      the feed gains `dealsLabel` so the box's words and the stored consent are the same text
-- [ ] Site: `/tickets` (form, no script, no-store), `/tickets/sent`, `/ticket/<token>` (+ cancel),
-      `/unsubscribe/<token>`; POST only on these; `form-action 'self'` only on them; per-IP rate limit binding;
-      served on the preview address only until `TICKETS_LIVE` is set (go-live = T5)
-- [ ] Tests: last spot → one winner; form resubmit → one reservation; same email twice refused; hold expiry frees
-      spots; each email once; numbers never collide; wrong/missing key refused; site pages + browser check both themes
-- [ ] fresh-eyes security review of the public routes; PRs on Brian's OK
+- [x] Hub (PR #467): migration-108 `ticket_numbers` + `ticket_email_keys`; `POST /public/v1/tickets/{reserve,order,cancel,
+      unsubscribe}` keyed by `SITE_TICKETS_KEY`; one-statement capacity; holds 30 min, never past the close; 5 unconfirmed
+      holds per address; random numbers; hold + ticket emails; deals on confirm, unsubscribe sticks; once per Friday per
+      address (Brian: a cancel is final, pat+tag@ = pat@); `TICKETS_SIGNING_KEY` (Hub-only) signs unsubscribe links.
+      test-bin-tickets-reserve 124/0 (mutation-checked; review tests fail on the code before), test-bin-tickets 129/0
+- [x] Site (bargainlane-site PR #38): `/tickets`, `/tickets/sent`, `/ticket/<token>` (+ cancel), `/unsubscribe/<token>`;
+      Origin + Sec-Fetch-Site checked; `TICKETS_LIMIT` (IPv6 /64); `TICKETS_LIVE` gate. npm test 260/0 (11 new fail on
+      main); browser-tickets 148/148 both themes (worst 5.05:1); browser-check 1238/0
+- [x] fresh-eyes security review of both: no way in; fixes above. Brian kept deals consent = the ticked box
+- [ ] Brian: secrets (SITE_TICKETS_KEY both, TICKETS_SIGNING_KEY Hub), migration-108 staging + prod, Hub deploy, merge
+      #467 + site #38, site deploy (commands in the PRs); then try it on the workers.dev address
+- [ ] after migration-108: on staging D1, a double confirm leaves no orphan ticket_numbers rows (changes() chain)
 - [ ] Not in T2: QR code (with the door scanner, T3); the 30-day purge of names/emails (needs Brian's explicit OK,
       it deletes data); BIN_TICKETS_URL → /tickets (T5)
 
