@@ -32,7 +32,9 @@ Plan:
       `mos_entries.kind` present, 0 rows with kind set)
 - [x] Worker deployed by Brian from the frozen folder (d9df778): version b6d452a5, 1,681.79 KiB; live `content/v2`
       byte-identical to the dry-run build, 3 passes 21:49–21:52Z, 100% on b6d452a5, api.retjghub.com 200
-- [ ] Brian: merge #471 (the page, cache v359); then check live `/` and `/sw.js` against main
+- [x] #471 merged by Brian (main 0eabc67, 22:01Z). Live `/` and `/sw.js` byte-identical to main, cache v359, 3 passes
+      22:02–22:03Z. Deploy folder and scratch worktree removed
+- [ ] Brian: fill Admin › MOS pallets (the list is empty, so the Pallet side has nothing to pick or match)
 
 Review: one trade-off to see — with nine Bargain Lane tools, a superuser's Admin sidebar (Bargain Lane open) needs
 a ~940px-tall window; at 900px it scrolls one row. browser-admin-page now pins 940. ⚠️ bin-dump-scan and the
