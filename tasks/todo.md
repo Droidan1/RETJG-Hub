@@ -17,7 +17,12 @@ need to do with TicketLeap". Plan: docs/plans/bin-tickets.md §10c. Plan only; n
       browser-tickets 172/172, browser-check 1238/1238, phone + desktop, light + dark
 - [x] QR + Letter poster: `scripts/make-tickets-qr.mjs` → ~/Desktop/bargainlane-art/Tickets QR/, read back by Chrome's
       barcode reader as https://bargainlane.com/tickets, one page
-- [ ] Brian: approve the wording; push + PR for the site branch; merge + deploy any day before Thu Dec 17
+- [x] Site #40 merged (main ca1184a) and deployed by Brian 2026-12-09 (version cb34d13c): worker byte-identical to
+      main; 3 passes: live /tickets 404, no bins button / store box / footer link yet; test address /tickets 200 with
+      the Coliseum box. Goes live by itself Fri Dec 11 8:30 AM ET
+- [ ] Brian: approve the wording (doc + 3 open questions); Coliseum spots for Dec 18; door grants; TicketLeap has no
+      Dec 18 event; spam-folder test (Gmail, Outlook, Yahoo); print the poster
+- [ ] Claude, Fri Dec 11 after 8:30 AM ET: check bargainlane.com/tickets 200, the bins button, Coliseum's box, footer
 
 # Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
 
