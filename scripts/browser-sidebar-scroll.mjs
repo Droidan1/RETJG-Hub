@@ -117,7 +117,8 @@ const inView = (m) => m.bottom.filter(x => x.top < 0 || x.bottom > m.vh + 0.5).m
   const off = inView(m);
   check(off.length === 0, `🛑 at 1280×600 Settings, dark mode and the collapse toggle are on screen${off.length ? ` — off screen: ${off.join(', ')}` : ''}`);
 
-  // ── 2. …and with every group open (Website joined 2026-12-02), the longest the list gets
+  // ── 2. …and with a group open. Since 2026-12-09 one opens at a time, so clicking all four
+  // headers leaves Inventory open (the tallest group), the longest the list now gets.
   for (const id of ['nav-marketing', 'nav-website', 'nav-merch', 'nav-inventory']) {
     const shown = await page.$eval(`#${id}`, e => !!e.offsetParent).catch(() => false);
     check(shown, `the ${id} group header is visible to a superuser`);
@@ -125,7 +126,7 @@ const inView = (m) => m.bottom.filter(x => x.top < 0 || x.bottom > m.vh + 0.5).m
   }
   const open3 = await measure(page);
   check(open3.nav.scroll > open3.nav.client + 200,
-        `with the groups open the list is taller than its box (${open3.nav.scroll}px in ${open3.nav.client}px) — the case that needs a scroller`);
+        `with Inventory open the list is taller than its box (${open3.nav.scroll}px in ${open3.nav.client}px) — the case that needs a scroller`);
   check(inView(open3).length === 0, '…and the bottom controls stay on screen regardless');
 
   // A real wheel over the list, not a scrollTop write: that is what a person does. Start

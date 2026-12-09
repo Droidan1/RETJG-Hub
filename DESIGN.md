@@ -263,6 +263,13 @@ V1 "comfortable" density:
   `#sidebar.ad-mode`): Back to Hub, then every group as a collapsible
   heading (the Inventory/Marketing dropdown pattern), one open at a
   time, so it fits a 900px laptop.
+  The business sidebar's four groups (Marketing, Website, Merchandising,
+  Inventory) open one at a time too, since 2026-12-09: opening one closes the
+  others, and navigating leaves only the active page's group open
+  (`toggleNavGroup` / `navGroupFor`). Even so, at a 713px window a superuser's
+  list box is 363px (the footer under it is 209px, 257px with Switch business),
+  so the list scrolls; `scripts/browser-sidebar-scroll.mjs` proves it reaches
+  the last item.
   Active nav item = `bg-accent-green/10` + `text-accent-green` pill.
 - **Main scroller** (`#main-scroll`): `flex-1 overflow-y-auto`. The
   document itself scrolls (the flex parent is `min-h-screen`), so
@@ -420,6 +427,12 @@ card and left the pace colour nothing to stand out from. Contrast of the
 label on the tile: 5.53 light, 5.41 dark, 7.99 pure black, 7.46 Halloween.
 Store Detail's Matrix, the Retail Summary's reporting tiles and the landing page's business
 tiles use the same neutral tile since 2026-11-05, and `matrixTileWatermark()` is gone.
+Marketing's KPI tiles (`mkRenderKPI`, still `<button data-jump>`) and Live Sales' Overview
+tiles (`.lv .lv-tile`) joined on 2026-12-09; their old coloured left edges, coloured values and
+green tint are gone, and `MK_PALETTE` and the Whatnot/auction colours stay on the charts and the
+split bar, where a colour tells two series apart. Marketing's tiles sit on the page ground, not a
+panel, so their label measures 4.98 light, 5.91 dark, 8.52 pure black, 7.94 Halloween;
+`scripts/browser-design-consistency.mjs` §2 measures both pages in all four themes.
 **Responsive grid:** `grid-cols-4 lg:grid-cols-2` — single row on
 mobile, 2×2 on desktop (because the Matrix sits in a narrower 1fr
 column at lg+ where 4-up would crowd).

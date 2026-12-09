@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v353';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v354';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -3573,10 +3573,10 @@
         <div class="invp">
           <div class="invp-bar">
             <span class="invp-lbl">Catalog</span>
-            <!-- No onchange. invViewStore is the store the ROWS came from, and only a load
-                 changes it: this used to write it on change, before anything loaded, so a
-                 BL1 row was edited or deleted "in BL2". -->
-            <select id="inv-view-store" class="invi invi-sm">
+            <!-- onchange only redraws the before-Load prompt. invViewStore is the store the
+                 ROWS came from, and only a load changes it: this used to write it on change,
+                 before anything loaded, so a BL1 row was edited or deleted "in BL2". -->
+            <select id="inv-view-store" class="invi invi-sm" onchange="invViewEmpty()">
               <option value="BL1">BL1 · Coliseum</option>
               <option value="BL2">BL2 · South Bend</option>
               <option value="BL4">BL4 · Dupont</option>
@@ -3594,6 +3594,13 @@
           </div>
 
           <div id="inv-view-status" class="hidden invp-status"></div>
+
+          <!-- Before the first Load, and after Clear: which store, and what Load does, so the
+               page is never just a toolbar (Hub review, 2026-12-09). invViewEmpty() fills it. -->
+          <div id="inv-view-empty" class="invempty">
+            <div class="t">Press Load to pull <span id="inv-view-empty-store">this store</span>'s Clover catalog</div>
+            <div class="d" id="inv-view-empty-d">It reads the live register, so it loads only when you ask.</div>
+          </div>
 
           <div id="inv-view-table-wrap" class="hidden invscroll">
             <table class="invtbl">
@@ -7117,12 +7124,13 @@
         .dark .ps-el{color:rgb(var(--op-inkDim))}
         @media (prefers-reduced-motion:reduce){ .ps-step.on .ps-dot{animation:none} }
       </style>
-      <div id="ps-wrap" class="px-4 space-y-4 pt-[calc(env(safe-area-inset-top)+1.5rem)]"
-           style="padding-bottom:calc(104px + env(safe-area-inset-bottom))">
-        <div class="flex items-start justify-between gap-3">
+      <!-- §3.3 app bar. Its inner box is #ps-wrap's 520px (border-box, px-4) so the title sits
+           on the scan card's left edge at every width. -->
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border pb-3 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-[520px] mx-auto px-4 flex items-start justify-between gap-3">
           <div>
-            <h1 class="text-2xl font-semibold text-opl-ink dark:text-op-ink">Price Scan</h1>
-            <p id="ps-sub" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-1">
+            <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Price Scan</h1>
+            <p id="ps-sub" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">
               Scan a barcode or type what it is. Prices from our criteria, our cost and our ASP.
             </p>
           </div>
@@ -7142,6 +7150,9 @@
             </div>
           </div>
         </div>
+      </div>
+      <div id="ps-wrap" class="px-4 space-y-4 pt-4"
+           style="padding-bottom:calc(104px + env(safe-area-inset-bottom))">
         <!-- OUTSIDE the render target: psRender replaces #ps-result wholesale. -->
         <div id="ps-status" class="text-sm text-opl-inkDim dark:text-op-inkDim"></div>
         <div id="ps-card">
@@ -7551,15 +7562,16 @@
         .pr-cancel{background:transparent;color:#6b6453;box-shadow:inset 0 0 0 1px rgba(20,16,8,.20)}
         .dark .pr-cancel{color:rgb(var(--op-inkDim));box-shadow:inset 0 0 0 1px rgba(255,255,255,.20)}
       </style>
-      <div class="px-4 space-y-4 pt-[calc(env(safe-area-inset-top)+1.5rem)]"
+      <!-- §3.3 app bar. The tabs and search stay in #pr-bar: §4.8's panel owns its bar. -->
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Products</h1>
+        <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">
+          Everything we know about a product. Price Scan and the manifests on Opportunity Buys
+          both read these rows, so a correction here fixes both.
+        </p>
+      </div>
+      <div class="px-4 space-y-4 pt-4"
            style="padding-bottom:calc(104px + env(safe-area-inset-bottom))">
-        <div>
-          <h1 class="text-2xl font-semibold text-opl-ink dark:text-op-ink">Products</h1>
-          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-1">
-            Everything we know about a product. Price Scan and the manifests on Opportunity Buys
-            both read these rows, so a correction here fixes both.
-          </p>
-        </div>
         <div id="pr-status" class="text-sm text-opl-inkDim dark:text-op-inkDim"></div>
         <div id="pr-panel">
           <div id="pr-bar">
@@ -7585,6 +7597,11 @@
         #fc-tbl .fc-sec td,#fc-tbl .fc-sec th{border-top:2px solid rgba(20,16,8,.18)}
         .dark #fc-tbl .fc-sec td,.dark #fc-tbl .fc-sec th{border-top-color:rgba(255,255,255,.16)}
         #fc-tbl .fc-now{box-shadow:inset 2px 0 0 #639922,inset -2px 0 0 #639922}
+        /* After the last week: the year break, and why the next year isn't there (2026-12-09). */
+        #fc-tbl td.fc-next{width:132px;min-width:132px;max-width:132px;vertical-align:middle;text-align:center;white-space:normal;
+          border-left:2px solid rgba(20,16,8,.22);font-size:12px;line-height:1.4;padding:10px}
+        .dark #fc-tbl td.fc-next{border-left-color:rgba(255,255,255,.22)}
+        #fc-tbl td.fc-next b{display:block;font-size:13px;margin-bottom:4px}
         .fc-editing #fc-tbl td[data-fcwk],.fc-editing #fc-tbl td[data-fcseg],.fc-editing #fc-tbl td[data-fcaddrow]{cursor:pointer}
         .fc-editing #fc-tbl td[data-fcwk]:hover,.fc-editing #fc-tbl td[data-fcseg]:hover{box-shadow:inset 0 0 0 2px #639922}
         .fc-editing #fc-tbl td[data-fcaddrow]:hover{box-shadow:inset 0 0 0 1px #639922;background:rgba(99,153,34,.12)!important}
@@ -7960,9 +7977,12 @@
       .lv .lv-facts .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
       .lv .lv-facts .l { font-size:12px; color:var(--lv-dim); }
       .lv .lv-tiles { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
-      .lv .lv-tile { border-radius:10px; border:1px solid rgb(var(--accent-green) / .20); background:rgb(var(--accent-green) / .10); padding:12px 14px; }
-      .lv .lv-tile .l { font-size:11px; font-weight:600;   color:var(--lv-brand); }
-      .lv .lv-tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:4px; }
+      /* §4.3 neutral tile (2026-12-09), as on the store cards: no brand tint, so the channel
+         colours above and the good/bad delta are the only colour on the Overview. */
+      .lv .lv-tile { border-radius:8px; border:1px solid var(--lv-card); background:rgba(20,16,8,.03); padding:12px 14px; }
+      .dark .lv .lv-tile { background:rgba(255,255,255,.025); }
+      .lv .lv-tile .l { font-size:11px; font-weight:500; color:var(--lv-dim); }
+      .lv .lv-tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:4px; color:var(--lv-ink); }
       .lv .lv-tile .s, .lv .lv-sub { font-size:12px; color:var(--lv-dim); margin-top:2px; }
       .lv .lv-chsplit { margin-top:14px; display:flex; flex-direction:column; gap:2px; max-width:520px; }
       .lv .lv-chrow { display:flex; align-items:center; gap:8px; font-size:13px; }
@@ -15351,6 +15371,40 @@
   }
   document.addEventListener('visibilitychange', stopCamerasWhenHidden);
 
+  // ── Sidebar groups: Marketing, Website, Merchandising, Inventory ──────────────────────
+  // One open at a time, as Admin's sidebar already is (DESIGN.md §3.1): opening a group closes
+  // the other three; closing one touches nothing else. They used to open independently and
+  // stay open together, and on a 713px laptop two open groups pushed Inventory, Labor and
+  // Supply Request off the bottom (Hub review, 2026-12-09). The only state is `hidden` on each
+  // .nav-sub and the chevron's inline rotation. navigateToPage opens the active page's group
+  // through navGroupFor(). The four window.toggle*Menu names are what the headers' onclick and
+  // applyRoleUI call, so they stay; pass true/false to force open/closed, omit to toggle.
+  const NAV_GROUPS = ['marketing', 'website', 'merch', 'inventory'];
+  function setNavGroup(name, open) {
+    const sub = el(`nav-${name}-sub`), chev = el(`nav-${name}-chev`);
+    if (!sub) return;
+    sub.classList.toggle('hidden', !open);
+    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
+  }
+  function toggleNavGroup(name, force) {
+    const sub = el(`nav-${name}-sub`);
+    if (!sub) return;
+    const open = force === true ? true : force === false ? false : sub.classList.contains('hidden');
+    if (open) for (const g of NAV_GROUPS) if (g !== name) setNavGroup(g, false);
+    setNavGroup(name, open);
+  }
+  // The group holding a page's sidebar item, from the markup (no page list to keep in step).
+  function navGroupFor(page) {
+    const sub = [...document.querySelectorAll('#sidebar .nav-sub .nav-subitem[data-page]')]
+      .find(n => n.dataset.page === page)?.closest('.nav-sub');
+    const name = sub && (sub.id.match(/^nav-(.+)-sub$/) || [])[1];
+    return NAV_GROUPS.includes(name) ? name : null;
+  }
+  window.toggleMarketingMenu = force => toggleNavGroup('marketing', force);
+  window.toggleWebsiteMenu = force => toggleNavGroup('website', force);
+  window.toggleMerchMenu = force => toggleNavGroup('merch', force);
+  window.toggleInventoryMenu = force => toggleNavGroup('inventory', force);
+
   function navigateToPage(page, pushHistory = true) {
     // Users and Associates live in Admin › People (2026-11-19). The old page id still works —
     // the sidebar item, the phone's Menu, deep links and history entries all say 'users' —
@@ -15541,20 +15595,11 @@
     if (page === 'comments') {
       if (typeof fbcLoad === 'function') fbcLoad();
     }
-    // Keep the owning sidebar dropdown expanded while on any of its pages.
-    //
-    // This was one hardcoded page-id list per group — the single spot a new child
-    // page could be forgotten, and landing on Inventory would have made a third.
-    // Derive it from the markup instead: find the sub-item carrying this data-page,
-    // open the .nav-sub it lives in, and rotate that group's chevron. Structural, so
-    // it needs no id convention and no edit when a child is added anywhere.
-    const _openSub = [...document.querySelectorAll('#sidebar .nav-sub .nav-subitem[data-page]')]
-      .find(n => n.dataset.page === page)?.closest('.nav-sub');
-    if (_openSub) {
-      _openSub.classList.remove('hidden');
-      const _chev = _openSub.previousElementSibling?.querySelector('.nav-chev');
-      if (_chev) _chev.style.transform = 'rotate(90deg)';
-    }
+    // The active page's sidebar group is open and the other three are closed (one at a
+    // time, 2026-12-09). Derived from the markup by navGroupFor, so a child page added to
+    // any group needs no edit here. A page outside the groups closes them all.
+    const _group = navGroupFor(page);
+    for (const g of NAV_GROUPS) setNavGroup(g, g === _group);
     if (page === 'ebay-cases') {
       if (typeof initEbayCases === 'function') initEbayCases();
     }
@@ -15621,6 +15666,7 @@
     }
     if (page === 'inventory-viewer') {
       if (typeof updateSelectionUI === 'function') updateSelectionUI();
+      if (typeof invViewEmpty === 'function') invViewEmpty();
     }
     if (page === 'inventory-sale') {
       if (typeof invLoadSaleComposer === 'function') invLoadSaleComposer(null);
@@ -20853,9 +20899,17 @@
   //  filters. Reads ?action=marketing-insights per window (cached).
   // ═══════════════════════════════════════════════════════════════
   const MK_WINDOWS = [['7d', '7d'], ['14d', '14d'], ['30d', '30d'], ['90d', '90d']];
-  // Canonical store roster — always shown as filter chips (matches STORE_LABELS
-  // in worker.js, plus Indianapolis as an active new market).
+  // Canonical store roster — the filter chips. Each is a Meta location TAG, the name the
+  // worker matches in a campaign's name (STORE_LABELS in worker.js), and stays the key here
+  // so filtering still matches c.store. What a person reads is mkStoreName(): the Hub's own
+  // name for a one-store tag (Indianapolis → Indy East), the tag for the Coliseum/Dupont
+  // market (one ad market, kept as is: Brian, 2026-12-09). A closed store's chip shows only
+  // in a window that has its spend; CLOSED_STORES says which, not this list.
   const MK_STORES = ['Coliseum/Dupont', 'South Bend', 'Holland', 'Battle Creek', 'Indianapolis'];
+  const MK_STORE_CODES = { 'Coliseum/Dupont': ['BL1', 'BL4'], 'South Bend': ['BL2'], 'Holland': ['BL8'],
+    'Battle Creek': ['BL14'], 'Indianapolis': ['BL16'] };
+  const mkStoreName = s => { const c = MK_STORE_CODES[s]; return (c && c.length === 1 && WRS_STORE_NAMES[c[0]]) || s; };
+  const mkStoreClosed = s => !!MK_STORE_CODES[s] && MK_STORE_CODES[s].every(c => CLOSED_STORES[c]);
   // Per-store accent for the Campaigns table's Store indicator (dot + name).
   // Extra/unknown location tags and the brand-wide "Unattributed" bucket fall
   // back to neutral gray.
@@ -20864,7 +20918,7 @@
     const s = store || 'Unattributed';
     const color = MK_STORE_COLOR[s] || '#94a3b8';
     const dim = !MK_STORE_COLOR[s];
-    return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap ${dim ? 'text-opl-inkDim dark:text-op-inkDim' : 'text-gray-700 dark:text-gray-200'}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span>${mkEsc(s)}</span>`;
+    return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap ${dim ? 'text-opl-inkDim dark:text-op-inkDim' : 'text-gray-700 dark:text-gray-200'}"><span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span>${mkEsc(mkStoreName(s))}</span>`;
   }
   const MK_PALETTE = ['#7F77DD', '#378ADD', '#1D9E75', '#EF9F27', '#D4537E'];
   const MK_OBJLABEL = { E: 'Engagement', L: 'Leads', V: 'Events', T: 'Traffic', A: 'Awareness', O: 'Other' };
@@ -20929,16 +20983,17 @@
       const on = w === mkState.window;
       return `<button onclick="mkSetWindow('${w}')" class="px-3 py-2 ${on ? 'bg-accent-green text-[#06210f]' : 'text-opl-inkDim dark:text-op-inkDim hover:bg-[rgba(20,16,8,0.04)] dark:hover:bg-[rgba(255,255,255,0.04)]'} transition-colors">${lbl}</button>`;
     }).join('');
-    // Fixed store roster — every store is always selectable. Stores with no
-    // name-tagged campaign in this window are dimmed (not hidden). Extra
+    // Fixed store roster — every open store is always selectable. Stores with no
+    // name-tagged campaign in this window are dimmed (not hidden); a closed one is left out
+    // unless the window has its spend. Extra
     // location tags found in the data (e.g. Fort Wayne, Lansing) are appended,
     // then the brand-wide "Unattributed" bucket last.
     const storeAgg = {};
     (data.campaigns || []).filter(c => c.spend > 0).forEach(c => { const s = c.store || 'Unattributed'; storeAgg[s] = (storeAgg[s] || 0) + (c.spend || 0); });
     const extras = Object.keys(storeAgg).filter(s => s !== 'Unattributed' && !MK_STORES.includes(s)).sort((a, b) => storeAgg[b] - storeAgg[a]);
-    const roster = MK_STORES.concat(extras);
+    const roster = MK_STORES.filter(s => !mkStoreClosed(s) || storeAgg[s]).concat(extras);
     if (storeAgg['Unattributed']) roster.push('Unattributed');
-    const schips = [['all', 'All', false]].concat(roster.map(s => [s, s, !storeAgg[s]]));
+    const schips = [['all', 'All', false]].concat(roster.map(s => [s, mkStoreName(s), !storeAgg[s]]));
     el('mk-store-chips').innerHTML = schips.map(([id, lbl, empty]) => mkChip('store', id, lbl, mkState.store === id, empty)).join('');
     const achips = [['all', 'All']].concat((data.byAccount || []).map(a => [a.accountId, mkAcctShort(a.accountName)]));
     el('mk-acct-chips').innerHTML = achips.map(([id, lbl]) => mkChip('acct', id, lbl, mkState.acct === id)).join('');
@@ -20974,23 +21029,24 @@
       : 'Tap campaigns below to see their combined metrics above.';
   }
   function mkRenderKPI(data) {
-    const k = mkMetrics(data), d = mkIsDark();
-    const A = (bar, l, dk) => ({ bar, val: d ? dk : l });
+    const k = mkMetrics(data);
+    // §4.3 neutral tile (2026-12-09): none of these five is good or bad on its own, so none is
+    // coloured. MK_PALETTE stays on the charts, where a colour tells two series apart.
     const cards = [
-      [A('#7F77DD', '#534AB7', '#AFA9EC'), 'Spend', mkMoney0(k.spend), 'spend'],
-      [A('#378ADD', '#185FA5', '#85B7EB'), 'Impressions', mkInt(k.impr), 'impr'],
-      [A('#1D9E75', '#0F6E56', '#5DCAA5'), 'Clicks', mkInt(k.clicks), 'clicks'],
-      [A('#97C459', '#3B6D11', '#97C459'), 'CPC', mkMoney(k.cpc), 'cpc'],
-      [A('#EF9F27', '#854F0B', '#FAC775'), 'CTR', mkPct(k.ctr), 'ctr'],
+      ['Spend', mkMoney0(k.spend), 'spend'],
+      ['Impressions', mkInt(k.impr), 'impr'],
+      ['Clicks', mkInt(k.clicks), 'clicks'],
+      ['CPC', mkMoney(k.cpc), 'cpc'],
+      ['CTR', mkPct(k.ctr), 'ctr'],
     ];
-    el('mk-kpis').innerHTML = cards.map(c => { const key = c[3]; return `<div class="relative">
-      <button data-jump="${key}" class="w-full text-left bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border p-3.5 pr-8" style="border-left:4px solid ${c[0].bar};border-radius:0 0.5rem 0.5rem 0">
-        <div class="text-[11px] text-opl-inkDim dark:text-op-inkDim">${c[1]}</div>
-        <div class="text-xl font-semibold mt-1 tabular-nums" style="color:${c[0].val}">${c[2]}</div></button>
-      <span data-mpop="${key}" onclick="mkMetricInfo('${key}', event)" title="What is ${c[1]}?" aria-label="What is ${c[1]}?"
+    el('mk-kpis').innerHTML = cards.map(([label, val, key]) => `<div class="relative">
+      <button data-jump="${key}" class="w-full text-left rounded-[8px] border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-[rgba(20,16,8,0.03)] dark:bg-[rgba(255,255,255,0.025)] p-3.5 pr-8">
+        <div class="text-[11px] font-medium text-opl-inkDim dark:text-op-inkDim">${label}</div>
+        <div class="text-xl font-semibold mt-1 tabular-nums text-opl-ink dark:text-op-ink">${val}</div></button>
+      <span data-mpop="${key}" onclick="mkMetricInfo('${key}', event)" title="What is ${label}?" aria-label="What is ${label}?"
         class="absolute top-2 right-2 w-4 h-4 rounded-full border border-[rgba(20,16,8,0.2)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim text-[11px] font-semibold italic leading-none flex items-center justify-center cursor-pointer hover:bg-[rgba(20,16,8,0.06)] dark:hover:bg-[rgba(255,255,255,0.08)]">i</span>
-      <div id="mk-mpop-${key}" class="mk-mpop hidden absolute top-9 right-1 z-30 w-56 bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.12)] dark:border-op-border rounded-lg shadow-lg p-3 text-[11px] normal-case tracking-normal font-normal text-gray-600 dark:text-gray-300 text-left"><b class="text-gray-700 dark:text-gray-200">${c[1]}</b> — ${MK_METRIC_DEFS[key]}</div>
-    </div>`; }).join('');
+      <div id="mk-mpop-${key}" class="mk-mpop hidden absolute top-9 right-1 z-30 w-56 bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.12)] dark:border-op-border rounded-lg shadow-lg p-3 text-[11px] normal-case tracking-normal font-normal text-gray-600 dark:text-gray-300 text-left"><b class="text-gray-700 dark:text-gray-200">${label}</b> — ${MK_METRIC_DEFS[key]}</div>
+    </div>`).join('');
     const t = data.topline || {};
     el('mk-subtitle').textContent = (t.dateStart && t.dateStop) ? `Meta ad performance · ${t.dateStart} – ${t.dateStop}` : 'Meta ad performance';
   }
@@ -21016,7 +21072,7 @@
     mkList = mkCampaigns(data).slice().sort((a, b) => {
       const k = mkState.sortKey;
       if (k === 'name') return mkState.sortDir * String(a.name || '').localeCompare(String(b.name || ''));
-      if (k === 'store') return mkState.sortDir * String(a.store || 'Unattributed').localeCompare(String(b.store || 'Unattributed'));
+      if (k === 'store') return mkState.sortDir * mkStoreName(a.store || 'Unattributed').localeCompare(mkStoreName(b.store || 'Unattributed'));
       if (k === 'created') {
         const ta = a.createdTime ? new Date(a.createdTime).getTime() : 0;
         const tb = b.createdTime ? new Date(b.createdTime).getTime() : 0;
@@ -21360,6 +21416,13 @@
       }
       h += '</tr>';
     });
+
+    // The calendar is one fiscal year, so in December the next one is simply not there. One
+    // cell after the last week, down every row, says so: a year break and why it stops.
+    const nextFY = /^F\d+$/.test(fcFY) ? 'F' + (+fcFY.slice(1) + 1) : 'Next year';
+    const rows = (h.match(/<tr\b/g) || []).length;
+    h = h.replace('</tr>', `<td class="fc-next bg-opl-panelHi dark:bg-op-panelHi text-opl-inkDim dark:text-op-inkDim" rowspan="${rows}">`
+      + `<b class="text-opl-ink dark:text-op-ink">${fcEsc(nextFY)}</b>${fcEsc(nextFY)} calendar not loaded yet.</td></tr>`);
 
     el('fc-tbl').innerHTML = h;
   }
@@ -29355,34 +29418,6 @@
   window.adCloseTool = adCloseTool;
   window.adSaveManual = adSaveManual;
 
-  // Marketing sidebar dropdown: toggle (or force) the Ad Reporting / Flow
-  // Calendar sub-menu. Pass true/false to force open/closed; omit to toggle.
-  function toggleMarketingMenu(force) {
-    const sub = el('nav-marketing-sub');
-    const chev = el('nav-marketing-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleMarketingMenu = toggleMarketingMenu;
-
-  // Website sidebar dropdown (Bin Preview, Home Slides). Same shape as toggleMarketingMenu.
-  function toggleWebsiteMenu(force) {
-    const sub = el('nav-website-sub');
-    const chev = el('nav-website-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleWebsiteMenu = toggleWebsiteMenu;
-
-
   // ═══════════════════════════════════════════════════════════════
   //  MERCHANDISING — Price Scan + Products
   //
@@ -29391,32 +29426,7 @@
   //  are L3, all inside `Consumable Food`. The L2 is used for the group headings only.
   // ═══════════════════════════════════════════════════════════════
 
-  function toggleMerchMenu(force) {
-    const sub = el('nav-merch-sub');
-    const chev = el('nav-merch-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleMerchMenu = toggleMerchMenu;
 
-  // Inventory sidebar dropdown. Same shape as toggleMarketingMenu / toggleMerchMenu:
-  // the only state is the `hidden` class on the sub-list, and the chevron is rotated
-  // by inline style. Pass true/false to force open/closed; omit to toggle.
-  function toggleInventoryMenu(force) {
-    const sub = el('nav-inventory-sub');
-    const chev = el('nav-inventory-chev');
-    if (!sub) return;
-    const open = force === true ? true
-      : force === false ? false
-      : sub.classList.contains('hidden');
-    sub.classList.toggle('hidden', !open);
-    if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
-  }
-  window.toggleInventoryMenu = toggleInventoryMenu;
 
   // ── Price Scan ────────────────────────────────────────────────────────────
   // One item, priced by the same ladder the Manifest Scorer uses.
@@ -39505,6 +39515,12 @@
   const ssOpenDeals = new Set();               // which "Multi-buy price" boxes are open
   const ssDealRows = new Map();                // group → tier rows asked for with "Add another tier"
   const ssFacesAdded = new Set();              // FontFace families already given to the page
+  // A field's message shows once it has been touched (typed in or left) or Next has asked for
+  // the step's messages: a blank form is not a mistake yet (Hub review, 2026-12-09). Keyed like
+  // data-msg. Only WHEN a message shows changes here; validate() and the `blocked` gate on
+  // Print and PDF are untouched. Cleared by Start a new sign and by opening a saved sign.
+  const ssTouched = new Set();
+  let ssLastErrs = {}, ssLastBlocked = { landscape: true, portrait: true };   // ssRefresh's last validate()
 
   function ssH(tag, attrs, ...kids) {
     const n = document.createElement(tag);
@@ -39992,7 +40008,7 @@
     ssSign = sign;
     ssSave = { id: s.id, sign: json, where: { scope: s.scope, template: s.template, month: s.month } };
     ssSaveFail = null;
-    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear();
+    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear(); ssTouched.clear();
     ssView.mode = 'make';
     ssSyncLibBtn();
     ssGo(3);
@@ -40028,7 +40044,8 @@
   const ssMsg = key => ssH('div', { class: 'ss-msg', id: `ss-m-${key}`, 'data-msg': key, 'aria-live': 'polite' });
   function ssInput(key, attrs, value, onInput) {
     const inp = ssH('input', Object.assign({ type: 'text', class: 'ss-inp', id: `ss-f-${key}`, autocomplete: 'off',
-      'aria-describedby': `ss-m-${key}`, oninput: e => { onInput(e.target.value); ssRefresh(); } }, attrs));
+      'aria-describedby': `ss-m-${key}`, oninput: e => { ssTouched.add(key); onInput(e.target.value); ssRefresh(); },
+      onblur: () => { if (!ssTouched.has(key)) { ssTouched.add(key); ssPaintMsgs(); } } }, attrs));
     inp.value = value;
     return inp;
   }
@@ -40230,8 +40247,35 @@
   }
   function ssStartOver() {
     ssSign = SignRender.blankSign();
-    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear();
+    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear(); ssTouched.clear();
     ssGo(1);
+  }
+  // Next: every message on this step shows. It stays, focused on the first, only when one of
+  // them leaves the sign unable to print either way; a sign that fits one orientation moves on,
+  // since that one still prints (Brian, 24 Sep).
+  function ssNext(from) {
+    const root = el('ss-root');
+    const keys = [...root.querySelectorAll('[data-msg]')].map(n => n.getAttribute('data-msg'));
+    keys.forEach(k => ssTouched.add(k));
+    ssRefresh();
+    const first = keys.find(k => ssLastErrs[k]);
+    if (first && ssLastBlocked.landscape && ssLastBlocked.portrait) {
+      (el('ss-f-' + first) || root.querySelector(`[data-msg="${first}"]`))?.focus();
+      return;
+    }
+    ssGo(from + 1);
+  }
+  // A field's message: what validate() said, once the field has been touched. A message with no
+  // field of its own (a multi-buy row that doesn't fit) only arises from typing, so it shows.
+  function ssPaintMsgs() {
+    const root = el('ss-root');
+    if (!root) return;
+    root.querySelectorAll('[data-msg]').forEach(n => {
+      const k = n.getAttribute('data-msg'), inp = el('ss-f-' + k);
+      const m = !inp || ssTouched.has(k) ? ssLastErrs[k] || '' : '';
+      n.textContent = m;
+      if (inp) { inp.classList.toggle('bad', !!m); inp.setAttribute('aria-invalid', String(!!m)); }
+    });
   }
   function ssLayoutC() {
     const st = ssView.step;
@@ -40247,9 +40291,9 @@
       ssSign.template === 'uvt'
         ? [ssNameField(0), ssH('div', { class: 'ss-row2' }, ssThemField(), ssPriceField(0)), ssDiscountLine(), ssUnitField(0), ssExtrasField(0)]
         : [ssSign.two ? [ssGroupBlock(0), ssGroupBlock(1)] : ssGroupBlock(0), ssSecondToggle()],
-      nav(null, btn('ss-primary', 'Next: pick the sale →', () => ssGo(2), { 'data-next': '' })));
+      nav(null, btn('ss-primary', 'Next: pick the sale →', () => ssNext(1), { 'data-next': '' })));
     else if (st === 2) card = ssPanel('2 · Which sale', null, ssLabelTiles(), ssSign.sale === 'custom' ? ssCustomField() : null,
-      nav(btn('ss-ghost', '← Back', () => ssGo(1)), btn('ss-primary', 'Next: print →', () => ssGo(3), { 'data-next': '' })));
+      nav(btn('ss-ghost', '← Back', () => ssGo(1)), btn('ss-primary', 'Next: print →', () => ssNext(2), { 'data-next': '' })));
     else card = ssPanel('3 · Print', ssH('span', { class: 'ss-right' }, ssH('span', { class: 'ss-pill wait', 'data-status': '' })),
       ssH('div', { class: 'ss-review' }, ssPreviewCard('landscape'), ssPreviewCard('portrait')),
       ssH('div', { style: 'margin-top:14px;display:grid;gap:10px' }, ssH('div', { 'data-summary': '' }),
@@ -40297,12 +40341,8 @@
       : !can.landscape && !can.portrait ? 'sign: not ready to print' : '';
     if (offStep !== ssOffStep) { ssOffStep = offStep; if (offStep && window.hubLog) window.hubLog.step(offStep); }
 
-    root.querySelectorAll('[data-msg]').forEach(n => {
-      const k = n.getAttribute('data-msg'), m = errs[k] || '';
-      n.textContent = m;
-      const inp = el('ss-f-' + k);
-      if (inp) { inp.classList.toggle('bad', !!m); inp.setAttribute('aria-invalid', String(!!m)); }
-    });
+    ssLastErrs = errs; ssLastBlocked = v.blocked;
+    ssPaintMsgs();
     root.querySelectorAll('[data-count]').forEach(n => {
       const [kind, gi] = n.getAttribute('data-count').split('-');
       const val = kind === 'custom' ? ssSign.custom : ssSign.groups[+gi][kind];
@@ -40790,6 +40830,8 @@
     }
     invViewSetStatus('Loading…', 'info');
     el('inv-view-table-wrap').classList.add('hidden');
+    el('inv-view-empty').classList.add('hidden');
+    const t0 = Date.now();
     try {
       let offset = 0;
       while (true) {
@@ -40807,6 +40849,11 @@
         invViewSetStatus(`Loading… ${invViewAllItems.length} items so far`, 'info');
       }
       invViewItems = invViewAllItems;
+      try {   // for the before-Load prompt's "last time it took": a measurement, never a guess
+        const ms = JSON.parse(localStorage.getItem('invLoadMs') || '{}');
+        ms[invViewStore] = Date.now() - t0;
+        localStorage.setItem('invLoadMs', JSON.stringify(ms));
+      } catch (e) {}
       // Count the duplicates up front so the summary can name them; findDuplicates()
       // still exists to FILTER to them, but the count should not need a click.
       invDupCodes = invFindDupCodes(invViewAllItems);
@@ -40901,8 +40948,10 @@
 
     const tbody = el('inv-view-tbody');
     if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10"><div class="invempty"><div class="t">Nothing matches</div>'
-        + '<div class="d">No item in this store matches that search or filter.</div></div></td></tr>';
+      // Say which search found nothing; a filter (No cost, duplicates) keeps the general line.
+      tbody.innerHTML = '<tr><td colspan="10"><div class="invempty"><div class="t">'
+        + (query ? `No items match “${escapeHtml(el('inv-view-search').value.trim())}”` : 'Nothing matches') + '</div>'
+        + `<div class="d">No item in this store matches that ${query ? 'search' : 'filter'}.</div></div></td></tr>`;
     } else {
       tbody.innerHTML = rows.map(item => {
         const isDup = invDupCodes.has(dupKey(item));
@@ -41146,7 +41195,25 @@
     el('inv-view-search').value = '';
     invViewSetStatus('', '');
     clearInvSelection();
+    invViewEmpty();
   }
+
+  // The before-Load prompt (#inv-view-empty): shown while no catalog is on screen and none is
+  // loading. Loading stays manual, since it reads the live POS. The time is this device's last
+  // load of that store, shown only past a few seconds; with none measured it says nothing.
+  function invViewEmpty() {
+    const box = el('inv-view-empty'), sel = el('inv-view-store');
+    if (!box || !sel) return;
+    const shown = invViewAllItems.length > 0 || !el('inv-view-table-wrap').classList.contains('hidden');
+    box.classList.toggle('hidden', shown);
+    if (shown) return;
+    el('inv-view-empty-store').textContent = sel.options[sel.selectedIndex]?.textContent || sel.value;
+    let ms = null;
+    try { ms = JSON.parse(localStorage.getItem('invLoadMs') || '{}')[sel.value]; } catch (e) {}
+    el('inv-view-empty-d').textContent = 'It reads the live register, so it loads only when you ask.'
+      + (ms > 5000 ? ` Last time it took about ${Math.round(ms / 1000)} seconds.` : '');
+  }
+  window.invViewEmpty = invViewEmpty;
 
   function openEditModal(item) {
     el('inv-edit-title').textContent = `Edit Item — ${invViewStore}`;
@@ -43996,9 +44063,11 @@
   // lives in the worker (?action=labor-plan). This file renders what comes back
   // and computes nothing — deliberately, so the number on screen is the same
   // number the worker's tests pin. The one thing done here is formatting.
+  // [name, code]. The code is the Hub's own (BL1), not the labor Sheet's tab pair ("BL1/BL6"):
+  // the second number meant nothing on screen, so it was dropped (Brian, 2026-12-09).
   const LABOR_NAMES = {
-    BL1: ['Coliseum', 'BL1/6'], BL2: ['South Bend', 'BL2/7'], BL4: ['Dupont', 'BL4/5'],
-    BL14: ['Battle Creek', 'BL14/15'], BL16: ['Indy East', 'BL16/17'],
+    BL1: ['Coliseum', 'BL1'], BL2: ['South Bend', 'BL2'], BL4: ['Dupont', 'BL4'],
+    BL14: ['Battle Creek', 'BL14'], BL16: ['Indy East', 'BL16'],
   };
   const laborState = { week: null, store: 'all', tab: 'plan', grain: 'w',
                        data: null, busy: false, actData: null, actBusy: false };
@@ -45474,17 +45543,13 @@
     // sub-list ships closed. Without this an associate granted Bin Dump gets an empty
     // sidebar. Derived from what is actually visible rather than from a second copy of
     // the page list, so a future child added to either group is covered without editing
-    // this; a page in a third group needs one more row here.
-    for (const [sub, group, header, open] of [
-      ['nav-inventory-sub', 'nav-inventory-group', 'nav-inventory', window.toggleInventoryMenu],
-      ['nav-merch-sub', 'nav-merch-group', 'nav-merch', window.toggleMerchMenu],
-      ['nav-marketing-sub', 'nav-marketing-group', 'nav-marketing', window.toggleMarketingMenu],
-      ['nav-website-sub', 'nav-website-group', 'nav-website', window.toggleWebsiteMenu],
-    ]) {
-      if (!el(sub)?.querySelector('.nav-subitem:not(.hidden)')) continue;
-      el(group)?.classList.remove('hidden');
-      el(header)?.classList.remove('hidden');
-      if (typeof open === 'function') open(true);
+    // this; a page in a fifth group needs one more name in NAV_GROUPS. Which group is OPEN
+    // is navigateToPage's call (one at a time, 2026-12-09): the one holding the page they
+    // land on. Forcing each open here would now just leave the last one open.
+    for (const g of NAV_GROUPS) {
+      if (!el(`nav-${g}-sub`)?.querySelector('.nav-subitem:not(.hidden)')) continue;
+      el(`nav-${g}-group`)?.classList.remove('hidden');
+      el(`nav-${g}`)?.classList.remove('hidden');
     }
     // The badge is the name a pallet gets logged under. On a shared phone that is
     // the one thing worth showing — it is how the next person knows to sign out.
