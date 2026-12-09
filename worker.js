@@ -5820,6 +5820,8 @@ const ACTION_BUSINESS = new Map([
   // One-time photo upload links (website MCP, 2026-12-07): a site reviewer's (retjg-mcp uses them through the agent door).
   ["photo-upload-link-create", "bl"],
   ["photo-upload-link-status", "bl"],
+  // Friday Bargain Bins tickets (migration-107, docs/plans/bin-tickets.md).
+  ["ticket-settings", "bl"], ["ticket-settings-save", "bl"], ["ticket-events", "bl"], ["ticket-event-save", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -9476,6 +9478,8 @@ async function servePublicSite(request, env, url, ctx) {
   try {
     // Slice 4b: the home page's hero slides and their approval-checked images (migration-096).
     if (url.pathname === "/public/v1/slides") return await servePublicSlides(request, env, url, base);
+    // Friday Bargain Bins tickets (migration-107): the stores with tickets on and each one's next Friday.
+    if (url.pathname === "/public/v1/tickets") return await servePublicTickets(request, env, url, base);
     const slideImg = url.pathname.match(SITE_SLIDE_IMG_PATH);
     if (slideImg) return await servePublicSlideImage(request, env, slideImg, notFound, ctx);
     const img = url.pathname.match(SITE_IMG_PATH);
@@ -11656,6 +11660,327 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson, r
       siteAuditStmt(env, "site_slide", id, "order", currentUser, { sort: i + 1 }),
     ]));
     return respond(null);
+  }
+
+  return send(404, { error: "Unknown action" });
+}
+
+// ── Friday Bargain Bins tickets (free reservations, migration-107) ───────────
+// Plan: docs/plans/bin-tickets.md. Slice T1: each store's ticket settings, its Fridays, and the list
+// the website reads, GET /public/v1/tickets. Reservations (ticket_orders) arrive in T2; T1 counts them.
+// 🔑 A Friday needs no row. Its spots and sales window come from the store's ticket settings until
+// someone changes that Friday (ticket-event-save) or, in T2, reserves a spot. The row is then made
+// from the settings of that moment and keeps them, so changing a store's settings never moves a
+// Friday people have already reserved for. No cron makes Fridays.
+// 🛑 /public/v1/tickets is answered ABOVE every auth gate, like the store feed: its body is built field
+// by field, and it never carries a name, an email or a row id.
+const TICKET_WEEKS = 4;                 // Fridays shown to staff, and the only ones they can change: this one (or the next) and three more
+const TICKET_MAX_CAPACITY = 2000;
+const TICKET_MAX_PER_ORDER = 20;
+const TICKET_STATUSES = ["on_sale", "paused"]; // "cancelled" comes with T2, which emails the people it affects
+const TICKET_SETTING_DEFAULTS = { enabled: false, capacity: 0, maxPerOrder: 2, opensDaysBefore: 1, opensAt: "00:00", closesAt: "08:30", lineBy: "08:45",
+  couponText: null, couponCode: null };
+const TICKET_COUPON_TEXT_MAX = 140;
+const TICKET_COUPON_CODE_MAX = 24;
+
+// The worker can deploy before migration-107: without its tables the feed lists no stores and the
+// actions answer 503 NOT_MIGRATED. All four, so a migration stopped part-way counts as not run.
+// 🛑 No .catch: a D1 error must reach the caller's 503, not read as "not migrated" (a cached empty feed).
+async function ticketHasTables(env) {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM pragma_table_info('ticket_settings')) AS s,
+            (SELECT COUNT(*) FROM pragma_table_info('ticket_events')) AS e,
+            (SELECT COUNT(*) FROM pragma_table_info('ticket_orders')) AS o,
+            (SELECT COUNT(*) FROM pragma_table_info('marketing_contacts')) AS m`
+  ).first();
+  return !!(r && r.s > 0 && r.e > 0 && r.o > 0 && r.m > 0);
+}
+
+function ticketSettingsView(row) {
+  if (!row) return { ...TICKET_SETTING_DEFAULTS, revision: 0, updatedBy: null, updatedAt: null };
+  return { enabled: row.enabled === 1, capacity: row.capacity, maxPerOrder: row.max_per_order, opensDaysBefore: row.opens_days_before,
+    opensAt: row.opens_at, closesAt: row.closes_at, lineBy: row.line_by, couponText: row.coupon_text ?? null, couponCode: row.coupon_code ?? null,
+    revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at };
+}
+// The coupon goes into emails: one line of plain text. Blank = none. A code needs an offer. It is stored as typed
+// (HTML included): every place that shows it escapes it, and T2's email and ticket page must too.
+// \p{Cc}\p{Cf}\p{Zl}\p{Zp}: control and format characters and the Unicode line breaks (U+2028/9, U+0085 is Cc),
+// so no line break, bidi override or invisible character gets in.
+function ticketValidCoupon(b) {
+  const clean = (v) => (typeof v === "string" ? v.trim() : v);
+  const text = clean(b.couponText), code = clean(b.couponCode);
+  if (text !== null && typeof text !== "string") return { error: "couponText is text or null" };
+  if (code !== null && typeof code !== "string") return { error: "couponCode is text or null" };
+  if (text && /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text)) return { error: "couponText is one line of plain text: no line breaks, tabs or hidden characters" };
+  if (text && text.length > TICKET_COUPON_TEXT_MAX) return { error: `couponText is at most ${TICKET_COUPON_TEXT_MAX} characters` };
+  if (code && (code.length > TICKET_COUPON_CODE_MAX || !/^[A-Za-z0-9-]+$/.test(code))) return { error: `couponCode is letters, digits and dashes, at most ${TICKET_COUPON_CODE_MAX}` };
+  if (code && !text) return { error: "A coupon code needs the offer's words (couponText)" };
+  return { value: { couponText: text || null, couponCode: code || null } };
+}
+// Every field is required: the settings form always sends the whole of it.
+function ticketValidSettings(b) {
+  if (typeof b.enabled !== "boolean") return { error: "enabled is true or false" };
+  if (!Number.isInteger(b.capacity) || b.capacity < 0 || b.capacity > TICKET_MAX_CAPACITY) return { error: `capacity is a whole number from 0 to ${TICKET_MAX_CAPACITY}` };
+  if (b.enabled && b.capacity < 1) return { error: "Turning tickets on needs at least 1 spot" };
+  if (!Number.isInteger(b.maxPerOrder) || b.maxPerOrder < 1 || b.maxPerOrder > TICKET_MAX_PER_ORDER) return { error: `maxPerOrder is a whole number from 1 to ${TICKET_MAX_PER_ORDER}` };
+  if (!Number.isInteger(b.opensDaysBefore) || b.opensDaysBefore < 0 || b.opensDaysBefore > 6) return { error: "opensDaysBefore is a whole number from 0 to 6" };
+  // typeof first: an array ["08:30"] passes the regex as a string, then fails at the D1 bind.
+  for (const k of ["opensAt", "closesAt", "lineBy"]) if (typeof b[k] !== "string" || !SITE_HM.test(b[k])) return { error: `${k} is HH:MM` };
+  if (b.opensDaysBefore === 0 && b.opensAt >= b.closesAt) return { error: "Sales must open before they close" };
+  // A ticket is for a place in the line, so taking one after the line has formed means nothing.
+  if (b.closesAt > b.lineBy) return { error: "Sales must close by the time the line forms (lineBy)" };
+  const c = ticketValidCoupon(b);
+  if (c.error) return c;
+  return { value: { enabled: b.enabled, capacity: b.capacity, maxPerOrder: b.maxPerOrder, opensDaysBefore: b.opensDaysBefore,
+    opensAt: b.opensAt, closesAt: b.closesAt, lineBy: b.lineBy, ...c.value } };
+}
+
+// `n` Fridays from the store-local date `from`, starting with `from` itself if it is a Friday.
+function ticketFridays(from, n) {
+  const first = siteAddDays(from, (5 - new Date(from + "T00:00:00Z").getUTCDay() + 7) % 7);
+  return Array.from({ length: n }, (_, i) => siteAddDays(first, 7 * i));
+}
+// A store-local wall time as an ISO instant. Spring-forward's skipped hour resolves as etWallClockToUtc
+// does (forward); no default window touches it (Thursday 00:00 and Friday 08:30 are never skipped).
+function ticketAt(date, hm, tz) { const d = etWallClockToUtc(`${date}T${hm}`, tz); return d ? d.toISOString() : null; }
+// One Friday as a store's settings would make it.
+function ticketPlanned(s, date, tz) {
+  return { capacity: s.capacity, maxPerOrder: s.maxPerOrder, lineBy: s.lineBy, status: "on_sale",
+    salesOpenAt: ticketAt(siteAddDays(date, -s.opensDaysBefore), s.opensAt, tz), salesCloseAt: ticketAt(date, s.closesAt, tz) };
+}
+// Spots per event, counted the way T2's reservation rule counts them: confirmed, plus holds not yet past.
+async function ticketCounts(env, ids, nowIso) {
+  const m = new Map();
+  if (!ids.length) return m;
+  const { results } = await env.DB.prepare(
+    `SELECT event_id,
+       COALESCE(SUM(CASE WHEN status = 'held' AND hold_until > ? THEN qty ELSE 0 END), 0) AS held,
+       COALESCE(SUM(CASE WHEN status = 'confirmed' THEN qty ELSE 0 END), 0) AS confirmed,
+       COALESCE(SUM(CASE WHEN status = 'confirmed' THEN admitted_qty ELSE 0 END), 0) AS admitted
+     FROM ticket_orders WHERE event_id IN (SELECT value FROM json_each(?)) GROUP BY event_id`
+  ).bind(nowIso, JSON.stringify(ids)).all();
+  for (const r of results || []) m.set(r.event_id, { held: r.held, confirmed: r.confirmed, admitted: r.admitted });
+  return m;
+}
+// What a Friday is right now. The order matters: a closed store or a cancelled Friday says so even
+// once its time has passed; a paused Friday reads paused before and during its sales window.
+// Tickets turned off make every coming Friday "off", including one that already has a row.
+function ticketState(f, nowIso, closedDay, enabled) {
+  if (closedDay) return "closed";
+  if (f.status === "cancelled") return "cancelled";
+  if (nowIso >= f.salesCloseAt) return "ended";
+  if (!enabled) return "off";
+  if (f.status === "paused") return "paused";
+  if (nowIso < f.salesOpenAt) return "upcoming";
+  return f.taken >= f.capacity ? "full" : "on_sale";
+}
+// A store's settings and the given Fridays, each with its row (if any), counts and state.
+async function ticketLoad(env, store, dates, nowMs) {
+  const nowIso = new Date(nowMs).toISOString();
+  const s = ticketSettingsView(await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first());
+  const site = await siteSettings(env, store);
+  const tz = site ? site.tz : "America/New_York";
+  const from = dates[0], to = dates[dates.length - 1];
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM ticket_events WHERE store = ? AND event_date >= ? AND event_date <= ?"
+  ).bind(store, from, to).all();
+  const byDate = new Map((results || []).map(r => [r.event_date, r]));
+  const counts = await ticketCounts(env, (results || []).map(r => r.id), nowIso);
+  const overrides = await siteOverrides(env, store, from, to);
+  const fridays = dates.map(date => {
+    const r = byDate.get(date);
+    const f = r
+      ? { id: r.id, capacity: r.capacity, maxPerOrder: r.max_per_order, lineBy: r.line_by, status: r.status,
+          salesOpenAt: r.sales_open_at, salesCloseAt: r.sales_close_at, revision: r.revision }
+      : { id: null, ...ticketPlanned(s, date, tz), revision: 0 };
+    const c = (r && counts.get(r.id)) || { held: 0, confirmed: 0, admitted: 0 };
+    const out = { date, ...f, held: c.held, confirmed: c.confirmed, admitted: c.admitted, taken: c.held + c.confirmed };
+    out.left = Math.max(0, out.capacity - out.taken);
+    const o = overrides.get(date);
+    out.state = ticketState(out, nowIso, !!(o && o.closed), s.enabled);
+    return out;
+  });
+  return { store, tz, today: siteLocal(nowMs, tz).date, settings: s, public: !!(site && site.public), fridays };
+}
+// Who may change one store's Fridays: an admin of Bargain Lane, or a manager of that store.
+function ticketCanEdit(user, store) {
+  if (isSiteReviewer(user)) return true;
+  return grantFor(user, "bl")?.role === "manager" && canAccessStore(user, store);
+}
+
+// ── GET /public/v1/tickets (inside servePublicSite, which turns a throw into a 503) ──
+async function servePublicTickets(request, env, url, base) {
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const reply = (body, maxAge) => new Response(request.method === "HEAD" ? null : JSON.stringify(body),
+    { headers: { ...base, "Cache-Control": `public, max-age=${maxAge}` } });
+  if (!(await ticketHasTables(env))) return reply({ version: 1, generatedAt: nowIso, stores: [] }, SITE_MAX_AGE);
+  // Only stores on the website (store_settings.public) with tickets turned on.
+  const { results } = await env.DB.prepare(
+    "SELECT t.store FROM ticket_settings t JOIN store_settings s ON s.store = t.store WHERE t.enabled = 1 AND s.public = 1"
+  ).all();
+  const stores = ALL_STORES.filter(code => (results || []).some(r => r.store === code));
+  const out = [], bounds = [];
+  for (const store of stores) {
+    const tz = (await siteSettings(env, store))?.tz || "America/New_York";
+    const loaded = await ticketLoad(env, store, ticketFridays(siteLocal(now, tz).date, 2), now);
+    // The Friday the site talks about: the first whose sales haven't closed.
+    const f = loaded.fridays.find(x => x.state !== "ended");
+    if (!f) continue;
+    bounds.push(Date.parse(f.salesOpenAt), Date.parse(f.salesCloseAt));
+    // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
+    out.push({ store, friday: {
+      date: f.date, lineBy: f.lineBy, salesOpenAt: f.salesOpenAt, salesCloseAt: f.salesCloseAt, state: f.state,
+      left: f.state === "on_sale" || f.state === "full" ? f.left : null, maxPerOrder: f.maxPerOrder,
+    } });
+  }
+  return reply({ version: 1, generatedAt: nowIso, stores: out }, siteMaxAge(now, bounds));
+}
+
+// ── Hub actions ──────────────────────────────────────────────────────────────
+async function handleTicketAction(request, env, url, currentUser, corsJson) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that secret is
+  // public, so it reaches none of this.
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  const isRead = action === "ticket-settings" || action === "ticket-events";
+  if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
+  if (!env.DB) return send(503, { error: "Database unavailable" });
+  if (!(await ticketHasTables(env))) {
+    return send(503, { error: "Bin tickets aren't set up on the server yet: migration-107 has not run.", code: "NOT_MIGRATED" });
+  }
+  let b = {};
+  if (!isRead) {
+    try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+    if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+  }
+  const storeOk = (s) => typeof s === "string" && ALL_STORES.includes(s);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (action === "ticket-settings") {
+    const store = url.searchParams.get("store");
+    if (!storeOk(store)) return send(400, { error: "Unknown store" });
+    if (!canAccessStore(currentUser, store)) return send(403, { error: "Forbidden", code: "STORE" });
+    const row = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first();
+    return send(200, { ok: true, store, settings: ticketSettingsView(row), canEditSettings: isSiteReviewer(currentUser) });
+  }
+
+  if (action === "ticket-settings-save") {
+    if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+    const bad = siteOnlyKeys(b, ["store", "enabled", "capacity", "maxPerOrder", "opensDaysBefore", "opensAt", "closesAt", "lineBy", "couponText", "couponCode", "expectedRevision"]);
+    if (bad) return send(400, { error: bad });
+    if (!storeOk(b.store)) return send(400, { error: "Unknown store" });
+    if (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 0) return send(400, { error: "expectedRevision is required (0 for a store with no ticket settings yet)" });
+    const v = ticketValidSettings(b);
+    if (v.error) return send(400, { error: v.error });
+    const s = v.value;
+    const vals = [s.enabled ? 1 : 0, s.capacity, s.maxPerOrder, s.opensDaysBefore, s.opensAt, s.closesAt, s.lineBy, s.couponText, s.couponCode];
+    const audit = siteAuditStmt(env, "ticket_settings", b.store, "save", currentUser, s);
+    const res = await env.DB.batch([
+      b.expectedRevision === 0
+        ? env.DB.prepare(
+          `INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, coupon_text, coupon_code,
+             revision, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (store) DO NOTHING`
+        ).bind(b.store, ...vals, currentUser.email, nowIso)
+        : env.DB.prepare(
+          `UPDATE ticket_settings SET enabled = ?, capacity = ?, max_per_order = ?, opens_days_before = ?, opens_at = ?, closes_at = ?, line_by = ?,
+             coupon_text = ?, coupon_code = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE store = ? AND revision = ?`
+        ).bind(...vals, currentUser.email, nowIso, b.store, b.expectedRevision),
+      audit,
+    ]);
+    if (res[0].meta.changes !== 1) return send(409, { error: "These settings changed since you opened them. Reload and try again.", code: "STALE" });
+    const row = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(b.store).first();
+    return send(200, { ok: true, store: b.store, settings: ticketSettingsView(row), canEditSettings: true });
+  }
+
+  if (action === "ticket-events") {
+    const one = url.searchParams.get("store");
+    let stores;
+    if (one !== null) {
+      if (!storeOk(one)) return send(400, { error: "Unknown store" });
+      if (!canAccessStore(currentUser, one)) return send(403, { error: "Forbidden", code: "STORE" });
+      stores = [one];
+    } else {
+      // Every store the person can see that has ticket settings, on or off.
+      const { results } = await env.DB.prepare("SELECT store FROM ticket_settings").all();
+      stores = ALL_STORES.filter(s => (results || []).some(r => r.store === s) && canAccessStore(currentUser, s));
+    }
+    const out = [];
+    for (const store of stores) {
+      const tz = (await siteSettings(env, store))?.tz || "America/New_York";
+      const loaded = await ticketLoad(env, store, ticketFridays(siteLocal(nowMs, tz).date, TICKET_WEEKS), nowMs);
+      out.push({ ...loaded, canEdit: ticketCanEdit(currentUser, store) });
+    }
+    return send(200, { ok: true, now: nowIso, canEditSettings: isSiteReviewer(currentUser), stores: out });
+  }
+
+  if (action === "ticket-event-save") {
+    const bad = siteOnlyKeys(b, ["store", "date", "capacity", "maxPerOrder", "status", "expectedRevision"]);
+    if (bad) return send(400, { error: bad });
+    if (!storeOk(b.store)) return send(400, { error: "Unknown store" });
+    // 🔑 The store comes from the body, so access is checked against exactly that store.
+    if (!ticketCanEdit(currentUser, b.store)) return send(403, { error: "Forbidden", code: "EDIT" });
+    if (!siteValidDate(b.date) || siteWeekday(b.date) !== "fri") return send(400, { error: "date must be a Friday, YYYY-MM-DD" });
+    if (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 0) return send(400, { error: "expectedRevision is required (0 for a Friday with no changes yet)" });
+    if (b.capacity !== undefined && (!Number.isInteger(b.capacity) || b.capacity < 0 || b.capacity > TICKET_MAX_CAPACITY)) {
+      return send(400, { error: `capacity is a whole number from 0 to ${TICKET_MAX_CAPACITY}` });
+    }
+    if (b.maxPerOrder !== undefined && (!Number.isInteger(b.maxPerOrder) || b.maxPerOrder < 1 || b.maxPerOrder > TICKET_MAX_PER_ORDER)) {
+      return send(400, { error: `maxPerOrder is a whole number from 1 to ${TICKET_MAX_PER_ORDER}` });
+    }
+    if (b.status !== undefined && !TICKET_STATUSES.includes(b.status)) return send(400, { error: "status is on_sale or paused" });
+    if (b.capacity === undefined && b.maxPerOrder === undefined && b.status === undefined) return send(400, { error: "Nothing to change" });
+    const tz = (await siteSettings(env, b.store))?.tz || "America/New_York";
+    const today = siteLocal(nowMs, tz).date;
+    // Only the Fridays the list shows, so every Friday that can be changed can also be seen.
+    if (!ticketFridays(today, TICKET_WEEKS).includes(b.date)) {
+      return send(400, { error: `date must be one of the next ${TICKET_WEEKS} Fridays` });
+    }
+    const [f] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
+    if (nowIso >= f.salesCloseAt) return send(409, { error: "This Friday's ticket sales have closed.", code: "ENDED" });
+    const detail = { date: b.date, capacity: b.capacity, maxPerOrder: b.maxPerOrder, status: b.status };
+    const audit = siteAuditStmt(env, "ticket_event", `${b.store}:${b.date}`, "save", currentUser, detail);
+    let res;
+    if (b.expectedRevision === 0) {
+      const sRow = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(b.store).first();
+      if (!sRow || sRow.enabled !== 1) return send(409, { error: "Tickets are off for this store. Turn them on in its ticket settings first.", code: "TICKETS_OFF" });
+      const p = ticketPlanned(ticketSettingsView(sRow), b.date, tz);
+      res = await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO ticket_events (store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision,
+             created_by, created_at, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (store, event_date) DO NOTHING`
+        ).bind(b.store, b.date, b.capacity ?? p.capacity, b.maxPerOrder ?? p.maxPerOrder, p.salesOpenAt, p.salesCloseAt, p.lineBy,
+          b.status ?? "on_sale", currentUser.email, nowIso, currentUser.email, nowIso),
+        audit,
+      ]);
+    } else {
+      // 🔑 One statement decides, so a reservation landing between a read and this write can't leave
+      // the Friday with fewer spots than people already holding them.
+      res = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE ticket_events SET capacity = COALESCE(?, capacity), max_per_order = COALESCE(?, max_per_order), status = COALESCE(?, status),
+             revision = revision + 1, updated_by = ?, updated_at = ?
+           WHERE store = ? AND event_date = ? AND revision = ? AND status != 'cancelled' AND sales_close_at > ?
+             AND COALESCE(?, capacity) >= (SELECT COALESCE(SUM(o.qty), 0) FROM ticket_orders o WHERE o.event_id = ticket_events.id
+               AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))`
+        ).bind(b.capacity ?? null, b.maxPerOrder ?? null, b.status ?? null, currentUser.email, nowIso,
+          b.store, b.date, b.expectedRevision, nowIso, b.capacity ?? null, nowIso),
+        audit,
+      ]);
+    }
+    if (res[0].meta.changes !== 1) {
+      const [cur] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
+      if (cur.revision === b.expectedRevision && (b.capacity ?? cur.capacity) < cur.taken) {
+        return send(409, { error: `${cur.taken} spots are already reserved for this Friday, so it can't have fewer.`, code: "BELOW_TAKEN", taken: cur.taken });
+      }
+      return send(409, { error: "This Friday changed since you opened it. Reload and try again.", code: "STALE" });
+    }
+    const [saved] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
+    return send(200, { ok: true, store: b.store, friday: saved });
   }
 
   return send(404, { error: "Unknown action" });
@@ -24811,6 +25136,13 @@ export default {
     }
     if (url.searchParams.get("action") === "problem-kind-mute") {
       return handleProblemKindMute(request, env, currentUser, corsJson);
+    }
+    // ── Friday Bargain Bins tickets (migration-107, docs/plans/bin-tickets.md) ──
+    // Session only: handleTicketAction refuses the X-Snapshot-Secret bypass. Store-scoped inside it.
+    // Spelled out, like the blocks above, so test-business-gate's completeness scan sees each one.
+    if (url.searchParams.get("action") === "ticket-settings" || url.searchParams.get("action") === "ticket-settings-save"
+      || url.searchParams.get("action") === "ticket-events" || url.searchParams.get("action") === "ticket-event-save") {
+      return handleTicketAction(request, env, url, currentUser, corsJson);
     }
 
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────

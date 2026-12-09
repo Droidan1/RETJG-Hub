@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v355';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v356';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1730,6 +1730,10 @@
             <div id="nav-site-analytics" class="nav-item nav-subitem hidden" data-page="site-analytics" onclick="navigateToPage('site-analytics')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
               <span class="nav-label">Analytics</span>
+            </div>
+            <div id="nav-bin-tickets" class="nav-item nav-subitem hidden" data-page="bin-tickets" onclick="navigateToPage('bin-tickets')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M13 5v2"/><path d="M13 11v2"/><path d="M13 17v2"/></svg></span>
+              <span class="nav-label">Bin Tickets</span>
             </div>
           </div>
         </div>
@@ -6459,6 +6463,148 @@
         <div id="sld-detail" class="sld-panel hidden"></div>
       </div>
     </div><!-- end #page-home-slides -->
+    <!-- Website › Bin Tickets: slice T1 of Friday bin tickets (docs/plans/bin-tickets.md §5). Each store's
+         next four Fridays (spots, reserved, pause / reopen, change spots) and, for admins, the store's
+         ticket settings. Bin Preview's look (panel + bar + legend, the same chips) with its own page-scoped
+         colours. Two render targets, each owned by one function (DESIGN.md §4.8 trap 7): #tk-fridays
+         (tkRenderFridays) and #tk-settings (tkRenderSettings). -->
+    <div id="page-bin-tickets" class="hidden">
+      <style>
+        /* Bin Preview's tokens, repeated rather than shared: a page's <style> must not reach another
+           page. Light literals (each one a token, named), dark through rgb(var(--op-*)) so pure black
+           and Halloween follow. Set on the page, so nothing in it inherits a colour (§4.8 trap 3). */
+        #page-bin-tickets{--tk-panel:#ffffff;--tk-panelHi:#fafaf6;--tk-ink:#14110a;--tk-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
+          --tk-hair:rgba(20,16,8,.10);--tk-border:rgba(20,16,8,.18);--tk-field:#ffffff;
+          --tk-warn:#92400e;--tk-warnBg:rgba(245,158,11,.14);--tk-warnB:rgba(245,158,11,.55);         /* amber-800 on the amber wash */
+          --tk-bad:#c0392b;--tk-badBg:rgba(192,57,43,.08);--tk-badB:rgba(192,57,43,.45);
+          --tk-good:#166534;--tk-goodBg:rgba(34,197,94,.12);--tk-goodB:rgba(22,101,52,.35);             /* green-800: good text in light */
+          --tk-info:#1d4ed8;--tk-infoBg:rgba(59,130,246,.10);--tk-infoB:rgba(29,78,216,.35);
+          color:var(--tk-ink)}
+        .dark #page-bin-tickets{--tk-panel:rgb(var(--op-panel));--tk-panelHi:rgb(var(--op-panelHi));--tk-ink:rgb(var(--op-ink));
+          --tk-dim:rgb(var(--op-inkDim));--tk-hair:rgba(255,255,255,.09);--tk-border:rgba(255,255,255,.16);
+          --tk-field:rgba(255,255,255,.04);
+          --tk-warn:#f59e0b;--tk-warnBg:rgba(245,158,11,.16);--tk-warnB:rgba(245,158,11,.5);
+          --tk-bad:#f87171;--tk-badBg:rgba(239,68,68,.12);--tk-badB:rgba(248,113,113,.5);
+          --tk-good:#22c55e;--tk-goodBg:rgba(34,197,94,.14);--tk-goodB:rgba(34,197,94,.45);           /* op-good: never retints */
+          --tk-info:#93c5fd;--tk-infoBg:rgba(59,130,246,.16);--tk-infoB:rgba(147,197,253,.45)}
+        /* §4.8 trap 4: the UA draws number and time fields, selects and the unchecked box from color-scheme. */
+        .dark #page-bin-tickets select,.dark #page-bin-tickets input{color-scheme:dark}
+        /* Every rule here outranks Tailwind's .hidden, so .hidden is restated for this page. */
+        #page-bin-tickets .hidden{display:none!important}
+        #page-bin-tickets .tk-stack>*+*{margin-top:16px}
+        #page-bin-tickets .tk-panel{background:var(--tk-panel);border:1px solid var(--tk-border);border-radius:14px;
+          overflow:hidden;color:var(--tk-ink);min-width:0}
+        #page-bin-tickets .tk-bar{background:var(--tk-panelHi);border-bottom:1px solid var(--tk-hair);
+          padding:13px 18px;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+        #page-bin-tickets .tk-lbl{font-size:12px;font-weight:600;color:var(--tk-ink)}
+        #page-bin-tickets .tk-grow{flex:1 1 0}
+        #page-bin-tickets .tk-status{padding:10px 18px;font-size:12px;line-height:1.5;color:var(--tk-dim);border-bottom:1px solid var(--tk-hair);margin:0}
+        #page-bin-tickets .tk-dim{font-size:12px;line-height:1.5;color:var(--tk-dim);margin:0}
+        #page-bin-tickets .tk-empty,#page-bin-tickets .tk-err{padding:18px;font-size:13px;line-height:1.5;color:var(--tk-dim);margin:0}
+        #page-bin-tickets .tk-err{color:var(--tk-bad);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        #page-bin-tickets .tk-skrow{height:42px;margin:8px 18px;border-radius:8px}
+
+        /* Controls: Bin Preview's. */
+        #page-bin-tickets .tk-btn{appearance:none;font:inherit;font-size:12px;font-weight:600;display:inline-flex;align-items:center;
+          justify-content:center;gap:6px;min-height:36px;padding:0 12px;border-radius:9px;cursor:pointer;
+          border:1px solid var(--tk-border);background:var(--tk-panel);color:var(--tk-ink);transition:border-color .2s}
+        #page-bin-tickets .tk-btn:hover{border-color:var(--tk-dim)}
+        #page-bin-tickets .tk-btn:disabled{opacity:.5;cursor:not-allowed}
+        /* The fill is the brand accent; the label is #06210f, never white (DESIGN.md §4.8: 7.48:1). */
+        #page-bin-tickets .tk-btn-pri{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        #page-bin-tickets .tk-btn-pri:hover{border-color:#06210f}
+        #page-bin-tickets .tk-btn-sm{min-height:32px;padding:0 10px}
+        /* type= is always written on these inputs: CSS can't see a type the input only defaults to (trap 1). */
+        #page-bin-tickets .tk-in{font:inherit;font-size:14px;color:var(--tk-ink);background:var(--tk-field);
+          border:1px solid var(--tk-border);border-radius:9px;padding:5px 9px;min-height:36px;max-width:100%;box-sizing:border-box}
+        #page-bin-tickets .tk-in:focus{outline:2px solid rgb(var(--accent-green) / .6);outline-offset:1px}
+        #page-bin-tickets .tk-in:disabled{opacity:.55}
+        #page-bin-tickets input[type="number"].tk-in{width:96px}
+        #page-bin-tickets input[type="time"].tk-in{width:124px}
+        #page-bin-tickets input[type="text"].tk-in{width:100%}
+        #page-bin-tickets .tk-wide{flex:1 1 280px}
+        #page-bin-tickets .tk-code{flex:0 1 160px}
+        #page-bin-tickets .tk-spots{width:84px!important;min-height:32px}
+        /* "Changed, not saved yet": the §4.8 dirty cell. */
+        #page-bin-tickets .tk-in.tk-dirty{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.55)}
+        #page-bin-tickets .tk-check.tk-dirty{background:rgba(245,158,11,.14);border-radius:8px;padding:2px 6px}
+        #page-bin-tickets .tk-field{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:500;color:var(--tk-dim);min-width:0}
+        #page-bin-tickets .tk-inline{flex-direction:row;align-items:center;gap:8px}
+        #page-bin-tickets .tk-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--tk-ink);cursor:pointer;min-height:36px}
+        #page-bin-tickets .tk-check input{width:18px;height:18px;margin:0;accent-color:rgb(var(--accent-green))}
+        #page-bin-tickets .tk-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+        #page-bin-tickets .tk-msg{font-size:12px;line-height:1.5;margin:0;color:var(--tk-dim)}
+        #page-bin-tickets .tk-msg-good{color:var(--tk-good)}
+        #page-bin-tickets .tk-msg-bad{color:var(--tk-bad)}
+
+        /* State chips. The tint is background + border; the text colour is measured on the tint. */
+        #page-bin-tickets .tk-chip{display:inline-flex;align-items:center;white-space:nowrap;font-size:11px;font-weight:600;
+          padding:2px 8px;border-radius:999px;border:1px solid var(--tk-border);color:var(--tk-ink)}
+        #page-bin-tickets .tk-c-sched{background:var(--tk-infoBg);border-color:var(--tk-infoB);color:var(--tk-info)}
+        #page-bin-tickets .tk-c-live{background:var(--tk-goodBg);border-color:var(--tk-goodB);color:var(--tk-good)}
+        #page-bin-tickets .tk-c-full{border-color:var(--tk-goodB);color:var(--tk-good)}
+        #page-bin-tickets .tk-c-wait{background:var(--tk-warnBg);border-color:var(--tk-warnB);color:var(--tk-warn)}
+        #page-bin-tickets .tk-c-ended{color:var(--tk-dim)}
+        #page-bin-tickets .tk-c-off{color:var(--tk-dim);border-style:dashed}
+        #page-bin-tickets .tk-c-cancel{border-color:var(--tk-badB);color:var(--tk-bad)}
+
+        /* The Fridays table (§4.8: sticky header, sticky first column with its own background). */
+        #page-bin-tickets .tk-tblwrap{overflow-x:auto}
+        #page-bin-tickets .tk-tbl{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;color:var(--tk-ink)}
+        #page-bin-tickets .tk-tbl th,#page-bin-tickets .tk-tbl td{padding:0 10px;height:42px;white-space:nowrap;
+          border-bottom:1px solid var(--tk-hair);font-size:12px;color:var(--tk-ink)}
+        #page-bin-tickets .tk-tbl thead th{height:34px;position:sticky;top:0;background:var(--tk-panelHi);font-size:11px;font-weight:600;color:var(--tk-dim);z-index:2}
+        /* Alignment on each cell, never a base class plus an override (lesson 2026-11-18). */
+        #page-bin-tickets .tk-tbl .tk-left{text-align:left}
+        #page-bin-tickets .tk-tbl .num{text-align:right}
+        #page-bin-tickets .tk-tbl .k{position:sticky;left:0;background:var(--tk-panel);z-index:1;font-weight:600}
+        #page-bin-tickets .tk-tbl thead .k{background:var(--tk-panelHi);z-index:3}
+        #page-bin-tickets .tk-tbl .tk-msgrow td{height:auto;padding:0 10px 10px;white-space:normal}
+        #page-bin-tickets .tk-tbl tr.tk-hasmsg td{border-bottom:0}
+        #page-bin-tickets .tk-l{display:none}
+        #page-bin-tickets .tk-legend{border-top:1px solid var(--tk-hair);padding:12px 18px 14px;display:grid;
+          grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 18px}
+        #page-bin-tickets .tk-lgr{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:var(--tk-dim);line-height:1.5}
+        #page-bin-tickets .tk-lgr .tk-chip{flex:none}
+
+        /* Ticket settings. */
+        #page-bin-tickets .tk-sec{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+        #page-bin-tickets .tk-fields{display:flex;flex-wrap:wrap;gap:10px 18px}
+        #page-bin-tickets .tk-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--tk-ink)}
+        #page-bin-tickets .tk-line .tk-lead{min-width:92px;font-size:12px;font-weight:500;color:var(--tk-dim)}
+
+        @media (max-width:640px){
+          #page-bin-tickets .tk-bar,#page-bin-tickets .tk-status,#page-bin-tickets .tk-legend,#page-bin-tickets .tk-sec,
+          #page-bin-tickets .tk-empty,#page-bin-tickets .tk-err{padding-left:12px;padding-right:12px}
+          /* A phone stacks each Friday: date and state, then the window, the counts, the actions. */
+          #page-bin-tickets .tk-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+          #page-bin-tickets .tk-tbl,#page-bin-tickets .tk-tbl tbody{display:block}
+          #page-bin-tickets .tk-tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px;border-bottom:1px solid var(--tk-hair)}
+          #page-bin-tickets .tk-tbl tr.tk-hasmsg{border-bottom:0;padding-bottom:6px}
+          #page-bin-tickets .tk-tbl td{display:block;height:auto;padding:0;border:0;white-space:normal}
+          #page-bin-tickets .tk-tbl .k{position:static;background:none;font-size:13px;order:0}
+          #page-bin-tickets .tk-tbl .tk-st{order:1;margin-left:auto}
+          #page-bin-tickets .tk-tbl .tk-win{order:2;flex-basis:100%}
+          #page-bin-tickets .tk-tbl .num{order:3;text-align:left}
+          #page-bin-tickets .tk-tbl .tk-act{order:4;flex-basis:100%}
+          #page-bin-tickets .tk-tbl .tk-msgrow{padding:0 12px 12px}
+          #page-bin-tickets .tk-tbl .tk-msgrow td{padding:0}
+          #page-bin-tickets .tk-l{display:inline;color:var(--tk-dim);font-weight:500}
+          #page-bin-tickets .tk-btn-sm,#page-bin-tickets .tk-spots{min-height:40px}
+        }
+      </style>
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-6xl mx-auto">
+          <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Bin Tickets</h1>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Friday-morning line tickets for the bins. The website doesn't take reservations yet: this page sets up each store and its Fridays.</p>
+        </div>
+      </div>
+
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 tk-stack">
+        <div id="tk-fridays" class="tk-stack"></div>
+        <div id="tk-settings" class="tk-panel hidden"></div>
+      </div>
+    </div><!-- end #page-bin-tickets -->
 
     <!-- Website › Analytics (Brian, 2026-12-07): bargainlane.com's visitors, from Cloudflare Web Analytics through
          ?action=site-analytics. Built from the preview Brian reviewed ("Build it"). The same people as Home Slides. -->
@@ -15453,6 +15599,8 @@
     const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-analytics', 'store-settings'];
     // Store Preview (id bin-preview): the sidebar's rule exactly (admins, superusers, managers of a pilot store).
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
+    // Bin Tickets: the sidebar's rule exactly (admins, superusers, managers of a ticket store).
+    if (page === 'bin-tickets' && !tkCanOpen(currentUser)) return;
     // Price Scan is the one Merchandising page a MANAGER uses — they price items on the
     // floor. Everything else there is a buying surface and stays admin-only.
     const managerPages = ['merch-scan'];
@@ -15644,6 +15792,9 @@
     }
     if (page === 'site-analytics') {
       if (typeof initSiteAnalytics === 'function') initSiteAnalytics();
+    }
+    if (page === 'bin-tickets') {
+      if (typeof initBinTickets === 'function') initBinTickets();
     }
     if (page === 'content') {
       if (typeof initContent === 'function') initContent();
@@ -23666,6 +23817,402 @@
       if (t.id === 'sld-store' && sld.form) { sld.form.store = t.value; if (t.value) sld.pick.store = t.value; return sldRenderDetail(); }
       if (t.id === 'sld-pstore') { sld.pick.store = t.value; const n = el('sld-upnote'); if (n) n.textContent = sldUploadNote(); return sldRenderPhotos(); }
       if (t.id === 'sld-file') return sldUpload(t);
+    });
+  }
+
+  // ── Bin Tickets (Website › Bin Tickets) ─────────────────────────────────
+  // Slice T1 of Friday bin tickets (docs/plans/bin-tickets.md §5): each store's next four Fridays, with
+  // pause / reopen and change spots, and an admin's ticket settings per store. The website doesn't take
+  // reservations yet (T2). The worker (handleTicketAction) decides who may do what and checks every
+  // revision; this page draws what it answers, sends back the revision it showed, and takes canEdit /
+  // canEditSettings from the answer rather than guessing them from the role.
+  // 🔑 Who opens it: admins and superusers, and managers of a ticket store. tkCanOpen() is the one rule:
+  // the sidebar item (applyRoleUI) and the router (navigateToPage) both ask it.
+  const TK_STORES = ['BL1', 'BL4', 'BL14', 'BL16'];   // the website's stores (South Bend isn't on it)
+  function tkCanOpen(user) {
+    if (!user) return false;
+    if (user.role === 'superuser' || user.role === 'admin') return true;
+    let held = user.stores;
+    if (typeof held === 'string') { try { held = JSON.parse(held); } catch (e) { held = []; } }
+    return user.role === 'manager' && Array.isArray(held) && TK_STORES.some(c => held.includes(c));
+  }
+  // The worker's ticketState values. Every one has a row in the legend.
+  const TK_STATE = {
+    upcoming:  ['Upcoming', 'tk-c-sched', "Sales haven't opened yet."],
+    on_sale:   ['On sale', 'tk-c-live', 'Inside its sales window, with spots left.'],
+    full:      ['Full', 'tk-c-full', 'Every spot is reserved. Add spots to take more.'],
+    paused:    ['Paused', 'tk-c-wait', 'Sales stopped by staff. Reopen starts them again.'],
+    ended:     ['Ended', 'tk-c-ended', 'Its sales have closed.'],
+    off:       ['Off', 'tk-c-off', 'Tickets are off for this store.'],
+    closed:    ['Store closed', '', "The store is closed that day (a holiday in Bin Preview's store page settings)."],
+    cancelled: ['Cancelled', 'tk-c-cancel', 'This Friday was cancelled.'],
+  };
+  // A Friday in one of these offers nothing. The worker refuses ended and cancelled; closed and off it would
+  // allow, but a change there does nothing for customers, so the page is stricter on purpose.
+  const TK_FIXED = ['ended', 'closed', 'cancelled', 'off'];
+  const TK_DAYS = ['0 days (Friday)', '1 day (Thursday)', '2 days (Wednesday)', '3 days (Tuesday)', '4 days (Monday)', '5 days (Sunday)', '6 days (Saturday)'];
+  const tk = {
+    data: null, err: null, code: null,   // the last ticket-events answer, or why it failed
+    edit: null,                          // the open "Change spots": { key, value, min }, kept so a re-render keeps the typing
+    msgs: {}, busy: null,                // per Friday ("BL1|2026-12-04"): its last answer; the one being saved
+    setStore: 'BL1', settings: null, setErr: null, form: null, orig: null, setMsg: null, setBusy: false,
+    seq: 0, setSeq: 0, wired: false,
+  };
+  // A new page's escaper is quote-safe from its first line (tasks/lessons.md): server text goes into attributes too.
+  const tkEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const tkNum = n => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) ? '—' : String(Number(n));
+  const tkKey = (store, date) => `${store}|${date}`;
+  const tkStoreOf = code => ((tk.data && tk.data.stores) || []).find(s => s.store === code) || null;
+  const tkFriday = (store, date) => { const s = tkStoreOf(store); return (s && (s.fridays || []).find(f => f.date === date)) || null; };
+  // "Fri Dec 4": a store-local YYYY-MM-DD read at noon UTC, so no zone can move it to the day before.
+  function tkDay(d) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d))) return String(d);
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+      .formatToParts(new Date(d + 'T12:00:00Z')).map(x => [x.type, x.value]));
+    return `${p.weekday} ${p.month} ${p.day}`;
+  }
+  // "Thu 12:00 AM": an instant on the store's own clock.
+  function tkWhen(iso, tz) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return '—';
+    const o = { weekday: 'short', hour: 'numeric', minute: '2-digit' };
+    try { return new Date(t).toLocaleString('en-US', { ...o, timeZone: tz || 'America/New_York' }); }
+    catch (e) { return new Date(t).toLocaleString('en-US', { ...o, timeZone: 'America/New_York' }); }
+  }
+  const tkClock = hm => /^\d{2}:\d{2}$/.test(hm || '') ? bpClock(hm) : String(hm || '—');
+
+  function tkErr(j, r) {
+    switch (j && j.code) {
+      case 'UNCLASSIFIED_ACTION': return "Bin Tickets isn't switched on: the server half of this update is missing.";
+      case 'NOT_MIGRATED':        return "Bin tickets aren't set up on the server yet.";
+      case 'REVIEWER_ONLY':       return 'Only a Bargain Lane admin can change ticket settings.';
+      case 'EDIT':                return "Your account can't change this store's Fridays.";
+      case 'STORE':               return "Your account can't work on this store.";
+      case 'NO_BUSINESS_ACCESS':  return "Your account can't work on Bargain Lane.";
+      case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
+    }
+    if (r.status === 401) return 'Your session has expired. Sign in again.';
+    if (r.ok) return "The server's answer was cut off.";
+    return (j && j.error) || `The server answered ${r.status}.`;
+  }
+  // One worker call. Never throws: { j } when the worker said ok, else { err, code, status, j }.
+  async function tkApi(action, query, body) {
+    const url = `${WORKER_BASE}?action=${action}` + (query ? '&' + new URLSearchParams(query) : '');
+    let r;
+    try {
+      r = await fetch(url, body ? { method: 'POST', credentials: 'include', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'include', cache: 'no-store' });
+    } catch (e) {
+      return { err: "Couldn't reach the server.", code: null, status: 0, j: null };
+    }
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && j.ok) return { j };
+    return { err: tkErr(j, r), code: (j && j.code) || null, status: r.status, j };
+  }
+
+  function initBinTickets() {
+    const page = el('page-bin-tickets');
+    if (!tk.wired && page) { tk.wired = true; tkWire(page); }
+    tkLoad();
+  }
+  window.initBinTickets = initBinTickets;
+
+  // Everything again: the Fridays, then (for an admin) the settings of the store picked there.
+  async function tkLoad() {
+    const seq = ++tk.seq;
+    Object.assign(tk, { data: null, err: null, code: null, edit: null, msgs: {}, busy: null });
+    tkRenderFridays(); tkRenderSettings();
+    const r = await tkApi('ticket-events');
+    if (seq !== tk.seq) return;
+    if (r.err) { tk.err = r.err; tk.code = r.code; } else tk.data = r.j;
+    tkRenderFridays();
+    if (tk.data && tk.data.canEditSettings) tkLoadSettings();
+    else tkRenderSettings();
+  }
+  // The Fridays only (after a settings save): a store just set up joins the list.
+  async function tkReloadFridays() {
+    const seq = tk.seq, r = await tkApi('ticket-events');
+    if (seq !== tk.seq) return;
+    if (r.err) { tk.err = r.err; tk.code = r.code; tk.data = null; }
+    else { tk.err = null; tk.code = null; tk.data = r.j; }
+    tkRenderFridays();
+  }
+  // One store again, after a write found its Fridays out of date.
+  async function tkReloadStore(code) {
+    const seq = tk.seq, r = await tkApi('ticket-events', { store: code });
+    if (seq !== tk.seq || r.err || !tk.data) return;
+    const fresh = (r.j.stores || []).find(s => s.store === code);
+    if (fresh) tk.data.stores = tk.data.stores.map(s => s.store === code ? fresh : s);
+  }
+
+  function tkRenderFridays() {
+    const box = el('tk-fridays'); if (!box) return;
+    const solo = inner => `<div class="tk-panel"><div class="tk-bar"><span class="tk-lbl">Fridays</span></div>${inner}</div>`;
+    if (tk.code === 'NOT_MIGRATED') { box.innerHTML = solo(`<p class="tk-empty">Bin tickets aren't set up on the server yet.</p>`); return; }
+    if (tk.err) { box.innerHTML = solo(`<div class="tk-err">Couldn't load the Fridays. ${tkEsc(tk.err)} <button type="button" class="tk-btn" data-act="retry">Retry</button></div>`); return; }
+    if (!tk.data) { box.innerHTML = solo('<div class="tk-skrow skel"></div><div class="tk-skrow skel"></div><div class="tk-skrow skel"></div>'); return; }
+    const stores = tk.data.stores || [];
+    if (!stores.length) {
+      box.innerHTML = solo(`<p class="tk-empty">${tk.data.canEditSettings
+        ? 'No store has ticket settings yet. Pick a store under Ticket settings, turn tickets on and save: its Fridays show here.'
+        : 'None of your stores has tickets set up yet. A Bargain Lane admin turns them on.'}</p>`);
+      return;
+    }
+    // The legend once, in the last panel: four copies of it would bury the Fridays.
+    box.innerHTML = stores.map((s, i) => tkPanelHtml(s, i === stores.length - 1)).join('');
+  }
+  function tkPanelHtml(s, withLegend) {
+    const name = bpStoreName(s.store), st = s.settings || {}, on = !!st.enabled;
+    const status = (on ? `${tkNum(st.capacity)} spots each Friday, up to ${tkNum(st.maxPerOrder)} people per reservation, in line by ${tkEsc(tkClock(st.lineBy))}.`
+        : `Tickets are off for ${tkEsc(name)}.`)
+      + ` Times are ${tkEsc(name)}'s local time.`
+      + (on && !s.public ? " Its store page is switched off on the website, so these Fridays aren't listed there." : '');
+    const cols = s.canEdit ? 8 : 7;
+    const head = '<tr><th class="k tk-left" scope="col">Friday</th><th class="tk-left" scope="col">Sales window</th>'
+      + '<th class="num" scope="col">Spots</th><th class="num" scope="col">Reserved</th><th class="num" scope="col">Left</th>'
+      + '<th class="num" scope="col">Admitted</th><th class="tk-left" scope="col">State</th>'
+      + (s.canEdit ? '<th class="tk-left" scope="col">Actions</th>' : '') + '</tr>';
+    const legend = withLegend ? '<div class="tk-legend">' + Object.values(TK_STATE).map(([l, c, d]) =>
+      `<div class="tk-lgr"><span class="tk-chip ${c}">${tkEsc(l)}</span><span>${tkEsc(d)}</span></div>`).join('') + '</div>' : '';
+    return `<section class="tk-panel" data-store="${tkEsc(s.store)}" aria-label="Fridays at ${tkEsc(name)}">`
+      + `<div class="tk-bar"><span class="tk-lbl">Fridays · ${tkEsc(name)}</span><span class="tk-chip ${on ? 'tk-c-live' : 'tk-c-off'}">${on ? 'Tickets on' : 'Tickets off'}</span></div>`
+      + `<p class="tk-status">${status}</p>`
+      + `<div class="tk-tblwrap"><table class="tk-tbl"><thead>${head}</thead><tbody>`
+      + (s.fridays || []).map(f => tkRowHtml(s, f, cols)).join('') + `</tbody></table></div>${legend}</section>`;
+  }
+  function tkRowHtml(s, f, cols) {
+    const key = tkKey(s.store, f.date), day = tkDay(f.date), msg = tk.msgs[key];
+    const c = TK_STATE[f.state] || [String(f.state || 'Unknown'), ''];
+    const can = s.canEdit && TK_STATE[f.state] && !TK_FIXED.includes(f.state);
+    const dis = tk.busy ? ' disabled' : '';
+    const at = `data-store="${tkEsc(s.store)}" data-date="${tkEsc(f.date)}"`;
+    let act = '';
+    if (s.canEdit) {
+      if (!can) act = '<span class="tk-dim">—</span>';
+      else if (tk.edit && tk.edit.key === key) {
+        act = `<span class="tk-actions"><input type="number" id="tk-spots" class="tk-in tk-spots" min="${tkNum(tk.edit.min)}" max="2000" step="1" inputmode="numeric"`
+          + ` value="${tkEsc(tk.edit.value)}" aria-label="Spots for ${tkEsc(day)}"${dis}>`
+          + `<button type="button" class="tk-btn tk-btn-pri tk-btn-sm" data-act="spots-save" ${at}${dis}>Save</button>`
+          + `<button type="button" class="tk-btn tk-btn-sm" data-act="spots-cancel" ${at}${dis}>Cancel</button></span>`;
+      } else {
+        act = '<span class="tk-actions">' + (f.status === 'paused'
+          ? `<button type="button" class="tk-btn tk-btn-sm" data-act="reopen" ${at}${dis}>Reopen</button>`
+          : `<button type="button" class="tk-btn tk-btn-sm" data-act="pause" ${at}${dis}>Pause</button>`)
+          + `<button type="button" class="tk-btn tk-btn-sm" data-act="spots" ${at}${dis}>Change spots</button></span>`;
+      }
+    }
+    return `<tr data-key="${tkEsc(key)}"${msg ? ' class="tk-hasmsg"' : ''}>`
+      + `<td class="k tk-left">${tkEsc(day)}</td>`
+      + `<td class="tk-win tk-left"><span class="tk-l">Sales </span>${tkEsc(tkWhen(f.salesOpenAt, s.tz))} → ${tkEsc(tkWhen(f.salesCloseAt, s.tz))}</td>`
+      + `<td class="num"><span class="tk-l">Spots </span>${tkNum(f.capacity)}</td>`
+      + `<td class="num"><span class="tk-l">Reserved </span>${tkNum(f.taken)}</td>`
+      + `<td class="num"><span class="tk-l">Left </span>${tkNum(f.left)}</td>`
+      + `<td class="num"><span class="tk-l">Admitted </span>${tkNum(f.admitted)}</td>`
+      + `<td class="tk-st tk-left"><span class="tk-chip ${c[1]}">${tkEsc(c[0])}</span></td>`
+      + (s.canEdit ? `<td class="tk-act tk-left">${act}</td>` : '') + '</tr>'
+      + (msg ? `<tr class="tk-msgrow"><td colspan="${cols}"><p class="tk-msg tk-msg-${msg[1]}" role="status">${tkEsc(msg[0])}</p></td></tr>` : '');
+  }
+
+  // Every Friday write goes through here. A 409 means the Friday on screen is out of date (someone changed
+  // it, its sales closed, tickets went off, more people hold spots than it showed): fetch that store again,
+  // then say the server's reason under the Friday. Anything else is said in place, keeping the typing.
+  async function tkFridayWrite(store, date, change, okText) {
+    const f = tkFriday(store, date);
+    if (tk.busy || !f) return;
+    const key = tkKey(store, date), seq = tk.seq;
+    tk.busy = key; delete tk.msgs[key];
+    tkRenderFridays();
+    const r = await tkApi('ticket-event-save', null, { store, date, expectedRevision: f.revision, ...change });
+    tk.busy = null;
+    if (seq !== tk.seq) return;
+    if (r.err) {
+      if (r.status === 409) await tkReloadStore(store);
+      if (seq !== tk.seq) return;
+      const taken = r.j && Number.isInteger(r.j.taken) ? r.j.taken : null;
+      // A Pause or Reopen can be refused too, when the Friday already holds more people than its spots.
+      tk.msgs[key] = [r.code === 'STALE' ? `${r.err} The latest is shown now.`
+        : r.code === 'BELOW_TAKEN' && change.capacity === undefined && taken !== null ? `${r.err} Change its spots to at least ${taken} first.`
+        : r.err, 'bad'];
+      if (r.code === 'BELOW_TAKEN' && tk.edit && tk.edit.key === key && taken !== null) tk.edit.min = taken;
+      return tkRenderFridays();
+    }
+    const s = tkStoreOf(store), i = s ? s.fridays.findIndex(x => x.date === date) : -1;
+    if (i >= 0 && r.j.friday) s.fridays[i] = r.j.friday;
+    if (tk.edit && tk.edit.key === key) tk.edit = null;   // another Friday's open "Change spots" keeps its typing
+    tk.msgs[key] = [okText, 'good'];
+    tkRenderFridays();
+  }
+  function tkSpotsOpen(store, date) {
+    const f = tkFriday(store, date); if (!f) return;
+    const key = tkKey(store, date);
+    tk.edit = { key, value: String(f.capacity), min: Math.max(0, Number(f.taken) || 0) };
+    delete tk.msgs[key];
+    tkRenderFridays();
+    const i = el('tk-spots'); if (i) { i.focus(); i.select(); }
+  }
+  function tkSpotsSave(store, date) {
+    const f = tkFriday(store, date); if (!f || !tk.edit) return;
+    const key = tkKey(store, date), v = String(tk.edit.value).trim();
+    const say = (text, tone) => { tk.msgs[key] = [text, tone]; tkRenderFridays(); const i = el('tk-spots'); if (i) i.focus(); };
+    if (!/^\d{1,4}$/.test(v) || Number(v) > 2000) return say('Spots is a whole number from 0 to 2000.', 'bad');
+    if (Number(v) === Number(f.capacity)) return say(`It already has ${Number(v)} spots.`, 'dim');
+    tkFridayWrite(store, date, { capacity: Number(v) }, `Spots set to ${Number(v)}.`);
+  }
+
+  // ── Ticket settings (admins: the worker's isSiteReviewer, said by canEditSettings) ──
+  // The form keeps strings exactly as typed; the save turns them into the worker's shapes.
+  const tkFormOf = s => ({ enabled: !!s.enabled, capacity: String(s.capacity ?? ''), maxPerOrder: String(s.maxPerOrder ?? ''),
+    opensDaysBefore: String(s.opensDaysBefore ?? 1), opensAt: s.opensAt || '', closesAt: s.closesAt || '', lineBy: s.lineBy || '',
+    couponText: s.couponText || '', couponCode: s.couponCode || '' });
+  const tkDirty = k => !!tk.form && String(tk.form[k]) !== String(tk.orig[k]);
+  const tkChanged = () => !!tk.form && Object.keys(tk.form).some(tkDirty);
+  async function tkLoadSettings(keepMsg) {
+    const seq = ++tk.setSeq, store = tk.setStore;
+    Object.assign(tk, { settings: null, setErr: null, form: null, orig: null, setMsg: keepMsg || null, setBusy: false });
+    tkRenderSettings();
+    const r = await tkApi('ticket-settings', { store });
+    if (seq !== tk.setSeq) return;   // a later store pick won
+    if (r.err) tk.setErr = r.err;
+    else { tk.settings = r.j.settings || {}; tk.form = tkFormOf(tk.settings); tk.orig = { ...tk.form }; }
+    tkRenderSettings();
+  }
+  function tkSetSay(text, tone) {
+    tk.setMsg = text ? [text, tone || 'dim'] : null;
+    const m = document.querySelector('#tk-settings .tk-setmsg');
+    if (m) { m.textContent = text || ''; m.className = 'tk-msg tk-setmsg' + (tone ? ' tk-msg-' + tone : ''); }
+  }
+  function tkSavedWhen(iso) {
+    const t = Date.parse(iso); if (!Number.isFinite(t)) return '';
+    const tz = (tkStoreOf(tk.setStore) || {}).tz || 'America/New_York';
+    try { return new Date(t).toLocaleString('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+    catch (e) { return ''; }
+  }
+  function tkRenderSettings() {
+    const box = el('tk-settings'); if (!box) return;
+    if (!(tk.data && tk.data.canEditSettings)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    const name = bpStoreName(tk.setStore), s = tk.settings;
+    const opts = TK_STORES.map(c => `<option value="${c}"${c === tk.setStore ? ' selected' : ''}>${tkEsc(bpStoreName(c))} (${c})</option>`).join('');
+    const chip = !s ? '' : !s.revision ? '<span class="tk-chip tk-c-off">Not set up</span>'
+      : `<span class="tk-chip ${s.enabled ? 'tk-c-live' : 'tk-c-off'}">${s.enabled ? 'Tickets on' : 'Tickets off'}</span>`;
+    const head = `<div class="tk-bar"><span class="tk-lbl">Ticket settings</span>`
+      + `<label class="tk-field tk-inline">Store<select id="tk-set-store" class="tk-in">${opts}</select></label><span class="tk-grow"></span>${chip}</div>`;
+    if (tk.setErr) { box.innerHTML = head + `<div class="tk-err">Couldn't load ${tkEsc(name)}'s ticket settings. ${tkEsc(tk.setErr)} <button type="button" class="tk-btn" data-act="retry-settings">Retry</button></div>`; return; }
+    if (!tk.form) { box.innerHTML = head + '<div class="tk-skrow skel"></div><div class="tk-skrow skel"></div>'; return; }
+    const f = tk.form, d = k => tkDirty(k) ? ' tk-dirty' : '';
+    const when = tkSavedWhen(s.updatedAt);
+    const saved = s.revision ? `Last saved${when ? ` ${tkEsc(when)}` : ''}${s.updatedBy ? ` by ${tkEsc(s.updatedBy)}` : ''}.`
+      : `${tkEsc(name)} has no ticket settings yet: these are the defaults until they are saved.`;
+    const num = (k, min, max, label) => `<label class="tk-field">${label}<input type="number" class="tk-in${d(k)}" data-k="${k}" min="${min}" max="${max}" step="1" inputmode="numeric" value="${tkEsc(f[k])}"></label>`;
+    const time = (k, label) => `<input type="time" class="tk-in${d(k)}" data-k="${k}" value="${tkEsc(f[k])}" aria-label="${label}">`;
+    box.innerHTML = head
+      + `<p class="tk-status">Each Friday starts from these. A Friday someone has already changed keeps its own spots and times. ${saved}</p>`
+      + '<div class="tk-sec">'
+      + `<label class="tk-check${d('enabled')}"><input type="checkbox" data-k="enabled"${f.enabled ? ' checked' : ''}> Tickets on for ${tkEsc(name)}</label>`
+      + `<div class="tk-fields">${num('capacity', 0, 2000, 'Spots each Friday')}${num('maxPerOrder', 1, 20, 'Most people per reservation')}</div>`
+      + `<div class="tk-line"><span class="tk-lead">Sales open</span><select class="tk-in${d('opensDaysBefore')}" data-k="opensDaysBefore" aria-label="How many days before Friday sales open">`
+      + TK_DAYS.map((l, i) => `<option value="${i}"${String(i) === f.opensDaysBefore ? ' selected' : ''}>${l}</option>`).join('')
+      + `</select><span>before Friday at</span>${time('opensAt', 'Time sales open')}</div>`
+      + `<div class="tk-line"><span class="tk-lead">Sales close</span><span>Friday at</span>${time('closesAt', 'Time sales close on Friday')}</div>`
+      + `<div class="tk-line"><span class="tk-lead">Line by</span>${time('lineBy', 'Time to be in line by on Friday')}<span class="tk-dim">Anyone not in line by then forfeits their ticket.</span></div>`
+      // The coupon (Brian, 2026-12-09): one offer and code per store, changed any week. It goes on the ticket
+      // email and page (T2), never on the public website.
+      + `<div class="tk-fields"><label class="tk-field tk-wide">Coupon on the ticket<input type="text" class="tk-in${d('couponText')}" data-k="couponText" maxlength="140" autocomplete="off" placeholder="e.g. $5 off $25 with your ticket" value="${tkEsc(f.couponText)}"></label>`
+      + `<label class="tk-field tk-code">Code<input type="text" class="tk-in${d('couponCode')}" data-k="couponCode" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. BINS5" value="${tkEsc(f.couponCode)}"></label></div>`
+      + `<p class="tk-dim">On each ticket's email and page once reservations open. Leave both blank for no coupon. Ring it at the register as a Clover discount with its own name, so the Discounts page counts it.</p>`
+      + `<div class="tk-actions"><button type="button" class="tk-btn tk-btn-pri" data-act="save-settings"${tk.setBusy ? ' disabled' : ''}>Save settings</button>`
+      + `<p class="tk-msg tk-setmsg${tk.setMsg ? ' tk-msg-' + tk.setMsg[1] : ''}" role="status">${tk.setMsg ? tkEsc(tk.setMsg[0]) : ''}</p></div></div>`;
+  }
+  // The worker's ticketValidSettings, in words a store can act on. The worker still decides.
+  function tkSetProblem(f) {
+    const int = (v, lo, hi) => /^\d{1,4}$/.test(String(v).trim()) && Number(v) >= lo && Number(v) <= hi;
+    if (!int(f.capacity, 0, 2000)) return 'Spots each Friday is a whole number from 0 to 2000.';
+    if (f.enabled && Number(f.capacity) < 1) return 'Turning tickets on needs at least 1 spot each Friday.';
+    if (!int(f.maxPerOrder, 1, 20)) return 'Most people per reservation is a whole number from 1 to 20.';
+    for (const [k, l] of [['opensAt', 'sales open'], ['closesAt', 'sales close'], ['lineBy', 'the line forms']]) {
+      if (!/^\d{2}:\d{2}$/.test(f[k])) return `Give the time ${l}.`;
+    }
+    if (f.opensDaysBefore === '0' && f.opensAt >= f.closesAt) return 'Sales must open before they close.';
+    if (f.closesAt > f.lineBy) return 'Sales must close by the time the line forms.';
+    const text = String(f.couponText).trim(), code = String(f.couponCode).trim();
+    if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text)) return 'The coupon is one line of plain text: no line breaks, tabs or hidden characters.';
+    if (text.length > 140) return 'The coupon is at most 140 characters.';
+    if (!/^[A-Za-z0-9-]{0,24}$/.test(code)) return 'The code is letters, digits and dashes (at most 24), with no spaces.';
+    if (code && !text) return 'A code needs the coupon\'s words too, e.g. "$5 off $25".';
+    return null;
+  }
+  async function tkSaveSettings() {
+    if (tk.setBusy || !tk.form || !tk.settings) return;
+    const f = tk.form, problem = tkSetProblem(f);
+    if (problem) return tkSetSay(problem, 'bad');
+    // A store never saved can save the defaults as they stand: that is how it gets settings at all.
+    if (tk.settings.revision && !tkChanged()) return tkSetSay('Nothing has changed.');
+    const store = tk.setStore, seq = tk.setSeq;
+    tk.setBusy = true; tkSetSay('Saving…');
+    const btn = document.querySelector('#tk-settings [data-act="save-settings"]'); if (btn) btn.disabled = true;
+    const r = await tkApi('ticket-settings-save', null, { store, enabled: !!f.enabled, capacity: Number(f.capacity), maxPerOrder: Number(f.maxPerOrder),
+      opensDaysBefore: Number(f.opensDaysBefore), opensAt: f.opensAt, closesAt: f.closesAt, lineBy: f.lineBy,
+      couponText: String(f.couponText).trim() || null, couponCode: String(f.couponCode).trim() || null, expectedRevision: tk.settings.revision });
+    tk.setBusy = false;
+    if (seq !== tk.setSeq) return;   // another store is on screen now; its own load is drawing it
+    if (r.err) {
+      if (r.status === 409 && r.code === 'STALE') return tkLoadSettings([`${r.err} The saved settings are shown now; your changes were not kept.`, 'bad']);
+      if (btn) btn.disabled = false;
+      return tkSetSay(r.err, 'bad');
+    }
+    tk.settings = r.j.settings || {}; tk.form = tkFormOf(tk.settings); tk.orig = { ...tk.form }; tk.setMsg = ['Saved.', 'good'];
+    tkRenderSettings();
+    tkReloadFridays();
+  }
+  async function tkPickStore(sel) {
+    const next = sel.value;
+    // Mid-save the store can't change: the save is already on its way, and its answer redraws this store.
+    if (tk.setBusy) { sel.value = tk.setStore; return tkSetSay('Saving… pick another store once this is saved.'); }
+    if (tkChanged()) {
+      const ok = await uiConfirm(`Your changes to ${bpStoreName(tk.setStore)}'s ticket settings aren't saved. Open ${bpStoreName(next)} and drop them?`,
+        { title: 'Drop unsaved changes?', okText: 'Drop them', defaultCancel: true });
+      if (!ok) { sel.value = tk.setStore; return; }
+    }
+    tk.setStore = next;
+    tkLoadSettings();
+  }
+
+  // One set of listeners for the whole page: both render targets are replaced wholesale,
+  // so nothing inside one can hold a listener of its own.
+  function tkWire(page) {
+    page.addEventListener('click', e => {
+      const a = e.target.closest('[data-act]');
+      if (!a || a.disabled) return;
+      const store = a.dataset.store, date = a.dataset.date;
+      switch (a.dataset.act) {
+        case 'retry': return tkLoad();
+        case 'retry-settings': return tkLoadSettings();
+        case 'save-settings': return tkSaveSettings();
+        case 'pause': return tkFridayWrite(store, date, { status: 'paused' }, 'Sales paused.');
+        case 'reopen': return tkFridayWrite(store, date, { status: 'on_sale' }, 'Sales reopened.');
+        case 'spots': return tkSpotsOpen(store, date);
+        case 'spots-save': return tkSpotsSave(store, date);
+        case 'spots-cancel': tk.edit = null; return tkRenderFridays();
+      }
+    });
+    page.addEventListener('input', e => {
+      const t = e.target;
+      if (t.id === 'tk-spots' && tk.edit) { tk.edit.value = t.value; return; }
+      if (t.dataset.k && tk.form && t.type !== 'checkbox') { tk.form[t.dataset.k] = t.value; t.classList.toggle('tk-dirty', tkDirty(t.dataset.k)); }
+    });
+    page.addEventListener('change', e => {
+      const t = e.target;
+      if (t.id === 'tk-set-store') return tkPickStore(t);
+      if (t.dataset.k && tk.form) {
+        tk.form[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value;
+        (t.type === 'checkbox' ? t.closest('.tk-check') : t).classList.toggle('tk-dirty', tkDirty(t.dataset.k));
+      }
+    });
+    // Enter saves the spots being typed; Escape puts them back.
+    page.addEventListener('keydown', e => {
+      if (e.target.id !== 'tk-spots') return;
+      if (e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('#tk-fridays [data-act="spots-save"]'); if (b && !b.disabled) b.click(); }
+      else if (e.key === 'Escape') { tk.edit = null; tkRenderFridays(); }
     });
   }
 
@@ -44821,6 +45368,7 @@
     'nav-store-settings': 'bl',
     'nav-home-slides': 'bl',
     'nav-site-analytics': 'bl',
+    'nav-bin-tickets': 'bl',
     'nav-submit-photos': 'bl',
     'nav-merch-group': 'bl',
     'nav-merch': 'bl',
@@ -45391,9 +45939,11 @@
     el('nav-home-slides').classList.toggle('hidden', !isAdmin);
     // Website › Analytics (2026-12-07): the same people as Home Slides (the worker asks the same isSiteReviewer).
     el('nav-site-analytics').classList.toggle('hidden', !isAdmin);
+    // Bin Tickets (T1): admins, superusers and managers of a ticket store (tkCanOpen, the router's rule).
+    el('nav-bin-tickets').classList.toggle('hidden', !tkCanOpen(user));
     // All three live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
     // them rather than restated, so a manager with none sees no empty Website header.
-    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics']
+    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics', 'nav-bin-tickets']
       .every(id => el(id).classList.contains('hidden')));
     el('nav-submit-photos').classList.remove('hidden');              // Submit Photos: all users
     // Flow Calendar admin editor: only admins/superusers see the Edit toggle.

@@ -58,7 +58,8 @@ const STORE = ['dashboard', 'weekly-summary', 'discounts', 'labor', 'supply-requ
 // (Dupont); Store Settings, Home Slides and Analytics are reviewers' only.
 const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'];
 // + Analytics (2026-12-07): bargainlane.com's visitors, the same people as Home Slides.
-const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'];
+// + Bin Tickets (T1): admins', superusers' and the managers of a ticket store.
+const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 // Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver.
@@ -84,7 +85,7 @@ const EXPECT = {
   // A manager of the Bin Preview pilot store (Dupont, BL4): Bin Preview, under Website, and nothing else there.
   pilotManager: { role: 'manager', stores: ['BL4'], businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
-    menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Website', ['bin-preview']], ['Merchandising', ['merch-scan', 'merch-signs']],
+    menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Website', ['bin-preview', 'bin-tickets']], ['Merchandising', ['merch-scan', 'merch-signs']],
            ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // The router admits an executive to Price Scan but not Sign Studio; the
   // Merchandising header used to hide both from them. No Supply, so four tabs, not five.

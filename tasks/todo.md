@@ -1,3 +1,51 @@
+# Bin tickets slice T1: Hub settings + Fridays (2026-12-02) — Hub branch `claude/bin-tickets-t1`
+
+**Ask:** Brian: "Build our own" (free reservations, plan docs/plans/bin-tickets.md §10 T1). Nothing pushed, migrated or
+deployed without his OK.
+
+- [x] migration-107.sql (written as 097; renumbered 2026-12-09 after Backroom Inventory took 097): `ticket_settings`
+      (+ coupon), `ticket_events`, `ticket_orders` (+ `marketing_opt_in`, CHECKs), `marketing_contacts`. Additive,
+      re-runnable, no FKs
+- [x] worker: `GET /public/v1/tickets` (allowlisted body, boundary cache, `{stores: []}` before the migration);
+      `ticket-settings`, `ticket-settings-save` (reviewers), `ticket-events`, `ticket-event-save` (reviewers + BL managers
+      of the store; one-statement capacity check vs live holds + confirmed, BELOW_TAKEN / STALE / ENDED / TICKETS_OFF);
+      503 NOT_MIGRATED until migration-107, so the worker can ship first. Fridays are worked out from settings: no cron
+- [x] scripts/test-bin-tickets.mjs 103/0 (77 fail against main's worker); test-business-gate passes; npm test clean
+      (12 suites first failed on a missing package installed mid-run, all 12 pass on rerun)
+- [x] review fixes (D1 error ≠ not migrated, array times, CHECKs, 4-Friday edit window, off rows) + 7 tests
+- [x] Hub page "Website › Bin Tickets" (Fridays: pause / reopen / change spots; admins: settings incl. coupon),
+      cache v356; browser-bin-tickets 302/0 at 390 + 1440 px, light + dark, AA computed (worst 5.44 light / 5.21 dark)
+- [x] PAUSED by Brian 2026-12-02 (Hub page subagent stopped mid-way; its shell-cache fixture update may be half done)
+- [x] Brian's decisions 2026-12-09 (plan §9): Coliseum only; RANDOM line numbers; max 2 per reservation; spots set
+      in the Hub later; door scans in TicketLeap's app today; marketing list from a deals box TICKED by default
+      (collect now, send later); email confirm, 30-min hold; free; one weekly coupon code per store on the email
+- [x] resumed 2026-12-09: rebased on main (110 behind → 0); migration 107; coupon fields + validation, `marketing_opt_in`,
+      `marketing_contacts`; default max per order 4 → 2; test-bin-tickets 121/0 (new tests fail on the old worker)
+- [x] 2nd fresh-eyes review (page + coupon + migration): fixed lower-case email CHECKs, NOT NULL unsubscribe hash, Unicode
+      line breaks / hidden characters refused, store switch mid-save, open edit kept; test-bin-tickets 127/0,
+      browser-bin-tickets 303/0, npm test 165 suites all passed (after rebasing on #461 and #463: cache v356)
+- [x] pushed + PR opened on Brian's OK ("Push and open PR", 2026-12-09)
+- [x] PR #466. Worker LIVE 2026-12-09 (version a1e2d7f6, deployed by Brian from the branch; live script byte-identical
+      to the branch's dry-run bundle; /public/v1/tickets 200 ×3). migration-107 run by Brian on staging + prod; both
+      have the 4 tables (ticket_settings 13 cols, ticket_events 14, ticket_orders 26, marketing_contacts 11) + 2 indexes
+- [ ] Brian merges #466 (ships the page, cache v356); then an admin saves Coliseum's settings; then T2 (site
+      /tickets + reserve + email)
+
+# Friday bin tickets on bargainlane.com: plan (2026-12-02) — Hub branch `claude/bin-tickets-plan`
+
+**Ask:** Brian: "Tickets are sold online (I want to add this feature on here)." Plan only, as its own project; the
+bins page (site branch `bins-gift-pages`) is another session's and untouched. Plan: docs/plans/bin-tickets.md.
+
+- [x] Found today's seller: TicketLeap (organizer `bargain-lane-6`), free "Morning Line" spots since Sept 2025 ($5 in
+      Feb–July 2025), numbered places in line via seats.io, Coliseum only lately, sales Thu 00:00 → Fri 08:30, sold out
+      weekly; late after 8:45 = forfeit. Not sold at the register (no POS "ticket" items or sales at the 4 stores).
+      TicketLeap's listings link to www.bargainlane.com/bins, a 404 today.
+- [x] Payment options read from public docs (Stripe Checkout, Clover Hosted Checkout, ticket sellers); nothing called
+- [x] Plan written: T0 link TicketLeap + `/bins` 301 (bins slice); T1–T5 free reservations (Hub owns data, email,
+      check-in; site owns /tickets, /t/<token>); paid tickets only on Brian's word (§8: Stripe if so)
+- [x] Brian's decisions: "Build our own" (2026-12-02); the rest 2026-12-09 (plan §9, T1 entry above)
+- [ ] push the branch (on Brian's OK); T1 started on `claude/bin-tickets-t1` (entry above)
+
 # browser-inventory-delete: dismiss the passkey prompt (2026-12-09) — branch `claude/inventory-delete-passkey`
 
 **Ask:** Brian: fix the 9 failures (on main too). Cause, measured: this Mac's Chrome reports a platform authenticator
