@@ -363,6 +363,66 @@ About four sessions to T5. T0 is worth doing whether or not the rest goes ahead.
   The list refreshes every minute and when the app comes back to the front.
 - Paper check-ins: tick them in the Hub before tapping Release; a ticket released by mistake is restored by a manager.
 
+## 10c. T5 plan: live at Coliseum for one Friday (written 2026-12-09)
+
+**Goal:** one Friday where Coliseum's line tickets come only from bargainlane.com/tickets and are checked in on the
+Hub's Check in page, with TicketLeap not used that week. Then decide: keep going weekly, or roll back.
+
+**Brian's decisions (2026-12-09):** the Friday is **December 18** (sales open Thu Dec 17, 12:00 AM ET; everything
+below done by **Wed Dec 16**); **bargainlane.com only** that Friday (no TicketLeap event); emails launch from
+**noreply@retjghub.com** as "Bargain Lane" (mail.bargainlane.com later, one setting); spots per Friday: Brian sets
+them in the Hub before the week.
+
+**The link to market:** `https://bargainlane.com/tickets`, the same every week (Fridays make themselves from the Hub
+settings). Until the switch below it is a 404 on bargainlane.com; it already works on the test address.
+
+### Before the week (Brian unless noted)
+1. **Pick the Friday.** Sales open the Thursday before at 12:00 AM ET, so everything below is done by Wednesday.
+   Christmas Friday (Dec 25): if the store is closed, add the closure in the Hub and that Friday reads "closed".
+2. **TicketLeap for that Friday:** in TicketLeap's organizer dashboard, check whether that Friday's event already
+   exists (its public page loads events by script, so this can't be seen from outside). If it exists and nothing is
+   reserved, unpublish or delete it; if anyone already holds a TicketLeap ticket for it, either honour those at the
+   door that day (the door then checks two lists: avoid) or cancel and tell them the new link. Simplest: create no
+   TicketLeap event for that Friday. Keep the TicketLeap account (the fallback); don't create the next week's until
+   the decision after the Friday. If the organizer page lets you, add one line: "Friday tickets: bargainlane.com/tickets".
+3. **T4 done:** the page and email wording approved; the Privacy page's lines (reservations, the deals list); the
+   sender (`mail.bargainlane.com` in Resend, then `TICKETS_FROM`; or launch on `noreply@retjghub.com` and switch later).
+4. **Coliseum set up in Hub › Bin Tickets:** spots per Friday (TicketLeap's count), at most 2 per reservation,
+   line-by 8:45, optional coupon. Every other store stays off (the switch below is for the whole site; only stores
+   with tickets on show).
+5. **Door staff:** Admin › People › Associates › "Bin ticket check-in" (View or Edit) for whoever works the door; a
+   manager on shift for Release at 8:45. Five-minute run-through on a test ticket.
+6. **Discoverability (Claude, site PR):** Coliseum's store page gets a "Friday tickets" button while sales are open; a
+   footer link; a printable QR poster of `bargainlane.com/tickets` for the store (like the Rewards QR).
+
+### The switch (Claude prepares one site PR; Brian merges and deploys, any day that week before Thursday 12 AM)
+- `TICKETS_LIVE = "1"` in the site's `wrangler.toml [vars]`: bargainlane.com/tickets, /ticket/<token> and
+  /unsubscribe/<token> answer on the live site.
+- `BIN_TICKETS_URL = 'https://bargainlane.com/tickets'` (src/pages-content.js; its test pins the value): the Bargain
+  Bins page shows "Get Friday tickets →".
+- Verify after deploy (Claude): bargainlane.com/tickets 200 three times in a row, the bins button links there, the
+  site byte-identical to main. Before Thursday the page says "Tickets open Thursday at 12 AM": safe to promote early.
+- One live test by Brian before Thursday is not possible (nothing on sale until Thursday 12 AM); test on Thursday
+  morning with an address that won't need a real ticket (once per address per Friday, a cancel is final).
+
+### The week
+- **Thursday 12 AM:** sales open. Claude checks Thursday morning (read-only counts: reservations, confirmed, holds,
+  emails sent; problem reports; Resend delivery): if emails aren't arriving, fix or roll back the same morning.
+- **Thursday evening:** print the list from Check in (names and numbers) as the no-signal backup.
+- **Friday at the door:** scan or type codes, Admit; at 8:45 a manager taps Release; anyone left joins the regular line.
+- **Friday afternoon (Claude):** the review: reserved / confirmed / admitted / released, emails bounced, anything
+  that went wrong; Brian decides: weekly from now (retire TicketLeap), or back to TicketLeap.
+
+### Rolling back (any time)
+Set `TICKETS_LIVE` off and `BIN_TICKETS_URL` back (null or TicketLeap's page) in one site deploy: /tickets is a 404
+again and the button goes. Reservations already made stay in the Hub; the door can still check them in. Re-open
+TicketLeap for the following Friday.
+
+### Risks
+Email landing in spam (test Gmail, Outlook and Yahoo before Thursday); a midnight rush (5 posts a minute per address,
+5 unconfirmed holds per address, one reservation per address per Friday); phones at the door without camera
+permission (type the code instead); no signal (the printed list).
+
 ## 11. Out of scope
 
 - Choosing a seat on a map; waves or time slots (a `slot` column can come later).

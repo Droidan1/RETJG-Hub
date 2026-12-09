@@ -1,3 +1,17 @@
+# Bin tickets slice T5: plan to go live at Coliseum for one Friday (2026-12-09) — Hub `claude/bin-tickets-t5-plan`
+
+**Ask:** Brian: "Plan T5: going live at Coliseum for one Friday — TICKETS_LIVE, BIN_TICKETS_URL to /tickets, and what I
+need to do with TicketLeap". Plan: docs/plans/bin-tickets.md §10c. Plan only; nothing switched.
+
+- [x] Plan written: before the week (Friday, TicketLeap off that week, T4 wording/privacy/sender, Coliseum settings,
+      door grants, discoverability), the switch (one site PR: TICKETS_LIVE + BIN_TICKETS_URL), the week (Thursday check,
+      print list, Friday door, Friday review), roll back, risks
+- [x] TicketLeap's public organizer page lists events only by script: whether a listing exists for a Friday is checked
+      in TicketLeap's dashboard (Brian)
+- [x] Brian's decisions: Friday **Dec 18** (all set by Wed Dec 16); bargainlane.com only that Friday (no TicketLeap
+      event); launch on noreply@retjghub.com; spots set by Brian in the Hub before the week
+- [ ] then: T4 wording doc; discoverability PR (store-page button, footer link, QR poster); the switch PR
+
 # Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
 
 **Ask:** Brian: "Start T3 with the QR on the ticket page" (QR on the page only, not in the email). Replaces scanning in
