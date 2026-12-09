@@ -208,7 +208,7 @@ await section('O', async () => {
   eq([r.status, t?.status, t?.qty, t?.numbers?.length, r.body?.confirmedNow], [200, 'confirmed', 2, 2, true], 'O the link confirms: 2 numbers for 2 people');
   ok(t.numbers[1] === t.numbers[0] + 1 && t.numbers[0] >= 1 && t.numbers[1] <= 3, `O   side by side, within 1…3 (${t.numbers})`);
   ok(/^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/.test(t.shortCode), `O   a short code with no 0/O/1/I/L (${t.shortCode})`);
-  eq(Object.keys(t), ['status', 'store', 'storeName', 'address', 'timezone', 'date', 'lineBy', 'qty', 'firstName', 'numbers', 'shortCode', 'admitted', 'holdUntil', 'salesCloseAt', 'canCancel', 'coupon', 'deals'],
+  eq(Object.keys(t), ['status', 'store', 'storeName', 'address', 'timezone', 'date', 'lineBy', 'qty', 'firstName', 'numbers', 'shortCode', 'admitted', 'holdUntil', 'salesCloseAt', 'canCancel', 'released', 'coupon', 'deals'],
     'O 🛑 the ticket is exactly these fields');
   ok(!r.text.includes('@') && !r.text.includes(o.token_hash) && !/"id"|ip_hash|email/.test(r.text), 'O 🛑 no email, id or hash in the answer');
   eq([t.storeName, t.firstName, t.lineBy, t.coupon, t.deals, t.canCancel], ['Coliseum', 'Pat', '08:45', { text: '$5 off $25 with your ticket', code: 'BINS5' }, 'subscribed', true],

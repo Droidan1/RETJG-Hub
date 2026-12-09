@@ -351,6 +351,18 @@ About four sessions to T5. T0 is worth doing whether or not the rest goes ahead.
 - **Not in T2**: the QR (with the scanner, T3); the 30-day purge of names and emails (needs Brian's explicit OK: it
   deletes data); `BIN_TICKETS_URL` → `/tickets` (T5).
 
+## 10b. T3 as built (2026-12-09)
+
+- **The ticket's QR** says `BLT1:<store>:<YYYY-MM-DD>:<code>`, drawn by the site's server (the `qrcode` package's
+  encoder core). 🛑 Not the ticket's link: its token is the customer's only credential (it can cancel), and a QR is
+  read from across the line or a screenshot. A ticket all in, forfeited, or whose Friday has passed shows no QR.
+- **The door** (Hub Website › Check in, page `bin-checkin`): one Friday's list for a store, a ticket found by its QR
+  or typed code, Admit 1…N (optimistic on the admitted count: a second scan gets "already in" with who and when),
+  Release after the line-by time and Restore one ticket released by mistake (managers, admins, superusers only),
+  Print list (numbers, names and people only). Associates and staff get it by page grant: view = list, edit = admit.
+  The list refreshes every minute and when the app comes back to the front.
+- Paper check-ins: tick them in the Hub before tapping Release; a ticket released by mistake is restored by a manager.
+
 ## 11. Out of scope
 
 - Choosing a seat on a map; waves or time slots (a `slot` column can come later).

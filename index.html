@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v356';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v357';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1448,6 +1448,10 @@
     /* Sign Studio's print (ssPrint): the sign alone, at the paper size #sign-print-page sets.
        Nothing on screen reads html.printing-sign; it only decides what prints. */
     #sign-print { display: none; }
+    /* Check in's door list (ckPrint), the same way: html.printing-checkin lets only #ck-print print. These rules
+       live here, not in #page-bin-checkin's own <style>, because the line below hides #app (and so the page) in
+       print, and nothing scoped inside the page can bring it back. */
+    #ck-print { display: none; }
     @media print {
       @page { size: letter portrait; margin: 0.5in; }
       html, body { background: #fff !important; }
@@ -1457,6 +1461,24 @@
       html.printing-sign body > *:not(#sign-print) { display: none !important; }
       html.printing-sign #sign-print { display: block !important; }
       #sign-print svg { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      /* (1,1,2) and (1,1,1) against the line above's (1,0,1), as the sign's: a dashboard print is untouched. */
+      html.printing-checkin body > *:not(#ck-print) { display: none !important; }
+      html.printing-checkin #ck-print { display: block !important; }
+      #ck-print { color: #14110a; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 8.5pt; }
+      #ck-print .ckp-hd { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; border-bottom: 1.5px solid #14110a; padding-bottom: 6px; }
+      #ck-print .ckp-brand { font-size: 15pt; font-weight: 600; line-height: 1.1; }
+      #ck-print .ckp-sub { font-size: 9pt; margin-top: 2px; }
+      #ck-print .ckp-meta { text-align: right; font-size: 7.5pt; color: #6b6453; line-height: 1.45; }
+      #ck-print table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+      #ck-print th { font-size: 7pt; color: #6b6453; font-weight: 600; text-align: left; padding: 0 4px 3px; border-bottom: 1pt solid #14110a; }
+      #ck-print td { padding: 2px 4px; line-height: 1.15; border-bottom: 0.5pt solid #d6d3ca; text-align: left; vertical-align: middle; }
+      #ck-print .ckp-r { text-align: right; }
+      #ck-print .ckp-box { width: 14px; }
+      #ck-print .ckp-tick { display: inline-block; width: 10px; height: 10px; border: 1pt solid #14110a; vertical-align: middle; }
+      #ck-print .ckp-nums { font-weight: 600; white-space: nowrap; }
+      #ck-print .ckp-code { font-family: ui-monospace, Menlo, monospace; white-space: nowrap; }
+      #ck-print .ckp-dim { color: #6b6453; }
+      #ck-print .ckp-ft { font-size: 7pt; color: #6b6453; margin-top: 8px; border-top: 0.5pt solid #d6d3ca; padding-top: 4px; }
       #print-report {
         display: block !important;
         color: #14110a;
@@ -1734,6 +1756,11 @@
             <div id="nav-bin-tickets" class="nav-item nav-subitem hidden" data-page="bin-tickets" onclick="navigateToPage('bin-tickets')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M13 5v2"/><path d="M13 11v2"/><path d="M13 17v2"/></svg></span>
               <span class="nav-label">Bin Tickets</span>
+            </div>
+            <!-- Check in (T3): the door on a phone. Bin Tickets' people, and staff or associates given the page. -->
+            <div id="nav-bin-checkin" class="nav-item nav-subitem hidden" data-page="bin-checkin" onclick="navigateToPage('bin-checkin')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m8 12 3 3 5-6"/></svg></span>
+              <span class="nav-label">Check in</span>
             </div>
           </div>
         </div>
@@ -6606,6 +6633,231 @@
       </div>
     </div><!-- end #page-bin-tickets -->
 
+    <!-- Website › Check in: slice T3 of Friday bin tickets (docs/plans/bin-tickets.md §4.5, §7), the door, on a phone.
+         One Friday's list for one store; a ticket found by its QR (Scan ticket) or its code; Admit 1…N; Release at the
+         line-by time; a printed list for no signal. Bin Tickets' look (§4.8 panel + bar + legend, the same chips) with
+         its own page-scoped colours. Three render targets, each owned by one function (§4.8 trap 7): #ck-head
+         (ckRenderHead), #ck-result (ckRenderResult) and #ck-rows (ckRenderRows). The camera, the code box and the
+         filter are static markup, so no render takes the camera or a half-typed code away. -->
+    <div id="page-bin-checkin" class="hidden">
+      <style>
+        /* Bin Tickets' tokens, repeated rather than shared: a page's <style> must not reach another page. Light
+           literals (each one a token, named), dark through rgb(var(--op-*)) so pure black and Halloween follow. Set on
+           the page, so nothing in it inherits a colour (§4.8 trap 3). */
+        #page-bin-checkin{--ck-panel:#ffffff;--ck-panelHi:#fafaf6;--ck-ink:#14110a;--ck-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
+          --ck-hair:rgba(20,16,8,.10);--ck-border:rgba(20,16,8,.18);--ck-field:#ffffff;--ck-tile:rgba(20,16,8,.03);   /* §4.3 neutral tile */
+          --ck-warn:#92400e;--ck-warnBg:rgba(245,158,11,.14);--ck-warnB:rgba(245,158,11,.55);         /* amber-800 on the amber wash */
+          --ck-bad:#c0392b;--ck-badBg:rgba(192,57,43,.08);--ck-badB:rgba(192,57,43,.45);
+          --ck-good:#166534;--ck-goodBg:rgba(34,197,94,.12);--ck-goodB:rgba(22,101,52,.35);             /* green-800: good text in light */
+          color:var(--ck-ink)}
+        .dark #page-bin-checkin{--ck-panel:rgb(var(--op-panel));--ck-panelHi:rgb(var(--op-panelHi));--ck-ink:rgb(var(--op-ink));
+          --ck-dim:rgb(var(--op-inkDim));--ck-hair:rgba(255,255,255,.09);--ck-border:rgba(255,255,255,.16);
+          --ck-field:rgba(255,255,255,.04);--ck-tile:rgba(255,255,255,.025);
+          --ck-warn:#f59e0b;--ck-warnBg:rgba(245,158,11,.16);--ck-warnB:rgba(245,158,11,.5);
+          --ck-bad:#f87171;--ck-badBg:rgba(239,68,68,.12);--ck-badB:rgba(248,113,113,.5);
+          --ck-good:#22c55e;--ck-goodBg:rgba(34,197,94,.14);--ck-goodB:rgba(34,197,94,.45)}           /* op-good: never retints */
+        /* §4.8 trap 4: the UA draws selects and fields from color-scheme. */
+        .dark #page-bin-checkin select,.dark #page-bin-checkin input{color-scheme:dark}
+        /* Every rule here outranks Tailwind's .hidden (and a [hidden] attribute), so both are restated for this page. */
+        #page-bin-checkin .hidden,#page-bin-checkin [hidden]{display:none!important}
+        #page-bin-checkin .ck-stack>*+*{margin-top:16px}
+        #page-bin-checkin .ck-panel{background:var(--ck-panel);border:1px solid var(--ck-border);border-radius:14px;
+          overflow:hidden;color:var(--ck-ink);min-width:0}
+        #page-bin-checkin .ck-bar{background:var(--ck-panelHi);border-bottom:1px solid var(--ck-hair);
+          padding:13px 18px;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+        #page-bin-checkin .ck-lbl{font-size:12px;font-weight:600;color:var(--ck-ink)}
+        #page-bin-checkin .ck-grow{flex:1 1 0}
+        #page-bin-checkin .ck-status{padding:10px 18px;font-size:12px;line-height:1.5;color:var(--ck-dim);border-bottom:1px solid var(--ck-hair);margin:0}
+        #page-bin-checkin .ck-empty,#page-bin-checkin .ck-err{padding:18px;font-size:13px;line-height:1.5;color:var(--ck-dim);margin:0}
+        #page-bin-checkin .ck-err{color:var(--ck-bad);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        #page-bin-checkin .ck-skrow{height:42px;margin:8px 18px;border-radius:8px}
+        #page-bin-checkin .ck-msg{font-size:13px;line-height:1.5;margin:0;color:var(--ck-dim)}
+        #page-bin-checkin .ck-msg-good{color:var(--ck-good)}
+        #page-bin-checkin .ck-msg-bad{color:var(--ck-bad)}
+        #page-bin-checkin .ck-pad{padding:0 18px 14px}
+
+        /* Controls: Bin Tickets', a little taller (a door, often gloved). */
+        #page-bin-checkin .ck-btn{appearance:none;font:inherit;font-size:13px;font-weight:600;display:inline-flex;align-items:center;
+          justify-content:center;gap:8px;min-height:40px;padding:0 14px;border-radius:9px;cursor:pointer;
+          border:1px solid var(--ck-border);background:var(--ck-panel);color:var(--ck-ink);transition:border-color .2s}
+        #page-bin-checkin .ck-btn:hover{border-color:var(--ck-dim)}
+        #page-bin-checkin .ck-btn:disabled{opacity:.5;cursor:not-allowed}
+        #page-bin-checkin .ck-btn:focus-visible,#page-bin-checkin .ck-in:focus{outline:2px solid rgb(var(--accent-green) / .6);outline-offset:1px}
+        /* The fill is the brand accent; the label is #06210f, never white (DESIGN.md §4.8: 7.48:1). */
+        #page-bin-checkin .ck-btn-pri{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        #page-bin-checkin .ck-btn-pri:hover{border-color:#06210f}
+        /* Release forfeits tickets: outlined in the bad colour (§4.8 folder variant: a destructive action). */
+        #page-bin-checkin .ck-btn-bad{border-color:var(--ck-badB);color:var(--ck-bad)}
+        #page-bin-checkin .ck-btn svg{width:18px;height:18px;flex:none}
+        #page-bin-checkin .ck-btn.ck-scan{width:100%;min-height:56px;font-size:16px;border-radius:12px}
+        #page-bin-checkin .ck-btn.ck-scan svg{width:22px;height:22px}
+        /* type= is always written on these inputs: CSS can't see a type the input only defaults to (trap 1). 16px, so a
+           phone doesn't zoom the page on focus. */
+        #page-bin-checkin .ck-in{font:inherit;font-size:16px;color:var(--ck-ink);background:var(--ck-field);
+          border:1px solid var(--ck-border);border-radius:9px;padding:5px 10px;min-height:40px;max-width:100%;box-sizing:border-box;min-width:0}
+        #page-bin-checkin .ck-in::placeholder{color:var(--ck-dim);opacity:1}
+        #page-bin-checkin .ck-field{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:500;color:var(--ck-dim);min-width:0}
+        #page-bin-checkin .ck-inline{flex-direction:row;align-items:center;gap:8px}
+        #page-bin-checkin .ck-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+        /* The head: one Friday's counts, as §4.3 neutral tiles. */
+        #page-bin-checkin .ck-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;padding:14px 18px}
+        #page-bin-checkin .ck-tile{background:var(--ck-tile);border:1px solid var(--ck-hair);border-radius:8px;padding:10px 12px;min-width:0}
+        #page-bin-checkin .ck-tile p{margin:0}
+        #page-bin-checkin .ck-tile-l{font-size:12px;font-weight:600;color:var(--ck-dim)}
+        #page-bin-checkin .ck-tile-v{font-size:26px;font-weight:600;line-height:1.15;color:var(--ck-ink);font-variant-numeric:tabular-nums;margin-top:2px!important}
+        #page-bin-checkin .ck-tile-s{font-size:12px;color:var(--ck-dim)}
+
+        /* Find a ticket: the camera, the code box, and what they found. */
+        #page-bin-checkin .ck-find{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+        #page-bin-checkin .ck-findrow{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+        #page-bin-checkin .ck-findrow .ck-field{flex:1 1 180px}
+        #page-bin-checkin .ck-scanbox{position:relative;border-radius:12px;overflow:hidden;background:#000}
+        #page-bin-checkin .ck-scanbox video{width:100%;display:block;max-height:min(52vh,380px);object-fit:cover}
+        #page-bin-checkin .ck-aim{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(62%,240px);aspect-ratio:1;
+          border:2px solid rgb(var(--accent-green));border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.34)}
+        /* On the camera picture, never the theme: fixed white on dark, like Mark Out of Stock's. */
+        #page-bin-checkin .ck-scanhint{position:absolute;left:0;right:0;bottom:7px;margin:0;text-align:center;font-size:12px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+        #page-bin-checkin .ck-camctl{position:absolute;top:8px;min-height:44px;min-width:44px;padding:0 12px;border-radius:22px;cursor:pointer;
+          border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.6);color:#fff;font:inherit;font-size:13px;font-weight:600}
+        #page-bin-checkin .ck-camctl[aria-pressed="true"]{background:rgba(255,255,255,.9);color:#111}
+        #page-bin-checkin .ck-torch{right:8px;padding:0}
+        #page-bin-checkin .ck-lens{right:60px}
+        #page-bin-checkin .ck-zoom{position:absolute;left:12%;right:12%;bottom:26px;width:76%;height:44px;margin:0;accent-color:rgb(var(--accent-green))}
+
+        /* Banners: what a ticket is, said in a sentence. The tint is background + border; the text is measured on it. */
+        #page-bin-checkin .ck-banner{display:flex;gap:10px;align-items:flex-start;margin:0;padding:12px 14px;border-radius:10px;
+          border:1px solid var(--ck-border);background:var(--ck-panelHi);font-size:15px;line-height:1.4;font-weight:600;color:var(--ck-ink)}
+        #page-bin-checkin .ck-banner svg{width:20px;height:20px;flex:none;margin-top:1px}
+        #page-bin-checkin .ck-banner-bad{background:var(--ck-badBg);border-color:var(--ck-badB);color:var(--ck-bad)}
+        #page-bin-checkin .ck-banner-good{background:var(--ck-goodBg);border-color:var(--ck-goodB);color:var(--ck-good)}
+        #page-bin-checkin .ck-res{display:flex;flex-direction:column;gap:12px;padding-top:14px;border-top:1px solid var(--ck-hair)}
+        #page-bin-checkin .ck-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+        #page-bin-checkin .ck-name{margin:0;font-size:20px;font-weight:600;color:var(--ck-ink);overflow-wrap:anywhere}
+        #page-bin-checkin .ck-end{font-size:13px;color:var(--ck-dim)}
+        #page-bin-checkin .ck-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px 16px;margin:0}
+        #page-bin-checkin .ck-facts dt{font-size:12px;font-weight:500;color:var(--ck-dim)}
+        #page-bin-checkin .ck-facts dd{margin:2px 0 0;font-size:16px;font-weight:600;color:var(--ck-ink);font-variant-numeric:tabular-nums}
+        #page-bin-checkin .ck-facts dd.ck-big{font-size:28px;line-height:1.1}
+        #page-bin-checkin .ck-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+        #page-bin-checkin .ck-actions .ck-btn{min-height:48px;font-size:15px;flex:1 1 120px}
+
+        /* State chips (Bin Tickets'). */
+        #page-bin-checkin .ck-chip{display:inline-flex;align-items:center;white-space:nowrap;font-size:11px;font-weight:600;
+          padding:2px 8px;border-radius:999px;border:1px solid var(--ck-border);color:var(--ck-ink)}
+        #page-bin-checkin .ck-c-not{color:var(--ck-dim)}
+        #page-bin-checkin .ck-c-part{background:var(--ck-warnBg);border-color:var(--ck-warnB);color:var(--ck-warn)}
+        #page-bin-checkin .ck-c-in{background:var(--ck-goodBg);border-color:var(--ck-goodB);color:var(--ck-good)}
+        #page-bin-checkin .ck-c-gone{border-color:var(--ck-badB);color:var(--ck-bad)}
+
+        /* The list (§4.8: sticky header, sticky first column with its own background). */
+        #page-bin-checkin .ck-filter{flex:1 1 200px}
+        #page-bin-checkin .ck-filter .ck-in{width:100%}
+        #page-bin-checkin .ck-tblwrap{overflow-x:auto}
+        #page-bin-checkin .ck-tbl{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;color:var(--ck-ink)}
+        #page-bin-checkin .ck-tbl th,#page-bin-checkin .ck-tbl td{padding:0 10px;height:42px;white-space:nowrap;
+          border-bottom:1px solid var(--ck-hair);font-size:13px;color:var(--ck-ink)}
+        #page-bin-checkin .ck-tbl thead th{height:34px;position:sticky;top:0;background:var(--ck-panelHi);font-size:11px;font-weight:600;color:var(--ck-dim);z-index:2}
+        /* Alignment on each cell, never a base class plus an override (lesson 2026-11-18). */
+        #page-bin-checkin .ck-tbl .ck-left{text-align:left}
+        #page-bin-checkin .ck-tbl .num{text-align:right}
+        #page-bin-checkin .ck-tbl .k{position:sticky;left:0;background:var(--ck-panel);z-index:1;font-weight:600}
+        #page-bin-checkin .ck-tbl thead .k{background:var(--ck-panelHi);z-index:3}
+        #page-bin-checkin .ck-tbl .ck-nm{white-space:normal;min-width:140px}
+        #page-bin-checkin .ck-tbl .ck-nmt{font-weight:600;overflow-wrap:anywhere}
+        #page-bin-checkin .ck-tbl .ck-end{margin-left:6px;font-size:12px}
+        #page-bin-checkin .ck-tbl .ck-act .ck-btn{min-height:34px;padding:0 12px}
+        #page-bin-checkin .ck-tbl .ck-msgrow td{height:auto;padding:0 10px 10px;white-space:normal}
+        #page-bin-checkin .ck-tbl tr.ck-hasmsg td{border-bottom:0}
+        #page-bin-checkin .ck-l{display:none}
+        #page-bin-checkin .ck-legend{border-top:1px solid var(--ck-hair);padding:12px 18px 14px;display:grid;
+          grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 18px}
+        #page-bin-checkin .ck-lgr{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:var(--ck-dim);line-height:1.5}
+        #page-bin-checkin .ck-lgr .ck-chip{flex:none}
+
+        @media (max-width:640px){
+          #page-bin-checkin .ck-bar,#page-bin-checkin .ck-status,#page-bin-checkin .ck-legend,#page-bin-checkin .ck-find,
+          #page-bin-checkin .ck-tiles,#page-bin-checkin .ck-empty,#page-bin-checkin .ck-err{padding-left:12px;padding-right:12px}
+          #page-bin-checkin .ck-pad{padding:0 12px 12px}
+          /* Every control a finger meets is at least 44px tall on a phone. */
+          #page-bin-checkin .ck-btn,#page-bin-checkin .ck-in,#page-bin-checkin .ck-tbl .ck-act .ck-btn{min-height:44px}
+          #page-bin-checkin .ck-bar .ck-btn{flex:1 1 auto}
+          /* A phone stacks each ticket: numbers and state, the name, code and count, then Admit. */
+          #page-bin-checkin .ck-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+          #page-bin-checkin .ck-tbl,#page-bin-checkin .ck-tbl tbody{display:block}
+          #page-bin-checkin .ck-tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px;border-bottom:1px solid var(--ck-hair)}
+          #page-bin-checkin .ck-tbl tr.ck-hasmsg{border-bottom:0;padding-bottom:6px}
+          #page-bin-checkin .ck-tbl td{display:block;height:auto;padding:0;border:0;white-space:normal}
+          #page-bin-checkin .ck-tbl .k{position:static;background:none;font-size:18px;order:0}
+          #page-bin-checkin .ck-tbl .ck-st{order:1;margin-left:auto}
+          #page-bin-checkin .ck-tbl .ck-nm{order:2;flex-basis:100%;min-width:0}
+          #page-bin-checkin .ck-tbl .ck-cd{order:3}
+          #page-bin-checkin .ck-tbl .num{order:4;text-align:left}
+          #page-bin-checkin .ck-tbl .ck-act{order:5;flex-basis:100%}
+          #page-bin-checkin .ck-tbl .ck-act .ck-btn{width:100%}
+          #page-bin-checkin .ck-tbl .ck-msgrow{padding:0 12px 12px}
+          #page-bin-checkin .ck-tbl .ck-msgrow td{padding:0}
+          #page-bin-checkin .ck-l{display:inline;color:var(--ck-dim);font-weight:500}
+        }
+      </style>
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-4xl mx-auto min-w-0">
+          <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Check in</h1>
+          <p id="ck-sub" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Friday bin tickets at the door: scan or type a ticket, check people in.</p>
+        </div>
+      </div>
+
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 py-6 ck-stack">
+        <div id="ck-head"></div>
+
+        <section id="ck-find" class="ck-panel" aria-label="Find a ticket" hidden>
+          <div class="ck-bar"><span class="ck-lbl">Find a ticket</span></div>
+          <div class="ck-find">
+            <button type="button" id="ck-scan-btn" class="ck-btn ck-btn-pri ck-scan" data-act="scan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><line x1="14" y1="14" x2="14" y2="21"/><line x1="18" y1="14" x2="21" y2="14"/><line x1="21" y1="18" x2="21" y2="21"/><line x1="14" y1="18" x2="17" y2="18"/></svg>
+              <span id="ck-scan-lbl">Scan ticket</span>
+            </button>
+            <!-- Live scanner: Mark Out of Stock's camera handling, with its own ids (see ckScan). -->
+            <div id="ck-scanbox" class="ck-scanbox" hidden>
+              <video id="ck-video" playsinline muted></video>
+              <div class="ck-aim"></div>
+              <p id="ck-scanhint" class="ck-scanhint">Fill the square with the ticket's QR code</p>
+              <input id="ck-zoom" type="range" class="ck-zoom hidden" aria-label="Camera zoom">
+              <button id="ck-lens" type="button" class="ck-camctl ck-lens" data-act="lens" hidden aria-label="Switch camera lens">Lens</button>
+              <button id="ck-torch" type="button" class="ck-camctl ck-torch" data-act="torch" hidden aria-label="Camera light" aria-pressed="false">&#9728;</button>
+            </div>
+            <div class="ck-findrow">
+              <label class="ck-field">Or type the code on the ticket
+                <input id="ck-code" type="text" class="ck-in ck-code" placeholder="K7Q-4M2" maxlength="12" autocomplete="off"
+                       autocapitalize="characters" spellcheck="false" enterkeyhint="search">
+              </label>
+              <button type="button" id="ck-find-btn" class="ck-btn" data-act="find">Find</button>
+            </div>
+            <p id="ck-find-msg" class="ck-msg" role="status"></p>
+            <div id="ck-result"></div>
+          </div>
+        </section>
+
+        <section id="ck-list" class="ck-panel" aria-label="Tickets" hidden>
+          <div class="ck-bar">
+            <span class="ck-lbl">Tickets</span>
+            <label class="ck-filter"><input id="ck-filter" type="text" class="ck-in" placeholder="Filter: name, code or number"
+              autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Filter the tickets by name, code or line number"></label>
+            <button type="button" id="ck-print-btn" class="ck-btn" data-act="print">Print list</button>
+            <button type="button" id="ck-release" class="ck-btn ck-btn-bad" data-act="release" hidden>Release</button>
+          </div>
+          <p id="ck-list-status" class="ck-status"></p>
+          <div id="ck-rows"></div>
+          <div class="ck-legend">
+            <div class="ck-lgr"><span class="ck-chip ck-c-not">Not in</span><span>Nobody on the ticket is in yet.</span></div>
+            <div class="ck-lgr"><span class="ck-chip ck-c-part">Partly in</span><span>Some of its people are in; the rest can still come.</span></div>
+            <div class="ck-lgr"><span class="ck-chip ck-c-in">In</span><span>Everyone on the ticket is in.</span></div>
+            <div class="ck-lgr"><span class="ck-chip ck-c-gone">Forfeited</span><span>Not in line by the line-by time, and released: the rest of it no longer gets in. A manager can restore one.</span></div>
+          </div>
+        </section>
+      </div>
+    </div><!-- end #page-bin-checkin -->
+
     <!-- Website › Analytics (Brian, 2026-12-07): bargainlane.com's visitors, from Cloudflare Web Analytics through
          ?action=site-analytics. Built from the preview Brian reviewed ("Build it"). The same people as Home Slides. -->
     <div id="page-site-analytics" class="hidden">
@@ -10389,6 +10641,8 @@
   <div id="print-report" aria-hidden="true"></div>
   <!-- Sign Studio's print (ssPrint): the sign alone. Body-level for the same reason. -->
   <div id="sign-print" aria-hidden="true"></div>
+  <!-- Check in's printed door list (ckPrint): the list alone, on Letter. Body-level for the same reason. -->
+  <div id="ck-print" aria-hidden="true"></div>
 
   <!-- ─────────── What's New popup (shown on open until dismissed) ─────────── -->
   <div id="whatsnew-modal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4">
@@ -15506,6 +15760,8 @@
     // navigateToPage (oppbuys-mos-2, merch-price-scan-8).
     if (name !== 'mos' && typeof mosStopScan === 'function') mosStopScan();
     if (name !== 'merch-scan' && typeof psStopScan === 'function') psStopScan();
+    // Check in (T3): its camera, and its printed list, end with the page as well.
+    if (name !== 'bin-checkin' && typeof ckStopScan === 'function') { ckStopScan(); ckEndPrint(); }
     // …and a sign readied for print must not become the next page's printout.
     if (name !== 'merch-signs' && typeof ssEndPrint === 'function') ssEndPrint();
   }
@@ -15526,6 +15782,10 @@
     if (typeof mosStopScan === 'function' && (mosScanning || mosStarting)) {
       mosStopScan();
       mosSetStatus(`${why} Tap Scan QR to start again.`);
+    }
+    if (typeof ckStopScan === 'function' && (ckScanning || ckStarting)) {
+      ckStopScan();
+      ckSay(`${why} Tap Scan ticket to start again.`);
     }
   }
   document.addEventListener('visibilitychange', stopCamerasWhenHidden);
@@ -15601,6 +15861,8 @@
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
     // Bin Tickets: the sidebar's rule exactly (admins, superusers, managers of a ticket store).
     if (page === 'bin-tickets' && !tkCanOpen(currentUser)) return;
+    // Check in: the sidebar's rule exactly (Bin Tickets' people, or the page "bin-checkin" given to staff or an associate).
+    if (page === 'bin-checkin' && !ckCanOpen(currentUser)) return;
     // Price Scan is the one Merchandising page a MANAGER uses — they price items on the
     // floor. Everything else there is a buying surface and stays admin-only.
     const managerPages = ['merch-scan'];
@@ -15795,6 +16057,9 @@
     }
     if (page === 'bin-tickets') {
       if (typeof initBinTickets === 'function') initBinTickets();
+    }
+    if (page === 'bin-checkin') {
+      if (typeof initBinCheckin === 'function') initBinCheckin();
     }
     if (page === 'content') {
       if (typeof initContent === 'function') initContent();
@@ -24213,6 +24478,677 @@
       if (e.target.id !== 'tk-spots') return;
       if (e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('#tk-fridays [data-act="spots-save"]'); if (b && !b.disabled) b.click(); }
       else if (e.key === 'Escape') { tk.edit = null; tkRenderFridays(); }
+    });
+  }
+
+  // ── Check in (Website › Check in, page "bin-checkin") ───────────────────
+  // Slice T3 of Friday bin tickets (docs/plans/bin-tickets.md §4.5, §7): the door, on a phone. One Friday's list for one
+  // store (today's, or the next), a ticket found by its QR or its code, Admit 1…N, Release at the line-by time, and a
+  // printed list for a morning with no signal. The worker (handleTicketDoorAction) decides everything again: who, which
+  // store, never past the ticket's people, only on its Friday. This page draws what it answers, sends back the admitted
+  // count it showed, and on a refusal shows the server's words and the ticket as the server has it now. It never retries.
+  // 🔑 Who opens it: Bin Tickets' people (tkCanOpen), and anyone given the page "bin-checkin" (staff and associates: view
+  // lists and finds, edit also admits and releases). ckCanOpen() is the one rule: the sidebar (applyRoleUI) and the
+  // router ask it; an associate's sidebar comes from GRANTABLE_PAGES (applyAssociateNav).
+  function ckCanOpen(user) {
+    return tkCanOpen(user) || pageLevel('bin-checkin', user) >= 1;
+  }
+  const ck = {
+    data: null, err: null, code: null,   // the last ticket-door answer, or why it failed
+    store: null,                         // the store picked (null: the worker's first)
+    seq: 0, look: 0, ref: 0, busy: false, wired: false, timer: null,
+    found: null,                         // the card: { item, date, isToday, say: [text, tone] | null }
+    miss: null,                          // a lookup with no ticket to show: [text, tone]
+    rowMsg: {},                          // per ticket id: [text, tone], under its row
+    headMsg: null,                       // Release's answer
+    filter: '',
+  };
+  // A new page's escaper is quote-safe from its first line (tasks/lessons.md): server text goes into attributes too.
+  const ckEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const ckNum = n => Number.isFinite(Number(n)) && n !== null && n !== '' ? String(Number(n)) : '—';
+  const ckPl = (n, one, many) => `${n} ${Number(n) === 1 ? one : many}`;
+  // A store's name from the fixed map, never from STORES: STORES is cut to the user's own stores at sign-in, and a
+  // ticket for another store must still say which store it is for.
+  const ckStoreName = c => WRS_STORE_NAMES[c] || bpStoreName(c);
+  // A store-local YYYY-MM-DD, read at noon UTC so no zone can move it to the day before.
+  const ckDay = (d, o) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))
+    ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }) : String(d || '');
+  const ckDayLong = d => ckDay(d, { weekday: 'long', month: 'long', day: 'numeric' });   // "Friday, December 4"
+  const ckDayShort = d => ckDay(d, { month: 'short', day: 'numeric' });                  // "Dec 11"
+  // "8:41 AM" on the store's own clock (the door answer's timezone).
+  function ckTime(iso) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return '';
+    const o = { hour: 'numeric', minute: '2-digit' };
+    try { return new Date(t).toLocaleTimeString('en-US', { ...o, timeZone: (ck.data && ck.data.timezone) || 'America/New_York' }); }
+    catch (e) { return new Date(t).toLocaleTimeString('en-US', { ...o, timeZone: 'America/New_York' }); }
+  }
+  const ckLineBy = () => tkClock((ck.data && ck.data.lineBy) || '08:45');
+  // " at 8:41 AM by Sam": the last admit on a ticket (admitted_at moves with each one).
+  const ckWhoWhen = it => (it && it.admittedAt ? ` at ${ckTime(it.admittedAt)}` : '') + (it && it.admittedBy ? ` by ${it.admittedBy}` : '');
+  // Admitting is the page at edit, or a role that has every page. The worker's canEdit is only "not an executive":
+  // it can't see a view-only grant, which it refuses at the route (NEED_PAGE_EDIT).
+  const ckMayEdit = () => !!(ck.data && ck.data.canEdit) && (canSeeFinancials(currentUser) || pageLevel('bin-checkin') >= 2);
+  // Undoing one ticket's release is the worker's call too: canRestore (managers, admins, superusers).
+  const ckMayRestore = () => !!(ck.data && ck.data.canRestore);
+
+  // 🛑 A DECODE IS NOT A TICKET (Mark Out of Stock's rule): the camera reads any QR in view (a carton, a poster,
+  // another app on the customer's phone) and hands back a perfectly good string. Only a ticket's own text counts,
+  // exactly `BLT1:<store>:<Friday>:<code>` (the security review, 2026-12-09: the QR carries no secret, only what is
+  // printed on the ticket anyway); anything else is skipped without a word and the scanner keeps looking.
+  // Returns { store, date, code }, or null. The old https://bargainlane.com/ticket/<token> form is refused.
+  const CK_QR_RE = /^BLT1:(BL\d{1,2}):(\d{4}-\d{2}-\d{2}):([A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3})$/;
+  function ckTicketQr(text) {
+    const m = typeof text === 'string' ? CK_QR_RE.exec(text) : null;
+    // A date that isn't a real day (2026-02-31) isn't one of our tickets either.
+    const t = m ? Date.parse(m[2] + 'T12:00:00Z') : NaN;
+    if (!m || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== m[2]) return null;
+    return { store: m[1], date: m[2], code: m[3] };
+  }
+  window.ckTicketQr = ckTicketQr;
+
+  function ckErr(j, r) {
+    switch (j && j.code) {
+      case 'UNCLASSIFIED_ACTION': return "Check in isn't switched on: the server half of this update is missing.";
+      case 'NOT_MIGRATED':        return "Bin tickets aren't set up on the server yet.";
+      case 'NEED_PAGE_VIEW':      return "Your account doesn't have the Check in page. An admin can give it to you.";
+      case 'NEED_PAGE_EDIT':      return 'Your account can see the list and find tickets, but not check people in.';
+      case 'EDIT':                return 'Your account can see the list, but not check people in.';
+      case 'STORE':               return "Your account can't work this store's door.";
+      case 'NO_BUSINESS_ACCESS':  return "Your account can't work on Bargain Lane.";
+      case 'SESSION_ONLY': case 'NO_SESSION': return 'Your session has expired. Sign in again.';
+    }
+    if (r.status === 401) return 'Your session has expired. Sign in again.';
+    if (r.ok) return "The server's answer was cut off.";
+    return (j && j.error) || `The server answered ${r.status}.`;
+  }
+  // One worker call. Never throws: { j } when the worker said ok, else { err, code, status, j }.
+  async function ckApi(action, query, body) {
+    const url = `${WORKER_BASE}?action=${action}` + (query ? '&' + new URLSearchParams(query) : '');
+    let r;
+    try {
+      r = await fetch(url, body ? { method: 'POST', credentials: 'include', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'include', cache: 'no-store' });
+    } catch (e) {
+      return { err: "Couldn't reach the server.", code: null, status: 0, j: null };
+    }
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && j.ok) return { j };
+    return { err: ckErr(j, r), code: (j && j.code) || null, status: r.status, j };
+  }
+  // A render target is replaced only when its markup would differ: rebuilding identical rows under a finger mid-tap
+  // swallows the tap (the Menu page learned this).
+  function ckSet(box, html) {
+    if (box.__ckHtml === html) return;
+    box.innerHTML = html;
+    box.__ckHtml = html;
+  }
+
+  function initBinCheckin() {
+    const page = el('page-bin-checkin');
+    if (!ck.wired && page) { ck.wired = true; ckWire(page); }
+    // The list keeps itself current while the page is in front: admits on other phones, Release at the line-by
+    // time, Thursday's list becoming Friday's. Every minute, and on coming back to the app.
+    if (!ck.timer) ck.timer = setInterval(() => { if (ckShown()) ckRefresh(); }, 60000);
+    ckLoad();
+  }
+  const ckShown = () => document.visibilityState === 'visible' && !!el('page-bin-checkin') && !el('page-bin-checkin').classList.contains('hidden');
+  window.initBinCheckin = initBinCheckin;
+
+  // Everything again (opening the page, another store, Retry): the card and every message go with the old list.
+  async function ckLoad() {
+    const seq = ++ck.seq;
+    if (ckScanning || ckStarting) ckStopScan();
+    ckEndPrint();   // another store's list must never be the one left ready to print
+    Object.assign(ck, { data: null, err: null, code: null, found: null, miss: null, rowMsg: {}, headMsg: null, busy: false });
+    ckSay('');
+    ckRender();
+    const r = await ckApi('ticket-door', ck.store ? { store: ck.store } : null);
+    if (seq !== ck.seq) return;
+    if (r.err) { ck.err = r.err; ck.code = r.code; if (r.code === 'STORE') ck.store = null; } else ck.data = r.j;
+    ckRender();
+  }
+  // The same Friday again after a write: no skeleton, and the card and messages stay.
+  // 🛑 Only the newest answer lands (ck.ref): an older refresh arriving after a newer admit would put the old count
+  // back on screen (review 2026-12-09). A write in flight makes every refresh started before it stale too (ckBusy).
+  async function ckRefresh() {
+    const seq = ck.seq, d = ck.data, ref = ++ck.ref;
+    if (!d || !d.store) return;
+    const r = await ckApi('ticket-door', { store: d.store, date: d.date });
+    if (seq !== ck.seq || ref !== ck.ref || ck.busy || r.err || !r.j.store) return;
+    ck.data = r.j;
+    const fresh = ck.found && (r.j.orders || []).find(o => o.id === ck.found.item.id);
+    if (fresh) ck.found.item = fresh;
+    ckRender();
+  }
+  // The server's ticket, as it is now, in the list and on the card.
+  function ckPutItem(item) {
+    if (!item || !Number.isInteger(item.id)) return;
+    const list = (ck.data && ck.data.orders) || [];
+    const i = list.findIndex(o => o.id === item.id);
+    if (i >= 0) list[i] = item;
+    if (ck.found && ck.found.item.id === item.id) ck.found.item = item;
+  }
+
+  function ckRender() {
+    const ready = !!(ck.data && ck.data.store);
+    const f = el('ck-find'), l = el('ck-list');
+    if (f) f.hidden = !ready;
+    if (l) l.hidden = !ready;
+    if (!ready && (ckScanning || ckStarting)) ckStopScan();
+    ckSetSub(); ckRenderHead(); ckRenderResult(); ckRenderRows(); ckSyncBar();
+  }
+  function ckSetSub() {
+    const s = el('ck-sub'); if (!s) return;
+    const d = ck.data;
+    s.textContent = d && d.store ? `${ckStoreName(d.store)} · ${ckDayLong(d.date)} · line by ${ckLineBy()}`
+      : 'Friday bin tickets at the door: scan or type a ticket, check people in.';
+  }
+  function ckRenderHead() {
+    const box = el('ck-head'); if (!box) return;
+    const solo = inner => `<div class="ck-panel"><div class="ck-bar"><span class="ck-lbl">Check in</span></div>${inner}</div>`;
+    if (ck.code === 'NOT_MIGRATED') return ckSet(box, solo(`<p class="ck-empty">Bin tickets aren't set up on the server yet.</p>`));
+    if (ck.err) return ckSet(box, solo(`<div class="ck-err">Couldn't load the door list. ${ckEsc(ck.err)} <button type="button" class="ck-btn" data-act="retry">Retry</button></div>`));
+    if (!ck.data) return ckSet(box, solo('<div class="ck-skrow skel"></div><div class="ck-skrow skel"></div>'));
+    const d = ck.data, stores = Array.isArray(d.stores) ? d.stores : [];
+    if (!d.store) {
+      return ckSet(box, solo('<p class="ck-empty">No store you work at has Friday tickets turned on. When one does, its Friday list shows here.</p>'));
+    }
+    const c = d.counts || {};
+    const pick = stores.length > 1 ? `<label class="ck-field ck-inline">Store<select id="ck-store" class="ck-in">`
+      + stores.map(s => `<option value="${ckEsc(s)}"${s === d.store ? ' selected' : ''}>${ckEsc(ckStoreName(s))}</option>`).join('')
+      + '</select></label>' : '';
+    const note = d.isToday ? ''
+      : `<p class="ck-status">Next Friday: ${ckEsc(ckDayShort(d.date))} — check-in opens that morning. The list can be printed now.</p>`;
+    const tile = (l, v, s) => `<div class="ck-tile"><p class="ck-tile-l">${l}</p><p class="ck-tile-v">${ckNum(v)}</p><p class="ck-tile-s">${s}</p></div>`;
+    const tiles = tile('Reserved', c.people, ckEsc(`people · ${ckPl(ckNum(c.reservations), 'ticket', 'tickets')}`))
+      + tile('Checked in', c.admitted, 'people')
+      + tile('Not in yet', c.notIn, 'people')
+      + (Number(c.released) > 0 ? tile('Forfeited', c.released, Number(c.released) === 1 ? 'ticket' : 'tickets') : '');
+    const msg = ck.headMsg ? `<div class="ck-pad"><p class="ck-msg ck-msg-${ck.headMsg[1]}" role="status">${ckEsc(ck.headMsg[0])}</p></div>` : '';
+    ckSet(box, `<section class="ck-panel" aria-label="${ckEsc(ckDayLong(d.date))}">`
+      + `<div class="ck-bar"><span class="ck-lbl">${ckEsc(ckDayLong(d.date))}</span>`
+      + `<span class="ck-chip ${d.isToday ? 'ck-c-in' : 'ck-c-not'}">${d.isToday ? 'Today' : 'Next Friday'}</span><span class="ck-grow"></span>${pick}</div>`
+      + note + `<div class="ck-tiles">${tiles}</div>${msg}</section>`);
+  }
+
+  // Why a ticket can't be let in now, in words for the door; null when it can.
+  function ckBlocked(it, isToday, date) {
+    if (it.status !== 'confirmed') {
+      return it.status === 'cancelled' ? 'This reservation was cancelled. It is not a ticket any more.'
+        : "This reservation was never confirmed, so it isn't a ticket.";
+    }
+    if (it.releasedAt) return `Forfeited at ${ckTime(it.releasedAt)}: not in line by ${ckLineBy()}.`;
+    if (!isToday) return `This ticket is for ${ckDayLong(date)}, not today.`;
+    if (it.admitted >= it.qty) return `Already checked in: ${it.admitted} of ${it.qty}${ckWhoWhen(it)}.`;
+    return null;
+  }
+  // What a found ticket says before anyone presses anything.
+  function ckFoundSay(it, isToday, date) {
+    const stop = ckBlocked(it, isToday, date);
+    if (stop) return [stop, 'bad'];
+    if (it.admitted > 0) return [`${it.admitted} of ${it.qty} already in${ckWhoWhen(it)}.`, 'info'];
+    return null;
+  }
+  const CK_ICON = {
+    bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/></svg>',
+    good: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  };
+  const ckBanner = (text, tone) => `<p class="ck-banner ck-banner-${tone}" role="${tone === 'bad' ? 'alert' : 'status'}">${CK_ICON[tone] || ''}<span>${ckEsc(text)}</span></p>`;
+
+  function ckRenderResult() {
+    const box = el('ck-result'); if (!box) return;
+    if (ck.miss) return ckSet(box, `<div class="ck-res">${ckBanner(ck.miss[0], ck.miss[1])}</div>`);
+    const f = ck.found;
+    if (!f) return ckSet(box, '');
+    const it = f.item, left = Math.max(0, it.qty - it.admitted);
+    const nums = Array.isArray(it.numbers) && it.numbers.length ? it.numbers.join(', ') : '—';
+    let acts = '';
+    if (ckMayEdit() && !ckBlocked(it, f.isToday, f.date) && left > 0) {
+      const dis = ck.busy ? ' disabled' : '';
+      for (let k = 1; k <= left; k++) {
+        acts += `<button type="button" class="ck-btn${k === left ? ' ck-btn-pri' : ''}" data-act="admit" data-from="card" data-id="${ckEsc(it.id)}" data-count="${k}"`
+          + ` data-exp="${ckEsc(it.admitted)}"${dis}>${k === left && left > 1 ? `Admit all ${k}` : `Admit ${k}`}</button>`;
+      }
+      acts = `<div class="ck-actions">${acts}</div>`;
+    } else if (it.releasedAt && it.status === 'confirmed' && ckMayRestore()) {
+      acts = `<div class="ck-actions"><button type="button" class="ck-btn" data-act="restore" data-from="card" data-id="${ckEsc(it.id)}"${ck.busy ? ' disabled' : ''}>Restore ticket</button></div>`;
+    }
+    ckSet(box, `<div class="ck-res" data-id="${ckEsc(it.id)}">` + (f.say ? ckBanner(f.say[0], f.say[1]) : '')
+      + `<div class="ck-who"><p class="ck-name">${ckEsc(it.name || 'No name')}</p>`
+      + (it.emailEnd ? `<span class="ck-end">email …${ckEsc(it.emailEnd)}@</span>` : '') + '</div>'
+      + `<dl class="ck-facts"><div><dt>${it.numbers && it.numbers.length > 1 ? 'Line numbers' : 'Line number'}</dt><dd class="ck-big">${ckEsc(nums)}</dd></div>`
+      + `<div><dt>People</dt><dd>${ckNum(it.qty)}</dd></div>`
+      + `<div><dt>Checked in</dt><dd>${ckNum(it.admitted)} of ${ckNum(it.qty)}</dd></div>`
+      + `<div><dt>Code</dt><dd class="ck-code">${ckEsc(it.shortCode || '—')}</dd></div></dl>`
+      + acts + '</div>');
+  }
+
+  // The list in line-number order (the worker's), whatever order it arrives in.
+  const ckSorted = list => [...(Array.isArray(list) ? list : [])]
+    .sort((a, b) => ((a.numbers || [])[0] ?? 1e9) - ((b.numbers || [])[0] ?? 1e9) || a.id - b.id);
+  function ckMatch(o, q) {
+    q = String(q || '').trim();
+    if (!q) return true;
+    const lo = q.toLowerCase(), up = q.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (String(o.name || '').toLowerCase().includes(lo)) return true;
+    if (o.emailEnd && String(o.emailEnd).toLowerCase().includes(lo)) return true;
+    if (up.length >= 2 && String(o.shortCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').includes(up)) return true;
+    if (/^#?\d+$/.test(q) && (o.numbers || []).includes(Number(q.replace('#', '')))) return true;
+    return false;
+  }
+  function ckChip(o) {
+    if (o.releasedAt) return ['Forfeited', 'ck-c-gone'];
+    if (o.admitted >= o.qty) return ['In', 'ck-c-in'];
+    if (o.admitted > 0) return ['Partly in', 'ck-c-part'];
+    return ['Not in', 'ck-c-not'];
+  }
+  function ckRenderRows() {
+    const box = el('ck-rows'), st = el('ck-list-status');
+    if (!box) return;
+    const d = ck.data;
+    if (!d || !d.store) { ckSet(box, ''); if (st) st.textContent = ''; return; }
+    const all = ckSorted(d.orders), rows = all.filter(o => ckMatch(o, ck.filter));
+    const people = all.reduce((n, o) => n + (Number(o.qty) || 0), 0);
+    const may = ckMayEdit() && !!d.isToday;
+    if (st) {
+      st.textContent = (ck.filter.trim() ? `${rows.length} of ${ckPl(all.length, 'ticket', 'tickets')} match “${ck.filter.trim()}”.`
+        : `${ckPl(all.length, 'ticket', 'tickets')} · ${ckPl(people, 'person', 'people')}, in line-number order.`)
+        + (d.canRelease && ckMayEdit() ? ` It's past ${ckLineBy()}: Release forfeits the tickets of the ${ckPl(Number(d.counts && d.counts.notIn) || 0, 'person', 'people')} not in.` : '');
+    }
+    if (!all.length) return ckSet(box, `<p class="ck-empty">No tickets for ${ckEsc(ckDayLong(d.date))} yet.</p>`);
+    if (!rows.length) return ckSet(box, '<p class="ck-empty">No ticket matches. Try part of the name, the code, or one line number.</p>');
+    const restore = ckMayRestore() && all.some(o => o.releasedAt);
+    const act = may || restore, cols = act ? 6 : 5, dis = ck.busy ? ' disabled' : '';
+    const head = '<tr><th class="k ck-left" scope="col">Numbers</th><th class="ck-left" scope="col">Name</th><th class="ck-left" scope="col">Code</th>'
+      + '<th class="num" scope="col">In</th><th class="ck-left" scope="col">State</th>' + (act ? '<th class="ck-left" scope="col">Action</th>' : '') + '</tr>';
+    const body = rows.map(o => {
+      const [label, cls] = ckChip(o), msg = ck.rowMsg[o.id], left = o.qty - o.admitted;
+      const can = may && !o.releasedAt && left > 0;
+      const btn = can ? `<button type="button" class="ck-btn" data-act="admit" data-from="row" data-id="${ckEsc(o.id)}" data-count="1"`
+          + ` data-exp="${ckEsc(o.admitted)}" aria-label="Admit 1 on ${ckEsc(o.name || 'this')}'s ticket"${dis}>${left > 1 ? 'Admit 1' : 'Admit'}</button>`
+        : restore && o.releasedAt ? `<button type="button" class="ck-btn" data-act="restore" data-from="row" data-id="${ckEsc(o.id)}"`
+          + ` aria-label="Restore ${ckEsc(o.name || 'this')}'s ticket"${dis}>Restore</button>` : '';
+      const nums = Array.isArray(o.numbers) && o.numbers.length ? o.numbers.join(', ') : '—';
+      return `<tr data-id="${ckEsc(o.id)}"${msg ? ' class="ck-hasmsg"' : ''}>`
+        + `<td class="k ck-left">${ckEsc(nums)}</td>`
+        + `<td class="ck-nm ck-left"><span class="ck-nmt">${ckEsc(o.name || 'No name')}</span>${o.emailEnd ? `<span class="ck-end">…${ckEsc(o.emailEnd)}@</span>` : ''}</td>`
+        + `<td class="ck-cd ck-left"><span class="ck-l">Code </span><span class="ck-code">${ckEsc(o.shortCode || '—')}</span></td>`
+        + `<td class="num"><span class="ck-l">In </span>${ckNum(o.admitted)} of ${ckNum(o.qty)}</td>`
+        + `<td class="ck-st ck-left"><span class="ck-chip ${cls}">${label}</span></td>`
+        + (act ? `<td class="ck-act ck-left">${btn}</td>` : '')
+        + '</tr>'
+        + (msg ? `<tr class="ck-msgrow"><td colspan="${cols}"><p class="ck-msg ck-msg-${msg[1]}" role="status">${ckEsc(msg[0])}</p></td></tr>` : '');
+    }).join('');
+    ckSet(box, `<div class="ck-tblwrap"><table class="ck-tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>`);
+  }
+  // The list bar's buttons: Release only when the worker offers it to someone who may edit.
+  function ckSyncBar() {
+    const d = ck.data, rel = el('ck-release'), pr = el('ck-print-btn');
+    if (rel) { rel.hidden = !(d && d.canRelease && ckMayEdit()); rel.disabled = ck.busy; }
+    if (pr) pr.disabled = !(d && d.store && Array.isArray(d.orders) && d.orders.length);
+  }
+  function ckSay(text, tone) {
+    const m = el('ck-find-msg'); if (!m) return;
+    m.textContent = text || '';
+    m.className = 'ck-msg' + (tone ? ' ck-msg-' + tone : '');
+  }
+  function ckBusy(on) {
+    ck.busy = on;
+    if (on) ck.ref++;   // a refresh asked for before this write is out of date when it lands
+    ckRenderResult(); ckRenderRows(); ckSyncBar();
+  }
+
+  // ── Finding a ticket: its QR (store, Friday, code) or its typed code ──
+  function ckFindCode() {
+    const box = el('ck-code'), raw = box ? box.value : '';
+    const c = String(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!c) return ckSay('Type the code on the ticket, like K7Q-4M2.', 'bad');
+    if (c.length !== 6) return ckSay('A code is 6 letters and numbers, like K7Q-4M2.', 'bad');
+    ckLookup({ date: ck.data && ck.data.date, code: `${c.slice(0, 3)}-${c.slice(3)}`, typed: true });
+  }
+  // A scanned ticket: another store's is said at once, with no request (its code means nothing at this door).
+  function ckScanned(t) {
+    const d = ck.data;
+    if (!d || !d.store) return;
+    if (t.store !== d.store) {
+      ++ck.look;   // a lookup still on its way must not replace this
+      ck.found = null;
+      ck.miss = [`This ticket is for ${ckStoreName(t.store)}, not ${ckStoreName(d.store)}.`, 'bad'];
+      ckSay('');
+      return ckShowResult();
+    }
+    ckLookup({ date: t.date, code: t.code });
+  }
+  // by = { date, code }: the door's Friday for a typed code, the ticket's own for a scan (isToday says which).
+  async function ckLookup(by) {
+    const d = ck.data;
+    if (!d || !d.store) return;
+    const seq = ck.seq, look = ++ck.look;
+    ckSay('Looking it up…');
+    const r = await ckApi('ticket-lookup', null, { store: d.store, date: by.date, code: by.code });
+    if (seq !== ck.seq || look !== ck.look) return;   // another store, or a later scan, won
+    ckSay('');
+    if (r.err) {
+      ck.found = null;
+      ck.miss = [r.code === 'WRONG_STORE' ? `This ticket is for ${ckStoreName(r.j && r.j.store)}, not ${ckStoreName(d.store)}.`
+        : r.code === 'NOT_FOUND' ? `No ticket ${by.code} at ${ckStoreName(d.store)} for ${ckDayLong(by.date)}.`
+        : r.err, 'bad'];
+    } else {
+      const it = r.j.item;
+      ck.miss = null;
+      ck.found = { item: it, date: r.j.date, isToday: !!r.j.isToday, say: ckFoundSay(it, !!r.j.isToday, r.j.date) };
+      if (by.typed && el('ck-code')) el('ck-code').value = '';
+    }
+    ckShowResult();
+  }
+  function ckShowResult() {
+    ckRenderResult();
+    const res = el('ck-result');
+    if (res && res.firstElementChild && res.firstElementChild.scrollIntoView) res.firstElementChild.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ── Admitting: n more of one ticket, with the admitted count the screen showed ──
+  async function ckAdmit(btn) {
+    const id = Number(btn.dataset.id), count = Number(btn.dataset.count), exp = Number(btn.dataset.exp), from = btn.dataset.from;
+    if (ck.busy || !ckMayEdit() || !Number.isInteger(id) || !Number.isInteger(count) || !Number.isInteger(exp)) return;
+    const seq = ck.seq;
+    delete ck.rowMsg[id];
+    ckBusy(true);
+    const r = await ckApi('ticket-admit', null, { id, count, expectedAdmitted: exp });
+    if (seq !== ck.seq) return;
+    const item = r.j && r.j.item;
+    if (item) ckPutItem(item);
+    let say;
+    if (!r.err) {
+      const left = item ? Math.max(0, item.qty - item.admitted) : 0;
+      say = [(`Checked in ${ckPl(count, 'person', 'people')}. ` + (!item ? '' : left ? `${item.admitted} of ${item.qty} in; ${left} more can still come.`
+        : 'Everyone on this ticket is in.')).trim(), 'good'];
+    } else if (r.code === 'ALREADY' && item) {
+      say = [`${r.err}${ckWhoWhen(item) ? ` Last one in${ckWhoWhen(item)}.` : ''}`, 'bad'];
+    } else {
+      say = [r.err, 'bad'];
+    }
+    // The card may have moved on to the next person (a scan right after tapping Admit): the answer is then said on
+    // its row, and the newer card's own message stays.
+    const onCard = ck.found && ck.found.item.id === id;
+    if (from === 'row' || !onCard) ck.rowMsg[id] = say;
+    if (onCard) { ck.found.say = say; ck.miss = null; }
+    ckBusy(false);
+    ckRefresh();
+  }
+
+  // ── Release: at the line-by time, everyone not in forfeits (plan §7) ──
+  async function ckRelease() {
+    const d = ck.data;
+    if (!d || !d.canRelease || !ckMayEdit() || ck.busy) return;
+    const n = Number(d.counts && d.counts.notIn) || 0, seq = ck.seq;
+    const ok = await uiConfirm(`Release ${ckPl(n, 'person', 'people')} not in line? Their tickets are forfeited.`,
+      { title: 'Release the rest?', okText: 'Release', danger: true, defaultCancel: true });
+    if (!ok || seq !== ck.seq) return;
+    ckBusy(true);
+    const r = await ckApi('ticket-release', null, { store: d.store, date: d.date });
+    if (seq !== ck.seq) return;
+    const k = r.j && Number(r.j.released) || 0;
+    ck.headMsg = r.err ? [r.err, 'bad']
+      : k ? [`Released ${ckPl(k, 'ticket', 'tickets')}. Anyone holding one joins the line without a ticket.`, 'good']
+      : ['Nothing to release: every ticket is in or already released.', 'good'];
+    ckBusy(false);
+    ckRenderHead();
+    ckRefresh();
+  }
+
+  // ── Restore: undo one ticket's release (someone was in line after all). Managers and up, by canRestore. ──
+  async function ckRestore(btn) {
+    const id = Number(btn.dataset.id), from = btn.dataset.from;
+    if (ck.busy || !ckMayRestore() || !Number.isInteger(id)) return;
+    const it = (ck.found && ck.found.item.id === id && ck.found.item) || ((ck.data && ck.data.orders) || []).find(o => o.id === id);
+    if (!it) return;
+    const seq = ck.seq;
+    const ok = await uiConfirm(`Restore this ticket? It was forfeited at ${ckTime(it.releasedAt) || ckLineBy()}.`,
+      { title: 'Restore ticket?', okText: 'Restore', defaultCancel: true });
+    if (!ok || seq !== ck.seq) return;
+    delete ck.rowMsg[id];
+    ckBusy(true);
+    const r = await ckApi('ticket-unrelease', null, { id });
+    if (seq !== ck.seq) return;
+    const item = r.j && r.j.item;
+    if (item) ckPutItem(item);
+    const say = r.err ? [r.err, 'bad'] : ['Restored: this ticket can be checked in again.', 'good'];
+    if (from === 'row') ck.rowMsg[id] = say;
+    if (ck.found && ck.found.item.id === id) ck.found.say = say;
+    ckBusy(false);
+    ckRefresh();
+  }
+
+  // ── Print: the list on paper, for a morning with no signal (plan §4.5.6) ──
+  // Same shape as Sign Studio's print: #ck-print is body-level and html.printing-checkin lets only it print. The state
+  // stays until the page is left (showOnlyPage), not until afterprint, for the reason ssPrint gives (iOS returns from
+  // print() at once).
+  function ckPrint() {
+    const d = ck.data, host = el('ck-print');
+    if (!d || !d.store || !host) return;
+    const all = ckSorted(d.orders), people = all.reduce((n, o) => n + (Number(o.qty) || 0), 0);
+    const printed = new Date().toLocaleString('en-US', { timeZone: d.timezone || 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    host.innerHTML = '<div class="ckp-hd"><div>'
+      + `<div class="ckp-brand">Bin tickets · ${ckEsc(ckStoreName(d.store))}</div>`
+      + `<div class="ckp-sub">${ckEsc(ckDayLong(d.date))} · in line by ${ckEsc(ckLineBy())}</div></div>`
+      + `<div class="ckp-meta">${ckEsc(ckPl(all.length, 'ticket', 'tickets'))} · ${ckEsc(ckPl(people, 'person', 'people'))}<br>Printed ${ckEsc(printed)}</div></div>`
+      // 🛑 No codes and no email letters on paper (review 2026-12-09): a ticket's code is all its QR needs, and a
+      // photo of a printed list would otherwise make every ticket not yet in. Numbers and names are enough to tick.
+      + '<table><thead><tr><th class="ckp-box">In</th><th>Numbers</th><th>Name</th><th class="ckp-r">People</th><th>Already</th></tr></thead><tbody>'
+      + all.map(o => '<tr><td class="ckp-box"><span class="ckp-tick"></span></td>'
+        + `<td class="ckp-nums">${ckEsc((o.numbers || []).join(', ') || '—')}</td>`
+        + `<td>${ckEsc(o.name || '')}</td><td class="ckp-r">${ckNum(o.qty)}</td>`
+        + `<td>${o.releasedAt ? 'Forfeited' : o.admitted ? `${ckNum(o.admitted)} in` : ''}</td></tr>`).join('')
+      + '</tbody></table>'
+      + `<div class="ckp-ft">Not in line by ${ckEsc(ckLineBy())}: the ticket is forfeited. Tick each one as it comes in; anything ticked here can be checked in on the Hub later.</div>`;
+    document.documentElement.classList.add('printing-checkin');
+    window.print();
+  }
+  function ckEndPrint() {
+    document.documentElement.classList.remove('printing-checkin');
+    const host = el('ck-print');
+    if (host) host.replaceChildren();
+  }
+  window.ckEndPrint = ckEndPrint;
+
+  // ── The camera: Mark Out of Stock's scanner (mosScan), with its own ids and state ──
+  // Its lessons, kept: one start at a time (a generation counter, so a start that was stopped touches nothing when its
+  // awaits return, and a camera that opens late is closed at once); a start that never settles gives up; the decoder
+  // (jsQR, precached by sw.js) loads on demand; a centred square is decoded, not the whole frame. Stopped by leaving the
+  // page (showOnlyPage) and by the app going to the background (stopCamerasWhenHidden).
+  let ckStream = null, ckScanning = false, ckStarting = false, ckScanGen = 0, ckRaf = 0;
+  let ckTorchOn = false, ckLenses = [], ckLensId = null;
+  const CK_START_TIMEOUT_MS = 20000;
+  async function ckScan() {
+    if (ckScanning) { ckStopScan(); return; }
+    if (ckStarting) return;   // a second tap while it opens is someone who saw nothing happen yet
+    if (!ck.data || !ck.data.store) return;
+    const gen = ++ckScanGen;
+    ckStarting = true;
+    el('ck-scan-btn').disabled = true;
+    el('ck-scan-lbl').textContent = 'Starting…';
+    ckSay('');
+    const slow = setTimeout(() => {
+      if (gen !== ckScanGen || !ckStarting) return;
+      ckStopScan();
+      ckSay('The camera did not open. Try again, or type the code.', 'bad');
+    }, CK_START_TIMEOUT_MS);
+
+    let decode;
+    try { decode = await mosLoadDecoder(); }
+    catch (e) {
+      if (gen !== ckScanGen) return;
+      ckStopScan(); ckSay('The QR reader could not load. Type the code instead.', 'bad'); return;
+    }
+    if (gen !== ckScanGen) return;
+
+    let stream;
+    try {
+      // mosScan's constraints and reasons: 1080p is plenty for a QR, and zoom matters because the iPhone's minimum
+      // focus distance is the real failure.
+      const video0 = { width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] };
+      if (ckLensId) video0.deviceId = { exact: ckLensId };
+      else video0.facingMode = { ideal: 'environment' };
+      stream = await navigator.mediaDevices.getUserMedia({ video: video0 });
+    } catch (e) {
+      if (gen !== ckScanGen) return;
+      ckLensId = null;   // a remembered lens that is gone fails every scan after it
+      ckStopScan();
+      ckSay(e && e.name === 'NotAllowedError'
+        ? 'The camera is blocked for this page. Allow it in the browser settings, or type the code.'
+        : 'No camera available. Type the code instead.', 'bad');
+      return;
+    }
+    // 🛑 Stopped while the camera opened: nothing else will ever stop this stream.
+    if (gen !== ckScanGen) { stream.getTracks().forEach(t => t.stop()); return; }
+    ckStream = stream;
+    const video = el('ck-video');
+    video.srcObject = stream;
+    video.setAttribute('playsinline', '');
+    video.muted = true;
+    try { await video.play(); }
+    catch (e) {
+      if (gen !== ckScanGen) return;
+      ckStopScan(); ckSay('The camera would not start. Try again, or type the code.', 'bad'); return;
+    }
+    if (gen !== ckScanGen) return;
+    clearTimeout(slow);
+    ckStarting = false; ckScanning = true;
+    el('ck-scanbox').hidden = false;
+    el('ck-scan-btn').disabled = false;
+    el('ck-scan-lbl').textContent = 'Stop scanning';
+
+    const track = stream.getVideoTracks()[0];
+    let caps = null;
+    try { caps = (track && track.getCapabilities && track.getCapabilities()) || null; } catch (e) { caps = null; }
+    ckTorchOn = false;
+    el('ck-torch').hidden = !(caps && 'torch' in caps);
+    const zoomEl = el('ck-zoom');
+    if (caps && caps.zoom && Number(caps.zoom.max) > 1) {
+      zoomEl.min = Math.max(1, Number(caps.zoom.min) || 1); zoomEl.max = Math.min(Number(caps.zoom.max), 6);
+      zoomEl.step = Number(caps.zoom.step) || 0.1;
+      zoomEl.value = Math.min(2, Number(caps.zoom.max));
+      zoomEl.classList.remove('hidden');
+      try { await track.applyConstraints({ advanced: [{ zoom: Number(zoomEl.value) }] }); } catch (e) {}
+      if (gen !== ckScanGen) return;
+    } else zoomEl.classList.add('hidden');
+    let lenses = null;
+    try { lenses = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'videoinput').map(x => x.deviceId); }
+    catch (e) { lenses = null; }
+    if (gen !== ckScanGen) return;
+    if (lenses) ckLenses = lenses;
+    el('ck-lens').hidden = !lenses || lenses.length < 2;
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const started = Date.now();
+    let hinted = false;
+    const tick = () => {
+      if (!ckScanning || gen !== ckScanGen) return;
+      const age = Date.now() - started;
+      if (age > 40000) { ckStopScan(); ckSay('No ticket QR found. Type the code, or tap Scan ticket to try again.', 'bad'); return; }
+      if (age > 14000 && !hinted) {
+        hinted = true;
+        const h = el('ck-scanhint'); if (h) h.textContent = 'Move it further away (about 20 cm), or tap Lens';
+      }
+      const w = video.videoWidth, h = video.videoHeight;
+      if (w && h) {
+        const side = Math.min(w, h) * 0.62, out = Math.min(480, Math.round(side));
+        canvas.width = out; canvas.height = out;
+        ctx.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
+        let found = null;
+        try { found = decode(ctx.getImageData(0, 0, out, out).data, out, out, { inversionAttempts: 'attemptBoth' }); } catch (e) { found = null; }
+        const t = found && ckTicketQr(found.data);
+        if (t) {
+          ckStopScan();
+          try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+          ckScanned(t);
+          return;
+        }
+      }
+      ckRaf = requestAnimationFrame(tick);
+    };
+    ckRaf = requestAnimationFrame(tick);
+  }
+  function ckStopScan() {
+    ckScanGen++;   // a start still in flight is now stale
+    ckStarting = false; ckScanning = false;
+    if (ckRaf) { cancelAnimationFrame(ckRaf); ckRaf = 0; }
+    try { ckStream && ckStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    ckStream = null;
+    ckTorchOn = false;
+    const t = el('ck-torch'); if (t) t.setAttribute('aria-pressed', 'false');
+    const v = el('ck-video'); if (v) v.srcObject = null;
+    const box = el('ck-scanbox'); if (box) box.hidden = true;
+    const btn = el('ck-scan-btn'); if (btn) btn.disabled = false;
+    const lbl = el('ck-scan-lbl'); if (lbl) lbl.textContent = 'Scan ticket';
+    const hint = el('ck-scanhint'); if (hint) hint.textContent = "Fill the square with the ticket's QR code";
+  }
+  window.ckStopScan = ckStopScan;
+  async function ckZoom(v) {
+    const track = ckStream && ckStream.getVideoTracks()[0];
+    if (!track) return;
+    try { await track.applyConstraints({ advanced: [{ zoom: Number(v) }] }); } catch (e) {}
+  }
+  function ckNextLens() {
+    if (!ckLenses.length) return;
+    const tr = ckStream && ckStream.getVideoTracks()[0];
+    const cur = (tr && tr.getSettings && tr.getSettings().deviceId) || ckLensId;
+    ckLensId = ckLenses[(ckLenses.indexOf(cur) + 1) % ckLenses.length];
+    ckStopScan();
+    ckScan();
+  }
+  async function ckTorch() {
+    if (!ckStream) return;
+    const gen = ckScanGen, track = ckStream.getVideoTracks()[0];
+    ckTorchOn = !ckTorchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: ckTorchOn }] });
+      const b = el('ck-torch'); if (b) b.setAttribute('aria-pressed', String(ckTorchOn));
+    } catch (e) {
+      if (gen === ckScanGen) ckTorchOn = false;   // a failure after its scan ended is not this scan's
+    }
+  }
+  async function ckPickStore(v) {
+    if (!v || (ck.data && v === ck.data.store)) return;
+    if (ck.busy) {   // an admit, release or restore is on its way: its answer belongs to this store's screen
+      const sel = el('ck-store'); if (sel && ck.data) sel.value = ck.data.store;
+      return ckSay('One moment: finishing the last check-in before switching store.');
+    }
+    ck.store = v;
+    ckLoad();
+  }
+
+  // One set of listeners for the whole page: the render targets are replaced wholesale, so nothing inside one can
+  // hold a listener of its own.
+  function ckWire(page) {
+    page.addEventListener('click', e => {
+      const a = e.target.closest('[data-act]');
+      if (!a || a.disabled) return;
+      switch (a.dataset.act) {
+        case 'retry': return ckLoad();
+        case 'scan': return ckScan();
+        case 'find': return ckFindCode();
+        case 'admit': return ckAdmit(a);
+        case 'restore': return ckRestore(a);
+        case 'release': return ckRelease();
+        case 'print': return ckPrint();
+        case 'lens': return ckNextLens();
+        case 'torch': return ckTorch();
+      }
+    });
+    page.addEventListener('input', e => {
+      if (e.target.id === 'ck-filter') { ck.filter = e.target.value; ckRenderRows(); }
+      else if (e.target.id === 'ck-zoom') ckZoom(e.target.value);
+      else if (e.target.id === 'ck-code') ckSay('');
+    });
+    page.addEventListener('change', e => { if (e.target.id === 'ck-store') ckPickStore(e.target.value); });
+    document.addEventListener('visibilitychange', () => { if (ckShown()) ckRefresh(); });
+    page.addEventListener('keydown', e => {
+      if (e.target.id === 'ck-code' && e.key === 'Enter') { e.preventDefault(); ckFindCode(); }
     });
   }
 
@@ -44546,6 +45482,9 @@
     // Backroom Inventory (2026-12-03): view reads the count and the log, edit also submits.
     // Appended, like every page after the first, so no associate's front door moves.
     { id: 'backroom', label: 'Backroom Inventory', nav: 'nav-backroom' },
+    // Bin ticket check-in (T3, 2026-12-09): door staff are often associates. View lists and finds tickets, edit also
+    // admits and releases. Appended, so no associate's front door moves.
+    { id: 'bin-checkin', label: 'Bin ticket check-in', nav: 'nav-bin-checkin' },
   ];
   // Pages EVERY associate may open, no grant needed (Brian, 2026-10-13: associates
   // upload photos too, so the weekly targets fill across shifts). The worker already
@@ -45369,6 +46308,7 @@
     'nav-home-slides': 'bl',
     'nav-site-analytics': 'bl',
     'nav-bin-tickets': 'bl',
+    'nav-bin-checkin': 'bl',
     'nav-submit-photos': 'bl',
     'nav-merch-group': 'bl',
     'nav-merch': 'bl',
@@ -45941,9 +46881,12 @@
     el('nav-site-analytics').classList.toggle('hidden', !isAdmin);
     // Bin Tickets (T1): admins, superusers and managers of a ticket store (tkCanOpen, the router's rule).
     el('nav-bin-tickets').classList.toggle('hidden', !tkCanOpen(user));
-    // All three live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
+    // Check in (T3): Bin Tickets' people, or anyone given the page (ckCanOpen, the router's rule). An associate's
+    // item is put back by applyAssociateNav, from GRANTABLE_PAGES.
+    el('nav-bin-checkin').classList.toggle('hidden', !ckCanOpen(user));
+    // All of them live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
     // them rather than restated, so a manager with none sees no empty Website header.
-    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics', 'nav-bin-tickets']
+    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics', 'nav-bin-tickets', 'nav-bin-checkin']
       .every(id => el(id).classList.contains('hidden')));
     el('nav-submit-photos').classList.remove('hidden');              // Submit Photos: all users
     // Flow Calendar admin editor: only admins/superusers see the Edit toggle.

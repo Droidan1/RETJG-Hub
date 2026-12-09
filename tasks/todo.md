@@ -1,3 +1,22 @@
+# Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
+
+**Ask:** Brian: "Start T3 with the QR on the ticket page" (QR on the page only, not in the email). Replaces scanning in
+TicketLeap's app at the door (plan §4.5, §5).
+
+Plan (two PRs):
+- [x] Site (`bin-tickets-t3`): the ticket page draws a QR (server-side SVG, qrcode encoder core, M, navy on white).
+      After review it says `BLT1:<store>:<date>:<code>`, never the link (its token can cancel the ticket); "Checked in",
+      "Forfeited" and a passed Friday replace it. npm test 261/0; browser-tickets 152/152 (Chrome decodes it, both themes)
+- [x] Hub (`claude/bin-tickets-t3`): `ticket-door`, `ticket-lookup`, `ticket-admit`, `ticket-release`, `ticket-unrelease`;
+      store-scoped; associates/staff by page grant `bin-checkin` (view = list, edit = admit); Release and Restore are
+      managers'/admins' only (review); no emails at the door. test-bin-tickets-door 63/0 (mutation-checked)
+- [x] Hub page Website › Check in (cache v357): Scan (BLT1 only), code, card + Admit 1…all, list with per-row Admit and
+      Restore, Release after 8:45, Print list (names and numbers only: no codes, no email letters). browser-bin-checkin
+      351/0 incl. out-of-order answers (10 new assertions fail on the page before the review fixes)
+- [x] two fresh-eyes reviews (door + QR; the page): no way in; fixes above
+- [ ] push + PRs on Brian's OK; Brian deploys the Hub worker and the site (no migration, no new secret)
+- [ ] Not in T3: QR in the email (PNG); undoing an admit (admin, later if needed)
+
 # Bin tickets slice T2: reservations on bargainlane.com (2026-12-09) — Hub `claude/bin-tickets-t2`, site `bin-tickets-t2`
 
 **Ask:** Brian: "Do this task here" (T2 of docs/plans/bin-tickets.md). Decisions today: an unsubscribe sticks (a ticked
