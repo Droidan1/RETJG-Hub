@@ -37,7 +37,9 @@ const fakeFetch = async (url, opts = {}) => {
 };
 const worker = await loadWorker(repo);
 globalThis.fetch = fakeFetch;
-const ctx = { waitUntil() {}, passThroughOnException() {} };
+// waitUntil work (the ticket email goes after the answer) is awaited by post(), as the runtime would finish it.
+const pending = [];
+const ctx = { waitUntil(p) { pending.push(p); }, passThroughOnException() {} };
 
 let NOW = Date.parse('2026-12-03T15:00:00Z');   // Thursday 10:00 Eastern: Friday Dec 4 is on sale
 const realNow = Date.now;
@@ -45,9 +47,10 @@ Date.now = () => NOW;
 const at = (iso) => { NOW = Date.parse(iso); };
 
 const KEY = 'site-key-for-tests-0123456789abcdef';
+const SIGNING = 'hub-only-signing-key-for-tests';
 const M107 = fs.readFileSync(path.join(repo, 'migration-107.sql'), 'utf8');
 const M108 = fs.readFileSync(path.join(repo, 'migration-108.sql'), 'utf8');
-function setup({ withNumbers = true, key = KEY } = {}) {
+function setup({ withNumbers = true, key = KEY, signing = SIGNING } = {}) {
   const { db, env } = makeEnv(repo);
   db.exec(fs.readFileSync(path.join(repo, 'migration-093.sql'), 'utf8'));
   db.exec(M107);
@@ -55,6 +58,7 @@ function setup({ withNumbers = true, key = KEY } = {}) {
   applyMigrationAlters(db, repo);
   env.RESEND_API_KEY = 're_test';
   if (key) env.SITE_TICKETS_KEY = key;
+  if (signing) env.TICKETS_SIGNING_KEY = signing;
   const profile = JSON.stringify({ displayName: 'Coliseum', address: { street: '4910 Coliseum Blvd', city: 'Fort Wayne', state: 'IN', zip: '46805' } });
   const ss = db.prepare("INSERT INTO store_settings (store, tz, profile_json, hours_json, bin_prices_json, preview_defaults_json, public, revision, updated_at) VALUES (?, 'America/New_York', ?, '{}', '{}', '{}', ?, 1, '2026-11-24')");
   ss.run('BL1', profile, 1); ss.run('BL4', '{}', 0); ss.run('BL14', '{}', 1);
@@ -64,12 +68,14 @@ function setup({ withNumbers = true, key = KEY } = {}) {
 }
 let { db, env } = setup();
 
-async function post(route, body, { key = KEY, ip = '203.0.113.5', method = 'POST', raw, e = env } = {}) {
+let ipSeq = 0;   // a different address per call unless a test names one (the per-address cap has its own test)
+async function post(route, body, { key = KEY, ip = `198.51.100.${(ipSeq++ % 250) + 1}`, method = 'POST', raw, e = env } = {}) {
   const h = { 'Content-Type': 'application/json' };
   if (key !== null) h['X-Site-Key'] = key;
   if (ip) h['X-Client-IP'] = ip;
   const r = await worker.fetch(new Request('https://api.retjghub.com/public/v1/tickets/' + route,
     { method, headers: h, body: method === 'POST' ? (raw ?? JSON.stringify(body)) : undefined }), e, ctx);
+  await Promise.all(pending.splice(0));
   const text = await r.text();
   let json = null; try { json = JSON.parse(text); } catch (_) {}
   return { status: r.status, body: json, text, headers: r.headers };
@@ -93,6 +99,8 @@ await section('K', async () => {
   eq((await post('reserve', R(), { key: KEY.slice(0, -1) + 'x' })).status, 401, 'K 🛑 a wrong key → 401');
   const { env: noKey } = setup({ key: null });
   eq((await post('reserve', R(), { e: noKey })).body?.code, 'NOT_CONFIGURED', 'K   the Hub without SITE_TICKETS_KEY says so (503), never "open to all"');
+  const { env: noSigning } = setup({ signing: null });
+  eq((await post('reserve', R(), { e: noSigning })).body?.code, 'NOT_CONFIGURED', 'K   …or without its own TICKETS_SIGNING_KEY (unsubscribe links, address hashes)');
   const { env: noNums } = setup({ withNumbers: false });
   eq([(await post('reserve', R(), { e: noNums })).status, (await post('order', { token: 'x'.repeat(43) }, { e: noNums })).body?.code], [503, 'NOT_MIGRATED'],
     'K   before migration-108 every route answers 503 NOT_MIGRATED');
@@ -110,6 +118,8 @@ await section('V', async () => {
   for (const [over, field, why] of [[{ store: 'BL9' }, 'store', 'an unknown store'], [{ date: '2026-12-05' }, 'date', 'a date that is not a Friday'],
     [{ formNonce: 'short' }, 'formNonce', 'a missing form nonce'], [{ name: '   ' }, 'name', 'a blank name'],
     [{ name: 'Pat​Smith' }, 'name', 'a name with a hidden character'], [{ name: 'x'.repeat(61) }, 'name', 'a name over 60'],
+    [{ name: 'www.evil-prize.example/claim x' }, 'name', 'a name that is a link (it would go into an email)'], [{ name: 'J.Smith' }, 'name', 'a dot before a letter'],
+    [{ name: 'Pat2' }, 'name', 'a name with a digit'],
     [{ email: 'pat@' }, 'email', 'an address with no domain'], [{ email: 'pat example.com' }, 'email', 'an address with a space'],
     [{ email: 'a@b.com\nBcc: x@y.z' }, 'email', 'an address with a line break'], [{ deals: 'yes' }, 'deals', 'deals as text'],
     [{ qty: 0 }, 'qty', 'nobody'], [{ qty: 1.5 }, 'qty', 'a fraction of a person'], [{ qty: 3 }, 'qty', 'more than Coliseum\'s 2 per reservation']]) {
@@ -147,12 +157,13 @@ await section('H', async () => {
   eq([ev?.capacity, ev?.max_per_order, ev?.created_by, ev?.sales_close_at], [3, 2, 'website', '2026-12-04T13:30:00.000Z'], 'H   the Friday\'s row was made from the settings');
   const o = orderByEmail('pat.smith@example.com');
   eq([o?.status, o?.name, o?.qty, o?.hold_until, o?.marketing_opt_in], ['held', 'Pat Smith', 1, '2026-12-03T15:30:00.000Z', 1], 'H   held 30 minutes, email lower-cased, name tidied');
-  ok(/^[0-9a-f]{32}$/.test(o?.ip_hash || '') && !String(o.ip_hash).includes('203'), 'H   the address is a keyed hash, not the address');
+  ok(/^[0-9a-f]{32}$/.test(o?.ip_hash || '') && !JSON.stringify(o).includes('198.51.100.'), 'H   the address is a keyed hash, not the address');
   eq(mail.length, 1, 'H   one email');
   const m = mail[0], token = linkToken(m);
   eq([m.to, m.from, m.reply_to, m.key], [['pat.smith@example.com'], 'Bargain Lane <noreply@retjghub.com>', 'assistance@bargainlane.com', `ticket-hold-${o.id}`],
     'H   to them, from "Bargain Lane", replies to assistance@, with an idempotency key');
-  ok(/Coliseum/.test(m.subject) && /Friday, December 4/.test(m.text) && /within 30 minutes/.test(m.text), `H   it says where, when and the 30 minutes (${m.subject})`);
+  ok(/Coliseum/.test(m.subject) && /Friday, December 4/.test(m.text) && /by 10:30 AM/.test(m.text), `H   it says where, when and by when to confirm (${m.subject})`);
+  ok(m.text.startsWith('Hello,') && !/Pat|Smith/.test(m.text + m.html), 'H 🛑 and no name: it goes to whatever address was typed');
   ok(token && o.token_hash === sha(token) && !JSON.stringify(o).includes(token), 'H 🛑 the link\'s token is stored only as its SHA-256');
   ok(m.text.includes(`https://bargainlane.com/ticket/${token}`) && m.html.includes(`https://bargainlane.com/ticket/${token}`), 'H   the link goes to bargainlane.com/ticket/<token>');
   eq(await feedLeft(), 2, 'H   the website shows 2 left');
@@ -303,8 +314,10 @@ await section('U', async () => {
   ok(!!when, 'U   unsubscribed_at is set');
   eq((await post('unsubscribe', { token: ut, confirm: true })).body?.unsubscribed, true, 'U   doing it again changes nothing');
   eq((await post('unsubscribe', { token: 'B'.repeat(43), confirm: true })).status, 404, 'U   an unknown token is 404');
-  // 🛑 Brian, 2026-12-09: the ticked box never re-adds someone who left.
+  // 🛑 Brian, 2026-12-09: the ticked box never re-adds someone who left. (Their key is cleared here as if this were
+  // another Friday: once per Friday per address has its own section, R.)
   db.prepare("UPDATE ticket_orders SET status = 'cancelled' WHERE email = 'pat.smith@example.com'").run();
+  db.prepare("DELETE FROM ticket_email_keys WHERE email_key = 'pat.smith@example.com'").run();
   const r = await post('reserve', R({ email: 'pat.smith@example.com', deals: true }));
   const t = (await post('order', { token: linkToken(mail.at(-1)) })).body?.ticket;
   eq([r.status, t?.deals], [200, 'unsubscribed'], 'U 🛑 a new ticket with the box ticked: still unsubscribed, and the page can say so');
@@ -321,6 +334,40 @@ await section('U', async () => {
   await post('reserve', R({ email: 'nodeals@example.com', deals: false }));
   const nd = (await post('order', { token: linkToken(mail.at(-1)) })).body?.ticket;
   ok(!db.prepare("SELECT 1 FROM marketing_contacts WHERE email = 'nodeals@example.com'").get() && nd?.deals === null && !unsubToken(mail.at(-1)), 'U   box unticked: no contact, no deals line');
+});
+
+// ── R: once per Friday per address; holds end at the close; a cap per address ──
+await section('R', async () => {
+  // A cancel is final for that Friday, and pat+tag@ is pat@ (Brian, 2026-12-09).
+  await post('reserve', R({ email: 'reroll@example.com' }));
+  const tok = linkToken(mail.at(-1));
+  const first = (await post('order', { token: tok })).body?.ticket?.numbers;
+  eq((await post('cancel', { token: tok })).body?.ticket?.status, 'cancelled', 'R (reroll@ confirms, then cancels)');
+  eq((await post('reserve', R({ email: 'reroll@example.com' }))).body?.code, 'ALREADY_RESERVED', 'R 🛑 cancel and reserve again: refused, so no re-roll');
+  eq((await post('reserve', R({ email: 'Reroll+2@Example.com' }))).body?.code, 'ALREADY_RESERVED', 'R 🛑 a +tag of the same address: refused');
+  eq((await post('reserve', R({ email: 'other+1@example.com' }))).status, 200, 'R   a +tag on its own is fine');
+  eq((await post('reserve', R({ email: 'other@example.com' }))).body?.code, 'ALREADY_RESERVED', 'R   and then the plain address is the same person');
+  ok(Array.isArray(first) && first.length === 1, 'R   (the first number was drawn)');
+  // A hold ends at the close of sales, so nothing confirms after the line has formed.
+  at('2026-12-04T13:20:00Z');   // Friday 8:20 AM
+  await post('reserve', R({ email: 'lastminute@example.com' }));
+  eq(orderByEmail('lastminute@example.com')?.hold_until, '2026-12-04T13:30:00.000Z', 'R 🛑 a hold made at 8:20 ends at 8:30, the close, not at 8:50');
+  const lateTok = linkToken(mail.at(-1));
+  at('2026-12-04T13:35:00Z');
+  const late = (await post('order', { token: lateTok })).body?.ticket;
+  eq([late?.status, late?.numbers], ['expired', []], 'R 🛑 opened at 8:35: expired, no number after the line formed');
+  at('2026-12-03T18:00:00Z');
+  // Unconfirmed holds per address per Friday: 5, then refused; another address isn't affected; a confirmed one frees a slot.
+  const ip = '203.0.113.77', toks = [];
+  for (let i = 0; i < 5; i++) { eq((await post('reserve', R(), { ip })).status, 200, `R (hold ${i + 1} from one address)`); toks.push(linkToken(mail.at(-1))); }
+  eq((await post('reserve', R(), { ip })).body?.code, 'TOO_MANY_HOLDS', 'R 🛑 a sixth unconfirmed hold from one address is refused');
+  eq((await post('reserve', R(), { ip: '203.0.113.78' })).status, 200, 'R   another address is not affected');
+  await post('order', { token: toks[0] });
+  eq((await post('reserve', R(), { ip })).status, 200, 'R   confirming one frees a slot (confirmed tickets don\'t count)');
+  // An expired hold gives its address back.
+  const expiredEmail = db.prepare("SELECT email FROM ticket_orders WHERE token_hash = ?").get(sha(toks[1])).email;
+  at('2026-12-03T18:31:00Z');
+  eq((await post('reserve', R({ email: expiredEmail }))).status, 200, 'R   an address whose hold expired unconfirmed may reserve again');
 });
 
 // ── E: the email doesn't go ──────────────────────────────────────────────────
