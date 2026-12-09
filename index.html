@@ -39495,6 +39495,12 @@
   const ssOpenDeals = new Set();               // which "Multi-buy price" boxes are open
   const ssDealRows = new Map();                // group → tier rows asked for with "Add another tier"
   const ssFacesAdded = new Set();              // FontFace families already given to the page
+  // A field's message shows once it has been touched (typed in or left) or Next has asked for
+  // the step's messages: a blank form is not a mistake yet (Hub review, 2026-12-09). Keyed like
+  // data-msg. Only WHEN a message shows changes here; validate() and the `blocked` gate on
+  // Print and PDF are untouched. Cleared by Start a new sign and by opening a saved sign.
+  const ssTouched = new Set();
+  let ssLastErrs = {}, ssLastBlocked = { landscape: true, portrait: true };   // ssRefresh's last validate()
 
   function ssH(tag, attrs, ...kids) {
     const n = document.createElement(tag);
@@ -39982,7 +39988,7 @@
     ssSign = sign;
     ssSave = { id: s.id, sign: json, where: { scope: s.scope, template: s.template, month: s.month } };
     ssSaveFail = null;
-    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear();
+    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear(); ssTouched.clear();
     ssView.mode = 'make';
     ssSyncLibBtn();
     ssGo(3);
@@ -40018,7 +40024,8 @@
   const ssMsg = key => ssH('div', { class: 'ss-msg', id: `ss-m-${key}`, 'data-msg': key, 'aria-live': 'polite' });
   function ssInput(key, attrs, value, onInput) {
     const inp = ssH('input', Object.assign({ type: 'text', class: 'ss-inp', id: `ss-f-${key}`, autocomplete: 'off',
-      'aria-describedby': `ss-m-${key}`, oninput: e => { onInput(e.target.value); ssRefresh(); } }, attrs));
+      'aria-describedby': `ss-m-${key}`, oninput: e => { ssTouched.add(key); onInput(e.target.value); ssRefresh(); },
+      onblur: () => { if (!ssTouched.has(key)) { ssTouched.add(key); ssPaintMsgs(); } } }, attrs));
     inp.value = value;
     return inp;
   }
@@ -40220,8 +40227,35 @@
   }
   function ssStartOver() {
     ssSign = SignRender.blankSign();
-    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear();
+    ssOpenDisclose.clear(); ssOpenDeals.clear(); ssDealRows.clear(); ssTouched.clear();
     ssGo(1);
+  }
+  // Next: every message on this step shows. It stays, focused on the first, only when one of
+  // them leaves the sign unable to print either way; a sign that fits one orientation moves on,
+  // since that one still prints (Brian, 24 Sep).
+  function ssNext(from) {
+    const root = el('ss-root');
+    const keys = [...root.querySelectorAll('[data-msg]')].map(n => n.getAttribute('data-msg'));
+    keys.forEach(k => ssTouched.add(k));
+    ssRefresh();
+    const first = keys.find(k => ssLastErrs[k]);
+    if (first && ssLastBlocked.landscape && ssLastBlocked.portrait) {
+      (el('ss-f-' + first) || root.querySelector(`[data-msg="${first}"]`))?.focus();
+      return;
+    }
+    ssGo(from + 1);
+  }
+  // A field's message: what validate() said, once the field has been touched. A message with no
+  // field of its own (a multi-buy row that doesn't fit) only arises from typing, so it shows.
+  function ssPaintMsgs() {
+    const root = el('ss-root');
+    if (!root) return;
+    root.querySelectorAll('[data-msg]').forEach(n => {
+      const k = n.getAttribute('data-msg'), inp = el('ss-f-' + k);
+      const m = !inp || ssTouched.has(k) ? ssLastErrs[k] || '' : '';
+      n.textContent = m;
+      if (inp) { inp.classList.toggle('bad', !!m); inp.setAttribute('aria-invalid', String(!!m)); }
+    });
   }
   function ssLayoutC() {
     const st = ssView.step;
@@ -40237,9 +40271,9 @@
       ssSign.template === 'uvt'
         ? [ssNameField(0), ssH('div', { class: 'ss-row2' }, ssThemField(), ssPriceField(0)), ssDiscountLine(), ssUnitField(0), ssExtrasField(0)]
         : [ssSign.two ? [ssGroupBlock(0), ssGroupBlock(1)] : ssGroupBlock(0), ssSecondToggle()],
-      nav(null, btn('ss-primary', 'Next: pick the sale →', () => ssGo(2), { 'data-next': '' })));
+      nav(null, btn('ss-primary', 'Next: pick the sale →', () => ssNext(1), { 'data-next': '' })));
     else if (st === 2) card = ssPanel('2 · Which sale', null, ssLabelTiles(), ssSign.sale === 'custom' ? ssCustomField() : null,
-      nav(btn('ss-ghost', '← Back', () => ssGo(1)), btn('ss-primary', 'Next: print →', () => ssGo(3), { 'data-next': '' })));
+      nav(btn('ss-ghost', '← Back', () => ssGo(1)), btn('ss-primary', 'Next: print →', () => ssNext(2), { 'data-next': '' })));
     else card = ssPanel('3 · Print', ssH('span', { class: 'ss-right' }, ssH('span', { class: 'ss-pill wait', 'data-status': '' })),
       ssH('div', { class: 'ss-review' }, ssPreviewCard('landscape'), ssPreviewCard('portrait')),
       ssH('div', { style: 'margin-top:14px;display:grid;gap:10px' }, ssH('div', { 'data-summary': '' }),
@@ -40287,12 +40321,8 @@
       : !can.landscape && !can.portrait ? 'sign: not ready to print' : '';
     if (offStep !== ssOffStep) { ssOffStep = offStep; if (offStep && window.hubLog) window.hubLog.step(offStep); }
 
-    root.querySelectorAll('[data-msg]').forEach(n => {
-      const k = n.getAttribute('data-msg'), m = errs[k] || '';
-      n.textContent = m;
-      const inp = el('ss-f-' + k);
-      if (inp) { inp.classList.toggle('bad', !!m); inp.setAttribute('aria-invalid', String(!!m)); }
-    });
+    ssLastErrs = errs; ssLastBlocked = v.blocked;
+    ssPaintMsgs();
     root.querySelectorAll('[data-count]').forEach(n => {
       const [kind, gi] = n.getAttribute('data-count').split('-');
       const val = kind === 'custom' ? ssSign.custom : ssSign.groups[+gi][kind];
