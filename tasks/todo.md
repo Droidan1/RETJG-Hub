@@ -1,3 +1,35 @@
+# Hub design & consistency, 7 tasks (2026-12-09) — branch `claude/hub-design-consistency`
+
+**Ask:** Brian's list from the Dec 9 Hub review ("Design and consistency"), `hub-design-consistency.md`.
+Decisions (Brian, 2026-12-09): Marketing keeps "Coliseum/Dupont"; Labor drops the second number ("BL1/6" → "BL1");
+there is no F27 flow calendar yet, so the calendar says so after W52. One commit per task so any can be reverted alone.
+
+- [x] 1. Price Scan + Products: the §3.3 app bar, same as every page (brand title, inkDim subtitle); Price Scan's barcode box still
+      above the fold at 390 × 844 (bottom 276px) and focused on load; a scanner's Enter looks it up with no tap
+- [x] 2. Marketing KPI tiles + Live Sales overview tiles → §4.3 neutral tile; labels 4.98–8.52:1 in four themes
+- [x] 3. Marketing shows Indy East (Meta tag stays "Indianapolis"); Holland chip only in a window with its spend, via
+      CLOSED_STORES; Labor shows BL1, not BL1/6. test-store-names.mjs: one name per BLn across index.html + worker.js
+- [x] 4. Sidebar: opening one group closes the others; navigation leaves only the active page's group open
+- [x] 5. Sign Studio: a field's message shows once typed in or left, or on Next; print block unchanged
+- [x] 6. Inventory Viewer: before-Load prompt (store, manual load, this device's last load time if > 5 s);
+      "No items match "<search>"" after a search with none
+- [x] 7. Flow Calendar: "F27 calendar not loaded yet." after W52, a year break down every row
+- [x] `npm test` 15,328 / 164 suites. New `browser-design-consistency.mjs` 715/0 (all four themes, 1568 × 713 and
+      390 × 844; 227 fail on main). browser-price-scan 152/0, -mobile-menu 189/1, -website-nav 114/0,
+      -associate-price-scan 88/0, -site-analytics 115/0, -sidebar-scroll 18/0, -inventory-nav 72/0 (it now dismisses the
+      Mac passkey prompt, which had covered the page). browser-sign-studio 294/6: all six fail on main too (print/PDF in
+      this Chrome; admins start on Landing, #406; Shelf Count removed Nov 24). mobile-menu's one: Live Sales' Menu lists
+      Backroom (#457), same on main.
+- [ ] Push + PR (waiting on Brian's go-ahead)
+
+**Found, not fixed here (see the PR):**
+- No page's app bar actually sticks. `#main-scroll` is `overflow-y:auto`, so it is every bar's sticky container,
+  but it grows to its content and never scrolls (the document does), so `sticky top-0` never engages. Measured
+  on Supply Request, the reference bar: it scrolls away like Price Scan's did. A shell fix of its own.
+- Task 4's "every top-level item visible at 1568 × 713 with any one group open" can't hold: the list's box is 363px
+  (footer 209px, 257px with Switch business) and the nine items are 428px with every group closed.
+- worker.js `WHATNOT_LOCATION` prints BL1 as "Fort Wayne" on the Live Sales recap PDF.
+
 # Website bins card: the whole week, today in yellow (2026-12-08) — Hub `claude/feed-earlier-days`, site `bins-whole-week`
 
 **Ask:** Brian (screenshot of bargainlane.com on Tue Dec 8, showing only Tue 8 $1 and Wed 9 $0.50 with Wed yellow):

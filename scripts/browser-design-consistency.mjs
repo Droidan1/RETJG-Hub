@@ -43,7 +43,7 @@ const srv = http.createServer((q, s) => {
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
 
-const results = [];
+const results = [], measured = [];
 const check = (c, m) => { results.push([!!c, m]); };
 const only = process.argv[2];   // e.g. `node scripts/browser-design-consistency.mjs 4` runs section 4
 const section = async (n, name, fn) => {
@@ -95,9 +95,14 @@ function pageMocks({ theme, user, fixtures, session }) {
     for (const [k, v] of Object.entries(session || {})) sessionStorage.setItem(k, v);
   } catch (e) {}
   const calls = window.__calls = [];
+  const real = window.fetch.bind(window);
   window.fetch = async (u, opt) => {
     const url = String(u && u.url || u);
     const action = (url.match(/[?&]action=([^&]+)/) || [])[1] || '';
+    // The page's own files (Sign Studio's fonts and logo) come from this server, for real:
+    // answering them with JSON would leave Sign Studio with no font, which blocks every print
+    // and would make "an invalid sign can't print" pass for the wrong reason.
+    if (!action && new URL(url, location.href).origin === location.origin) return real(u, opt);
     calls.push({ action, url, method: (opt && opt.method) || 'GET' });
     const J = x => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
     if (action === 'auth-me') return J(user);
@@ -344,9 +349,219 @@ await section(3, 'store names', async () => {
   }
 });
 
+// ── 4. Sidebar: one group open at a time ───────────────────────────────────────────────────
+// A superuser sees all four groups, the longest sidebar there is. At the review's 1568 × 713
+// laptop window, every top-level item must be on screen with any one group open, with the
+// list scrolled to the top (nothing shows that the sidebar scrolls).
+await section(4, 'sidebar groups', async () => {
+  const G = ['marketing', 'website', 'merch', 'inventory'];
+  const { ctx, page, errs } = await open({ theme: 'dark', page: 'dashboard' });
+  const state = () => page.evaluate(g => Object.fromEntries(g.map(n => [n, !document.getElementById(`nav-${n}-sub`).classList.contains('hidden')])), G);
+  const openOnly = (s) => Object.entries(s).filter(([, v]) => v).map(([k]) => k).join(',') || 'none';
+  check(openOnly(await state()) === 'none', `on Dashboard every group is closed (${openOnly(await state())})`);
+  const offScreen = () => page.evaluate(() => {
+    const nav = document.querySelector('#sidebar > nav'); nav.scrollTop = 0;
+    const nb = nav.getBoundingClientRect(), lim = Math.min(nb.bottom, innerHeight);
+    return [...nav.querySelectorAll('.nav-item:not(.nav-subitem)')].filter(e => e.offsetParent)
+      .filter(e => e.getBoundingClientRect().bottom > lim + 0.5).map(e => e.textContent.trim().replace(/\s+/g, ' '));
+  });
+  for (const g of G) {
+    await page.click(`#nav-${g}`);
+    await page.waitForTimeout(80);
+    const s = await state();
+    check(openOnly(s) === g, `clicking ${g} opens it and closes the others (${openOnly(s)})`);
+    // 🛑 MEASURED, NOT ASSERTED. The review's "every top-level item visible with any one group
+    // open" cannot hold at 713px: the list's box is 363px (89 header, 209 footer: Report a
+    // problem, account, Settings, Dark mode — 257 with Switch business), nine top-level items
+    // are 428px with every group CLOSED, and Inventory alone is 311px. Reported to Brian with
+    // options (2026-12-09); browser-sidebar-scroll.mjs proves the list scrolls to the end.
+    measured.push(`1568×713, ${g} open: off screen until scrolled — ${(await offScreen()).join(', ') || 'none'}`);
+  }
+  await page.click('#nav-inventory');   // close the open one
+  await page.waitForTimeout(80);
+  check(openOnly(await state()) === 'none', `closing a group opens nothing else (${openOnly(await state())})`);
+  // Navigation: the active page's group is open, the rest closed.
+  for (const [pg, want] of [['bin-dump', 'inventory'], ['flow-calendar', 'marketing'], ['merch-signs', 'merch'], ['home-slides', 'website'], ['labor', 'none']]) {
+    await page.click('#nav-marketing').catch(() => {});   // a different group left open first
+    await go(page, pg);
+    const s = openOnly(await state());
+    check(s === want, `navigating to ${pg} leaves ${want === 'none' ? 'every group closed' : `only ${want} open`} (${s})`);
+  }
+  // The four old names still work for their callers.
+  for (const [fn, g] of [['toggleMarketingMenu', 'marketing'], ['toggleWebsiteMenu', 'website'], ['toggleMerchMenu', 'merch'], ['toggleInventoryMenu', 'inventory']]) {
+    await page.evaluate(f => window[f](true), fn);
+    check(openOnly(await state()) === g, `window.${fn}(true) opens ${g} alone`);
+    await page.evaluate(f => window[f](false), fn);
+    check(openOnly(await state()) === 'none', `window.${fn}(false) closes it`);
+  }
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  await ctx.close();
+});
+
+// ── 5. Sign Studio: no errors before anyone types ─────────────────────────────────────────
+// A blank form is not a mistake. A field's message shows once it is touched (typed in or left)
+// or Next is pressed; printing an invalid sign stays blocked exactly as before.
+await section(5, 'sign studio messages', async () => {
+  for (const size of [DESKTOP, PHONE]) {
+    const t = `[${size.width}]`;
+    const fresh = async () => {
+      const o = await open({ size, theme: 'dark', page: 'merch-signs' });
+      await o.page.waitForFunction(() => document.querySelector('#ss-root [data-preview] svg, #ss-root .ss-fail'), null, { timeout: 8000 });
+      check(!(await o.page.$('#ss-root .ss-fail')), `${t} the sign font loaded (the print checks below mean something)`);
+      return o;
+    };
+    const msgs = (page) => page.$$eval('#ss-root [data-msg]', ns => ns.filter(n => n.textContent.trim()).map(n => n.getAttribute('data-msg') + ': ' + n.textContent.trim()));
+    const bad = (page) => page.$$eval('#ss-root .ss-inp.bad, #ss-root [aria-invalid="true"]', ns => ns.map(n => n.id));
+    const step = (page) => page.$eval('#ss-root [aria-current="step"]', n => n.getAttribute('data-step'));
+    {
+      const { ctx, page, errs } = await fresh();
+      check(!(await msgs(page)).length && !(await bad(page)).length, `${t} a fresh Sign Studio shows no messages (${(await msgs(page)).join(' | ')})`);
+      const red = await page.$$eval('#ss-root *', ns => ns.filter(n => n.children.length === 0 && n.textContent.trim() && n.offsetParent
+        && /: required|Enter a price/i.test(n.textContent)).map(n => n.textContent.trim()));
+      check(!red.length, `${t} …and no "required" / "Enter a price" anywhere on it (${red.join(' | ')})`);
+      // Typing then clearing the name shows its message; the price, untouched, still says nothing.
+      await page.click('#ss-f-name-0');
+      await page.keyboard.type('Shoes');
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+      await page.keyboard.press('Backspace');
+      await page.waitForTimeout(150);
+      let m = await msgs(page);
+      check(m.length === 1 && /^name-0: .*required/.test(m[0]), `${t} typing then clearing the name shows its message, and only that (${m.join(' | ')})`);
+      // Leaving a field touches it too.
+      await page.click('#ss-f-price-0');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(150);
+      m = await msgs(page);
+      check(m.some(x => /^price-0: /.test(x)), `${t} leaving the empty price shows its message (${m.join(' | ')})`);
+      // Print is still blocked for an invalid sign, messages or not.
+      await page.click('#ss-root [data-step="3"]');
+      await page.waitForTimeout(250);
+      const dis = await page.$$eval('#ss-root [data-print], #ss-root [data-pdf]', bs => bs.map(x => x.disabled));
+      check(dis.length === 4 && dis.every(Boolean), `${t} Print and PDF are still off for an invalid sign (${dis})`);
+      // Start a new sign clears what was touched.
+      await page.click('#ss-root [data-new]');
+      await page.waitForTimeout(250);
+      check(await step(page) === '1' && !(await msgs(page)).length, `${t} Start a new sign is back to a clean step 1 (${(await msgs(page)).join(' | ')})`);
+      check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);
+      await ctx.close();
+    }
+    {
+      // Next on a blank form: both messages, the name focused, still on step 1.
+      const { ctx, page, errs } = await fresh();
+      await page.click('#ss-root [data-next]');
+      await page.waitForTimeout(250);
+      const m = await msgs(page);
+      check(m.some(x => x.startsWith('name-0:')) && m.some(x => x.startsWith('price-0:')), `${t} Next on a blank form shows both messages (${m.join(' | ')})`);
+      check(await page.evaluate(() => document.activeElement?.id) === 'ss-f-name-0', `${t} …focuses the name`);
+      check(await step(page) === '1', `${t} …and stays on step 1`);
+      // Filled in, Next moves on.
+      await page.fill('#ss-f-name-0', 'Shoes');
+      await page.fill('#ss-f-price-0', '2.50');
+      await page.waitForTimeout(150);
+      await page.click('#ss-root [data-next]');
+      await page.waitForTimeout(250);
+      check(await step(page) === '2', `${t} a valid step 1 and Next goes to step 2 (${await step(page)})`);
+      // The control for "an invalid sign can't print": with the font loaded, a valid sign can.
+      await page.click('#ss-root [data-step="3"]');
+      await page.waitForTimeout(300);
+      const on = await page.$$eval('#ss-root [data-print]', bs => bs.map(x => !x.disabled));
+      check(on.length === 2 && on.some(Boolean), `${t} …and a valid sign prints (Print enabled: ${on})`);
+      check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);
+      await ctx.close();
+    }
+  }
+});
+
+// ── 6. Inventory Viewer: never a blank page ────────────────────────────────────────────────
+// Before Load: which store, and what Load does (it reads the live POS, so it never loads by
+// itself). After a search with no matches: say which search.
+const INV_FIX = { 'inventory-items': { ok: true, total: 3, hasMore: false, elements: [
+  { id: 'i1', name: 'Kids Puzzle', code: '1001', price: 500, cost: 200, category: 'Toys', categories: ['Toys'], defaultTaxRates: true, modifiedTime: Date.now() - 864e5 },
+  { id: 'i2', name: 'Coffee Beans', code: '1002', price: 900, cost: null, category: 'Food', categories: ['Food'], defaultTaxRates: true, modifiedTime: Date.now() - 864e5 },
+  { id: 'i3', name: 'Desk Lamp', code: '1003', price: 2500, cost: 1100, category: 'Home', categories: ['Home'], defaultTaxRates: true, modifiedTime: Date.now() - 864e5 },
+] } };
+await section(6, 'inventory viewer', async () => {
+  for (const theme of THEMES) for (const size of [DESKTOP, PHONE]) {
+    const t = tag(theme, size);
+    const { ctx, page, errs } = await open({ size, theme, fixtures: INV_FIX, page: 'inventory-viewer' });
+    const vis = sel => page.$eval(sel, n => !!n.offsetParent && !n.classList.contains('hidden'));
+    const txt = sel => page.$eval(sel, n => n.textContent.replace(/\s+/g, ' ').trim());
+    check(await vis('#inv-view-empty'), `${t} before Load, the Viewer says what to do`);
+    check(/Press Load to pull BL1 · Coliseum's Clover catalog/.test(await txt('#inv-view-empty')), `${t} …naming the selected store (${await txt('#inv-view-empty .t')})`);
+    for (const sel of ['#inv-view-empty .t', '#inv-view-empty .d']) {
+      const r = await readsAt(page, sel);
+      check(r >= 4.5, `${t} "${sel.split(' ')[1]}" reads ${r.toFixed(2)}:1`);
+    }
+    await page.selectOption('#inv-view-store', 'BL14');
+    check(/BL14 · Battle Creek/.test(await txt('#inv-view-empty')), `${t} picking another store renames it (${await txt('#inv-view-empty .t')})`);
+    check(!(await page.evaluate(() => window.__calls.some(c => c.action === 'inventory-items'))), `${t} nothing loads until Load is pressed`);
+    await page.click('#page-inventory-viewer .invp-right button:text-is("Load")', { timeout: 5000 });
+    await page.waitForFunction(() => !document.getElementById('inv-view-table-wrap').classList.contains('hidden'), null, { timeout: 4000 }).catch(() => {});
+    check(await vis('#inv-view-table-wrap') && !(await vis('#inv-view-empty')), `${t} after Load: the rows, and the prompt is gone`);
+    await page.fill('#inv-view-search', 'zebra rug');
+    await page.waitForTimeout(150);
+    check((await txt('#inv-view-tbody')).startsWith('No items match “zebra rug”'), `${t} a search with no matches says so (${(await txt('#inv-view-tbody')).slice(0, 60)})`);
+    await page.click('#page-inventory-viewer .invp-right button:text-is("Clear")', { timeout: 5000 });
+    await page.waitForTimeout(150);
+    check(await vis('#inv-view-empty') && !(await vis('#inv-view-table-wrap')), `${t} Clear brings the prompt back`);
+    // The time is this device's last load of that store, and only past a few seconds.
+    await page.evaluate(() => { localStorage.setItem('invLoadMs', JSON.stringify({ BL14: 12400, BL1: 1800 })); window.invViewEmpty(); });
+    check(/Last time it took about 12 seconds/.test(await txt('#inv-view-empty .d')), `${t} a slow last load is quoted (${await txt('#inv-view-empty .d')})`);
+    await page.selectOption('#inv-view-store', 'BL1');
+    check(!/Last time/.test(await txt('#inv-view-empty .d')), `${t} …a quick one is not`);
+    check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);
+    await ctx.close();
+  }
+});
+
+// ── 7. Flow Calendar: after W52, say why the next year isn't there ────────────────────────
+// The calendar is one fiscal year (F26), so in December nothing past W52 can be planned. Until
+// an F27 source exists (Brian, 2026-12-09: none yet), the right edge says so, as a year break.
+// F26's real shape (migration-016): W14–W52, 39 weeks, which the page's three 13-week quarter
+// headers assume. The note's cell spans every row from the quarter row, so it relies on that too.
+const FC_FIX = { 'flow-calendar': { ok: true, fiscalYear: 'F26', weeks: Array.from({ length: 39 }, (_, i) => ({ retail_week: 14 + i,
+  week_start: addDays('2026-03-29', i * 7), week_end: addDays('2026-04-04', i * 7), special_event: i === 38 ? 'Christmas' : '',
+  weekly_theme: 'Holiday', product_focus: '', dd_loyalty: '', flash_sale: '', weekend_event: '' })),
+  segments: [{ id: 1, row_label: 'Seasonal', section: 'a', sort_order: 1, start_week: 48, end_week: 52, color: 'sl', label: 'Holiday' }] } };
+await section(7, 'flow calendar', async () => {
+  for (const theme of THEMES) for (const size of [DESKTOP, PHONE]) {
+    const t = tag(theme, size);
+    const { ctx, page, errs } = await open({ size, theme, fixtures: FC_FIX, page: 'flow-calendar' });
+    await page.waitForSelector('#fc-tbl td.fc-next', { timeout: 5000 }).catch(() => {});
+    const r = await page.evaluate(() => {
+      const n = document.querySelector('#fc-tbl td.fc-next'), rows = [...document.querySelectorAll('#fc-tbl tr')];
+      if (!n) return null;
+      const wrap = document.getElementById('fc-wrap'); wrap.scrollLeft = wrap.scrollWidth;
+      const nr = n.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+      const last = [...rows[1].children].pop().getBoundingClientRect();   // W52's header cell
+      const tb = document.getElementById('fc-tbl').getBoundingClientRect();
+      // Every row is as wide as the first, so the spanning cell did not push any row's cells along.
+      const widths = rows.map(tr => Math.round([...tr.children].pop().getBoundingClientRect().right));
+      return { text: n.textContent.replace(/\s+/g, ' ').trim(), rowspan: +n.getAttribute('rowspan'), rows: rows.length,
+        afterW52: nr.left >= last.right - 1, inView: nr.right <= wr.right + 1 && nr.left >= wr.left,
+        full: Math.abs(nr.top - tb.top) < 1 && Math.abs(nr.bottom - tb.bottom) < 1, left: getComputedStyle(n).borderLeftWidth,
+        ragged: new Set(widths.slice(1)).size };
+    });
+    check(!!r, `${t} the calendar ends with a note after its last week`);
+    if (r) {
+      check(r.text === 'F27F27 calendar not loaded yet.', `${t} …which says "F27 calendar not loaded yet." under an F27 heading (${r.text})`);
+      check(r.afterW52 && r.inView, `${t} …at the right edge, after W52, in view once scrolled there`);
+      check(r.rowspan === r.rows && r.full && r.left === '2px', `${t} …a year break down every row (${r.rowspan}/${r.rows} rows, ${r.left} border)`);
+      check(r.ragged === 1, `${t} …and every other row keeps its columns`);
+      for (const sel of ['#fc-tbl td.fc-next', '#fc-tbl td.fc-next b']) {
+        const c = await readsAt(page, sel);
+        check(c >= 4.5, `${t} "${sel.endsWith('b') ? 'F27' : 'the note'}" reads ${c.toFixed(2)}:1`);
+      }
+    }
+    check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);
+    await ctx.close();
+  }
+});
+
 await b.close();
 srv.close();
 const failed = results.filter(([ok]) => !ok);
 for (const [ok, m] of results) console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${m}`);
+if (measured.length) console.log('\nMeasured:\n' + measured.map(m => '  ' + m).join('\n'));
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
 process.exit(failed.length ? 1 : 0);

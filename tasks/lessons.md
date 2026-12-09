@@ -1,3 +1,27 @@
+## Two checks that would have passed for the wrong reason (2026-12-09, Hub design list)
+
+**A blanket fetch mock blocked every print, so "an invalid sign can't print" proved nothing.**
+browser-design-consistency answered every `fetch` with `{ ok: true }`. Sign Studio fetches its
+fonts with `fetch('fonts/…')`, got JSON, failed to load, and with no font NOTHING prints. The
+check "Print and PDF are still off for an invalid sign" passed on that, not on validation. Seen
+only because a screenshot showed "The sign font didn't load". The mock also missed it twice:
+first it passed through only `url.startsWith(location.origin)`, and the font URLs are RELATIVE.
+
+**The reference I was told to copy was broken in the same way.** Task 1 said every other page's
+bar stays put on scroll. Measured: Supply Request's bar scrolls away too, because `#main-scroll`
+is `overflow-y:auto` and so is every bar's sticky container, but it never scrolls (the document
+does). Copying the reference faithfully would have "passed" a check written against the spec's
+claim, or failed one for a reason the task could not fix.
+
+<rules>
+1. A page mock answers the WORKER (`action=`) and passes the page's own files through to the
+   real fetch, resolving relative URLs (`new URL(u, location.href).origin`).
+2. Every "X is blocked" check gets its control in the same run: "a valid Y is not blocked". A gate
+   that blocks everything passes the first and fails the second.
+3. When a task says "do what the others do", measure one of the others first. If the reference
+   does not do it either, the task's done-criterion is a separate fix: say so, check parity.
+</rules>
+
 ## A confirm token that hashes only the request lets a retry make a second one (2026-12-07)
 
 The website MCP tools (`mcp/website.mjs`) preview every write and write only with the preview's token.

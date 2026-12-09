@@ -132,7 +132,9 @@ async function open({ role, pages = {}, dark = true, width = 1400 }) {
   page.on('requestfailed', r => {
     try { const h = new URL(r.url()).host; if (!h.startsWith('127.0.0.1')) blocked.add(h); } catch (e) {}
   });
-  await page.addInitScript(d => { try { localStorage.setItem('darkMode', String(d)); } catch (e) {} }, dark);
+  // bioPromptDismissed: a Mac's Chrome reports Touch ID, so the app offers a passkey on boot and
+  // its modal swallows every click (as browser-sign-studio and browser-sidebar-scroll note).
+  await page.addInitScript(d => { try { localStorage.setItem('darkMode', String(d)); localStorage.setItem('bioPromptDismissed', '1'); } catch (e) {} }, dark);
   await page.addInitScript(({ role, pages, ITEMS, SCHED, CREATE }) => {
     window.fetch = async (u) => {
       const s = String(u);

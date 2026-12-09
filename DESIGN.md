@@ -263,6 +263,13 @@ V1 "comfortable" density:
   `#sidebar.ad-mode`): Back to Hub, then every group as a collapsible
   heading (the Inventory/Marketing dropdown pattern), one open at a
   time, so it fits a 900px laptop.
+  The business sidebar's four groups (Marketing, Website, Merchandising,
+  Inventory) open one at a time too, since 2026-12-09: opening one closes the
+  others, and navigating leaves only the active page's group open
+  (`toggleNavGroup` / `navGroupFor`). Even so, at a 713px window a superuser's
+  list box is 363px (the footer under it is 209px, 257px with Switch business),
+  so the list scrolls; `scripts/browser-sidebar-scroll.mjs` proves it reaches
+  the last item.
   Active nav item = `bg-accent-green/10` + `text-accent-green` pill.
 - **Main scroller** (`#main-scroll`): `flex-1 overflow-y-auto`. The
   document itself scrolls (the flex parent is `min-h-screen`), so
