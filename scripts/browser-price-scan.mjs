@@ -408,7 +408,7 @@ for (const theme of ['light', 'dark', 'oled']) await section(`5. printer tools [
   const box = sel => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect();
     return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }, sel);
   const open_ = () => page.evaluate(() => document.getElementById('ps-tools-menu').style.display !== 'none');
-  const btn = await box('#ps-tools-btn'), h1 = await box('#ps-wrap h1'), card = await box('#ps-card');
+  const btn = await box('#ps-tools-btn'), h1 = await box('#page-merch-scan h1'), card = await box('#ps-card');
   check(btn.r > 390 - 16 - 2 && btn.b <= card.t && Math.abs(btn.t - h1.t) < 12,
         `[${theme}] Printer tools sits top right, beside the title, above the scan card (${JSON.stringify({ btn, h1: h1.t, card: card.t })})`);
   check(btn.b - btn.t >= 40, `[${theme}] …a 40 px tap target (${btn.b - btn.t})`);
@@ -443,7 +443,7 @@ for (const theme of ['light', 'dark', 'oled']) await section(`5. printer tools [
     reads.push(`${what} ${r.toFixed(2)}:1`);
   }
   measured.push(`${theme.padEnd(5)}  ${reads.join('   ')}`);
-  await page.click('#ps-wrap h1');
+  await page.click('#page-merch-scan h1');
   check(!(await open_()), `[${theme}] a tap anywhere else closes it`);
   await page.click('#ps-tools-btn');
   await page.keyboard.press('Escape');
