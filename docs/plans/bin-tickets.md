@@ -4,7 +4,9 @@
 project; build nothing yet. The pilot plan (`bargainlane-website.md`) left checkout out of v1 on purpose, so this is
 new scope.
 
-**Status:** plan only. Nothing here is built, deployed, migrated or charged. The `/bargain-bins` page (site branch
+**Status (2026-12-09):** decisions made (§9); slice T1 built on branch `claude/bin-tickets-t1`, paused, uncommitted.
+Nothing is deployed, migrated or charged. 🛑 migration-097 was taken by Backroom Inventory (live 2026-12-03): this
+project's migration takes the next free number when T1 resumes (107 on 2026-12-09), after rebasing on main. The `/bargain-bins` page (site branch
 `bins-gift-pages`, another session) already has the hook this plan ends at: `BIN_TICKETS_URL` in
 `src/pages-content.js`, `null` today, which draws a "Get Friday tickets →" button once set.
 
@@ -26,8 +28,8 @@ new scope.
 | Not sold at the register: no POS item matches "ticket" (BL1, BL4 catalogs), no "ticket" sales at BL1, BL4, BL14, BL16 Oct 1 – Dec 1. | `retjg items`, `retjg item-sales` |
 | 🛑 Every TicketLeap listing links back to `www.bargainlane.com/bins`, which is a **404** on WordPress today. | listing description |
 
-**Not known (Brian):** how many spots each Friday has (the seats.io chart wasn't readable), how tickets are checked
-at the door, whether the order of the numbers matters at the door, and whether other stores should have tickets.
+**Answered by Brian (2026-12-09), §9:** the door scans tickets in TicketLeap's app today; only Coliseum at launch;
+spots per Friday are a Hub setting, set before the first live Friday.
 
 ---
 
@@ -58,8 +60,8 @@ hoarding ourselves (§6.4), where today TicketLeap's checkout stands in the way.
 **The Hub owns the reservations; the site owns the pages customers see.**
 
 - **Hub** (`worker.js` + D1 + `index.html`): the tables, the capacity rule, the confirmation email (through
-  `resendSend`, with its idempotency key), the weekly Friday creation (a cron, UTC like every Cloudflare cron), and
-  every staff screen. Reasons:
+  `resendSend`, with its idempotency key), the Fridays (worked out from each store's settings, so no cron makes
+  them; §6.1), and every staff screen. Reasons:
   - Staff sign-in, store scoping (`allowedStores`), the business gate (`ACTION_BUSINESS`), `store_settings`,
     `store_day_overrides` and `content_audit` already live there.
   - The Hub already has a camera QR reader: jsQR, loaded on demand by Mark Out of Stock and precached by `sw.js`.
@@ -90,11 +92,13 @@ Rejected:
 1. **Find it.** Bargain Bins page → "Get Friday tickets →" (`BIN_TICKETS_URL` = `/tickets`). A store page shows the
    same button for a store with tickets turned on, from when sales open until they close.
 2. **Reserve.** `/tickets` lists the stores with tickets and the Fridays on sale, with "N left" or "Full". Choose
-   how many people (everyone 12 and up), name, email. One reservation per email per Friday.
+   how many people (everyone 12 and up, at most 2), name, email, and the "Email me Bargain Lane deals" box (ticked
+   by default, §9 decision 6). One reservation per email per Friday.
 3. **Confirm.** The email says: tap to confirm within 30 minutes. Tapping opens `/t/<token>`, which confirms it and
    shows the ticket. An unconfirmed reservation frees its spots after 30 minutes.
 4. **The ticket** (the page, and the confirmation email that follows): store, address, date, "be in line before
-   8:45 AM or your ticket is forfeited", line number(s), the short code in large type (e.g. `K7Q-4M2`) and the QR.
+   8:45 AM or your ticket is forfeited", line number(s), the short code in large type (e.g. `K7Q-4M2`) and the QR,
+   then the store's coupon if one is set (§9, decision 9).
    The email carries the code and a link, not a QR image: Gmail and most mail apps don't show SVG, and a PNG would
    need an image encoder in the worker. The code alone works at the door.
 5. **At the door** (Hub, phone): any staff with that store opens **Tickets › Check in** for today's list. Three ways
@@ -115,12 +119,12 @@ Rejected:
 
 | Action | Who | Does |
 |---|---|---|
-| Ticket settings per store (on/off, spots, max per reservation, sales window) | Admin, superuser | `store_settings.ticket_defaults_json` (migration-093's table), audited |
+| `ticket-settings` / `ticket-settings-save`: per store on/off, spots, max per reservation, sales window, line-by time | Read: that store's people. Write: admin, superuser | `ticket_settings` (migration-107), audited |
 | `ticket-events` | Manager: own stores. Admin/superuser: all | The Fridays, with reserved / confirmed / admitted / spots |
 | `ticket-event-save` | Manager of that store, admin | Change one Friday's spots, pause or reopen sales; `expectedRevision` |
 | `ticket-event-cancel` | Manager of that store, admin | Stop sales and email everyone that this Friday is cancelled |
 | `ticket-orders` | Manager: own stores | One Friday's list, for the door and for printing |
-| `ticket-checkin` / `ticket-release` | Any signed-in user with that store | Admit n of a reservation (never more than reserved); release the unadmitted after 8:45; audited |
+| `ticket-checkin` / `ticket-release` | Any signed-in user with that store (staff and associates through a page grant, T3: the financial gate refuses their role otherwise) | Admit n of a reservation (never more than reserved); release the unadmitted after 8:45; audited |
 
 All declared `"bl"` in `ACTION_BUSINESS`, all refuse the leaked `X-Snapshot-Secret`. Free tickets let a store
 manager run their own Friday; anything that moves money (§8) would be admin-only.
@@ -131,20 +135,45 @@ manager run their own Friday; anything that moves money (§8) would be admin-onl
 
 ### 6.1 Tables (one additive migration, next free number at build time; Brian runs it on staging, then prod)
 
-- `ticket_events`: one row per store per Friday.
-  `id`, `store`, `event_date` (store-local), `entry_time` (`09:00`), `capacity`, `max_per_order`,
-  `sales_open_at` / `sales_close_at` (UTC, computed from store-local wall time), `price_cents` (0; kept so a paid
-  version needs no table change), `status` (`on_sale | paused | cancelled`), `revision`, `created_by/at`,
-  `updated_by/at`. `UNIQUE(store, event_date)`, so the weekly cron can run twice and make one Friday.
+*As built in T1 (migration-107; written as 097 on 2026-12-02, renumbered 2026-12-09):*
+
+- `ticket_settings`: one row per store. `enabled`, `capacity`, `max_per_order`, `opens_days_before` (1 = Thursday),
+  `opens_at` (`00:00`), `closes_at` (`08:30`), `line_by` (`08:45`), `revision`, `updated_by/at`. Its own table, not a
+  column on `store_settings`: an `ALTER … ADD COLUMN` can't be re-run, and nothing else reads these.
+- `ticket_events`: one row per store per Friday, **made only when that Friday is first changed or reserved**.
+  Until then the Friday is worked out from `ticket_settings`, so no cron creates Fridays and a store that turns
+  tickets on has them at once. The row copies the settings of that moment and keeps them: changing the settings
+  later never moves a Friday people have reserved for.
+  `id`, `store`, `event_date` (store-local), `capacity`, `max_per_order`, `sales_open_at` / `sales_close_at` (UTC,
+  from store-local wall time), `line_by`, `status` (`on_sale | paused | cancelled`), `revision`, `created_by/at`,
+  `updated_by/at`. `UNIQUE(store, event_date)`. No `price_cents` (a paid version adds it in its own migration).
+  A store closed that Friday (`store_day_overrides`) reads as `closed` and takes no reservations. A store with tickets
+  turned off reads every coming Friday as `off`, rows included. Staff see and can change the next 4 Fridays only.
+  🛑 T2's reserve route must itself check `ticket_settings.enabled` and `store_settings.public`: it takes an
+  `event_id`, and a row made before tickets were turned off still exists.
 - `ticket_orders`: one row per reservation.
   `id`, `event_id`, `qty`, `name`, `email` (lower-cased), `status` (`held | confirmed | expired | cancelled`),
   `form_nonce` (UNIQUE), `hold_until`, `token_hash` (UNIQUE: SHA-256 of the ticket token; the token itself is only in
   the email and the URL), `short_code` (`UNIQUE(event_id, short_code)`), `line_from` / `line_to` (its numbers),
   `admitted_qty`, `admitted_at`, `admitted_by`, `confirm_email_id`, `created_at`, `confirmed_at`, `ip_hash`.
   A partial unique index on `(event_id, email)` over live rows enforces one reservation per email per Friday.
+  CHECKs: `admitted_qty <= qty`, and a `held` row always has a `hold_until` (a NULL one would never count, so its spots
+  could be given twice). Both are in the table now because a CHECK can't be added later without a rebuild.
+- Added after Brian's 2026-12-09 decisions (same migration; it hasn't run anywhere):
+  - `ticket_settings.coupon_text`, `ticket_settings.coupon_code`: the store's current offer (decision 9).
+  - `ticket_orders.marketing_opt_in` (0/1): the box as it was sent.
+  - `marketing_contacts`: `email` (UNIQUE, lower-cased), `name`, `source` (`bin_tickets`), `store`, `consented_at`,
+    `consent_text` (the exact wording of the box they saw), `unsubscribed_at`, `unsubscribe_token_hash`. Written
+    when a reservation is **confirmed** with the box ticked, so a typo'd address never joins the list. Kept until
+    they unsubscribe. A person who unticks the box and later ticks it on another reservation is added then.
+    The table insists on lower-case emails and an unsubscribe hash on every row (CHECK / NOT NULL, review 2026-12-09).
+    🛑 For T2: re-consent must not overwrite the first `consent_text` / `consented_at` (the proof); and whether a
+    reservation with the ticked-by-default box re-adds someone who unsubscribed is Brian's call (recommended: no,
+    an unsubscribe sticks).
+  - The coupon is stored as typed (HTML included). 🛑 T2's email and ticket page must escape it, as the Hub does.
 - `content_audit` (exists): every staff action.
-- **Retention:** names and emails are cleared 30 days after the Friday (counts stay). The Privacy page names this
-  (§9, decision 6).
+- **Retention:** on reservations, names and emails are cleared 30 days after the Friday (counts stay); people who
+  opted in keep their row in `marketing_contacts`. The Privacy page says both (§9, decision 6).
 
 ### 6.2 A Friday can't be overfilled
 
@@ -156,9 +185,14 @@ manager run their own Friday; anything that moves money (§8) would be admin-onl
   real D1 for `store-settings-save` on staging, 2026-11-24; this exact statement gets its own concurrency test in T2
   and one run on staging D1 before going live.
 - **Holds free themselves:** a `held` row past `hold_until` stops counting. No cron has to release it.
-- **Line numbers** are given at confirmation, in confirmation order: the lowest free block of `qty` numbers. (Today's
-  TicketLeap lets people pick their number; if the number decides order at the door, picking adds nothing but a
-  seat map. Decision 3.)
+  🛑 `hold_until` is always written by `toISOString()`. The times are compared as text, and `…:00Z` sorts after
+  `…:00.000Z`, so a hand-written time without milliseconds would hold its spots a moment too long (T1's test hit it).
+- **Line numbers are random** (decision 3), drawn when the reservation is confirmed, from the numbers 1…capacity
+  still free, with `crypto.getRandomValues`. A party of 2 gets two numbers side by side when a free pair exists,
+  otherwise two separate numbers (with single random numbers taken, side-by-side pairs run out before spots do).
+  The draw and the write are one statement guarded by `UNIQUE` on the numbers, retried on a clash, so two
+  confirmations at once can't get the same number. Because numbers are random, reserving at 12:00:01 earns no
+  better place than reserving at noon, only a spot.
 
 ### 6.3 Idempotent, and confirmed by email
 
@@ -183,7 +217,7 @@ Hub routes above the auth gate, next to `/public/v1/stores`, each built from an 
 
 **Hoarding is the real risk.** Spots are free and run out every week, so a person or a script that takes 40 spots
 costs them nothing. The site can't use a CAPTCHA (no script), so the defences are:
-- one reservation per email per Friday, and `max_per_order` (default 4, decision 4);
+- one reservation per email per Friday, and `max_per_order` (2, decision 4);
 - email confirmation (§6.3), so fake addresses hold nothing for long;
 - a per-IP limit on reservations at the site (Cloudflare's rate-limit binding or a WAF rule; to be chosen and
   checked against Cloudflare's docs in T2);
@@ -248,21 +282,29 @@ Rules that would hold for any paid version:
 
 ---
 
-## 9. Decisions for Brian
+## 9. Decisions (Brian, 2026-12-02 and 2026-12-09)
 
-Defaults in **bold**; the plan proceeds on them unless Brian says otherwise.
-
-1. **Build our own free reservations (T1–T5)**, or stay on TicketLeap and only link to it (T0).
-2. **Which stores have tickets.** Today only Coliseum has listings. Default: **Coliseum only**, with an on/off per
-   store in the Hub. (The bins page says ticketed entry is required, without naming a store; that sentence belongs
-   to the bins slice.)
-3. **Line numbers given automatically, in order of confirmation**, or customers pick their number as on TicketLeap.
-4. **Spots per Friday** at Coliseum (the TicketLeap seat count: not readable from outside), and **at most 4 people
-   per reservation**.
-5. **How tickets are checked at the door today**, so the Hub's check-in replaces it rather than adding a step.
-6. **Names and emails deleted 30 days after the Friday**, and a line in the Privacy page saying so.
-7. **Email confirmation before a spot counts** (30-minute hold), or a ticket straight away (simpler, easier to hoard).
-8. Free stays free. If paid again: **Stripe Checkout** (§8), Clover Hosted Checkout, or keep a ticket seller.
+1. **Build our own free reservations** (2026-12-02), not only a TicketLeap link.
+2. **Coliseum only at launch.** Other stores later, by their switch in the Hub.
+3. **Line numbers are random** (Brian: "Customer is given a random number"), drawn at confirmation (§6.2).
+4. **At most 2 people per reservation.** Spots per Friday: a Hub setting, set before the first live Friday.
+5. **The door scans tickets in TicketLeap's app today**, so the Hub's scan check-in (T3) replaces that step one
+   for one.
+6. **Brian wants a marketing list** from ticket names and emails, for marketing emails to customers.
+   - A box on the form, **ticked by default**: "Email me Bargain Lane deals". Ticked → saved to
+     `marketing_contacts` with when and what they agreed to (§6.1).
+   - Every marketing email carries an unsubscribe link and the business's postal address (CAN-SPAM).
+   - ⚠️ Accepted risk: a ticked-by-default box brings more spam complaints than an unticked one, and complaints
+     against the sending domain can push **ticket** emails into spam. T2 plans the mitigation: marketing (when it
+     comes) sends from its own subdomain, so its complaints don't land on the ticket sender.
+   - Reservations of people who untick: names and emails cleared 30 days after the Friday.
+   - **Collect now, send later:** this project only builds the list. How to send campaigns is its own project.
+7. **Email confirmation first**, with a 30-minute hold.
+8. **Free.** Paid only on Brian's word (§8).
+9. **A coupon on the ticket email:** one offer and code per store, typed in the Hub (e.g. "$5 off $25, code
+   BINS5") and changed any week; shown on the confirmation email and the ticket page. Cashiers ring it as a Clover
+   discount with its own name, so the Hub's Discounts page counts its uses. Not one-time codes: Clover can't check
+   those at the register.
 
 ---
 
@@ -271,8 +313,8 @@ Defaults in **bold**; the plan proceeds on them unless Brian says otherwise.
 | Slice | What | Verified by |
 |---|---|---|
 | **T0** (bins slice) | `BIN_TICKETS_URL` → TicketLeap's organizer page; `/bins` → 301 `/bargain-bins`. | Site tests: button renders with the URL; `/bins` 301s; live 3/3 |
-| **T1** | Hub: migration; ticket settings per store; the weekly cron that opens Fridays (skips closed days); `GET /public/v1/tickets`; staff list of Fridays. | `worker.fetch` + `worker.scheduled` tests with a pinned clock: sales open Thu 00:00 / close Fri 08:30 store-local, a DST week, a closed Friday gets none, cron twice = one Friday; wrong-store 403; gate test green; Hub screen at 390/1440 px in both themes |
-| **T2** | Reservations end to end: site `/tickets`, `/tickets/sent`, `/t/<token>`; reserve, email, confirm, cancel; capacity and line numbers; per-IP limit. | Two buyers for the last spot → exactly one wins; nonce resubmit → one reservation; same email twice → refused; hold expiry frees spots; each email once (idempotency key); site pages in both themes, no script, CSP changed only as §3 says; one run of the capacity statement on staging D1 |
+| **T1** | Hub: migration-107; ticket settings per store; Fridays from settings (no cron); `GET /public/v1/tickets`; the Bin Tickets page (Fridays, pause/spots, settings). | `scripts/test-bin-tickets.mjs` (real `worker.fetch`, pinned clock): sales open Thu 00:00 / close Fri 08:30 store-local, a DST week, a closed Friday reads closed, the row keeps its spots, holds count until they run out, wrong-store 403, deployed-before-migration 503; gate test green; `scripts/browser-bin-tickets.mjs` at 390/1440 px in both themes |
+| **T2** | Reservations end to end: site `/tickets`, `/tickets/sent`, `/t/<token>`; reserve, email, confirm, cancel; capacity and random line numbers; the deals box → `marketing_contacts` on confirm; the coupon on the email and ticket; per-IP limit. | Two buyers for the last spot → exactly one wins; nonce resubmit → one reservation; same email twice → refused; hold expiry frees spots; each email once (idempotency key); site pages in both themes, no script, CSP changed only as §3 says; one run of the capacity statement on staging D1 |
 | **T3** | Door: Check in (scan, code, search), admit counts, Release at 8:45, printable list. | Browser check with the stubbed API: a foreign QR refused; over-admit refused; second scan shows "already admitted"; print view on one page |
 | **T4** | Review and words: a fresh-eyes security review of the public routes; Brian approves the page and email text, the Privacy lines and the defaults. | Findings closed or listed |
 | **T5** | Live at Coliseum for one Friday, TicketLeap listing not created that week; `BIN_TICKETS_URL` → `/tickets`. | The Friday's reservations, emails and check-ins visible in the Hub; prod deploy rules (byte-compare, 3/3); the store's count of admitted vs the line |

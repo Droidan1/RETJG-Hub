@@ -49,8 +49,10 @@ const WHO = {
   admin: { role: 'admin', stores: null, businesses: [BL] },
   // Dupont (BL4) is the Bin Preview pilot store: its managers make previews (bpCanOpen).
   pilot: { role: 'manager', stores: ['BL4'], businesses: [BL] },
-  // A manager of a store outside the pilot: neither page.
+  // Coliseum (BL1) runs bin tickets but not Bin Preview: Bin Tickets only.
   manager: { role: 'manager', stores: ['BL1'], businesses: [BL] },
+  // South Bend (BL2) has neither: no Website pages at all.
+  outsider: { role: 'manager', stores: ['BL2'], businesses: [BL] },
 };
 
 const b = await chromium.launch({ executablePath: CHROME });
@@ -158,10 +160,10 @@ for (const dark of [true, false]) {
     check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
     const s = await sidebar(page);
     check(s.websiteAfterMarketing, `[${t}] Website is a top-level group right after Marketing (${JSON.stringify(s.groups)})`);
-    eq(s.website, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'], `[${t}] 🛑 Website holds exactly Store Preview, Store Settings, Home Slides, then Analytics (2026-12-07)`);
+    eq(s.website, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], `[${t}] 🛑 Website holds exactly Store Preview, Store Settings, Home Slides, then Analytics and Bin Tickets`);
     eq(s.marketing, ['marketing', 'flow-calendar', 'comments', 'content', 'submit-photos'], `[${t}] 🛑 Marketing no longer lists them, and keeps the rest in order`);
     check(s.websiteShown && s.marketingShown, `[${t}] a superuser sees both groups`);
-    eq(s.websiteKids, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'], `[${t}] and all four Website pages`);
+    eq(s.websiteKids, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], `[${t}] and all five Website pages`);
     const head = await page.evaluate(() => {
       const w = document.getElementById('nav-website'), m = document.getElementById('nav-marketing');
       const pick = e => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(), svg = e.querySelector('.nav-icon svg').getBoundingClientRect();
@@ -212,8 +214,8 @@ for (const dark of [true, false]) {
       .map(s => [s.querySelector('h2').textContent, [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page)]));
     const titles = secs.map(x => x[0]);
     check(titles.indexOf('Website') === titles.indexOf('Marketing') + 1, `[${t}] phone: a Website section right after Marketing (${JSON.stringify(titles)})`);
-    eq((secs.find(x => x[0] === 'Website') || [])[1], ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'], `[${t}] phone: with Store Preview, Store Settings, Home Slides, then Analytics`);
-    check(!(secs.find(x => x[0] === 'Marketing') || [, []])[1].some(p => ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'].includes(p)), `[${t}] phone: and not under Marketing`);
+    eq((secs.find(x => x[0] === 'Website') || [])[1], ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], `[${t}] phone: with Store Preview, Store Settings, Home Slides, then Analytics and Bin Tickets`);
+    check(!(secs.find(x => x[0] === 'Marketing') || [, []])[1].some(p => ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'].includes(p)), `[${t}] phone: and not under Marketing`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${t}] phone: no sideways scroll`);
     await readable(page, '#menu-list', `${t} phone menu`);
     if (SHOTS) {
@@ -231,16 +233,17 @@ for (const dark of [true, false]) {
 
 // ── 4. Who sees what: same audience as before the move ─────────────────────
 for (const [who, web, kids, label] of [
-  ['admin', true, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics'], 'an admin sees Website with all four pages'],
-  ['pilot', true, ['bin-preview'], 'a Dupont (pilot) manager sees Website with Store Preview only'],
-  ['manager', false, [], 'a manager outside the pilot sees no Website header at all'],
+  ['admin', true, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets'], 'an admin sees Website with all five pages'],
+  ['pilot', true, ['bin-preview', 'bin-tickets'], 'a Dupont (pilot) manager sees Website with Store Preview and Bin Tickets'],
+  ['manager', true, ['bin-tickets'], 'a Coliseum manager sees Website with Bin Tickets only'],
+  ['outsider', false, [], 'a South Bend manager sees no Website header at all'],
 ]) {
   await section(`4 ${who}`, async () => {
     const { page, errs } = await open(who, { dark: who !== 'pilot' });
     const s = await sidebar(page);
     check(s.websiteShown === web && JSON.stringify(s.websiteKids) === JSON.stringify(kids), `🛑 ${label} (${JSON.stringify({ shown: s.websiteShown, kids: s.websiteKids })})`);
     check(s.marketingShown && s.marketingKids.includes('submit-photos'), `${who}: Marketing still shows, with Submit Photos`);
-    check(!s.marketingKids.includes('bin-preview') && !s.marketingKids.includes('home-slides'), `${who}: and without the website pages`);
+    check(!['bin-preview', 'home-slides', 'bin-tickets'].some(p => s.marketingKids.includes(p)), `${who}: and without the website pages`);
     if (who === 'pilot') {
       await page.click('#nav-website'); await settle(page);
       await page.click('#nav-bin-preview'); await page.waitForTimeout(600);
@@ -253,7 +256,7 @@ for (const [who, web, kids, label] of [
       check(!(await visiblePages(page)).includes('page-site-analytics'), '🛑 and Analytics');
       await readable(page, '#nav-website-group', 'light pilot');
     }
-    if (who === 'manager') {
+    if (who === 'manager' || who === 'outsider') {
       await page.evaluate(() => window.navigateToPage('bin-preview')); await page.waitForTimeout(400);
       check(!(await visiblePages(page)).includes('page-bin-preview'), '🛑 and the router still refuses them Bin Preview');
     }
@@ -265,10 +268,10 @@ await section('4 pilot phone', async () => {
   await page.click('#bn-menu'); await settle(page);
   const web = await page.evaluate(() => [...document.querySelectorAll('#menu-list [data-menu-sec]')].filter(s => !s.hidden && s.querySelector('h2').textContent === 'Website')
     .map(s => [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page))[0] || null);
-  eq(web, ['bin-preview'], "the pilot manager's phone Menu has Website › Bin Preview");
+  eq(web, ['bin-preview', 'bin-tickets'], "the pilot manager's phone Menu has Website › Bin Preview, Bin Tickets");
 });
-await section('4 manager phone', async () => {
-  const { page } = await open('manager', { dark: true, width: 390, height: 844, mobile: true });
+await section('4 outsider phone', async () => {
+  const { page } = await open('outsider', { dark: true, width: 390, height: 844, mobile: true });
   await page.click('#bn-menu'); await settle(page);
   check(!(await page.evaluate(() => [...document.querySelectorAll('#menu-list [data-menu-sec] h2')].some(h => h.textContent === 'Website'))), "a manager with neither page has no Website section on the phone");
 });
@@ -276,7 +279,7 @@ await section('4 manager phone', async () => {
 // ── 5. Another business never shows Website ─────────────────────────────────
 await section('5 business', async () => {
   const { page, errs } = await open('superuser', { dark: true, biz: 'ecom' });
-  check(await page.evaluate(() => ['nav-website-group', 'nav-website', 'nav-bin-preview', 'nav-home-slides'].every(id => document.getElementById(id).classList.contains('hidden'))),
+  check(await page.evaluate(() => ['nav-website-group', 'nav-website', 'nav-bin-preview', 'nav-home-slides', 'nav-bin-tickets'].every(id => document.getElementById(id).classList.contains('hidden'))),
     '🛑 inside E-Commerce the Website group and its pages are hidden');
   check(await page.evaluate(() => window.navBusinessAudit().length === 0), 'every nav id, Website\'s included, is classified for the business switch');
   // And back to Bargain Lane without a reload: the group comes back (applyBusinessNav puts back what it hid).
