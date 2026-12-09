@@ -32,7 +32,7 @@ Plan / verify:
       main). Every other browser-*.mjs run on this build: the ones that fail (content-buffer-cap 2, discounts-page 2,
       inventory-receiver 2, live-sales 4, inventory-delete 9, site-slides 2, today-eastern 27, sign-studio 6,
       halloween-theme 3, holland-budget 1) fail identically on main's build; the rest pass.
-- [ ] PR (Brian merges; frontend only, merging deploys it at cache v355)
+- [x] PR #462 opened (Brian merges; frontend only, merging deploys it at cache v355)
 
 **Found, not fixed here:**
 - Tall bars now stay on a phone: Marketing's is 352px of an 844px screen (its filters live in the bar), Store Preview /
