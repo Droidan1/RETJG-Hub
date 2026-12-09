@@ -1,3 +1,11 @@
+# browser-mobile-menu: Backroom in Live Sales' Menu (2026-12-09) — branch `claude/mobile-menu-live-backroom`
+
+**Ask:** the check failed on main since #457 put Backroom Inventory in the Live Sales sidebar group (the Live Sales team
+counts its own location), so its Menu lists it too. Test-only: the expectation was stale, the app is right.
+- [x] `live` role's expected Menu ends with `backroom`; browser-mobile-menu 190/0 (was 189/1); the live role's
+      "all 8 page rows open their page" now includes Backroom
+- [x] PR
+
 # Every page's app bar stays at the top on scroll (2026-12-09) — branch `claude/sticky-app-bar`
 
 **Ask:** the shell fix #461 found and left: make every §3.3 app bar (`sticky top-0 z-10`, 42 pages) stay at the top
