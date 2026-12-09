@@ -133,7 +133,7 @@ sales margins use the app's item and category costs, so "no cost" there does not
 ## Key links
 
 - **Prod app:** https://www.retjghub.com  · **Prod API:** https://api.retjghub.com  · **Staging API:** https://api-staging.retjghub.com
-- **Repo:** github.com/Droidan1/labor-dashboard (default branch `main`)
+- **Repo:** github.com/Droidan1/RETJG-Hub (default branch `main`; renamed from labor-dashboard; old links redirect)
 - **Deep knowledge:** the per-topic notes in Claude's auto-memory (`~/.claude/projects/-Users-brianhoward-Desktop-labor-dashboard/memory/`) — deploy mechanics, marketing pipeline, staging infra, etc.
 
 ## Recent changes — 2026-08-03
