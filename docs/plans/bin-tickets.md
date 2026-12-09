@@ -396,10 +396,17 @@ settings). Until the switch below it is a 404 on bargainlane.com; it already wor
    footer link; a printable QR poster of `bargainlane.com/tickets` for the store (like the Rewards QR).
 
 ### The switch (Claude prepares one site PR; Brian merges and deploys, any day that week before Thursday 12 AM)
-- `TICKETS_LIVE = "1"` in the site's `wrangler.toml [vars]`: bargainlane.com/tickets, /ticket/<token> and
-  /unsubscribe/<token> answer on the live site.
+As built (site branch `bin-tickets-golive`, 2026-12-09): `TICKETS_LIVE` takes a UTC start time, and the site's
+`wrangler.toml [vars]` sets `TICKETS_LIVE = "2026-12-11T13:30:00Z"`: live from Friday Dec 11, 8:30 AM ET, after that
+Friday's sales close, because Coliseum is already switched on in the Hub and Dec 11's tickets go on sale Thursday
+Dec 10. So the deploy can land any day before; nothing changes on bargainlane.com until 8:30 AM Friday. From then:
+- bargainlane.com/tickets, /ticket/<token> and /unsubscribe/<token> answer on the live site;
 - `BIN_TICKETS_URL = 'https://bargainlane.com/tickets'` (src/pages-content.js; its test pins the value): the Bargain
-  Bins page shows "Get Friday tickets →".
+  Bins page shows "Get Friday tickets →";
+- Coliseum's store page shows a "Friday bin tickets" box while its Friday is upcoming, on sale or full (from the
+  Hub's tickets feed; a feed failure drops the box, never the page), and every footer gets "Friday bin tickets".
+- Print files: `scripts/make-tickets-qr.mjs` writes the QR and a Letter poster to
+  `~/Desktop/bargainlane-art/Tickets QR/`, read back with Chrome's barcode reader as `https://bargainlane.com/tickets`.
 - Verify after deploy (Claude): bargainlane.com/tickets 200 three times in a row, the bins button links there, the
   site byte-identical to main. Before Thursday the page says "Tickets open Thursday at 12 AM": safe to promote early.
 - One live test by Brian before Thursday is not possible (nothing on sale until Thursday 12 AM); test on Thursday
@@ -414,8 +421,8 @@ settings). Until the switch below it is a 404 on bargainlane.com; it already wor
   that went wrong; Brian decides: weekly from now (retire TicketLeap), or back to TicketLeap.
 
 ### Rolling back (any time)
-Set `TICKETS_LIVE` off and `BIN_TICKETS_URL` back (null or TicketLeap's page) in one site deploy: /tickets is a 404
-again and the button goes. Reservations already made stay in the Hub; the door can still check them in. Re-open
+Remove `TICKETS_LIVE` (or set it to anything but "1" or a past start time) in one site deploy: /tickets is a 404
+again and the bins button, the store-page box and the footer link all go with it (they follow the same switch). Reservations already made stay in the Hub; the door can still check them in. Re-open
 TicketLeap for the following Friday.
 
 ### Risks
