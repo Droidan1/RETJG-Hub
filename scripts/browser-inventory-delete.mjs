@@ -112,7 +112,10 @@ async function open({ dark = true, width = 1400, height = 1000 } = {}) {
   page.on('requestfailed', r => {
     try { const h = new URL(r.url()).host; if (!h.startsWith('127.0.0.1')) blocked.add(h); } catch (e) {}
   });
-  await page.addInitScript(d => { try { localStorage.setItem('darkMode', String(d)); } catch (e) {} }, dark);
+  // bioPromptDismissed: a Mac's Chrome reports Touch ID, so the app offers a passkey ~1.4 s after boot
+  // (maybeShowBiometricPrompt) and its full-screen modal swallows whatever click comes next — a different
+  // step each run. Same fix as browser-inventory-nav.
+  await page.addInitScript(d => { try { localStorage.setItem('darkMode', String(d)); localStorage.setItem('bioPromptDismissed', '1'); } catch (e) {} }, dark);
   await page.addInitScript(({ CATALOG }) => {
     // The catalog is live: a delete that the stub answers ok REMOVES the item, so a
     // reload shows what Clover would. __plan picks a fault per item id; __delay makes

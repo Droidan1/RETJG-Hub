@@ -1,3 +1,15 @@
+# browser-inventory-delete: dismiss the passkey prompt (2026-12-09) — branch `claude/inventory-delete-passkey`
+
+**Ask:** Brian: fix the 9 failures (on main too). Cause, measured: this Mac's Chrome reports a platform authenticator
+(Touch ID), so the app offers a passkey ~1.4 s after boot (`maybeShowBiometricPrompt`); the check's mock answers
+`passkey-list` with no passkeys and never set `bioPromptDismissed`, so the full-screen modal swallowed whichever click
+came next (a different step each run). Written in Sept against a Linux Chromium with no authenticator.
+- [x] Set `bioPromptDismissed` in the check's init script (as browser-inventory-nav, #461): 184/0, was 130/9
+- [x] PR
+
+**Found, not fixed:** 19 other browser-*.mjs never set the flag. Most pass; holland-budget, today-eastern and
+sign-studio fail on this Mac for reasons not yet tied to the prompt.
+
 # browser-mobile-menu: Backroom in Live Sales' Menu (2026-12-09) — branch `claude/mobile-menu-live-backroom`
 
 **Ask:** the check failed on main since #457 put Backroom Inventory in the Live Sales sidebar group (the Live Sales team
