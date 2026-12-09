@@ -7597,6 +7597,11 @@
         #fc-tbl .fc-sec td,#fc-tbl .fc-sec th{border-top:2px solid rgba(20,16,8,.18)}
         .dark #fc-tbl .fc-sec td,.dark #fc-tbl .fc-sec th{border-top-color:rgba(255,255,255,.16)}
         #fc-tbl .fc-now{box-shadow:inset 2px 0 0 #639922,inset -2px 0 0 #639922}
+        /* After the last week: the year break, and why the next year isn't there (2026-12-09). */
+        #fc-tbl td.fc-next{width:132px;min-width:132px;max-width:132px;vertical-align:middle;text-align:center;white-space:normal;
+          border-left:2px solid rgba(20,16,8,.22);font-size:12px;line-height:1.4;padding:10px}
+        .dark #fc-tbl td.fc-next{border-left-color:rgba(255,255,255,.22)}
+        #fc-tbl td.fc-next b{display:block;font-size:13px;margin-bottom:4px}
         .fc-editing #fc-tbl td[data-fcwk],.fc-editing #fc-tbl td[data-fcseg],.fc-editing #fc-tbl td[data-fcaddrow]{cursor:pointer}
         .fc-editing #fc-tbl td[data-fcwk]:hover,.fc-editing #fc-tbl td[data-fcseg]:hover{box-shadow:inset 0 0 0 2px #639922}
         .fc-editing #fc-tbl td[data-fcaddrow]:hover{box-shadow:inset 0 0 0 1px #639922;background:rgba(99,153,34,.12)!important}
@@ -21411,6 +21416,13 @@
       }
       h += '</tr>';
     });
+
+    // The calendar is one fiscal year, so in December the next one is simply not there. One
+    // cell after the last week, down every row, says so: a year break and why it stops.
+    const nextFY = /^F\d+$/.test(fcFY) ? 'F' + (+fcFY.slice(1) + 1) : 'Next year';
+    const rows = (h.match(/<tr\b/g) || []).length;
+    h = h.replace('</tr>', `<td class="fc-next bg-opl-panelHi dark:bg-op-panelHi text-opl-inkDim dark:text-op-inkDim" rowspan="${rows}">`
+      + `<b class="text-opl-ink dark:text-op-ink">${fcEsc(nextFY)}</b>${fcEsc(nextFY)} calendar not loaded yet.</td></tr>`);
 
     el('fc-tbl').innerHTML = h;
   }
