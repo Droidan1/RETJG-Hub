@@ -1,3 +1,24 @@
+# Bin tickets slice T5: plan to go live at Coliseum for one Friday (2026-12-09) — Hub `claude/bin-tickets-t5-plan`
+
+**Ask:** Brian: "Plan T5: going live at Coliseum for one Friday — TICKETS_LIVE, BIN_TICKETS_URL to /tickets, and what I
+need to do with TicketLeap". Plan: docs/plans/bin-tickets.md §10c. Plan only; nothing switched.
+
+- [x] Plan written: before the week (Friday, TicketLeap off that week, T4 wording/privacy/sender, Coliseum settings,
+      door grants, discoverability), the switch (one site PR: TICKETS_LIVE + BIN_TICKETS_URL), the week (Thursday check,
+      print list, Friday door, Friday review), roll back, risks
+- [x] TicketLeap's public organizer page lists events only by script: whether a listing exists for a Friday is checked
+      in TicketLeap's dashboard (Brian)
+- [x] Brian's decisions: Friday **Dec 18** (all set by Wed Dec 16); bargainlane.com only that Friday (no TicketLeap
+      event); launch on noreply@retjghub.com; spots set by Brian in the Hub before the week
+- [x] T4 wording doc for Brian's approval: 129 numbered items in 10 sections + 3 open questions (Claude Doc, 2026-12-09)
+- [x] Site go-live branch `bin-tickets-golive` (local, ab465dc): `TICKETS_LIVE` takes a start time, set to Fri Dec 11
+      8:30 AM ET (after that Friday's sales close, so it can deploy any day before); `BIN_TICKETS_URL` = our /tickets;
+      Coliseum store-page box + footer link, all on the same switch; npm test 265/0 (4 new T5 tests fail on main);
+      browser-tickets 172/172, browser-check 1238/1238, phone + desktop, light + dark
+- [x] QR + Letter poster: `scripts/make-tickets-qr.mjs` → ~/Desktop/bargainlane-art/Tickets QR/, read back by Chrome's
+      barcode reader as https://bargainlane.com/tickets, one page
+- [ ] Brian: approve the wording; push + PR for the site branch; merge + deploy any day before Thu Dec 17
+
 # Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
 
 **Ask:** Brian: "Start T3 with the QR on the ticket page" (QR on the page only, not in the email). Replaces scanning in
