@@ -17,7 +17,7 @@ the admin list (every truck, every store). Admins are no longer automatic: they 
 - [x] tests: `test-truck-review-email.mjs` 154 (rule + list + endpoint + who may change it); `npm test` 16075 / 170 suites
 - [x] browser: `browser-truck-emails.mjs` 95/0 (light, dark, OLED phone; every new text ≥ 4.5:1);
       `browser-admin-page.mjs` 164/0 (rail now 16 rows; sidebar fit measured at 980px, was 940);
-      `browser-mos-pallets.mjs` 232/0; `browser-backroom.mjs` (admin subtitle) — see PR
+      `browser-mos-pallets.mjs` 232/0; `browser-backroom.mjs` 646/0 (admin subtitle + tool lists)
 - [ ] PR; worker deploy is backward-compatible (page calls a new action; old page never calls it) → deploy first
 
 # browser-sign-studio: six stale checks fixed (2026-12-10) — MERGED (#473, d736253)
