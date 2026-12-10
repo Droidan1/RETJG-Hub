@@ -1,3 +1,24 @@
+# Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — branch `claude/live-sphl`
+
+**Ask:** Brian: remove the "Auction lots" box and add SPHL (sales per hour live): a show's sales over its hours
+live. His pick: the big number is $ per live hour; the small line is items per hour and hours live.
+
+- [x] worker: the Overview's `live-sales` shows carry `streamMinutes` (Whatnot's own minutes live, from show
+      analytics; null until counted). Backward compatible: a new field only
+- [x] page: `lvSphl` = Σ show sales ÷ Σ live hours over the range and store filter, so a long show weighs more;
+      a show Whatnot is still counting is left out of both sides and named ("1 show still counting"). A worker
+      from before this says "Available after the server update". Auction lots tile removed (lots still show in
+      the online auction row and table). Cache v362
+- [x] test-live-sales 70/0 (the two new checks fail without the worker change); browser-live-sales 376 passed,
+      4 failed, the same 4 date-dependent failures as main (356/4 there), with SPHL checked in light, dark and
+      black at desktop and phone width, by store, and against a pre-SPHL worker; contrast audit passes
+- [x] npm test: 169 of 170 suites; the other, test-bin-tickets-reserve, fails ~1 run in 13 on its own (see Found)
+- [ ] PR; Brian: worker deploy BEFORE merging (then merge; Pages ships the page)
+
+**Found, not fixed:** `scripts/test-bin-tickets-reserve.mjs:252` asserts every party of 2 sits side by side, but
+`ticketDraw` (worker.js) seats a pair apart when no free run is left, by design; section D fills 30 of 40 spots,
+so 3 of 40 runs failed. A test expectation, not an app fault.
+
 # browser-sign-studio: six stale checks fixed (2026-12-10) — MERGED (#473, d736253)
 
 **Ask:** fix the six checks `scripts/browser-sign-studio.mjs` failed on main (294 passed, 6 failed). None was a
