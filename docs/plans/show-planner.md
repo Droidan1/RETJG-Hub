@@ -63,7 +63,25 @@ What the planner does instead:
 - [x] tests: `scripts/test-live-planner.mjs` through `worker.fetch`; `scripts/browser-live-planner.mjs` in light,
   dark and pure black on phone and desktop
 
+## Budgets (2026-12-10, Brian: "build the goal budget upload next")
+
+Brian chose **a weekly or monthly total per location**, shown as a target next to the planned goals; show goals stay
+typed by hand. (Options declined: a daily budget split across the day's shows; a goal per show.) There was no live
+budget anywhere before this: the store budgets in the budget Sheet include live sales and are not split out.
+
+- **migration-111** (additive): `live_plan_budgets (period 'week'|'month', period_start, store, amount, …)`, primary
+  key `(period, period_start, store)`. A week starts on its Sunday (the fiscal week); a month on its 1st.
+- **Worker:** `live-plans` also returns the budgets that overlap the range (null until migration-111, so the planner
+  keeps working without it). `live-plan-budgets` (read, the last 60 days on), `live-plan-budget-save` (admins: one
+  upload = one kind, up to 200 rows, all or nothing, upserts and never deletes what it doesn't list),
+  `live-plan-budget-delete` (admins).
+- **Page:** a Budget tile for the week or month on screen (both locations, or the one picked): budget, then sold so
+  far + planned goals against it, paced green ≥ 100%, amber ≥ 80%, red below. The week board's location rows show
+  their own budget. Admins get **Budgets** (in the header): paste rows or a CSV (`week or month, location, amount`;
+  any date in a week means that week; a location is BL1/BL14 or its name), a preview that says what each line does,
+  then Save; existing budgets are listed with Remove.
+- Show goals are untouched: `goal_source` stays `manual`.
+
 ## Later
 
-- Budget upload for goals (admins). Writes `goal`, `goal_source = 'budget'`.
 - Creating shows in Whatnot, if the API ever allows it.

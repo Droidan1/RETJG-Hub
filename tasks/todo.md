@@ -1,3 +1,21 @@
+# Show Planner budgets (2026-12-10) — Hub `claude/planner-budgets`
+
+**Ask:** Brian: "build the goal budget upload next". Asked what a budget is (there is no live budget anywhere today);
+Brian: **a weekly or monthly total per location**, shown next to the planned goals; show goals stay typed.
+Plan: [docs/plans/show-planner.md](../docs/plans/show-planner.md) § Budgets.
+
+- [x] migration-111 (additive, re-runnable): `live_plan_budgets (period, period_start, store, amount)`
+- [x] worker: `live-plans` returns the budgets overlapping the range (null before 111, so the planner keeps
+      working); `live-plan-budgets` read; `live-plan-budget-save` (admins, 1–200 rows, all or nothing, upsert) and
+      `live-plan-budget-delete`, both inside the caller's stores
+- [x] page: Budget tile first (budget vs sold + planned goals, short/over, paced), budget on the week board's
+      location rows, Budgets dialog (Weekly/Monthly, paste cells or CSV, preview of every line, Remove); "Budgets"
+      also in Planner settings; cache + HUB_VERSION v361. Also: "1 items not pulled" → "1 not pulled"
+- [x] tests: test-live-planner 156/0 (budget mutants 4 of 4 caught); browser-live-planner 175/0 (lowest contrast
+      4.88:1; budgets dialog 5.21:1); browser-mobile-menu 190/0; npm test all green except test-site-slides (fails
+      on main too: its fixed clock makes sessions expire at 2026-12-10 16:00Z real time)
+- [ ] PR; Brian: migration-111 staging + prod, worker deploy, merge
+
 # Live Sales › Show Planner (2026-12-10) — LIVE (#472, main 1bc1b48, worker 88742ab1, cache v360)
 
 **Ask:** Brian: a Show Planner page in Live Sales to plan shows for the week or month. Previewed first

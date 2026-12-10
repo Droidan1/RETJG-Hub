@@ -321,5 +321,65 @@ const counts = (db) => ['live_show_plans', 'live_plan_days_off', 'live_plan_sett
   globalThis.fetch = blocked;
 }
 
+// ── 11. Budgets (migration-111): a weekly or monthly total per location ────────────
+{
+  const { db, env } = freshEnv();
+  const bsave = (user, body) => call(env, 'live-plan-budget-save', { user, method: 'POST', body });
+  const blist = (user) => call(env, 'live-plan-budgets', { user });
+  // Before migration-111: the planner reads on, with budgets null; budget reads and writes say why they can't.
+  const r0 = await read(env, 'u-su');
+  eq([r0.status, r0.body?.budgets], [200, null], 'before 111 the planner still reads, budgets null');
+  eq([(await blist('u-su')).status, (await bsave('u-su', { period: 'week', rows: [{ start: '2026-12-13', store: 'BL1', amount: 1 }] })).body?.code], [503, 'NOT_MIGRATED'], 'budget read and save → 503 before 111');
+  db.exec(sql('111'));
+  let again = true; try { db.exec(sql('111')); } catch (_) { again = false; }
+  ok(again, 'migration-111 runs twice without error');
+  eq((await read(env, 'u-su')).body?.budgets, [], 'after 111, no budgets yet');
+  const wk = await bsave('u-su', { period: 'week', rows: [{ start: '2026-12-13', store: 'BL1', amount: 12000.555 }, { start: '2026-12-13', store: 'BL14', amount: 8000 }, { start: '2026-12-06', store: 'BL1', amount: 11000 }] });
+  eq([wk.status, wk.body?.saved], [200, 3], 'three weekly budgets saved');
+  eq((await bsave('u-su', { period: 'month', rows: [{ start: '2026-12-01', store: 'BL1', amount: 50000 }, { start: '2027-01-01', store: 'BL14', amount: 30000 }] })).body?.saved, 2, 'two monthly budgets saved');
+  const n = () => db.prepare('SELECT COUNT(*) AS n FROM live_plan_budgets').get().n;
+  eq(n(), 5, 'five rows');
+  eq(db.prepare("SELECT amount FROM live_plan_budgets WHERE period='week' AND period_start='2026-12-13' AND store='BL1'").get().amount, 12000.56, 'amount to the cent');
+  // All or nothing, and validation.
+  const bad = [
+    [{ period: 'week', rows: [{ start: '2026-12-14', store: 'BL1', amount: 1 }] }, 'a Monday as a week start'],
+    [{ period: 'month', rows: [{ start: '2026-12-02', store: 'BL1', amount: 1 }] }, 'a month not starting on the 1st'],
+    [{ period: 'day', rows: [{ start: '2026-12-13', store: 'BL1', amount: 1 }] }, 'period day'],
+    [{ period: 'week', rows: [{ start: '2026-12-13', store: 'BL4', amount: 1 }] }, 'BL4'],
+    [{ period: 'week', rows: [{ start: '2026-12-13', store: 'BL1', amount: -1 }] }, 'a negative amount'],
+    [{ period: 'week', rows: [{ start: '2026-12-13', store: 'BL1', amount: '100' }] }, 'an amount as text'],
+    [{ period: 'week', rows: [{ start: '2026-12-20', store: 'BL1', amount: 1 }, { start: '2026-12-20', store: 'BL1', amount: 2 }] }, 'the same week and store twice'],
+    [{ period: 'week', rows: [] }, 'no rows'],
+    [{ period: 'week', rows: Array.from({ length: 201 }, (_, i) => ({ start: '2026-12-13', store: 'BL1', amount: i })) }, '201 rows'],
+    [{ period: 'week', rows: [{ start: '2026-12-13', store: 'BL1', amount: 1, note: 'x' }] }, 'an unknown field'],
+    [{ period: 'week', rows: [{ start: '2026-12-20', store: 'BL1', amount: 5 }, { start: '2026-12-21', store: 'BL1', amount: 5 }] }, 'one good row then a bad one'],
+  ];
+  for (const [body, m] of bad) eq((await bsave('u-su', body)).status, 400, `400 on ${m}`);
+  eq(n(), 5, 'no refused upload wrote anything (all or nothing)');
+  // Upsert: changes what it lists, keeps the rest.
+  eq((await bsave('u-su', { period: 'week', rows: [{ start: '2026-12-13', store: 'BL1', amount: 15000 }] })).body?.saved, 1, 're-upload one week');
+  eq([n(), db.prepare("SELECT amount FROM live_plan_budgets WHERE period='week' AND period_start='2026-12-13' AND store='BL1'").get().amount], [5, 15000], 'it is updated, nothing added or dropped');
+  // Which budgets a range reads.
+  const ofRange = async (from, to, extra = '') => ((await read(env, 'u-su', from, to, extra)).body.budgets || []).map(b => `${b.period}:${b.start}:${b.store}`);
+  eq(await ofRange('2026-12-13', '2026-12-19'), ['month:2026-12-01:BL1', 'week:2026-12-13:BL1', 'week:2026-12-13:BL14'], 'the week of Dec 13 reads its week and December');
+  eq(await ofRange('2026-12-06', '2026-12-12'), ['month:2026-12-01:BL1', 'week:2026-12-06:BL1'], 'the week of Dec 6 reads its own week only');
+  eq(await ofRange('2026-12-15', '2026-12-17'), ['month:2026-12-01:BL1', 'week:2026-12-13:BL1', 'week:2026-12-13:BL14'], 'a range starting mid-week (Tue) reads the week it falls in');
+  eq(await ofRange('2026-11-29', '2027-01-09'), ['month:2026-12-01:BL1', 'month:2027-01-01:BL14', 'week:2026-12-06:BL1', 'week:2026-12-13:BL1', 'week:2026-12-13:BL14'], 'a month grid reaching into January reads both months');
+  eq(await ofRange('2026-12-13', '2026-12-19', '&store=BL14'), ['week:2026-12-13:BL14'], '&store=BL14 reads Battle Creek only');
+  // Who.
+  eq((await bsave('u-exec', { period: 'week', rows: [{ start: '2026-12-27', store: 'BL1', amount: 1 }] })).body?.code, 'NEED_ADMIN', 'an executive cannot upload');
+  eq((await bsave('u-mgr2', { period: 'week', rows: [{ start: '2026-12-27', store: 'BL14', amount: 1 }, { start: '2026-12-27', store: 'BL1', amount: 1 }] })).body?.code, 'NO_STORE_ACCESS', 'the BL14 admin cannot upload a BL1 budget');
+  eq(n(), 5, '…and nothing of that upload was written');
+  eq((await bsave('u-mgr2', { period: 'week', rows: [{ start: '2026-12-27', store: 'BL14', amount: 7000 }] })).status, 200, 'the BL14 admin uploads a BL14 budget');
+  eq((await blist('u-mgr2')).body?.budgets.map(b => b.store).every(x => x === 'BL14'), true, 'the BL14 admin lists BL14 budgets only');
+  const all = await blist('u-exec');
+  eq([all.status, all.body?.canEdit, all.body?.budgets.length], [200, false, 6], 'an executive lists every budget, read only');
+  eq((await call(env, 'live-plan-budget-delete', { user: 'u-su', method: 'POST', body: { period: 'week', start: '2026-12-27', store: 'BL14' } })).status, 200, 'remove a budget');
+  eq((await call(env, 'live-plan-budget-delete', { user: 'u-su', method: 'POST', body: { period: 'week', start: '2026-12-27', store: 'BL14' } })).status, 404, 'remove it again → 404');
+  eq((await call(env, 'live-plan-budget-delete', { user: 'u-mgr2', method: 'POST', body: { period: 'month', start: '2026-12-01', store: 'BL1' } })).status, 403, 'the BL14 admin cannot remove a BL1 budget');
+  eq((await call(env, 'live-plan-budget-save', { user: 'u-su', method: 'GET' })).status, 405, 'save by GET → 405');
+  eq(db.prepare('SELECT COUNT(*) AS n FROM live_show_plans').get().n, 0, 'budgets never touch the plans');
+}
+
 console.log(`test-live-planner: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

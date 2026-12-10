@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v360';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v361';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -8803,6 +8803,19 @@
       .lv .pln-btn.quiet { border-color:transparent; background:none; color:var(--lv-brand); padding:0 6px; }
       .lv .pln-btn.danger { color:var(--lv-bad); }
       .lv .pln-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+      .lv .pln-tiles.five { grid-template-columns:repeat(5,minmax(0,1fr)); }
+      .lv .pln-lane .bd { margin-left:auto; font-size:12px; color:var(--lv-dim); font-variant-numeric:tabular-nums; text-align:right; }
+      .lv .pln-dlg.wide { width:580px; }
+      .lv .pln-file { font-size:13px; color:var(--lv-ink); max-width:100%; }
+      .lv .pln-hint.bad { color:var(--lv-bad); font-weight:600; }
+      .lv .pln-tblw { max-height:240px; overflow:auto; border:1px solid var(--lv-card); border-radius:10px; }
+      .lv .pln-tbl { width:100%; border-collapse:collapse; font-size:13px; }
+      .lv .pln-tbl th { position:sticky; top:0; background:var(--lv-panelHi); text-align:left; font-size:12px; font-weight:500; color:var(--lv-dim); padding:6px 8px; }
+      .lv .pln-tbl td { padding:6px 8px; border-top:1px solid var(--lv-hair); vertical-align:top; overflow-wrap:anywhere; }
+      .lv .pln-tbl .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+      .lv .pln-tbl .dim { color:var(--lv-dim); }
+      .lv .pln-tbl .bad { color:var(--lv-bad); font-weight:600; }
+      .lv .pln-tbl .ok { color:var(--lv-good); font-weight:600; }
       .lv .pln-tile { border-radius:12px; border:1px solid var(--lv-card); background:var(--lv-panel); padding:12px 14px; }
       .lv .pln-tile .l { font-size:12px; font-weight:500; color:var(--lv-dim); }
       .lv .pln-tile .v { font-size:22px; font-weight:600; margin-top:4px; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
@@ -8949,7 +8962,8 @@
         .lv .pln-acts2 .pln-btn { height:40px; }
         .lv .pln-acts2 .pln-btn:only-child, .lv .pln-acts2 .pln-btn.hidden + .pln-btn { grid-column:1 / -1; }
         .lv .pln-wide { display:none; }
-        .lv .pln-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .lv .pln-tiles, .lv .pln-tiles.five { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .lv .pln-tile-bud { grid-column:1 / -1; }
         .lv .pln-tile { padding:10px 12px; } .lv .pln-tile .v { font-size:18px; }
         .lv .pln-attn button { grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; padding:9px 14px; }
         .lv .pln-attn .w { grid-column:1; font-size:12px; } .lv .pln-attn .n { grid-column:1; } .lv .pln-attn .why { grid-column:2; grid-row:1 / span 2; }
@@ -46434,11 +46448,22 @@
     }
     const nAtt = att.length + opens.length;
     const nWhy = (re) => att.filter(a => a.why.some(w => re.test(w))).length;
-    const why = [[nWhy(/^Not planned/), 'not planned'], [nWhy(/^No host/), 'no host'], [nWhy(/^Not in Whatnot/), 'not in Whatnot'], [nWhy(/^Items/), 'items not pulled'],
+    const why = [[nWhy(/^Not planned/), 'not planned'], [nWhy(/^No host/), 'no host'], [nWhy(/^Not in Whatnot/), 'not in Whatnot'], [nWhy(/^Items/), 'not pulled'],
       [nWhy(/^Overlaps/), 'overlapping'], [opens.length, opens.length === 1 ? 'open day' : 'open days']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]);
     const scope = plnState.view === 'week' ? 'this week' : 'this month';
     const noGoal = T.done.filter(it => !it.goal).length;
-    const tiles = `<div class="pln-tiles">
+    // The budget for the week or month on screen (migration-111), against sold so far + planned goals, over the
+    // locations that have one. Left out when the server has no budgets (older worker, or before the migration).
+    const B = plnBudgetFor(d, r, lanes);
+    let budTile = '';
+    if (B) {
+      const TB = plnTotals(inR.filter(it => B.has.includes(it.store)), today, nowMin);
+      const amt = B.has.reduce((a, L) => a + B.by[L], 0), proj = TB.dSales + TB.pGoal, gap = proj - amt;
+      const link = canEdit ? ` · <button type="button" class="pln-lnk" data-pln-budgets="1">${B.has.length ? 'Change' : 'Set a budget'}</button>` : '';
+      budTile = `<div class="pln-tile pln-tile-bud"><div class="l">Budget ${scope}</div><div class="v">${B.has.length ? plnD(amt) : '—'}</div>
+        <div class="s">${!B.has.length ? `None set${link}` : `${plnD(proj)} sold + planned · <span class="${plnPace(proj, amt)}">${plnD(Math.abs(gap))} ${gap >= 0 ? 'over' : 'short'}</span>${B.missing.length ? ` · ${B.missing.join(', ')} has none` : ''}${link}`}</div></div>`;
+    }
+    const tiles = `<div class="pln-tiles${B ? ' five' : ''}">${budTile}
       <div class="pln-tile"><div class="l">Shows</div><div class="v">${inR.length}</div><div class="s">${T.done.length} done · ${T.plan.length} planned</div></div>
       <div class="pln-tile"><div class="l">Done so far</div><div class="v">${plnD(T.dSales)}</div>
         <div class="s">${!T.done.length ? 'no shows done yet' : !T.dGoal ? 'no goals were set' : !noGoal
@@ -46481,8 +46506,14 @@
       const sub = !L.length ? 'No shows' : !t.plan.length ? `${L.length} · ${plnK(t.dSales)} sold` : `${L.length} show${L.length > 1 ? 's' : ''} · goal ${plnK(t.pGoal + t.dGoal)}`;
       return `<div class="pln-dh ${day === today ? 'today' : ''}"><div class="d">${PLN_DOW[plnDowOf(day)]} <span class="dn">${plnDt(day).getUTCDate()}</span></div><div class="s">${sub}</div></div>`;
     }).join('');
+    const B = plnBudgetFor(d, r, lanes);
     for (const Lc of lanes) {
-      g += `<div class="pln-lane"><span class="nm">${lvEsc(plnUnitName(Lc))}</span><span class="cd">${Lc} · ${PLN_RULE[Lc] || ''}</span></div>`;
+      let bd = '';
+      if (B && B.by[Lc] != null) {
+        const TL = plnTotals(inR.filter(it => it.store === Lc), today, nowMin), proj = TL.dSales + TL.pGoal, gap = proj - B.by[Lc];
+        bd = `<span class="bd">Budget ${plnD(B.by[Lc])} · ${plnD(proj)} sold + planned · <span class="${plnPace(proj, B.by[Lc])}">${plnD(Math.abs(gap))} ${gap >= 0 ? 'over' : 'short'}</span></span>`;
+      }
+      g += `<div class="pln-lane"><span class="nm">${lvEsc(plnUnitName(Lc))}</span><span class="cd">${Lc} · ${PLN_RULE[Lc] || ''}</span>${bd}</div>`;
       g += r.days.map(day => {
         const L = inR.filter(it => it.date === day && it.store === Lc);
         return `<div class="pln-cell ${day < today ? 'past' : ''}">${L.map(it => plnCard(it, all, today, nowMin)).join('')}${plnCellExtra(d, day, Lc, L.length > 0, today, canEdit)}</div>`;
@@ -46571,10 +46602,12 @@
       else if (s.kind === 'view') { const it = plnFind(s.key); html = it ? plnViewSheet(d, it) : ''; if (!it) plnState.sheet = null; }
       else if (s.kind === 'copy') html = plnCopyDlg();
       else if (s.kind === 'settings') html = plnSettingsDlg(d);
+      else if (s.kind === 'budgets') html = plnBudgetsDlg(d);
     }
     root.innerHTML = html;
     if (keepToast) root.appendChild(keepToast);
     if (s && s.kind === 'edit') plnWireEdit();
+    if (s && s.kind === 'budgets') plnWireBudgets();
   }
   const plnBack = () => `<div class="pln-back" data-pln-close="1"></div>`;
   const plnErr = () => plnState.sheetErr ? `<div class="pln-err" role="alert">${lvEsc(plnState.sheetErr)}</div>` : '';
@@ -46783,7 +46816,7 @@
       <label class="pln-fld"><span>Host names, one per line</span><textarea class="pln-in" id="pln-s-hosts" style="height:120px">${lvEsc((st.hosts || []).join('\n'))}</textarea></label>
       ${units.map(u => `<div class="pln-fld"><span>${lvEsc(u.name)} (${u.code}) usually runs shows on</span><div class="pln-pseg" data-usual="${u.code}">${PLN_DOW.map((x, i) => `<button type="button" data-dow="${i}" aria-pressed="${((st.usualDays || {})[u.code] || []).includes(i)}">${x}</button>`).join('')}</div></div>`).join('')}
       <p class="pln-hint">A usual day with no show and no day off shows as an open day under Needs attention.</p>
-      <div class="pln-sacts"><button type="button" class="pln-btn" data-pln-close="1">Cancel</button><button type="button" class="pln-btn go" data-pln-setsave="1" ${plnState.busy ? 'disabled' : ''}>Save</button></div></div>`;
+      <div class="pln-sacts">${Array.isArray(d.budgets) ? '<button type="button" class="pln-btn" data-pln-budgets="1">Budgets</button>' : ''}<span class="sp"></span><button type="button" class="pln-btn" data-pln-close="1">Cancel</button><button type="button" class="pln-btn go" data-pln-setsave="1" ${plnState.busy ? 'disabled' : ''}>Save</button></div></div>`;
   }
   async function plnSettingsSave() {
     const hosts = (el('pln-s-hosts').value || '').split('\n').map(x => x.trim()).filter(Boolean);
@@ -46801,6 +46834,187 @@
       if (back && plnState.draft) { plnState.sheet = { kind: 'edit' }; plnRenderSheet(); } else window.plnClose();
     } catch (e) { plnState.busy = false; plnState.sheetErr = e.message || 'Could not save the settings.'; plnRenderSheet(); }
   }
+  // ── Budgets (2026-12-10, migration-111): a weekly or monthly total per location, uploaded by an admin ──
+  // Brian chose totals shown next to the planned goals; show goals stay typed by hand.
+  function plnBudgetFor(d, r, lanes) {
+    if (!Array.isArray(d.budgets)) return null;
+    const period = plnState.view === 'week' ? 'week' : 'month', start = period === 'week' ? r.from : r.from.slice(0, 8) + '01';
+    const by = {};
+    for (const b of d.budgets) if (b.period === period && b.start === start) by[b.store] = b.amount;
+    return { period, start, by, has: lanes.filter(L => by[L] != null), missing: lanes.filter(L => by[L] == null) };
+  }
+  // A pasted line: tab-separated (cells copied from a Sheet) or CSV with quotes.
+  function plnSplit(line) {
+    if (line.includes('\t')) return line.split('\t').map(c => c.trim());
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { out.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  const plnAmt = (x) => { const t = String(x || '').replace(/[$,\s]/g, ''); return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t * 100) / 100 : null; };
+  const plnYmd = (y, mo, d) => { const x = new Date(Date.UTC(y, mo - 1, d, 12)); return x.getUTCFullYear() === y && x.getUTCMonth() === mo - 1 && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : null; };
+  // 2026-12-14, 12/14/2026 or 12/14/26 → YYYY-MM-DD.
+  function plnDateOf(x) {
+    const t = String(x || '').trim(); let m;
+    if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return plnYmd(+m[1], +m[2], +m[3]);
+    if ((m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/))) return plnYmd(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[1], +m[2]);
+    return null;
+  }
+  // 2026-12, 12/2026, Dec 2026, December 2026, or any date in the month → its 1st.
+  function plnMonthOf(x) {
+    const t = String(x || '').trim(); let m;
+    if ((m = t.match(/^(\d{4})-(\d{1,2})$/))) return plnYmd(+m[1], +m[2], 1);
+    if ((m = t.match(/^(\d{1,2})\/(\d{4})$/))) return plnYmd(+m[2], +m[1], 1);
+    if ((m = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{4})$/))) {
+      const i = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1].slice(0, 3).toLowerCase());
+      return i >= 0 && LV_MONL[i].toLowerCase().startsWith(m[1].toLowerCase()) ? plnYmd(+m[2], i + 1, 1) : null;
+    }
+    const d = plnDateOf(t);
+    return d ? d.slice(0, 8) + '01' : null;
+  }
+  // BL1 / BL14, the location's name, or "BL1 · Coliseum".
+  function plnStoreOf(x, units) {
+    const t = String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const names = { coliseum: 'BL1', 'battle creek': 'BL14' };
+    for (const u of units) {
+      const c = u.code.toLowerCase(), n = String(u.name || '').toLowerCase();
+      if ([c, n, `${c} · ${n}`, `${c} ${n}`, `${c} - ${n}`].includes(t)) return u.code;
+    }
+    return names[t] && units.some(u => u.code === names[t]) ? names[t] : null;
+  }
+  // The pasted text → one row per line, each with what saving would do, or the problem that stops the save.
+  function plnBudParse() {
+    const bd = plnState.bud, d = plnData(); if (!bd || !d) return;
+    const per = bd.period, units = d.units || [];
+    const lines = String(bd.text || '').replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).map(l => l.trim() ? plnSplit(l) : null);
+    let cols = { when: 0, store: 1, amt: 2 };
+    const first = lines.findIndex(Boolean);
+    if (first >= 0) {
+      const h = lines[first], at = (re) => h.findIndex(c => re.test(c));
+      if (h.every(c => plnAmt(c) === null) && h.some(c => /week|month|date|period|location|store|amount|budget/i.test(c))) {
+        const w = at(/week|month|date|period|start/i), st = at(/location|store/i), a = at(/amount|budget|\$/i);
+        cols = { when: w >= 0 ? w : 0, store: st >= 0 ? st : 1, amt: a >= 0 ? a : 2 };
+        lines[first] = null;
+      }
+    }
+    const have = new Map((bd.list || []).filter(b => b.period === per).map(b => [`${b.start}|${b.store}`, b.amount]));
+    const seen = new Map(), out = [];
+    lines.forEach((cells, i) => {
+      if (!cells) return;
+      const whenRaw = cells[cols.when] || '', storeRaw = cells[cols.store] || '', amtRaw = cells[cols.amt] || '';
+      const day = per === 'week' ? plnDateOf(whenRaw) : null;
+      const start = per === 'week' ? (day ? plnWeekStart(day) : null) : plnMonthOf(whenRaw);
+      const store = plnStoreOf(storeRaw, units), amount = plnAmt(amtRaw);
+      const row = { line: i + 1, whenRaw, storeRaw, amtRaw, start, store, amount };
+      if (!start) row.problem = whenRaw ? `"${whenRaw}" is not a ${per === 'week' ? 'date' : 'month'}` : `no ${per === 'week' ? 'date' : 'month'}`;
+      else if (!store) row.problem = storeRaw ? `"${storeRaw}" is not one of your locations` : 'no location';
+      else if (amount === null) row.problem = amtRaw ? `"${amtRaw}" is not an amount` : 'no amount';
+      else {
+        const k = `${start}|${store}`;
+        if (seen.has(k)) row.problem = `also on line ${seen.get(k)}`;
+        else { seen.set(k, row.line); const was = have.get(k); row.what = was == null ? 'new' : was === amount ? 'same' : 'update'; row.was = was ?? null; }
+      }
+      out.push(row);
+    });
+    bd.rows = out;
+  }
+  const plnBudLbl = (per, start) => per === 'week' ? `Week of ${plnDayLbl(start)}` : `${LV_MONL[+start.slice(5, 7) - 1]} ${start.slice(0, 4)}`;
+  function plnBudPreview() {
+    const bd = plnState.bud, rows = bd.rows || [];
+    if (!rows.length) return '';
+    const bad = rows.filter(r => r.problem), add = rows.filter(r => r.what === 'new').length, upd = rows.filter(r => r.what === 'update').length,
+      same = rows.filter(r => r.what === 'same').length, over = rows.length > 200;
+    const sum = over ? `That is ${rows.length} lines: upload at most 200 at a time.` : bad.length
+      ? `${bad.length} line${bad.length === 1 ? '' : 's'} to fix before anything can be saved`
+      : [add && `${add} new`, upd && `${upd} changed`, same && `${same} already set`].filter(Boolean).join(' · ');
+    return `<p class="pln-hint ${bad.length || over ? 'bad' : ''}">${sum}</p>
+      <div class="pln-tblw"><table class="pln-tbl"><thead><tr><th>Line</th><th>${bd.period === 'week' ? 'Week' : 'Month'}</th><th>Location</th><th class="n">Amount</th><th>What happens</th></tr></thead><tbody>
+      ${bad.concat(rows.filter(r => !r.problem)).slice(0, 200).map(r => `<tr><td class="dim">${r.line}</td><td>${r.start ? plnBudLbl(bd.period, r.start) : lvEsc(r.whenRaw || '—')}</td>
+        <td>${r.store ? lvEsc(plnUnitName(r.store)) : lvEsc(r.storeRaw || '—')}</td><td class="n">${r.amount != null ? plnD(r.amount) : lvEsc(r.amtRaw || '—')}</td>
+        <td class="${r.problem ? 'bad' : r.what === 'same' ? 'dim' : 'ok'}">${r.problem ? lvEsc(r.problem) : r.what === 'new' ? 'Added' : r.what === 'update' ? `${plnD(r.was)} → ${plnD(r.amount)}` : 'Already set'}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  const plnBudToSave = () => { const rows = (plnState.bud && plnState.bud.rows) || []; return rows.some(r => r.problem) || rows.length > 200 ? [] : rows.filter(r => r.what === 'new' || r.what === 'update'); };
+  function plnBudSaveBtn() {
+    const n = plnBudToSave().length, bd = plnState.bud;
+    return `<button type="button" class="pln-btn go" data-pln-budsave="1" ${!n || plnState.busy || bd.err ? 'disabled' : ''}>${n ? `Save ${n} budget${n === 1 ? '' : 's'}` : 'Save budgets'}</button>`;
+  }
+  function plnBudgetsDlg(d) {
+    const bd = plnState.bud, per = bd.period, list = (bd.list || []).filter(b => b.period === per);
+    const eg = per === 'week' ? '12/13/2026, BL1, 12000' : '2026-12, Battle Creek, 40000';
+    return `${plnBack()}<div class="pln-dlg wide" role="dialog" aria-label="Budgets">
+      <h2>Budgets</h2>${plnErr()}${bd.err ? `<div class="pln-err" role="alert">${lvEsc(bd.err)}</div>` : ''}
+      <span class="pln-seg" role="group" aria-label="Budget period"><button type="button" data-pln-budper="week" aria-pressed="${per === 'week'}">Weekly</button><button type="button" data-pln-budper="month" aria-pressed="${per === 'month'}">Monthly</button></span>
+      <p class="pln-hint">One budget per line: <b>${per === 'week' ? 'any date in the week' : 'the month'}, location, amount</b>, for example <b>${eg}</b>. Paste cells from a Sheet or choose a CSV.${per === 'week' ? ' Weeks run Sunday to Saturday.' : ''} A ${per} that already has a budget is replaced; nothing else changes.</p>
+      ${d.canEdit ? `<label class="pln-fld"><span>CSV file</span><input type="file" id="pln-b-file" class="pln-file" accept=".csv,.txt,.tsv,text/csv,text/plain"></label>
+      <label class="pln-fld"><span>Or paste rows</span><textarea class="pln-in" id="pln-b-text" style="height:110px" spellcheck="false" placeholder="${per === 'week' ? 'Week, Location, Amount' : 'Month, Location, Amount'}&#10;${eg}">${lvEsc(bd.text)}</textarea></label>
+      <div id="pln-b-prev">${plnBudPreview()}</div>` : ''}
+      <div class="pln-sacts"><span class="sp"></span><button type="button" class="pln-btn" data-pln-close="1">Close</button>${d.canEdit ? `<span id="pln-b-save">${plnBudSaveBtn()}</span>` : ''}</div>
+      <div class="pln-sec"><h3>${per === 'week' ? 'Weekly' : 'Monthly'} budgets set</h3>
+        ${bd.list == null && !bd.err ? '<p class="pln-hint">Loading…</p>' : !list.length ? '<p class="pln-hint">None yet.</p>'
+          : `<div class="pln-tblw"><table class="pln-tbl"><tbody>${list.map(b => `<tr><td>${plnBudLbl(per, b.start)}</td><td>${lvEsc(plnUnitName(b.store))}</td><td class="n">${plnD(b.amount)}</td>${d.canEdit ? `<td class="n"><button type="button" class="pln-lnk" data-pln-buddel="${b.period}|${b.start}|${b.store}">Remove</button></td>` : ''}</tr>`).join('')}</tbody></table></div>`}
+      </div></div>`;
+  }
+  // Typing redraws only the preview and the Save button, so the textarea keeps its caret.
+  function plnBudRefresh() {
+    plnBudParse();
+    const pv = el('pln-b-prev'), sv = el('pln-b-save');
+    if (pv) pv.innerHTML = plnBudPreview();
+    if (sv) sv.innerHTML = plnBudSaveBtn();
+  }
+  function plnWireBudgets() {
+    const ta = el('pln-b-text'), f = el('pln-b-file');
+    if (ta) ta.oninput = () => { plnState.bud.text = ta.value; plnBudRefresh(); };
+    if (f) f.onchange = () => {
+      const file = f.files && f.files[0]; f.value = '';
+      if (!file) return;
+      if (file.size > 2000000) { plnState.sheetErr = 'That file is over 2 MB. Is it the right one?'; return plnRenderSheet(); }
+      const rd = new FileReader();
+      rd.onload = () => { plnState.bud.text = String(rd.result || ''); plnState.sheetErr = ''; plnBudParse(); plnRenderSheet(); };
+      rd.onerror = () => { plnState.sheetErr = "Couldn't read that file."; plnRenderSheet(); };
+      rd.readAsText(file);
+    };
+  }
+  async function plnBudLoad() {
+    const bd = plnState.bud; if (!bd) return;
+    try {
+      const res = await fetch(WORKER_BASE + '?action=live-plan-budgets', { credentials: 'include' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { code: body.code });
+      bd.list = body.budgets || []; bd.err = null;
+    } catch (e) {
+      bd.list = []; bd.err = e.code === 'NOT_MIGRATED' ? "Budgets aren't set up on the server yet (migration-111)." : e.code === 'UNCLASSIFIED_ACTION' ? 'The server has not been updated for budgets yet.' : (e.message || 'Could not load the budgets.');
+    }
+    if (plnState.bud === bd) { plnBudParse(); if (plnState.sheet && plnState.sheet.kind === 'budgets') plnRenderSheet(); }
+  }
+  async function plnBudSave() {
+    const bd = plnState.bud, rows = plnBudToSave(); if (!bd || !rows.length || plnState.busy) return;
+    plnState.busy = true; plnState.sheetErr = ''; plnBudRefresh();
+    try {
+      const r = await plnPost('live-plan-budget-save', { period: bd.period, rows: rows.map(x => ({ start: x.start, store: x.store, amount: x.amount })) });
+      plnState.busy = false; bd.text = ''; bd.rows = [];
+      plnToast(`Saved ${r.saved} budget${r.saved === 1 ? '' : 's'}`);
+      await plnBudLoad(); plnRenderSheet();
+      await plnReload();
+    } catch (e) { plnState.busy = false; plnState.sheetErr = e.message || 'Could not save the budgets.'; plnRenderSheet(); }
+  }
+  async function plnBudDelete(period, start, store) {
+    if (!(await uiConfirm(`Remove the ${plnBudLbl(period, start)} budget for ${plnUnitName(store)}?`, { okText: 'Remove', danger: true, title: 'Remove budget' }))) return;
+    try { await plnPost('live-plan-budget-delete', { period, start, store }); plnToast('Budget removed'); await plnBudLoad(); await plnReload(); }
+    catch (e) { plnState.sheetErr = e.message || 'Could not remove the budget.'; plnRenderSheet(); }
+  }
+  window.plnOpenBudgets = () => {
+    plnState.bud = { period: plnState.view === 'month' ? 'month' : 'week', text: '', rows: [], list: null, err: null };
+    plnState.sheet = { kind: 'budgets' }; plnState.sheetErr = '';
+    plnRenderSheet(); plnBudLoad();
+  };
+
   async function plnDay(date, store, off) {
     try { await plnPost('live-plan-day', { date, store, off }); plnToast(off ? 'Marked as a day off' : 'Day off removed'); await plnReload(); }
     catch (e) { plnToast(e.message || 'Could not change the day.'); }
@@ -46824,7 +47038,7 @@
 
   // One listener for the page and its sheet: each button says what it does in a data-pln-* attribute.
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('#page-live-planner [data-pln-open], #page-live-planner [data-pln-sel], #page-live-planner [data-pln-addday], #page-live-planner [data-pln-dayoff], #page-live-planner [data-pln-dayon], #page-live-planner [data-pln-check], #pln-sheet-root button, #pln-sheet-root [data-pln-close]');
+    const t = e.target.closest && e.target.closest('#page-live-planner [data-pln-open], #page-live-planner [data-pln-sel], #page-live-planner [data-pln-addday], #page-live-planner [data-pln-dayoff], #page-live-planner [data-pln-dayon], #page-live-planner [data-pln-check], #page-live-planner [data-pln-budgets], #pln-sheet-root button, #pln-sheet-root [data-pln-close]');
     if (!t) return;
     const ds = t.dataset;
     if (ds.plnClose) {
@@ -46848,6 +47062,10 @@
     if (ds.plnCreate) return plnCreateInWhatnot();
     if (ds.plnSettings) { plnRead(); return window.plnOpenSettings(true); }
     if (ds.plnSetsave) return plnSettingsSave();
+    if (ds.plnBudgets) return window.plnOpenBudgets();
+    if (ds.plnBudper) { const bd = plnState.bud; if (bd && bd.period !== ds.plnBudper) { bd.period = ds.plnBudper; plnBudParse(); plnRenderSheet(); } return; }
+    if (ds.plnBudsave) return plnBudSave();
+    if (ds.plnBuddel) { const [period, start, store] = ds.plnBuddel.split('|'); return plnBudDelete(period, start, store); }
     if (ds.plnCopygo) return plnCopyRun(false);
     if (ds.dow != null && t.closest('[data-usual]')) { t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); return; }
     if (ds.plnAgain) {

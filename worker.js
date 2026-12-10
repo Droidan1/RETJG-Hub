@@ -5810,6 +5810,7 @@ const ACTION_BUSINESS = new Map([
   // Show Planner (migration-110). Reads on the gate + liveScope; writes admin-only inside handleLivePlannerAction.
   ["live-plans", "live"], ["live-plan-save", "live"], ["live-plan-delete", "live"], ["live-plan-copy-week", "live"],
   ["live-plan-day", "live"], ["live-plan-settings", "live"], ["live-plan-check-whatnot", "live"],
+  ["live-plan-budgets", "live"], ["live-plan-budget-save", "live"], ["live-plan-budget-delete", "live"],
   // Bin Preview + store settings for the website pilot (migration-093). Store-scoped and
   // reviewer-gated inside handleSitePilotAction.
   ["bin-preview-save", "bl"], ["bin-preview-submit", "bl"], ["bin-previews", "bl"], ["bin-preview-photos", "bl"],
@@ -24098,6 +24099,15 @@ const lpAddDays = (ymd, n) => new Date(Date.parse(ymd + "T00:00:00Z") + n * 864e
 const lpDow = (ymd) => new Date(ymd + "T00:00:00Z").getUTCDay();
 const lpName = (s) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ") : "");
 
+// Budgets (migration-111): a weekly or monthly total per location (Brian, 2026-12-10). Optional: until the table
+// exists the planner reads budgets as null and works as before.
+const LP_BUDGET_ROWS_MAX = 200;
+async function lpBudgetsReady(env) {
+  const r = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'live_plan_budgets'").first();
+  return !!r;
+}
+const lpBudgetView = (r) => ({ period: r.period, start: r.period_start, store: r.store, amount: r.amount, updatedBy: r.updated_by ?? null, updatedAt: r.updated_at });
+
 async function lpReady(env) {
   const r = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('live_show_plans', 'live_plan_days_off', 'live_plan_settings')"
@@ -24227,15 +24237,29 @@ async function lpSettings(env) {
 //    POST ?action=live-plan-day                     { date, store, off } — a day off, or not
 //    POST ?action=live-plan-settings                { hosts?, usualDays? }
 //    POST ?action=live-plan-check-whatnot           read both accounts' scheduled shows now
+//    GET  ?action=live-plan-budgets                 budgets from 60 days ago on (migration-111)
+//    POST ?action=live-plan-budget-save             { period: week|month, rows: [{ start, store, amount }] }, all or nothing
+//    POST ?action=live-plan-budget-delete           { period, start, store }
 // Reads: the Live Sales gate + liveScope's stores. Writes: livePlannerCanEdit, inside the caller's stores, signed in.
 async function handleLivePlannerAction(request, env, url, currentUser, corsJson) {
   const action = url.searchParams.get("action");
   const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
-  const isRead = action === "live-plans";
+  const isRead = action === "live-plans" || action === "live-plan-budgets";
   if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
   if (!env.DB) return send(500, { error: "DB not configured" });
   const allow = allowedUnits(currentUser, "live");
   const storeOk = (st) => LP_STORES.includes(st) && (allow === null || allow.includes(st));
+
+  if (action === "live-plan-budgets") {
+    if (!(await lpBudgetsReady(env))) return send(503, { error: "Budgets aren't set up on the server yet: migration-111 has not run.", code: "NOT_MIGRATED" });
+    const codes = LP_STORES.filter(storeOk);
+    const since = lpAddDays(whatnotEt(new Date().toISOString()).date, -60);
+    const rows = codes.length ? (await env.DB.prepare(
+      `SELECT * FROM live_plan_budgets WHERE store IN (${codes.map(() => "?").join(",")}) AND period_start >= ?
+        ORDER BY period_start, period, store LIMIT 500`
+    ).bind(...codes, since.slice(0, 8) + "01").all()).results || [] : [];
+    return send(200, { ok: true, canEdit: livePlannerCanEdit(currentUser), budgets: rows.map(lpBudgetView) });
+  }
 
   if (isRead) {
     const scope = await liveScope(url, env, currentUser, corsJson);
@@ -24265,10 +24289,16 @@ async function handleLivePlannerAction(request, env, url, currentUser, corsJson)
       ).bind(since, ...codes).all()).results || [];
       for (const r of rr) lately[r.title] = { n: r.n, avg: r.avg, mins: r.mins ?? null };
     }
+    // Budgets that overlap the range: weeks starting up to 6 days before it, months starting in it (or its first month).
+    const budgets = !(await lpBudgetsReady(env)) ? null : codes.length ? ((await env.DB.prepare(
+      `SELECT * FROM live_plan_budgets WHERE store IN (${inList}) AND (
+         (period = 'week' AND period_start BETWEEN ? AND ?) OR (period = 'month' AND period_start BETWEEN ? AND ?))
+       ORDER BY period, period_start, store`
+    ).bind(...codes, lpAddDays(from, -6), to, from.slice(0, 8) + "01", to).all()).results || []).map(lpBudgetView) : [];
     const lastRun = (await whatnotReady(env)) ? await whatnotState(env, "last_run") : null;
     return send(200, {
       ok: true, from, to, units, canEdit: livePlannerCanEdit(currentUser),
-      plans, shows, links: lpMatch(plans, shows), daysOff, settings: await lpSettings(env), lately,
+      plans, shows, links: lpMatch(plans, shows), daysOff, settings: await lpSettings(env), lately, budgets,
       accounts: WHATNOT_ACCOUNTS.filter(a => env[a.secret]).map(a => a.key),
       sync: { lastRun: lastRun ? (JSON.parse(lastRun).at || null) : null },
     });
@@ -24423,6 +24453,46 @@ async function handleLivePlannerAction(request, env, url, currentUser, corsJson)
     }
     await env.DB.batch(stmts);
     return send(200, { ok: true, settings: await lpSettings(env) });
+  }
+
+  if (action === "live-plan-budget-save" || action === "live-plan-budget-delete") {
+    if (!(await lpBudgetsReady(env))) return send(503, { error: "Budgets aren't set up on the server yet: migration-111 has not run.", code: "NOT_MIGRATED" });
+    const okStart = (period, start) => lpYmd(start) && (period === "week" ? lpDow(start) === 0 : start.endsWith("-01"));
+    if (action === "live-plan-budget-delete") {
+      const bad = siteOnlyKeys(b, ["period", "start", "store"]);
+      if (bad) return send(400, { error: bad });
+      if (!["week", "month"].includes(b.period) || !okStart(b.period, b.start) || !LP_STORES.includes(b.store)) {
+        return send(400, { error: "period must be week or month, start its first day (a Sunday, or the 1st), store BL1 or BL14" });
+      }
+      if (!storeOk(b.store)) return noStore();
+      const res = await env.DB.prepare("DELETE FROM live_plan_budgets WHERE period = ? AND period_start = ? AND store = ?").bind(b.period, b.start, b.store).run();
+      if (!res.meta || res.meta.changes !== 1) return send(404, { error: "That budget no longer exists" });
+      return send(200, { ok: true });
+    }
+    const bad = siteOnlyKeys(b, ["period", "rows"]);
+    if (bad) return send(400, { error: bad });
+    if (!["week", "month"].includes(b.period)) return send(400, { error: "period must be week or month" });
+    if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > LP_BUDGET_ROWS_MAX) return send(400, { error: `rows must be a list of 1 to ${LP_BUDGET_ROWS_MAX} budgets` });
+    const seen = new Set(), clean = [];
+    for (const [i, r] of b.rows.entries()) {
+      const line = `Row ${i + 1}`;
+      if (!r || typeof r !== "object" || Array.isArray(r)) return send(400, { error: `${line} is not a budget` });
+      const extra = siteOnlyKeys(r, ["start", "store", "amount"]);
+      if (extra) return send(400, { error: `${line}: ${extra}` });
+      if (!okStart(b.period, r.start)) return send(400, { error: `${line}: start must be ${b.period === "week" ? "a Sunday" : "the 1st of a month"} (YYYY-MM-DD)` });
+      if (!LP_STORES.includes(r.store)) return send(400, { error: `${line}: store must be BL1 or BL14` });
+      if (typeof r.amount !== "number" || !Number.isFinite(r.amount) || r.amount < 0 || r.amount > 1e7) return send(400, { error: `${line}: amount must be dollars (0 or more)` });
+      const key = `${r.start}|${r.store}`;
+      if (seen.has(key)) return send(400, { error: `${line}: ${r.store} ${r.start} is listed twice` });
+      seen.add(key);
+      if (!storeOk(r.store)) return noStore();
+      clean.push({ start: r.start, store: r.store, amount: roundCents(r.amount) });
+    }
+    await env.DB.batch(clean.map(r => env.DB.prepare(
+      `INSERT INTO live_plan_budgets (period, period_start, store, amount, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (period, period_start, store) DO UPDATE SET amount = excluded.amount, updated_by = excluded.updated_by, updated_at = excluded.updated_at`
+    ).bind(b.period, r.start, r.store, r.amount, who, nowIso)));
+    return send(200, { ok: true, period: b.period, saved: clean.length });
   }
 
   if (action === "live-plan-check-whatnot") {
@@ -39383,7 +39453,8 @@ export default {
     if (url.searchParams.get("action") === "live-plans" || url.searchParams.get("action") === "live-plan-save"
       || url.searchParams.get("action") === "live-plan-delete" || url.searchParams.get("action") === "live-plan-copy-week"
       || url.searchParams.get("action") === "live-plan-day" || url.searchParams.get("action") === "live-plan-settings"
-      || url.searchParams.get("action") === "live-plan-check-whatnot") {
+      || url.searchParams.get("action") === "live-plan-check-whatnot" || url.searchParams.get("action") === "live-plan-budgets"
+      || url.searchParams.get("action") === "live-plan-budget-save" || url.searchParams.get("action") === "live-plan-budget-delete") {
       return handleLivePlannerAction(request, env, url, currentUser, corsJson);
     }
 
