@@ -1,4 +1,4 @@
-# Truck-received email: who gets it, set in Admin (2026-12-10) — PR OPEN
+# Truck-received email: who gets it, set in Admin (2026-12-10) — PR OPEN (#477)
 
 **Ask:** an Admin tool to add and remove the email addresses that get the Inventory Receiver's "Truck received"
 email (sent on Truck Down). Brian, asked whether the list replaces today's rule (superusers + admins + that store's
@@ -18,7 +18,8 @@ the admin list (every truck, every store). Admins are no longer automatic: they 
 - [x] browser: `browser-truck-emails.mjs` 95/0 (light, dark, OLED phone; every new text ≥ 4.5:1);
       `browser-admin-page.mjs` 164/0 (rail now 16 rows; sidebar fit measured at 980px, was 940);
       `browser-mos-pallets.mjs` 232/0; `browser-backroom.mjs` 646/0 (admin subtitle + tool lists)
-- [ ] PR; worker deploy is backward-compatible (page calls a new action; old page never calls it) → deploy first
+- [x] PR #477 (8c967f6, main merged in; cache v363 after #476 took v362)
+- [ ] worker deploy (backward-compatible: the old page never calls `truck-emails`) → then merge
 
 # Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — LIVE (#476, main f57b2af, worker c2a16933, cache v362)
 
