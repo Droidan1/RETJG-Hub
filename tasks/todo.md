@@ -1,3 +1,22 @@
+# browser-sign-studio: six stale checks fixed (2026-12-10) — branch `claude/sign-studio-checks`
+
+**Ask:** fix the six checks `scripts/browser-sign-studio.mjs` failed on main (294 passed, 6 failed). None was a
+Sign Studio fault; the check had fallen behind Chrome and the app.
+
+- [x] Menu: expected a "Shelf Count" item (removed 2026-11-24). Now Price Scan → Sign Studio for a manager
+- [x] Roles: every admin starts on Landing since 2026-11-19, where the business sidebar is hidden, so clicking
+      Merchandising timed out. The check now enters Bargain Lane first, as a person does; its fake auth-me sends
+      `businesses` as objects, the shape the worker sends (bare ids made "Enter Bargain Lane" a dead button)
+- [x] That real shape lets the app finish booting, which on a Mac's Chrome offers the passkey prompt over every
+      click: `bioPromptDismissed` set, as browser-inventory-delete/-nav already do
+- [x] Print: headless Chrome 158 no longer ignores `window.print()` (the page stays "being printed" and `page.pdf()`
+      is refused). `window.print` is a counter now, and section 5 checks the app asks for the dialog once per Print
+      (a mutant with the call removed fails both)
+- [x] PDF: headless Chrome 158 offers the Web Share API on a secure origin and its `share()` never settles, so the
+      PDF never downloaded. The checks model a device without a share sheet
+- [x] Verified: 414 passed, 0 failed, twice (was 294/6, with sections stopping early)
+- [ ] PR; Brian: merge (a check only: nothing to deploy)
+
 # Live Sales › Show Planner (2026-12-10) — LIVE (#472, main 1bc1b48, worker 88742ab1, cache v360)
 
 **Ask:** Brian: a Show Planner page in Live Sales to plan shows for the week or month. Previewed first

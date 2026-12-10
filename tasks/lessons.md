@@ -20,7 +20,15 @@ claim, or failed one for a reason the task could not fix.
    that blocks everything passes the first and fails the second.
 3. When a task says "do what the others do", measure one of the others first. If the reference
    does not do it either, the task's done-criterion is a separate fix: say so, check parity.
+4. A mocked response has the shape the worker sends TODAY. Copy it from the worker's code, not
+   from another check (several still send the old shape).
 </rules>
+
+### Recurred (2026-12-10, browser-sign-studio): a mock in an old shape booted half an app
+Its fake auth-me sent `businesses: ['bl']`; the worker sends objects. With bare ids the app never
+finished booting, so the check never met Landing (every admin starts there since 2026-11-19) or the
+passkey prompt a Mac's Chrome triggers. The roles check failed for a reason it could not show, and
+eleven other sections passed on an app no user ever sees. The real shape surfaced both at once.
 
 ## A confirm token that hashes only the request lets a retry make a second one (2026-12-07)
 
