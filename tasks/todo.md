@@ -1,4 +1,4 @@
-# Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — branch `claude/live-sphl`
+# Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — LIVE (#476, main f57b2af, worker c2a16933, cache v362)
 
 **Ask:** Brian: remove the "Auction lots" box and add SPHL (sales per hour live): a show's sales over its hours
 live. His pick: the big number is $ per live hour; the small line is items per hour and hours live.
@@ -13,7 +13,12 @@ live. His pick: the big number is $ per live hour; the small line is items per h
       4 failed, the same 4 date-dependent failures as main (356/4 there), with SPHL checked in light, dark and
       black at desktop and phone width, by store, and against a pre-SPHL worker; contrast audit passes
 - [x] npm test: 169 of 170 suites; the other, test-bin-tickets-reserve, fails ~1 run in 13 on its own (see Found)
-- [ ] PR; Brian: worker deploy BEFORE merging (then merge; Pages ships the page)
+- [x] LIVE 2026-12-10, in the right order this time: worker c2a16933 deployed from a folder at c3b3130 BEFORE the
+      merge (100% on 3 status reads, live script byte-identical to the dry-run bundle ×3, api answers); #476 merged
+      as f57b2af (tree == c3b3130); live `/` + `/sw.js` == main ×3 (v362); a live load has no page errors, serves
+      the SPHL code and no Auction lots tile
+- [ ] Brian: delete the first revision of #476's description (it held a real show's figures; replaced within a
+      minute, but GitHub keeps edit history public)
 
 **Found, not fixed:** `scripts/test-bin-tickets-reserve.mjs:252` asserts every party of 2 sits side by side, but
 `ticketDraw` (worker.js) seats a pair apart when no free run is left, by design; section D fills 30 of 40 spots,
