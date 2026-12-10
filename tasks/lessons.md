@@ -1,3 +1,17 @@
+## A test fixture took its expiry from a clock the test had faked (2026-12-10)
+
+`makeEnv` seeded logins at `Date.now() + 1h`. `test-site-slides` faked `Date.now` to Dec 10 15:00Z, then built a
+second env; the worker checks expiry with `new Date()`, which a `Date.now` patch never reaches. The suite passed every
+day until 16:00Z on Dec 10 and failed on every run after, main included. Seven suites had already hit this and
+patched 2099 in by hand, one at a time, so the harness kept handing out the bomb.
+
+### The rule
+1. A fixture value that the code compares with "now" (an expiry, a cutoff, a "since") is a fixed literal far from
+   every test clock, never `Date.now() ± x`. Tests fake time two ways (only `Date.now`, or the whole `Date` class),
+   and a relative value is computed on one clock and read on the other.
+2. When several suites carry the same workaround, fix the shared source and pin it with a test of its own
+   (`test-harness-sessions.mjs`), not another copy of the workaround.
+
 ## Two checks that would have passed for the wrong reason (2026-12-09, Hub design list)
 
 **A blanket fetch mock blocked every print, so "an invalid sign can't print" proved nothing.**

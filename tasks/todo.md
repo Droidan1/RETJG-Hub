@@ -1,3 +1,23 @@
+# Test harness: logins no longer expire on a fake clock (2026-12-10) — branch `claude/harness-session-expiry`
+
+**Ask:** fix `test-site-slides.mjs`, which failed on every run from 16:00 UTC today, main included.
+
+**Cause:** `makeEnv` gave each harness login `Date.now() + 1h`. Section N builds a second env after the test has
+faked `Date.now` to Dec 10 15:00Z, so its logins expired at 16:00Z, while `getAuthUser` compares with `new Date()`,
+which reads the real clock. Seven backroom/ticket/problem-report suites had already patched the expiry to 2099 by
+hand; the harness never did.
+
+- [x] `scripts/lib/worker-harness.mjs`: logins expire at a fixed `SESSION_EXPIRES` (2099-01-01), exported
+- [x] `scripts/test-harness-sessions.mjs`: built under a fake past `Date.now`; read under a fake `Date` class years
+      ahead; expiry fixed and not rolled. 4/4 fail on the old harness, 4/4 pass with the fix
+- [x] Swept every other session seed in `scripts/`: each reads and writes the same clock; no other bomb
+- [x] Verified: `test-site-slides` 326/6 → 332/0; `npm test` 170 suites, all passed; `browser-live-planner` 138/0;
+      `browser-sign-studio` 294/6 on BOTH the old and the new harness (same six; pre-existing, see below)
+- [ ] PR; Brian: merge (tests only: no worker, migration or page change, nothing to deploy)
+
+**Found, not fixed:** `browser-sign-studio.mjs` fails six checks on main: it still expects a "Shelf Count" nav item
+(that page was removed 2026-11-24), and five sections stop on print/PDF timeouts.
+
 # Live Sales › Show Planner (2026-12-10) — LIVE (#472, main 1bc1b48, worker 88742ab1, cache v360)
 
 **Ask:** Brian: a Show Planner page in Live Sales to plan shows for the week or month. Previewed first
