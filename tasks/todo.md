@@ -1,4 +1,4 @@
-# browser-sign-studio: six stale checks fixed (2026-12-10) — branch `claude/sign-studio-checks`
+# browser-sign-studio: six stale checks fixed (2026-12-10) — MERGED (#473, d736253)
 
 **Ask:** fix the six checks `scripts/browser-sign-studio.mjs` failed on main (294 passed, 6 failed). None was a
 Sign Studio fault; the check had fallen behind Chrome and the app.
@@ -16,9 +16,9 @@ Sign Studio fault; the check had fallen behind Chrome and the app.
       PDF never downloaded. The checks model a device without a share sheet
 - [x] Verified: 414 passed, 0 failed, twice (was 294/6, with sections stopping early)
 - [x] PR #473 (7900f66)
-- [ ] Brian: merge (a check only: nothing to deploy)
+- [x] Merged as d736253 (a check only: nothing to deploy)
 
-# Test harness: logins no longer expire on a fake clock (2026-12-10) — branch `claude/harness-session-expiry`
+# Test harness: logins no longer expire on a fake clock (2026-12-10) — MERGED (#474, c88c892)
 
 **Ask:** fix `test-site-slides.mjs`, which failed on every run from 16:00 UTC today, main included.
 
@@ -34,12 +34,12 @@ hand; the harness never did.
 - [x] Verified: `test-site-slides` 326/6 → 332/0; `npm test` 170 suites, all passed; `browser-live-planner` 138/0;
       `browser-sign-studio` 294/6 on BOTH the old and the new harness (same six; pre-existing, see below)
 - [x] PR #474 (25cc1a6)
-- [ ] Brian: merge (tests only: no worker, migration or page change, nothing to deploy)
+- [x] Merged as c88c892 (tests only: nothing to deploy)
 
 **Found, not fixed:** `browser-sign-studio.mjs` fails six checks on main: it still expects a "Shelf Count" nav item
 (that page was removed 2026-11-24), and five sections stop on print/PDF timeouts.
 
-# Show Planner budgets (2026-12-10) — Hub `claude/planner-budgets`
+# Show Planner budgets (2026-12-10) — LIVE (#475, main 06eebff, worker 9481b243, cache v361)
 
 **Ask:** Brian: "build the goal budget upload next". Asked what a budget is (there is no live budget anywhere today);
 Brian: **a weekly or monthly total per location**, shown next to the planned goals; show goals stay typed.
@@ -57,7 +57,13 @@ Plan: [docs/plans/show-planner.md](../docs/plans/show-planner.md) § Budgets.
       on main too: its fixed clock makes sessions expire at 2026-12-10 16:00Z real time)
 - [x] PR #475 (a788804); deploy folder frozen at a788804 (scratchpad `deploy-475`, clean, contains origin/main,
       dry run ok: worker 1.75 MB, ~398 KB gzip)
-- [ ] Brian: migration-111 staging + prod, read-only confirm, worker deploy from `deploy-475`, then merge
+- [x] LIVE 2026-12-10: migration-111 on staging + prod (`PRAGMA table_info` read-only on both: 6 columns, key
+      period + period_start + store). The guard refused the worker deploy twice, correctly: `deploy-475` (a788804)
+      missed the #473/#474 merges, then `deploy-475b` (db5f1b1, main merged in, npm test 170/170) missed #475's
+      own merge. Deployed from a folder at main 06eebff: worker 9481b243, 100% on 3 status reads, live script
+      byte-identical to main's dry-run bundle on 3 passes; api.retjghub.com answers. Page: live `/` and `/sw.js`
+      == main on 3 passes (v361); a live load has no page errors. Between the #475 merge and the worker deploy
+      (~3 min) the page met the old worker and showed no Budget tile, as designed.
 
 # Live Sales › Show Planner (2026-12-10) — LIVE (#472, main 1bc1b48, worker 88742ab1, cache v360)
 
