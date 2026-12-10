@@ -15,7 +15,49 @@ Sign Studio fault; the check had fallen behind Chrome and the app.
 - [x] PDF: headless Chrome 158 offers the Web Share API on a secure origin and its `share()` never settles, so the
       PDF never downloaded. The checks model a device without a share sheet
 - [x] Verified: 414 passed, 0 failed, twice (was 294/6, with sections stopping early)
-- [ ] PR; Brian: merge (a check only: nothing to deploy)
+- [x] PR #473 (7900f66)
+- [ ] Brian: merge (a check only: nothing to deploy)
+
+# Test harness: logins no longer expire on a fake clock (2026-12-10) — branch `claude/harness-session-expiry`
+
+**Ask:** fix `test-site-slides.mjs`, which failed on every run from 16:00 UTC today, main included.
+
+**Cause:** `makeEnv` gave each harness login `Date.now() + 1h`. Section N builds a second env after the test has
+faked `Date.now` to Dec 10 15:00Z, so its logins expired at 16:00Z, while `getAuthUser` compares with `new Date()`,
+which reads the real clock. Seven backroom/ticket/problem-report suites had already patched the expiry to 2099 by
+hand; the harness never did.
+
+- [x] `scripts/lib/worker-harness.mjs`: logins expire at a fixed `SESSION_EXPIRES` (2099-01-01), exported
+- [x] `scripts/test-harness-sessions.mjs`: built under a fake past `Date.now`; read under a fake `Date` class years
+      ahead; expiry fixed and not rolled. 4/4 fail on the old harness, 4/4 pass with the fix
+- [x] Swept every other session seed in `scripts/`: each reads and writes the same clock; no other bomb
+- [x] Verified: `test-site-slides` 326/6 → 332/0; `npm test` 170 suites, all passed; `browser-live-planner` 138/0;
+      `browser-sign-studio` 294/6 on BOTH the old and the new harness (same six; pre-existing, see below)
+- [x] PR #474 (25cc1a6)
+- [ ] Brian: merge (tests only: no worker, migration or page change, nothing to deploy)
+
+**Found, not fixed:** `browser-sign-studio.mjs` fails six checks on main: it still expects a "Shelf Count" nav item
+(that page was removed 2026-11-24), and five sections stop on print/PDF timeouts.
+
+# Show Planner budgets (2026-12-10) — Hub `claude/planner-budgets`
+
+**Ask:** Brian: "build the goal budget upload next". Asked what a budget is (there is no live budget anywhere today);
+Brian: **a weekly or monthly total per location**, shown next to the planned goals; show goals stay typed.
+Plan: [docs/plans/show-planner.md](../docs/plans/show-planner.md) § Budgets.
+
+- [x] migration-111 (additive, re-runnable): `live_plan_budgets (period, period_start, store, amount)`
+- [x] worker: `live-plans` returns the budgets overlapping the range (null before 111, so the planner keeps
+      working); `live-plan-budgets` read; `live-plan-budget-save` (admins, 1–200 rows, all or nothing, upsert) and
+      `live-plan-budget-delete`, both inside the caller's stores
+- [x] page: Budget tile first (budget vs sold + planned goals, short/over, paced), budget on the week board's
+      location rows, Budgets dialog (Weekly/Monthly, paste cells or CSV, preview of every line, Remove); "Budgets"
+      also in Planner settings; cache + HUB_VERSION v361. Also: "1 items not pulled" → "1 not pulled"
+- [x] tests: test-live-planner 156/0 (budget mutants 4 of 4 caught); browser-live-planner 175/0 (lowest contrast
+      4.88:1; budgets dialog 5.21:1); browser-mobile-menu 190/0; npm test all green except test-site-slides (fails
+      on main too: its fixed clock makes sessions expire at 2026-12-10 16:00Z real time)
+- [x] PR #475 (a788804); deploy folder frozen at a788804 (scratchpad `deploy-475`, clean, contains origin/main,
+      dry run ok: worker 1.75 MB, ~398 KB gzip)
+- [ ] Brian: migration-111 staging + prod, read-only confirm, worker deploy from `deploy-475`, then merge
 
 # Live Sales › Show Planner (2026-12-10) — LIVE (#472, main 1bc1b48, worker 88742ab1, cache v360)
 
