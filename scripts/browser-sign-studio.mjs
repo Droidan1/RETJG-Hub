@@ -81,6 +81,20 @@ function pageMocks({ who, theme }) {
   try {
     localStorage.setItem('darkMode', String(theme !== 'light'));
     localStorage.setItem('darkFlavor', theme === 'oled' ? 'oled' : 'dark');
+    // A Mac's Chrome reports Touch ID, so a fully booted app offers a passkey ~1.4 s in, and
+    // its full-screen modal takes the next click. Same as browser-inventory-delete/-nav.
+    localStorage.setItem('bioPromptDismissed', '1');
+  } catch (e) {}
+  // Headless Chrome 158 no longer ignores window.print(): the page stays "being printed" and
+  // page.pdf() is refused. Section 5 counts the calls and prints with page.pdf() itself.
+  window.__ssPrints = 0;
+  window.print = () => { window.__ssPrints++; };
+  // It also offers the Web Share API on a secure origin, and its share() never settles (no
+  // sheet to answer it), so the PDF would never download. These checks are of a device
+  // without a share sheet, where the PDF downloads.
+  try {
+    Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined, configurable: true });
+    Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true });
   } catch (e) {}
   const J = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { 'content-type': 'application/json' } });
   const real = window.fetch;
@@ -94,7 +108,10 @@ function pageMocks({ who, theme }) {
     return J(who);
   };
 }
-const USER = role => ({ authenticated: true, email: `${role}@example.com`, name: 'Alex M', role, stores: ['BL1', 'BL4'], pages: {}, businesses: ['bl'] });
+// `businesses` in the shape auth-me sends (worker.js businessesFor), not bare ids: Landing's
+// "Enter Bargain Lane" finds the business by its id, and a string has none.
+const BL = { id: 'bl', name: 'Bargain Lane', unitNoun: 'store', unitCount: 6, connected: true };
+const USER = role => ({ authenticated: true, email: `${role}@example.com`, name: 'Alex M', role, stores: ['BL1', 'BL4'], pages: {}, businesses: [BL] });
 const ROLES = {
   // A district manager is a `manager` with more stores: migration-029 retired the separate role.
   manager: USER('manager'), admin: USER('admin'), superuser: USER('superuser'),
@@ -217,12 +234,18 @@ function contrastOf(samples) {
 await section('1. roles', async () => {
   for (const role of ['manager', 'admin', 'superuser']) {
     const { page, errs } = await open({ role, go: false });
+    // Every admin starts on Landing (2026-11-19), and the superuser with 2+ businesses always
+    // did. Landing hides the business sidebar, so enter Bargain Lane first, as a person does.
+    if (await page.evaluate(() => !document.getElementById('page-landing').classList.contains('hidden'))) {
+      await page.click('.lp-enter:has-text("Enter Bargain Lane")', { timeout: 5000 });
+      await page.waitForFunction(() => !document.getElementById('sidebar').classList.contains('hidden'), null, { timeout: 5000 });
+    }
     const items = await page.evaluate(() => [...document.querySelectorAll('#nav-merch-sub .nav-item')]
       .filter(n => !n.classList.contains('hidden')).map(n => n.querySelector('.nav-label').textContent.trim()));
     const at = items.indexOf('Sign Studio');
     check(at >= 0, `${role}: Merchandising lists Sign Studio (${items.join(' / ')})`);
     if (items.includes('Price Scan')) check(items[at - 1] === 'Price Scan', `${role}: …right after Price Scan`);
-    if (role === 'manager') eq(items, ['Price Scan', 'Sign Studio', 'Shelf Count'], 'manager: Price Scan → Sign Studio → Shelf Count');
+    if (role === 'manager') eq(items, ['Price Scan', 'Sign Studio'], 'manager: Price Scan → Sign Studio');
     // The Merchandising sub-menu opens on a click, as it does for a person. Its collapsed
     // state is the .hidden class, which the sidebar's CSS does not turn into display:none,
     // so Playwright's isVisible cannot tell.
@@ -500,8 +523,8 @@ await section('4. per-orientation', async () => {
 });
 
 // ── 5. Print: the sign alone, at its own paper size ──────────────────────
-// window.print() does nothing in headless Chromium, so the check prints what it leaves
-// behind: page.pdf() renders print media, honouring @page, exactly as the dialog would.
+// window.print() is a counter here (pageMocks), so the check prints what it leaves behind:
+// page.pdf() renders print media, honouring @page, exactly as the dialog would.
 const { execFileSync } = await import('node:child_process');
 const os = await import('node:os');
 const PDIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-print-'));   // this run's own files
@@ -525,8 +548,11 @@ await section('5. print', async () => {
   const state = () => page.evaluate(() => ({ on: document.documentElement.classList.contains('printing-sign'),
     paper: document.getElementById('sign-print-page').textContent, svg: document.querySelectorAll('#sign-print svg').length }));
   for (const [o, W, H, paper] of [['landscape', 792, 612, '11in 8.5in'], ['portrait', 612, 792, '8.5in 11in']]) {
+    const asked = await page.evaluate(() => window.__ssPrints);
     await page.click(`[data-print="${o}"]`);
     eq(await state(), { on: true, paper: `@page { size: ${paper}; margin: 0; }`, svg: 1 }, `${o} Print: the sign is readied for print, at ${paper}`);
+    await page.waitForFunction(n => window.__ssPrints > n, asked, { timeout: 3000 }).catch(() => {});
+    eq(await page.evaluate(() => window.__ssPrints), asked + 1, `${o} Print: …and the print dialog is asked for, once`);
     const facts = pdfFacts(await page.pdf({ preferCSSPageSize: true, printBackground: true }), `${o}.pdf`);
     eq([facts.pages, facts.size], [1, [W, H]], `${o}: it prints ONE page, ${W} × ${H} pt`);
     check(facts.fonts.length >= 2 && facts.fonts.every(x => x.emb && /Poppins|LuckiestGuy/.test(x.name)),
