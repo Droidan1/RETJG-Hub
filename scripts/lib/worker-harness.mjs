@@ -177,6 +177,8 @@ export function applyMigrationAlters(db, repo) {
   }
 }
 
+export const SESSION_EXPIRES = '2099-01-01T00:00:00.000Z';
+
 export function makeEnv(repo = '.') {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON;');
@@ -193,7 +195,12 @@ export function makeEnv(repo = '.') {
   USERS.filter(u => u[2] !== 'superuser').forEach(u => ig.run(u[0], 'bl', u[2], u[3]));
 
   // sessions, one per user, id = 'sess-<userid>'
-  const exp = new Date(Date.now() + 3600e3).toISOString();
+  // 🛑 A fixed date, never "Date.now() + 1h". Tests fake the clock in two ways: some replace
+  // only Date.now, which getAuthUser's `new Date()` never reads, and some replace the whole
+  // Date class. An expiry taken from a faked Date.now meets the real clock at a set hour:
+  // test-site-slides built an env at a fake Dec 10 15:00Z and failed every run after 16:00Z
+  // real time. 2099 is past every fake clock, and it keeps getAuthUser's roll (a D1 UPDATE) quiet.
+  const exp = SESSION_EXPIRES;
   const isx = db.prepare('INSERT INTO sessions (id,user_id,expires_at,created_at) VALUES (?,?,?,?)');
   USERS.forEach(u => isx.run('sess-' + u[0], u[0], exp, exp));
 
