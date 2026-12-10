@@ -47,6 +47,12 @@ so the new one's clicks went nowhere. No error, no failing test: the browser che
    Two letters are not a namespace in a 40k-line file; this page has used `pr`, `bk`, `ad`, `sr`, `ct`…
 2. `scripts/test-index-unique-names.mjs` now fails on a function declared twice in one script or an `id="…"` written
    twice. It keeps a KNOWN list of three ids already duplicated on main; don't add to it to make a test pass.
+3. **Again 2026-12-10 (×2):** the Show Planner was written with an `lp` prefix without that grep. The Landing page
+   already had `let lpRange` and `.lp-tile`, so `function lpRange()` was a SyntaxError that stopped the whole
+   script (every page, not just the planner), and Landing's global `.lp-tile` would have styled the planner's tiles.
+   Caught by the browser check, renamed to `pln`. Grep CSS classes too (`\.<prefix>-`), and run the grep
+   BEFORE writing the first line, not after. The test now also fails on a const/let name taken twice in one script
+   and on a `window.x` assigned twice.
 
 ## A fake API accepts any query shape; the real one doesn't (2026-11-30)
 

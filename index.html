@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v359';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v360';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1820,6 +1820,10 @@
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
           <span class="nav-label">Show Calendar</span>
         </div>
+        <div id="nav-live-planner" class="hidden nav-item" data-page="live-planner" data-menu-section="Live Sales" onclick="navigateToPage('live-planner')">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="7" y1="14" x2="11" y2="14"/><line x1="13" y1="14" x2="17" y2="14"/><line x1="7" y1="18" x2="11" y2="18"/></svg></span>
+          <span class="nav-label">Show Planner</span>
+        </div>
         <div id="nav-live-auction" class="hidden nav-item" data-page="live-auction" data-menu-section="Live Sales" onclick="navigateToPage('live-auction')">
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 13l-7.5 7.5a2.12 2.12 0 0 1-3-3L11 10"/><path d="M16 16l6-6"/><path d="M8 8l6-6"/><path d="M9 7l8 8"/><path d="M21 11l-8-8"/></svg></span>
           <span class="nav-label">Online Auction</span>
@@ -2004,8 +2008,9 @@
       <button id="bn-ebay-cases" data-tab="ebay-cases" aria-label="eBay Cases" onclick="navigateToPage('ebay-cases')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
         <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="bn-lb">eBay Cases</span>
       </button>
-      <!-- Live Sales' bar: Overview · Shows · Calendar · Money · Menu. Online Auction and Promotion are on
-           the Menu (Brian, 2026-11-03: the Show Calendar took Auction's tab). -->
+      <!-- Live Sales' bar: Overview · Shows · Calendar · Planner · Menu. Online Auction, Promotion and Money back
+           are on the Menu (Brian, 2026-11-03: the Show Calendar took Auction's tab; 2026-12-10: the Show Planner
+           took Money's). -->
       <button id="bn-live-overview" data-tab="live-overview" aria-label="Live Sales" onclick="navigateToPage('live-overview')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
         <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span class="bn-lb">Overview</span>
       </button>
@@ -2015,8 +2020,8 @@
       <button id="bn-live-calendar" data-tab="live-calendar" aria-label="Show Calendar" onclick="navigateToPage('live-calendar')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
         <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span class="bn-lb">Calendar</span>
       </button>
-      <button id="bn-live-money" data-tab="live-money" aria-label="Money Back" onclick="navigateToPage('live-money')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
-        <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span class="bn-lb">Money</span>
+      <button id="bn-live-planner" data-tab="live-planner" aria-label="Show Planner" onclick="navigateToPage('live-planner')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
+        <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="7" y1="14" x2="11" y2="14"/><line x1="13" y1="14" x2="17" y2="14"/><line x1="7" y1="18" x2="11" y2="18"/></svg><span class="bn-lb">Planner</span>
       </button>
       <button id="bn-submit-photos" data-tab="submit-photos" onclick="navigateToPage('submit-photos')" aria-label="Submit photos" class="bn-tab hidden flex-1 flex-col items-center font-semibold">
         <span class="bn-submit-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><span class="bn-lb">Submit</span>
@@ -2032,6 +2037,8 @@
     <!-- The Show Calendar's show panel: fixed, so it lives outside #main-scroll (a fixed element
          inside the scroller scrolls with it on iOS). `lv` gives it Live Sales' colours. -->
     <div id="lc-sheet-root" class="lv"></div>
+    <!-- The Show Planner's show panel and dialogs: fixed, so outside #main-scroll too. -->
+    <div id="pln-sheet-root" class="lv"></div>
 
     <!-- Main content -->
     <!-- 🛑 NOT A SCROLL CONTAINER. #app is min-h-screen, so the document scrolls and this box only grows (DESIGN.md §3.1).
@@ -8772,6 +8779,251 @@
       </div>
       <div id="lv-calendar-body" class="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 lv-stack"></div>
     </div><!-- end #page-live-calendar -->
+
+    <!-- ══ Show Planner (2026-12-10, migration-110, docs/plans/show-planner.md) ══════════════
+         Built as previewed (_preview/live-sales-show-planner.html). Every class is pln- and scoped
+         under .lv, so nothing here can style another page. Colour comes from the .lv tokens set on
+         the page in both themes (§4.8 trap 3); inkDimmer is never text. Phone = the app's lg
+         breakpoint (1023px). -->
+    <style>
+      .lv { --pln-warnBg:rgba(245,158,11,.12); --pln-warnBorder:rgba(180,83,9,.45); --pln-okBg:rgba(34,197,94,.10); --pln-okBorder:rgba(34,197,94,.45); }
+      .dark .lv { --pln-warnBorder:rgba(245,158,11,.40); }
+      .lv .pln-num { font-variant-numeric:tabular-nums; }
+      .lv .pln-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+      .lv .pln-seg { display:inline-flex; border:1px solid var(--lv-border); border-radius:10px; overflow:hidden; height:36px; }
+      .lv .pln-seg button { background:var(--lv-panel); border:0; padding:0 14px; font-size:13px; cursor:pointer; color:var(--lv-dim); font-weight:500; }
+      .lv .pln-seg button[aria-pressed="true"] { background:rgb(var(--accent-green)); color:#06210f; font-weight:600; }
+      .lv .pln-ib { width:36px; height:36px; border-radius:10px; border:1px solid var(--lv-border); background:var(--lv-panel); color:var(--lv-ink); cursor:pointer; display:grid; place-content:center; font-size:17px; line-height:1; flex:0 0 36px; }
+      .lv .pln-lbl { min-width:130px; text-align:center; font-size:14px; font-weight:600; white-space:nowrap; }
+      .lv .pln-acts2 { display:inline-flex; gap:8px; }
+      .lv .pln-btn { height:36px; padding:0 14px; border-radius:10px; border:1px solid var(--lv-border); background:var(--lv-panel); color:var(--lv-ink); cursor:pointer; font-size:13px; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; text-decoration:none; }
+      .lv .pln-btn:hover { border-color:var(--lv-dim); }
+      .lv .pln-btn:disabled { opacity:.6; cursor:default; }
+      .lv .pln-btn.go { background:rgb(var(--accent-green)); border-color:rgb(var(--accent-green)); color:#06210f; }
+      .lv .pln-btn.quiet { border-color:transparent; background:none; color:var(--lv-brand); padding:0 6px; }
+      .lv .pln-btn.danger { color:var(--lv-bad); }
+      .lv .pln-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+      .lv .pln-tile { border-radius:12px; border:1px solid var(--lv-card); background:var(--lv-panel); padding:12px 14px; }
+      .lv .pln-tile .l { font-size:12px; font-weight:500; color:var(--lv-dim); }
+      .lv .pln-tile .v { font-size:22px; font-weight:600; margin-top:4px; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
+      .lv .pln-tile .s { font-size:12px; color:var(--lv-dim); margin-top:2px; }
+      .lv .pln-tile.att { border-color:var(--pln-warnBorder); background:var(--pln-warnBg); }
+      .lv .pln-tile.att .v { color:var(--lv-warn); }
+      .lv .pln-up { color:var(--lv-good); font-weight:600; } .lv .pln-close { color:var(--lv-warn); font-weight:600; } .lv .pln-down { color:var(--lv-bad); font-weight:600; }
+      .lv .pln-panel { background:var(--lv-panel); border:1px solid var(--lv-card); border-radius:14px; overflow:hidden; color:var(--lv-ink); }
+      .lv .pln-pbar { background:var(--lv-panelHi); border-bottom:1px solid var(--lv-hair); padding:12px 16px; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+      .lv .pln-pbar .t { font-size:15px; font-weight:600; }
+      .lv .pln-pbar .r { margin-left:auto; font-size:13px; color:var(--lv-dim); }
+      .lv .pln-legend { border-top:1px solid var(--lv-hair); padding:10px 16px; font-size:12px; color:var(--lv-dim); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
+      .lv .pln-lk { display:inline-flex; align-items:center; gap:6px; }
+      .lv .pln-sw { width:22px; height:14px; border-radius:4px; display:inline-block; }
+      .lv .pln-sw.done { background:var(--lv-panelHi); border:1px solid var(--lv-border); }
+      .lv .pln-sw.plan { border:1px dashed var(--lv-dim); }
+      .lv .pln-attn { display:flex; flex-direction:column; }
+      .lv .pln-attn button { display:grid; grid-template-columns:150px minmax(0,1fr) auto; gap:12px; align-items:center; text-align:left; padding:9px 16px; min-height:44px; background:none; border:0; border-top:1px solid var(--lv-hair); cursor:pointer; font-size:13px; color:var(--lv-ink); }
+      .lv .pln-attn button:first-child { border-top:0; }
+      .lv .pln-attn button:hover { background:var(--lv-panelHi); }
+      .lv .pln-attn .w { color:var(--lv-dim); font-variant-numeric:tabular-nums; }
+      .lv .pln-attn .n { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+      .lv .pln-attn .why { color:var(--lv-warn); font-weight:600; font-size:12px; white-space:nowrap; }
+      /* Week board: a lane per location, a column per day. */
+      .lv .pln-wk { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+      .lv .pln-dh { padding:8px 10px; background:var(--lv-panelHi); border-bottom:1px solid var(--lv-hair); border-right:1px solid var(--lv-hair); min-width:0; }
+      .lv .pln-dh:nth-child(7n) { border-right:0; }
+      .lv .pln-dh .d { font-size:13px; font-weight:600; display:flex; align-items:center; gap:6px; }
+      .lv .pln-dh .dn { display:inline-grid; place-content:center; min-width:24px; height:24px; padding:0 6px; border-radius:999px; font-variant-numeric:tabular-nums; }
+      .lv .pln-dh.today .dn { background:rgb(var(--accent-green)); color:#06210f; }
+      .lv .pln-dh .s { font-size:12px; color:var(--lv-dim); margin-top:2px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .lv .pln-lane { grid-column:1 / -1; display:flex; gap:8px; align-items:baseline; padding:8px 12px; border-bottom:1px solid var(--lv-hair); background:var(--lv-panel); }
+      .lv .pln-lane .nm { font-family:'Lilita One', cursive; font-size:16px; letter-spacing:.02em; }
+      .lv .pln-lane .cd { font-size:12px; color:var(--lv-dim); }
+      .lv .pln-cell { min-width:0; min-height:104px; padding:6px; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--lv-hair); border-bottom:1px solid var(--lv-hair); background:var(--lv-panel); }
+      .lv .pln-cell:nth-child(8n) { border-right:0; }
+      .lv .pln-cell.past { background:var(--lv-panelHi); }
+      .lv .pln-cell.past .pln-pc.done { background:var(--lv-panel); }
+      .lv .pln-pc { width:100%; text-align:left; border-radius:8px; border:1px solid var(--lv-hair); background:var(--lv-panelHi); padding:6px 7px; display:flex; flex-direction:column; gap:2px; cursor:pointer; font-size:12px; line-height:1.3; color:var(--lv-ink); font-family:inherit; }
+      .lv .pln-pc:hover { border-color:var(--lv-border); }
+      .lv .pln-pc:focus-visible, .lv .pln-mc:focus-visible, .lv .pln-row:focus-visible, .lv .pln-strip button:focus-visible, .lv .pln-add:focus-visible { outline:2px solid var(--lv-brand); outline-offset:1px; }
+      .lv .pln-pc.plan { background:var(--lv-panel); border:1px dashed var(--lv-dim); }
+      .lv .pln-pc.warn { border:1px solid var(--pln-warnBorder); box-shadow:inset 3px 0 0 var(--lv-warn); }
+      .lv .pln-pc .r1 { display:flex; justify-content:space-between; gap:6px; align-items:baseline; }
+      .lv .pln-pc .t { color:var(--lv-dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+      .lv .pln-pc .a { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+      .lv .pln-pc .g { color:var(--lv-dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+      .lv .pln-pc .n { font-weight:500; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+      .lv .pln-pc .r3 { display:flex; align-items:center; gap:6px; color:var(--lv-dim); min-height:18px; }
+      .lv .pln-h { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .lv .pln-h.none { color:var(--lv-warn); font-weight:600; }
+      .lv .pln-soon { font-size:11px; font-weight:600; color:var(--lv-good); white-space:nowrap; }
+      .lv .pln-tag { font-size:11px; font-weight:600; color:var(--lv-dim); white-space:nowrap; }
+      .lv .pln-rd { display:inline-flex; gap:3px; margin-left:auto; flex:0 0 auto; }
+      .lv .pln-rd i { width:18px; height:18px; border-radius:5px; display:grid; place-content:center; font-style:normal; }
+      .lv .pln-rd i svg { width:12px; height:12px; }
+      .lv .pln-rd i.ok { color:var(--lv-good); background:var(--pln-okBg); }
+      .lv .pln-rd i.no { color:var(--lv-warn); box-shadow:inset 0 0 0 1px var(--pln-warnBorder); }
+      .lv .pln-add { border:1px dashed transparent; border-radius:8px; background:none; color:var(--lv-dim); font-size:12px; padding:6px; cursor:pointer; text-align:left; min-height:32px; font-family:inherit; }
+      .lv .pln-cell:hover .pln-add, .lv .pln-add:focus-visible { border-color:var(--lv-hair); color:var(--lv-brand); }
+      .lv .pln-open { border-radius:8px; border:1px dashed var(--pln-warnBorder); background:var(--pln-warnBg); padding:6px 7px; font-size:12px; color:var(--lv-ink); display:flex; flex-direction:column; gap:4px; }
+      .lv .pln-open b { color:var(--lv-warn); font-weight:600; }
+      .lv .pln-lnks { display:flex; gap:10px; flex-wrap:wrap; }
+      .lv .pln-lnk { background:none; border:0; padding:0; color:var(--lv-brand); font-weight:600; font-size:12px; cursor:pointer; text-decoration:underline; text-underline-offset:2px; font-family:inherit; }
+      .lv .pln-off { border-radius:8px; border:1px solid var(--lv-hair); padding:6px 7px; font-size:12px; color:var(--lv-dim); display:flex; justify-content:space-between; gap:6px; }
+      /* Month grid */
+      .lv .pln-dow { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); background:var(--lv-panelHi); border-bottom:1px solid var(--lv-hair); }
+      .lv .pln-dow div { padding:8px 10px; font-size:12px; font-weight:500; color:var(--lv-dim); }
+      .lv .pln-mg { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+      .lv .pln-md { min-width:0; min-height:128px; padding:6px; border-right:1px solid var(--lv-hair); border-bottom:1px solid var(--lv-hair); display:flex; flex-direction:column; gap:3px; background:var(--lv-panel); }
+      .lv .pln-md:nth-child(7n) { border-right:0; }
+      .lv .pln-md.out, .lv .pln-md.past { background:var(--lv-panelHi); }
+      .lv .pln-mdh { display:flex; align-items:center; justify-content:space-between; gap:4px; min-height:26px; width:100%; background:none; border:0; padding:0; cursor:pointer; color:var(--lv-ink); font-family:inherit; }
+      .lv .pln-mdn { width:26px; height:26px; border-radius:999px; display:grid; place-content:center; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+      .lv .pln-md.out .pln-mdn { color:var(--lv-dim); font-weight:500; }
+      .lv .pln-md.today .pln-mdn { background:rgb(var(--accent-green)); color:#06210f; }
+      .lv .pln-mds { font-size:12px; color:var(--lv-dim); font-variant-numeric:tabular-nums; }
+      .lv .pln-mds.w { color:var(--lv-warn); font-weight:600; }
+      .lv .pln-mc { display:flex; gap:5px; align-items:baseline; width:100%; text-align:left; border-radius:6px; padding:2px 6px; font-size:12px; line-height:1.35; border:1px solid var(--lv-hair); background:var(--lv-panelHi); color:var(--lv-ink); cursor:pointer; min-height:24px; font-family:inherit; }
+      .lv .pln-mc.plan { background:var(--lv-panel); border:1px dashed var(--lv-dim); }
+      .lv .pln-mc.warn { border:1px solid var(--pln-warnBorder); box-shadow:inset 3px 0 0 var(--lv-warn); }
+      .lv .pln-mc .t { color:var(--lv-dim); font-variant-numeric:tabular-nums; flex:0 0 auto; }
+      .lv .pln-mc .n { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .lv .pln-mc .a { font-weight:600; font-variant-numeric:tabular-nums; flex:0 0 auto; }
+      .lv .pln-mdots, .lv .pln-strip, .lv .pln-dlist { display:none; }
+      .lv .pln-msg { padding:16px; font-size:14px; color:var(--lv-dim); }
+      .lv .pln-msg.err { color:var(--lv-bad); }
+      /* Drawer (desktop) / sheet (phone); fixed, so it lives in #pln-sheet-root outside #main-scroll. */
+      .lv .pln-back { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:90; }
+      .lv .pln-sheet { position:fixed; z-index:91; top:0; right:0; bottom:0; width:460px; max-width:100%; overflow-y:auto; background:var(--lv-panel); color:var(--lv-ink); border-left:1px solid var(--lv-border); padding:calc(env(safe-area-inset-top) + 18px) 20px 24px; display:flex; flex-direction:column; gap:14px; box-shadow:-12px 0 32px rgba(0,0,0,.25); }
+      .lv .pln-grab { display:none; }
+      .lv .pln-shead { display:flex; gap:12px; align-items:flex-start; }
+      .lv .pln-shead .tt { flex:1; min-width:0; }
+      .lv .pln-shead h2 { margin:4px 0 0; font-size:17px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
+      .lv .pln-chip { display:inline-flex; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid var(--lv-border); color:var(--lv-dim); white-space:nowrap; }
+      .lv .pln-chip.plan { border-style:dashed; border-color:var(--lv-dim); }
+      .lv .pln-chip.ok { color:var(--lv-good); border-color:var(--pln-okBorder); background:var(--pln-okBg); }
+      .lv .pln-chip.need { color:var(--lv-warn); border-color:var(--pln-warnBorder); background:var(--pln-warnBg); }
+      .lv .pln-sec { border-top:1px solid var(--lv-hair); padding-top:12px; display:flex; flex-direction:column; gap:10px; }
+      .lv .pln-sec h3 { margin:0; font-size:13px; font-weight:600; }
+      .lv .pln-row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+      .lv .pln-row3 { display:grid; grid-template-columns:1.2fr 1.2fr .8fr; gap:10px; }
+      .lv .pln-fld { display:flex; flex-direction:column; gap:4px; min-width:0; }
+      .lv .pln-fld > span { font-size:12px; font-weight:500; color:var(--lv-dim); }
+      .lv .pln-in { height:40px; border-radius:10px; border:1px solid var(--lv-border); background:var(--lv-panel); color:var(--lv-ink); padding:0 10px; font-size:16px; width:100%; min-width:0; font-family:inherit; }
+      .lv textarea.pln-in { height:72px; padding:8px 10px; resize:vertical; }
+      .lv .pln-hint { font-size:12px; color:var(--lv-dim); line-height:1.4; }
+      .lv .pln-hint b { color:var(--lv-ink); font-weight:600; }
+      .lv .pln-pseg { display:flex; flex-wrap:wrap; gap:6px; }
+      .lv .pln-pseg button { min-width:44px; height:36px; padding:0 10px; border-radius:8px; border:1px solid var(--lv-border); background:var(--lv-panel); cursor:pointer; font-size:13px; font-weight:600; color:var(--lv-ink); font-variant-numeric:tabular-nums; font-family:inherit; }
+      .lv .pln-pseg button[aria-pressed="true"] { background:rgb(var(--accent-green)); border-color:rgb(var(--accent-green)); color:#06210f; }
+      .lv .pln-ck { display:flex; align-items:center; gap:10px; min-height:40px; font-size:14px; cursor:pointer; }
+      .lv .pln-ck input { width:20px; height:20px; accent-color:#16a34a; }
+      .lv .pln-files, .lv .pln-wn { padding:10px 12px; border-radius:10px; border:1px solid var(--lv-card); background:var(--lv-panelHi); font-size:13px; line-height:1.4; }
+      .lv .pln-files b { font-weight:600; }
+      .lv .pln-wn { display:flex; flex-direction:column; gap:6px; }
+      .lv .pln-wn.need { border-color:var(--pln-warnBorder); background:var(--pln-warnBg); }
+      .lv .pln-wn .st { font-weight:600; }
+      .lv .pln-wn.ok .st { color:var(--lv-good); } .lv .pln-wn.need .st { color:var(--lv-warn); }
+      .lv .pln-wn a { color:var(--lv-brand); font-weight:600; }
+      .lv .pln-warnbox, .lv .pln-err { padding:10px 12px; border-radius:10px; border:1px solid var(--pln-warnBorder); background:var(--pln-warnBg); font-size:13px; line-height:1.4; }
+      .lv .pln-warnbox b { color:var(--lv-warn); font-weight:600; }
+      .lv .pln-err { color:var(--lv-bad); font-weight:600; }
+      .lv .pln-kt { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+      .lv .pln-kt > div { border-radius:10px; border:1px solid var(--lv-card); background:var(--lv-panelHi); padding:10px 12px; }
+      .lv .pln-kt .l { font-size:12px; font-weight:500; color:var(--lv-dim); }
+      .lv .pln-kt .v { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; }
+      .lv .pln-kt .s { font-size:12px; color:var(--lv-dim); margin-top:2px; }
+      .lv .pln-dl { display:grid; grid-template-columns:96px minmax(0,1fr); gap:6px 12px; font-size:14px; }
+      .lv .pln-dl dt { color:var(--lv-dim); font-size:13px; }
+      .lv .pln-dl dd { margin:0; overflow-wrap:anywhere; }
+      .lv .pln-sacts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px solid var(--lv-hair); padding-top:14px; margin-top:auto; }
+      .lv .pln-sacts .sp { flex:1; }
+      .lv .pln-dlg { position:fixed; z-index:91; left:50%; top:50%; transform:translate(-50%,-50%); width:440px; max-width:calc(100% - 32px); max-height:calc(100% - 32px); overflow-y:auto; background:var(--lv-panel); color:var(--lv-ink); border:1px solid var(--lv-border); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:12px; box-shadow:0 20px 48px rgba(0,0,0,.35); }
+      .lv .pln-dlg h2 { margin:0; font-size:17px; font-weight:600; }
+      .lv .pln-dlg p { margin:0; font-size:14px; line-height:1.45; }
+      .lv .pln-dlg b { font-weight:600; }
+      .lv .pln-dlg .pln-sacts { border-top:0; padding-top:4px; justify-content:flex-end; }
+      .lv .pln-toast { position:fixed; z-index:95; left:50%; bottom:calc(96px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--lv-ink); color:var(--lv-panel); padding:10px 16px; border-radius:10px; font-size:13px; font-weight:600; max-width:calc(100% - 32px); }
+      @media (min-width:1024px) { .lv .pln-toast { bottom:24px; } }
+      @media (max-width:1023px) {
+        .lv .pln-lbl { min-width:0; flex:1; }
+        .lv .pln-acts2 { width:100%; display:grid; grid-template-columns:1fr 1fr; }
+        .lv .pln-acts2 .pln-btn { height:40px; }
+        .lv .pln-acts2 .pln-btn:only-child, .lv .pln-acts2 .pln-btn.hidden + .pln-btn { grid-column:1 / -1; }
+        .lv .pln-wide { display:none; }
+        .lv .pln-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .lv .pln-tile { padding:10px 12px; } .lv .pln-tile .v { font-size:18px; }
+        .lv .pln-attn button { grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; padding:9px 14px; }
+        .lv .pln-attn .w { grid-column:1; font-size:12px; } .lv .pln-attn .n { grid-column:1; } .lv .pln-attn .why { grid-column:2; grid-row:1 / span 2; }
+        .lv .pln-wk { display:none; }
+        .lv .pln-strip { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-bottom:1px solid var(--lv-hair); }
+        .lv .pln-strip button { background:none; border:0; padding:8px 0 6px; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; color:var(--lv-ink); min-height:62px; font-family:inherit; }
+        .lv .pln-strip .dw { font-size:11px; color:var(--lv-dim); font-weight:500; }
+        .lv .pln-strip .dn { width:30px; height:30px; border-radius:999px; display:grid; place-content:center; font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; }
+        .lv .pln-strip button.today .dn { background:rgb(var(--accent-green)); color:#06210f; }
+        .lv .pln-strip button.sel:not(.today) .dn { box-shadow:inset 0 0 0 2px var(--lv-brand); }
+        .lv .pln-strip button.sel { background:var(--lv-panelHi); }
+        .lv .pln-dots, .lv .pln-mdots { display:flex; gap:3px; justify-content:center; flex-wrap:wrap; max-width:40px; min-height:6px; }
+        .lv .pln-dots i, .lv .pln-mdots i { width:6px; height:6px; border-radius:50%; background:var(--lv-dim); }
+        .lv .pln-dots i.plan, .lv .pln-mdots i.plan { background:transparent; box-shadow:inset 0 0 0 1.5px var(--lv-dim); }
+        .lv .pln-dots i.warn, .lv .pln-mdots i.warn { background:var(--lv-warn); box-shadow:none; }
+        .lv .pln-dlist { display:block; }
+        .lv .pln-dlh { display:flex; justify-content:space-between; gap:10px; align-items:baseline; padding:12px 14px 4px; font-size:15px; font-weight:600; }
+        .lv .pln-dlh .s { font-size:12px; font-weight:500; color:var(--lv-dim); font-variant-numeric:tabular-nums; }
+        .lv .pln-dll { padding:10px 14px 4px; font-size:12px; font-weight:600; color:var(--lv-dim); }
+        .lv .pln-row { display:grid; grid-template-columns:62px minmax(0,1fr) auto; gap:10px; align-items:start; width:100%; text-align:left; padding:10px 14px; min-height:56px; background:none; border:0; border-top:1px solid var(--lv-hair); color:var(--lv-ink); cursor:pointer; font-size:14px; font-family:inherit; }
+        .lv .pln-row.warn { box-shadow:inset 3px 0 0 var(--lv-warn); }
+        .lv .pln-row .tm { color:var(--lv-dim); font-variant-numeric:tabular-nums; font-size:13px; padding-top:1px; }
+        .lv .pln-row .nm { font-weight:500; overflow-wrap:anywhere; }
+        .lv .pln-row .sub { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--lv-dim); margin-top:3px; flex-wrap:wrap; }
+        .lv .pln-row .sub .none { color:var(--lv-warn); font-weight:600; }
+        .lv .pln-row .am { font-weight:600; font-variant-numeric:tabular-nums; text-align:right; }
+        .lv .pln-row .am .g { display:block; font-size:12px; font-weight:500; color:var(--lv-dim); }
+        .lv .pln-row .pln-rd { margin:0; }
+        .lv .pln-dle { padding:10px 14px 14px; font-size:13px; color:var(--lv-dim); border-top:1px solid var(--lv-hair); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+        .lv .pln-dle b { color:var(--lv-warn); font-weight:600; }
+        .lv .pln-dla { padding:12px 14px; border-top:1px solid var(--lv-hair); }
+        .lv .pln-dla .pln-btn { width:100%; height:44px; }
+        .lv .pln-dow div { padding:6px 0; text-align:center; font-size:11px; }
+        .lv .pln-md { min-height:54px; padding:0; }
+        .lv .pln-md.sel { background:var(--lv-panelHi); }
+        .lv .pln-mdh { flex-direction:column; justify-content:flex-start; gap:2px; height:100%; min-height:54px; padding:4px 2px 5px; }
+        .lv .pln-mdn { width:28px; height:28px; }
+        .lv .pln-md.sel:not(.today) .pln-mdn { box-shadow:inset 0 0 0 2px var(--lv-brand); }
+        .lv .pln-mds, .lv .pln-mc { display:none; }
+        .lv .pln-legend { padding:10px 14px; }
+        .lv .pln-sheet { top:auto; left:0; right:0; width:auto; max-height:88vh; border-left:0; border-top:1px solid var(--lv-border); border-radius:20px 20px 0 0; box-shadow:0 -12px 32px rgba(0,0,0,.3); padding:8px 16px calc(env(safe-area-inset-bottom) + 20px); }
+        .lv .pln-grab { display:block; width:40px; height:4px; border-radius:999px; background:var(--lv-dimmer); margin:2px auto 2px; flex:0 0 4px; }
+        .lv .pln-row3 { grid-template-columns:1fr 1fr; } .lv .pln-row3 .pln-fld:first-child { grid-column:1 / -1; }
+      }
+    </style>
+
+    <!-- Show Planner (2026-12-10, migration-110, ?action=live-plans): plan Whatnot shows by week or month.
+         The controls are here, outside the render target #pln-body (§4.8 trap 7); plnRender only sets their
+         state. Add, Copy and Settings show for admins only (plnState.data.canEdit). A show opens in
+         #pln-sheet-root. -->
+    <div id="page-live-planner" class="hidden lv">
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-3 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-6xl mx-auto flex items-end justify-between gap-3 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Show Planner</h1>
+            <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Plan Whatnot shows by week or month · times are Eastern</p>
+          </div>
+          <div class="pln-bar">
+            <span class="pln-seg" role="group" aria-label="View"><button type="button" id="pln-v-week" onclick="plnSetView('week')">Week</button><button type="button" id="pln-v-month" onclick="plnSetView('month')">Month</button></span>
+            <button type="button" class="pln-ib" onclick="plnStep(-1)" aria-label="Previous">‹</button>
+            <span class="pln-lbl" id="pln-label"></span>
+            <button type="button" class="pln-ib" onclick="plnStep(1)" aria-label="Next">›</button>
+            <button type="button" class="pln-btn pln-wide" onclick="plnToday()">Today</button>
+            <select class="lv-select pln-wide" id="pln-store" aria-label="Location" onchange="plnSetStore(this.value)"><option value="all">Both locations</option></select>
+            <button type="button" class="pln-ib hidden" id="pln-settings" onclick="plnOpenSettings()" aria-label="Planner settings" title="Planner settings">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <span class="pln-acts2 hidden" id="pln-edit-acts"><button type="button" class="pln-btn" id="pln-copy" onclick="plnOpenCopy()">Copy last week</button><button type="button" class="pln-btn go" onclick="plnAdd()">+ Add show</button></span>
+          </div>
+        </div>
+      </div>
+      <div id="pln-body" class="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 lv-stack"></div>
+    </div><!-- end #page-live-planner -->
+
 
     <div id="page-live-auction" class="hidden lv">
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-3 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -15965,7 +16217,7 @@
     const FINANCIAL_PAGES = ['dashboard', 'weekly-summary', 'discounts', 'store-detail',
                              'all-stores-detail', 'inventory-add', 'inventory-viewer',
                              'inventory-sale', 'supply-request', 'labor',
-                             'live-overview', 'live-shows', 'live-calendar', 'live-auction', 'live-promotion', 'live-money',
+                             'live-overview', 'live-shows', 'live-calendar', 'live-planner', 'live-auction', 'live-promotion', 'live-money',
                              'ecom-overview', 'ecom-company'];
     // Supply Request is the one on the list an associate may be granted (2026-11-02): the
     // worker strips its money for them, so the page is safe to open on the grant.
@@ -16151,6 +16403,7 @@
     }
     // A Show Calendar panel left open must not cover the next page.
     if (page !== 'live-calendar' && typeof window.lcClose === 'function') window.lcClose();
+    if (page !== 'live-planner' && typeof window.plnClose === 'function') window.plnClose();
     if (page.startsWith('live-')) {
       if (typeof lvInit === 'function') lvInit(page);
     }
@@ -45741,6 +45994,7 @@
   // Opens on This Month, or Last Month on the 1st, when this month has nothing reported yet.
   function lvInit(page) {
     if (page === 'live-calendar') return lcInit();   // its own month-by-month read, below
+    if (page === 'live-planner') return plnInit();   // the Show Planner: its own read per week or month, below
     lvState.page = LV_PAGE[page] || 'overview';
     if (!lvRange) lvRange = resolvePreset(etTodayStr().slice(8) === '01' ? 'lastMonth' : 'thisMonth');
     lvSetPanelOpen(false);
@@ -45979,6 +46233,636 @@
   // "See in Whatnot shows": that day on the Whatnot Shows page.
   window.lcShowDay = (d) => { lcState.open = null; lcRender(); lvRange = resolvePreset('custom', d, d); lvState.showAll = true; navigateToPage('live-shows'); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lcState.open) window.lcClose(); });
+
+  // ═══ Show Planner (2026-12-10, migration-110, docs/plans/show-planner.md) ═══
+  // Admins plan Whatnot shows by week or month; everyone in Live Sales reads it. One read per range
+  // (?action=live-plans) brings the plans, that range's Whatnot shows and which plan became which show
+  // (`links`, matched by the worker). A Whatnot show no plan matches is drawn too ("From Whatnot").
+  // 🛑 Whatnot's API cannot create a show: "Create in Whatnot" copies the title and opens Whatnot, and
+  // "Check Whatnot now" re-reads the schedule so the new show links. Built as previewed (Brian, 2026-12-10).
+  const PLN_PRICES = [1, 2, 3, 5, 10, 15, 20];
+  const PLN_THEMES = ['Bag Deals', 'Coat Finds', 'Womens Fashion Finds', 'Kids Apparel Finds', 'Christmas Apparel Finds',
+    'Accessories & Apparel Finds', 'Apparel & Bras', 'Jewelry Finds', 'Shoe Finds', 'Premium Finds'];
+  const PLN_RULE = { BL1: 'shows that start before 3:30 PM', BL14: 'shows that start at 3:30 PM or later' };
+  const PLN_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const PLN_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const PLN_WN_EDIT = 'https://www.whatnot.com/dashboard/lives/edit/';
+  const PLN_WN_NEW = 'https://www.whatnot.com/dashboard/lives';
+  const PLN_ICO = {
+    host: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="5.5" r="2.6"/><path d="M2.8 14c.6-2.8 2.7-4.2 5.2-4.2s4.6 1.4 5.2 4.2"/></svg>',
+    box: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 5 8 2.5 13.5 5v6L8 13.5 2.5 11z"/><path d="M2.5 5 8 7.5 13.5 5M8 7.5v6"/></svg>',
+    wn: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4l2.4 8L8 6l3.6 6L14 4"/></svg>',
+  };
+  const plnState = { view: 'week', anchor: null, sel: null, store: 'all', cache: {}, key: null, loading: false, error: null,
+    sheet: null, draft: null, sheetErr: '', busy: false, copy: null };
+  const plnDt = (s) => new Date(s + 'T12:00:00Z');
+  const plnDowOf = (s) => plnDt(s).getUTCDay();
+  const plnWeekStart = (s) => lvAdd(s, -plnDowOf(s));
+  const plnDayLbl = (s) => `${PLN_DOW[plnDowOf(s)]} ${PLN_MON[plnDt(s).getUTCMonth()]} ${plnDt(s).getUTCDate()}`;
+  const plnT = (m) => { const h = Math.floor(m / 60) % 24, mi = m % 60; return `${h % 12 || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const plnTS = (m) => { const h = Math.floor(m / 60) % 24, mi = m % 60; return `${h % 12 || 12}${mi ? ':' + String(mi).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`; };
+  const plnHM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const plnToMin = (hm) => { const [h, mi] = String(hm || '').split(':').map(Number); return Number.isFinite(h) && Number.isFinite(mi) ? h * 60 + mi : null; };
+  const plnStoreFor = (m) => (m < 15 * 60 + 30 ? 'BL1' : 'BL14');
+  const plnD = (n) => n == null ? '—' : '$' + Math.round(n).toLocaleString('en-US');
+  const plnK = (n) => n == null ? '—' : n >= 1000 ? '$' + (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : '$' + Math.round(n);
+  const plnShort = (t) => String(t || '').replace(/^\$(\d+) Starts\s*:\s*/, '$$$1 ').replace(/^📦\s*/, '').replace(' | General Merchandise Finds', '');
+  const plnParse = (t) => { const m = String(t || '').match(/^\$(\d+) Starts\s*:\s*(.+)$/); return m ? { price: +m[1], theme: m[2] } : { price: null, theme: null }; };
+  const plnPace = (a, g) => g == null || a == null ? '' : a >= g ? 'pln-up' : a >= g * 0.8 ? 'pln-close' : 'pln-down';
+  const plnPct = (a, g) => { if (g == null || a == null || !g) return ''; const p = Math.round((a / g - 1) * 100); return (p >= 0 ? '+' : '−') + Math.abs(p) + '%'; };
+  const plnHours = (m) => `${Math.round(m / 6) / 10} h`;
+  const plnNowMin = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return (+p.hour % 24) * 60 + +p.minute; };
+  const plnData = () => plnState.cache[plnState.key] || null;
+  const plnUnitName = (code) => { const d = plnData(); const u = d && (d.units || []).find(x => x.code === code); return u ? u.name : code; };
+  const plnLately = (t) => { const d = plnData(); return (d && d.lately && d.lately[t]) || null; };
+  const plnGoalFrom = (t) => { const l = plnLately(t); return l ? Math.round(l.avg / 50) * 50 : null; };
+  const plnMinsFor = (t) => { const l = plnLately(t); return l && l.mins ? Math.min(300, Math.max(90, Math.floor(l.mins / 30) * 30)) : 180; };
+
+  function plnRange() {
+    const a = plnState.anchor;
+    if (plnState.view === 'week') { const f = plnWeekStart(a); const days = [...Array(7)].map((_, i) => lvAdd(f, i)); return { from: f, to: days[6], days, qFrom: f, qTo: days[6] }; }
+    const d = plnDt(a), y = d.getUTCFullYear(), m = d.getUTCMonth();
+    const first = new Date(Date.UTC(y, m, 1, 12)).toISOString().slice(0, 10), last = new Date(Date.UTC(y, m + 1, 0, 12)).toISOString().slice(0, 10);
+    const gFrom = plnWeekStart(first), gTo = lvAdd(plnWeekStart(last), 6), days = [];
+    for (let x = gFrom; x <= gTo; x = lvAdd(x, 1)) days.push(x);
+    return { from: first, to: last, days, y, m, qFrom: gFrom, qTo: gTo };
+  }
+
+  // Plans (with the show each became) + the Whatnot shows no plan matches, one list sorted by time.
+  function plnItems(d) {
+    const byId = new Map((d.shows || []).map(s => [s.showId, s])), linked = new Set(Object.values(d.links || {}));
+    const out = (d.plans || []).map(p => ({ key: 'p:' + p.id, plan: p, show: d.links[p.id] ? byId.get(d.links[p.id]) || null : null,
+      date: p.date, start: p.startMin, mins: p.mins, title: p.title, account: p.account, store: p.store, hosts: p.hosts || [], goal: p.goal, pulled: p.pulled }));
+    for (const s of d.shows || []) {
+      if (linked.has(s.showId)) continue;
+      const start = s.schedMin ?? s.startMin ?? 0;
+      out.push({ key: 'w:' + s.showId, plan: null, show: s, date: s.date, start, mins: s.minutes ? Math.max(30, Math.round(s.minutes / 30) * 30) : 180,
+        title: s.title || 'Whatnot show', account: s.account || 'main', store: s.store, hosts: [], goal: null, pulled: false });
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  }
+  // done: it ran (Whatnot says ended, or its time has passed); live: on air now; else planned.
+  function plnPhase(it, today, nowMin) {
+    if (it.show && it.show.status === 'live') return 'live';
+    if (it.show && it.show.status === 'ended') return 'done';
+    if (it.date < today || (it.date === today && it.start + 20 <= nowMin)) return 'done';
+    return 'plan';
+  }
+  const plnDaysUntil = (date, today) => Math.round((plnDt(date) - plnDt(today)) / 864e5);
+  function plnIssues(it, all, today, nowMin) {
+    if (plnPhase(it, today, nowMin) !== 'plan') return [];
+    const out = [], until = plnDaysUntil(it.date, today);
+    // A show only Whatnot has is "not planned" (hosts, goal and prep live on a plan), not "no host".
+    if (!it.plan) out.push('Not planned');
+    else if (!it.hosts.length) out.push('No host');
+    if (!it.show && until <= 3) out.push('Not in Whatnot');
+    if (it.plan && !it.pulled && until <= 1) out.push('Items not pulled');
+    const a1 = it.start + it.mins;
+    const o = all.find(x => x !== it && x.date === it.date && x.account === it.account && x.start < a1 && it.start < x.start + x.mins);
+    if (o) out.push(`Overlaps ${plnT(o.start)}`);
+    return out;
+  }
+  const plnOff = (d, date, store) => (d.daysOff || []).some(x => x.date === date && x.store === store);
+  const plnUsual = (d, date, store) => ((d.settings && d.settings.usualDays && d.settings.usualDays[store]) || []).includes(plnDowOf(date));
+
+  async function plnLoad(force) {
+    const r = plnRange(), key = `${r.qFrom}|${r.qTo}`;
+    plnState.key = key;
+    if (!force && plnState.cache[key]) return plnRender();
+    plnState.loading = true; plnState.error = null; plnRender();
+    try {
+      const res = await fetch(WORKER_BASE + `?action=live-plans&from=${r.qFrom}&to=${r.qTo}`, { credentials: 'include' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { code: body.code });
+      plnState.cache[key] = body;
+    } catch (e) {
+      plnState.error = e.code === 'UNCLASSIFIED_ACTION' ? 'The server has not been updated for the Show Planner yet.' : (e.message || 'Could not load the planner.');
+    } finally {
+      plnState.loading = false;
+      if (plnState.key === key) plnRender();
+    }
+  }
+  async function plnPost(action, body) {
+    const res = await fetch(WORKER_BASE + `?action=${action}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || out.ok === false) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { code: out.code, status: res.status, body: out });
+    return out;
+  }
+  // After a write every cached range may be stale (Copy last week, a moved show): drop them all.
+  // The range on screen stays drawn while it reloads, so an open sheet does not blink away.
+  async function plnReload() { const keep = plnState.cache[plnState.key]; plnState.cache = keep ? { [plnState.key]: keep } : {}; await plnLoad(true); }
+  let plnToastT = null;
+  function plnToast(msg) {
+    clearTimeout(plnToastT);
+    const root = el('pln-sheet-root'); if (!root) return;
+    let t = root.querySelector('.pln-toast');
+    if (!t) { t = document.createElement('div'); t.className = 'pln-toast'; t.setAttribute('role', 'status'); root.appendChild(t); }
+    t.textContent = msg;
+    plnToastT = setTimeout(() => t.remove(), 2600);
+  }
+
+  function plnInit() {
+    const today = etTodayStr();
+    if (!plnState.anchor) { plnState.anchor = today; plnState.sel = today; }
+    plnLoad(false);
+  }
+
+  function plnMarks(it, phase) {
+    if (phase !== 'plan') return '';
+    const m = (ok, k, lbl) => `<i class="${ok ? 'ok' : 'no'}" title="${lbl}${ok ? ': done' : ': not yet'}" aria-label="${lbl}${ok ? ': done' : ': not yet'}">${PLN_ICO[k]}</i>`;
+    return `<span class="pln-rd">${m(it.hosts.length > 0, 'host', 'Host')}${it.plan ? m(it.pulled, 'box', 'Items pulled') : ''}${m(!!it.show, 'wn', 'In Whatnot')}</span>`;
+  }
+  const plnHostTxt = (it) => it.hosts.length ? lvEsc(it.hosts.join(', ')) : '';
+  // The host slot of an upcoming show: its hosts, "No host", or "Not planned" for a show only Whatnot has.
+  const plnHostSlot = (it) => `<span class="pln-h ${it.plan && it.hosts.length ? '' : 'none'}">${!it.plan ? 'Not planned' : plnHostTxt(it) || 'No host'}</span>`;
+  function plnSoon(it, phase, today, nowMin) {
+    if (phase === 'live') return '<span class="pln-soon">Live now</span>';
+    if (phase === 'plan' && it.date === today && it.start - nowMin <= 60) return `<span class="pln-soon">In ${Math.max(0, it.start - nowMin)} min</span>`;
+    return '';
+  }
+  function plnCard(it, all, today, nowMin) {
+    const ph = plnPhase(it, today, nowMin), warn = plnIssues(it, all, today, nowMin).length, sales = it.show ? it.show.sales : null;
+    const right = ph === 'done' ? (sales != null ? `<span class="a ${plnPace(sales, it.goal)}">${plnD(sales)}</span>` : `<span class="g">${it.show ? 'counting…' : '—'}</span>`)
+      : (it.goal != null ? `<span class="g">goal ${plnK(it.goal)}</span>` : `<span class="g">${it.plan ? 'no goal' : 'From Whatnot'}</span>`);
+    const r3 = ph === 'done' ? `<span class="pln-h">${plnHostTxt(it) || '—'}</span>${sales != null && it.goal ? `<span style="margin-left:auto" class="${plnPace(sales, it.goal)}">${plnPct(sales, it.goal)}</span>` : ''}`
+      : `${plnSoon(it, ph, today, nowMin) || plnHostSlot(it)}${plnMarks(it, ph)}`;
+    return `<button type="button" class="pln-pc ${ph === 'plan' ? 'plan' : 'done'}${warn ? ' warn' : ''}" data-pln-open="${lvEsc(it.key)}">
+      <span class="r1"><span class="t">${plnT(it.start)}</span>${right}</span>
+      <span class="n">${lvEsc(plnShort(it.title))}</span>
+      <span class="r3">${r3}</span></button>`;
+  }
+  function plnTotals(list, today, nowMin) {
+    const done = list.filter(it => plnPhase(it, today, nowMin) === 'done'), plan = list.filter(it => plnPhase(it, today, nowMin) !== 'done');
+    const sales = (it) => (it.show && it.show.sales) || 0;
+    return { done, plan, dSales: done.reduce((a, it) => a + sales(it), 0), dGoal: done.reduce((a, it) => a + (it.goal || 0), 0),
+      dGoalSales: done.filter(it => it.goal).reduce((a, it) => a + sales(it), 0), pGoal: plan.reduce((a, it) => a + (it.goal || 0), 0) };
+  }
+
+  function plnRender() {
+    const page = el('page-live-planner'); if (!page) return;
+    const r = plnRange(), d = plnData(), today = etTodayStr(), nowMin = plnNowMin(), canEdit = !!(d && d.canEdit);
+    el('pln-v-week').setAttribute('aria-pressed', String(plnState.view === 'week'));
+    el('pln-v-month').setAttribute('aria-pressed', String(plnState.view === 'month'));
+    el('pln-label').textContent = plnState.view === 'week'
+      ? `${PLN_MON[plnDt(r.from).getUTCMonth()]} ${plnDt(r.from).getUTCDate()} – ${plnDt(r.from).getUTCMonth() === plnDt(r.to).getUTCMonth() ? '' : PLN_MON[plnDt(r.to).getUTCMonth()] + ' '}${plnDt(r.to).getUTCDate()}`
+      : `${LV_MONL[r.m]} ${r.y}`;
+    el('pln-edit-acts').classList.toggle('hidden', !canEdit);
+    el('pln-settings').classList.toggle('hidden', !canEdit);
+    el('pln-copy').classList.toggle('hidden', plnState.view !== 'week');
+    const sel = el('pln-store');
+    if (d && sel.options.length !== (d.units || []).length + 1) {
+      sel.innerHTML = '<option value="all">Both locations</option>' + (d.units || []).map(u => `<option value="${lvEsc(u.code)}">${lvEsc(u.code)} · ${lvEsc(u.name)}</option>`).join('');
+    }
+    if (d && plnState.store !== 'all' && !(d.units || []).some(u => u.code === plnState.store)) plnState.store = 'all';
+    sel.value = plnState.store;
+    const body = el('pln-body');
+    if (!d) {
+      body.innerHTML = `<div class="pln-panel"><div class="pln-msg ${plnState.error ? 'err' : ''}">${plnState.error ? lvEsc(plnState.error) : 'Loading the planner…'}</div></div>`;
+      return plnRenderSheet();
+    }
+    if (plnState.sel < r.days[0] || plnState.sel > r.days[r.days.length - 1] || (plnState.view === 'month' && (plnState.sel < r.from || plnState.sel > r.to))) {
+      plnState.sel = today >= r.from && today <= r.to ? today : r.from;
+    }
+    const lanes = (plnState.store === 'all' ? (d.units || []).map(u => u.code) : [plnState.store]);
+    const all = plnItems(d).filter(it => lanes.includes(it.store));
+    const inR = all.filter(it => it.date >= r.from && it.date <= r.to);
+    const T = plnTotals(inR, today, nowMin);
+    const att = inR.map(it => ({ it, why: plnIssues(it, all, today, nowMin) })).filter(a => a.why.length);
+    const opens = [];
+    for (const day of r.days) if (day >= r.from && day <= r.to && day >= today) for (const L of lanes) {
+      if (plnUsual(d, day, L) && !plnOff(d, day, L) && !all.some(it => it.date === day && it.store === L)) opens.push({ day, L });
+    }
+    const nAtt = att.length + opens.length;
+    const nWhy = (re) => att.filter(a => a.why.some(w => re.test(w))).length;
+    const why = [[nWhy(/^Not planned/), 'not planned'], [nWhy(/^No host/), 'no host'], [nWhy(/^Not in Whatnot/), 'not in Whatnot'], [nWhy(/^Items/), 'items not pulled'],
+      [nWhy(/^Overlaps/), 'overlapping'], [opens.length, opens.length === 1 ? 'open day' : 'open days']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]);
+    const scope = plnState.view === 'week' ? 'this week' : 'this month';
+    const noGoal = T.done.filter(it => !it.goal).length;
+    const tiles = `<div class="pln-tiles">
+      <div class="pln-tile"><div class="l">Shows</div><div class="v">${inR.length}</div><div class="s">${T.done.length} done · ${T.plan.length} planned</div></div>
+      <div class="pln-tile"><div class="l">Done so far</div><div class="v">${plnD(T.dSales)}</div>
+        <div class="s">${!T.done.length ? 'no shows done yet' : !T.dGoal ? 'no goals were set' : !noGoal
+          ? `vs ${plnD(T.dGoal)} goal · <span class="${plnPace(T.dGoalSales, T.dGoal)}">${plnPct(T.dGoalSales, T.dGoal)}</span>`
+          : `<span class="${plnPace(T.dGoalSales, T.dGoal)}">${plnPct(T.dGoalSales, T.dGoal)}</span> vs goal · ${noGoal} had no goal`}</div></div>
+      <div class="pln-tile"><div class="l">Goal still to go</div><div class="v">${plnD(T.pGoal)}</div><div class="s">${T.plan.length} planned show${T.plan.length === 1 ? '' : 's'}${T.plan.some(it => it.goal == null) ? ` · ${T.plan.filter(it => it.goal == null).length} without a goal` : ''}</div></div>
+      <div class="pln-tile ${nAtt ? 'att' : ''}"><div class="l">Needs attention</div><div class="v">${nAtt}</div><div class="s">${nAtt ? why.join(' · ') : `all set ${scope}`}</div></div>
+    </div>`;
+    const rows = [...att.map(a => ({ k: a.it.date + plnHM(a.it.start), html: `<button type="button" data-pln-open="${lvEsc(a.it.key)}"><span class="w">${plnDayLbl(a.it.date)} · ${plnT(a.it.start)}</span><span class="n">${lvEsc(plnShort(a.it.title))}</span><span class="why">${lvEsc(a.why.join(' · '))}</span></button>` })),
+      ...opens.map(o => ({ k: o.day + (o.L === 'BL1' ? '00:00' : '15:30'), html: `<button type="button" ${canEdit ? `data-pln-addday="${o.day}" data-pln-addstore="${o.L}"` : 'disabled'}><span class="w">${plnDayLbl(o.day)}</span><span class="n">${lvEsc(plnUnitName(o.L))} has no show planned</span><span class="why">Open day</span></button>` }))]
+      .sort((a, b) => a.k.localeCompare(b.k));
+    const attPanel = rows.length ? `<div class="pln-panel"><div class="pln-pbar"><span class="t">Needs attention</span><span class="r">Upcoming shows only${canEdit ? ' · tap one to fix it' : ''}</span></div>
+      <div class="pln-attn">${rows.slice(0, 8).map(x => x.html).join('')}</div>
+      ${rows.length > 8 ? `<div class="pln-legend">${rows.length - 8} more in the ${plnState.view} below</div>` : ''}</div>` : '';
+    const checked = d.sync && d.sync.lastRun ? new Date(d.sync.lastRun) : null;
+    const legend = `<div class="pln-legend">
+      <span class="pln-lk"><span class="pln-sw done"></span>Done: sales vs goal</span>
+      <span class="pln-lk"><span class="pln-sw plan"></span>Planned</span>
+      <span class="pln-lk"><span class="pln-rd" style="margin:0"><i class="ok">${PLN_ICO.host}</i><i class="ok">${PLN_ICO.box}</i><i class="ok">${PLN_ICO.wn}</i></span>Host · items pulled · scheduled in Whatnot</span>
+      <span class="pln-lk">Before 3:30 PM files to Coliseum (BL1), later to Battle Creek (BL14)</span>
+      <span class="pln-lk">${checked ? `Whatnot read ${checked.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}` : 'Whatnot is read every hour'}${canEdit ? ` · <button type="button" class="pln-lnk" data-pln-check="1">Check Whatnot now</button>` : ''}</span></div>`;
+    const view = plnState.view === 'week' ? plnWeekView(r, d, inR, all, lanes, today, nowMin, canEdit, T) : plnMonthView(r, d, all, lanes, today, nowMin, canEdit, T, inR);
+    body.innerHTML = tiles + attPanel + `<div class="pln-panel">${view}${legend}</div>`;
+    plnRenderSheet();
+  }
+
+  function plnCellExtra(d, day, L, has, today, canEdit) {
+    if (plnOff(d, day, L)) return `<div class="pln-off"><span>Day off</span>${canEdit && day >= today ? `<button type="button" class="pln-lnk" data-pln-dayon="${day}|${L}">Undo</button>` : ''}</div>`;
+    if (day >= today && plnUsual(d, day, L) && !has) {
+      return `<div class="pln-open"><b>Open day</b>${canEdit ? `<span class="pln-lnks"><button type="button" class="pln-lnk" data-pln-addday="${day}" data-pln-addstore="${L}">Add show</button><button type="button" class="pln-lnk" data-pln-dayoff="${day}|${L}">Day off</button></span>` : ''}</div>`;
+    }
+    if (canEdit && day >= today) return `<button type="button" class="pln-add" data-pln-addday="${day}" data-pln-addstore="${L}">+ Add</button>`;
+    return '';
+  }
+
+  function plnWeekView(r, d, inR, all, lanes, today, nowMin, canEdit, T) {
+    const bar = `<div class="pln-pbar"><span class="t">Week of ${plnDayLbl(r.from)}</span><span class="r pln-num">${inR.length} shows · ${plnD(T.dSales)} done · ${plnD(T.pGoal)} goal to go</span></div>`;
+    let g = r.days.map(day => {
+      const L = inR.filter(it => it.date === day), t = plnTotals(L, today, nowMin);
+      const sub = !L.length ? 'No shows' : !t.plan.length ? `${L.length} · ${plnK(t.dSales)} sold` : `${L.length} show${L.length > 1 ? 's' : ''} · goal ${plnK(t.pGoal + t.dGoal)}`;
+      return `<div class="pln-dh ${day === today ? 'today' : ''}"><div class="d">${PLN_DOW[plnDowOf(day)]} <span class="dn">${plnDt(day).getUTCDate()}</span></div><div class="s">${sub}</div></div>`;
+    }).join('');
+    for (const Lc of lanes) {
+      g += `<div class="pln-lane"><span class="nm">${lvEsc(plnUnitName(Lc))}</span><span class="cd">${Lc} · ${PLN_RULE[Lc] || ''}</span></div>`;
+      g += r.days.map(day => {
+        const L = inR.filter(it => it.date === day && it.store === Lc);
+        return `<div class="pln-cell ${day < today ? 'past' : ''}">${L.map(it => plnCard(it, all, today, nowMin)).join('')}${plnCellExtra(d, day, Lc, L.length > 0, today, canEdit)}</div>`;
+      }).join('');
+    }
+    const strip = `<div class="pln-strip">${r.days.map(day => {
+      const L = inR.filter(it => it.date === day);
+      return `<button type="button" data-pln-sel="${day}" class="${day === today ? 'today' : ''} ${day === plnState.sel ? 'sel' : ''}" aria-label="${plnDayLbl(day)}, ${L.length} show${L.length === 1 ? '' : 's'}"><span class="dw">${PLN_DOW[plnDowOf(day)].slice(0, 1)}</span><span class="dn">${plnDt(day).getUTCDate()}</span>
+        <span class="pln-dots">${L.slice(0, 6).map(it => `<i class="${plnPhase(it, today, nowMin) !== 'plan' ? '' : plnIssues(it, all, today, nowMin).length ? 'warn' : 'plan'}"></i>`).join('')}</span></button>`;
+    }).join('')}</div>`;
+    return bar + `<div class="pln-wk">${g}</div>` + strip + `<div class="pln-dlist">${plnDayList(d, plnState.sel, all, lanes, today, nowMin, canEdit)}</div>`;
+  }
+
+  function plnDayList(d, day, all, lanes, today, nowMin, canEdit) {
+    const L = all.filter(it => it.date === day), t = plnTotals(L, today, nowMin);
+    let h = `<div class="pln-dlh"><span>${plnDayLbl(day)}</span><span class="s">${L.length ? `${L.length} show${L.length > 1 ? 's' : ''} · ${t.done.length ? plnD(t.dSales) + ' sold' : 'goal ' + plnD(t.pGoal)}` : 'No shows'}</span></div>`;
+    for (const Lc of lanes) {
+      const ls = L.filter(it => it.store === Lc);
+      h += `<div class="pln-dll">${lvEsc(plnUnitName(Lc))} · ${Lc}</div>`;
+      h += ls.map(it => {
+        const ph = plnPhase(it, today, nowMin), why = plnIssues(it, all, today, nowMin), sales = it.show ? it.show.sales : null;
+        const am = ph === 'done' ? `<span class="${plnPace(sales, it.goal)}">${sales != null ? plnD(sales) : '…'}</span><span class="g">${it.goal ? 'goal ' + plnK(it.goal) : ''}</span>`
+          : `<span class="g">${it.goal != null ? 'goal ' + plnK(it.goal) : it.plan ? 'no goal' : 'From Whatnot'}</span>`;
+        const sub = ph === 'done' ? `<span>${plnHostTxt(it) || '—'}</span>${sales != null && it.goal ? `<span class="${plnPace(sales, it.goal)}">${plnPct(sales, it.goal)} vs goal</span>` : ''}`
+          : `${plnSoon(it, ph, today, nowMin)}${plnHostSlot(it)}${plnMarks(it, ph)}${why.filter(w => w !== 'No host' && w !== 'Not planned').map(w => `<span class="none">${lvEsc(w)}</span>`).join('')}`;
+        return `<button type="button" class="pln-row ${why.length ? 'warn' : ''}" data-pln-open="${lvEsc(it.key)}"><span class="tm">${plnT(it.start)}</span><span><span class="nm">${lvEsc(it.title)}</span><span class="sub">${sub}</span></span><span class="am">${am}</span></button>`;
+      }).join('');
+      if (plnOff(d, day, Lc)) h += `<div class="pln-dle">Day off${canEdit && day >= today ? ` <button type="button" class="pln-lnk" data-pln-dayon="${day}|${Lc}">Undo</button>` : ''}</div>`;
+      else if (day >= today && plnUsual(d, day, Lc) && !ls.length) h += `<div class="pln-dle"><b>Open day</b>${canEdit ? `<button type="button" class="pln-lnk" data-pln-addday="${day}" data-pln-addstore="${Lc}">Add show</button><button type="button" class="pln-lnk" data-pln-dayoff="${day}|${Lc}">Day off</button>` : ''}</div>`;
+      else if (!ls.length) h += `<div class="pln-dle">No shows</div>`;
+    }
+    if (canEdit && day >= today) h += `<div class="pln-dla"><button type="button" class="pln-btn" data-pln-addday="${day}" data-pln-addstore="">+ Add a show on ${plnDayLbl(day)}</button></div>`;
+    return h;
+  }
+
+  function plnMonthView(r, d, all, lanes, today, nowMin, canEdit, T, inR) {
+    const bar = `<div class="pln-pbar"><span class="t">${LV_MONL[r.m]} ${r.y}</span><span class="r pln-num">${inR.length} shows · ${plnD(T.dSales)} done · ${plnD(T.pGoal)} goal to go</span></div>`;
+    const cells = r.days.map(day => {
+      const out = day < r.from || day > r.to, L = all.filter(it => it.date === day), t = plnTotals(L, today, nowMin);
+      const open = !out && day >= today && lanes.some(Lc => plnUsual(d, day, Lc) && !plnOff(d, day, Lc) && !L.some(it => it.store === Lc));
+      const off = lanes.every(Lc => plnOff(d, day, Lc));
+      const sub = off ? 'Day off' : open && !L.length ? 'Open' : L.length ? (!t.plan.length ? plnK(t.dSales) : `${L.length} · ${plnK(t.pGoal + t.dGoal)}`) : '';
+      const chips = L.map(it => {
+        const ph = plnPhase(it, today, nowMin), warn = plnIssues(it, all, today, nowMin).length, sales = it.show ? it.show.sales : null;
+        return `<button type="button" class="pln-mc ${ph === 'plan' ? 'plan' : 'done'}${warn ? ' warn' : ''}" data-pln-open="${lvEsc(it.key)}" title="${lvEsc(plnT(it.start) + ' · ' + it.title)}"><span class="t">${plnTS(it.start)}</span><span class="n">${lvEsc(plnShort(it.title))}</span>${ph === 'done' && sales != null ? `<span class="a ${plnPace(sales, it.goal)}">${plnK(sales)}</span>` : ''}</button>`;
+      }).join('');
+      return `<div class="pln-md ${out ? 'out' : ''} ${day === today ? 'today' : ''} ${day < today ? 'past' : ''} ${day === plnState.sel ? 'sel' : ''}">
+        <button type="button" class="pln-mdh" data-pln-sel="${day}" aria-label="${plnDayLbl(day)}"><span class="pln-mdn">${plnDt(day).getUTCDate()}</span><span class="pln-mds ${open ? 'w' : ''}">${sub}</span>
+        <span class="pln-mdots">${L.slice(0, 6).map(it => `<i class="${plnPhase(it, today, nowMin) !== 'plan' ? '' : plnIssues(it, all, today, nowMin).length ? 'warn' : 'plan'}"></i>`).join('')}</span></button>${chips}</div>`;
+    }).join('');
+    return bar + `<div class="pln-dow">${PLN_DOW.map(x => `<div>${x}</div>`).join('')}</div><div class="pln-mg">${cells}</div>`
+      + `<div class="pln-dlist">${plnDayList(d, plnState.sel, all, lanes, today, nowMin, canEdit)}</div>`;
+  }
+
+  // ── The sheet: a show (edit or read), a done show, Copy last week, or settings ──
+  function plnFind(key) { const d = plnData(); return d ? plnItems(d).find(it => it.key === key) || null : null; }
+  function plnOpenItem(key) {
+    const it = plnFind(key), d = plnData(); if (!it || !d) return;
+    const today = etTodayStr(), ph = plnPhase(it, today, plnNowMin());
+    plnState.sheetErr = '';
+    if (ph !== 'plan' || !d.canEdit) { plnState.sheet = { kind: 'view', key }; plnState.draft = null; return plnRenderSheet(); }
+    const p = it.plan;
+    plnState.draft = p ? { id: p.id, revision: p.revision, date: p.date, start: p.startMin, mins: p.mins, title: p.title, account: p.account,
+      hosts: [...(p.hosts || [])], goal: p.goal, pulled: p.pulled, itemCount: p.itemCount, notes: p.notes || '', whatnotId: p.whatnotId, key }
+      : { id: null, date: it.date, start: it.start, mins: it.mins, title: it.title, account: it.account, hosts: [], goal: plnGoalFrom(it.title),
+        pulled: false, itemCount: null, notes: '', whatnotId: it.show.showId, key, fromWhatnot: true };
+    plnState.sheet = { kind: 'edit' };
+    plnRenderSheet();
+  }
+  function plnNewDraft(preset) {
+    const title = preset.title || '$5 Starts : Bag Deals';
+    plnState.draft = Object.assign({ id: null, date: etTodayStr(), start: 11 * 60, mins: plnMinsFor(title), title, account: 'main', hosts: [],
+      goal: plnGoalFrom(title), pulled: false, itemCount: null, notes: '', whatnotId: null, key: null }, preset);
+    plnState.sheet = { kind: 'edit' }; plnState.sheetErr = '';
+    plnRenderSheet();
+  }
+  window.plnClose = () => { plnState.sheet = null; plnState.draft = null; plnState.copy = null; plnState.sheetErr = ''; plnRenderSheet(); };
+
+  function plnRenderSheet() {
+    const root = el('pln-sheet-root'); if (!root) return;
+    const keepToast = root.querySelector('.pln-toast');
+    const s = plnState.sheet, d = plnData();
+    let html = '';
+    if (s && d) {
+      if (s.kind === 'edit' && plnState.draft) html = plnEditSheet(d);
+      else if (s.kind === 'view') { const it = plnFind(s.key); html = it ? plnViewSheet(d, it) : ''; if (!it) plnState.sheet = null; }
+      else if (s.kind === 'copy') html = plnCopyDlg();
+      else if (s.kind === 'settings') html = plnSettingsDlg(d);
+    }
+    root.innerHTML = html;
+    if (keepToast) root.appendChild(keepToast);
+    if (s && s.kind === 'edit') plnWireEdit();
+  }
+  const plnBack = () => `<div class="pln-back" data-pln-close="1"></div>`;
+  const plnErr = () => plnState.sheetErr ? `<div class="pln-err" role="alert">${lvEsc(plnState.sheetErr)}</div>` : '';
+
+  function plnEditSheet(d) {
+    const s = plnState.draft, today = etTodayStr(), p = plnParse(s.title), store = plnStoreFor(s.start), l = plnLately(s.title);
+    const all = plnItems(d), self = s.key ? all.find(it => it.key === s.key) : null;
+    const show = self && self.show ? self.show : null;
+    const a1 = s.start + s.mins;
+    const ov = all.find(o => o !== self && o.date === s.date && o.account === s.account && o.start < a1 && s.start < o.start + o.mins);
+    const done = [s.hosts.length > 0, s.pulled, !!show].filter(Boolean).length;
+    const hostsAll = [...new Set([...((d.settings && d.settings.hosts) || []), ...s.hosts])];
+    const lens = [...new Set([60, 90, 120, 150, 180, 210, 240, 300, s.mins])].sort((x, y) => x - y);
+    const themes = [...new Set([...PLN_THEMES, ...Object.keys(d.lately || {}).map(t => plnParse(t).theme).filter(Boolean), p.theme].filter(Boolean))];
+    const goalUse = l ? Math.round(l.avg / 50) * 50 : null;
+    const chip = s.fromWhatnot ? '<span class="pln-chip need">From Whatnot · not planned yet</span>'
+      : !s.id ? '<span class="pln-chip plan">New show</span>' : done === 3 ? '<span class="pln-chip ok">Ready</span>' : `<span class="pln-chip need">Planned · ${3 - done} to do</span>`;
+    return `${plnBack()}<aside class="pln-sheet" role="dialog" aria-label="${s.id ? 'Edit show' : 'New show'}"><div class="pln-grab"></div>
+      <div class="pln-shead"><div class="tt">${chip}<h2>${lvEsc(s.title)}</h2></div><button type="button" class="pln-ib" data-pln-close="1" aria-label="Close">×</button></div>
+      ${plnErr()}
+      ${ov ? `<div class="pln-warnbox"><b>Overlaps the ${plnT(ov.start)} show</b> (${lvEsc(plnShort(ov.title))}) on the ${s.account === 'second' ? 'second' : 'main'} account. One account can run one show at a time.</div>` : ''}
+      <div class="pln-sec"><h3>When</h3>
+        <div class="pln-row3"><label class="pln-fld"><span>Day</span><input class="pln-in" type="date" id="pln-f-date" value="${s.date}" min="${today}"></label>
+          <label class="pln-fld"><span>Start</span><input class="pln-in" type="time" id="pln-f-start" value="${plnHM(s.start)}" step="900"></label>
+          <label class="pln-fld"><span>Length</span><select class="pln-in" id="pln-f-mins">${lens.map(m => `<option value="${m}" ${m === s.mins ? 'selected' : ''}>${m % 60 ? (m / 60).toFixed(1) : m / 60} h</option>`).join('')}</select></label></div>
+        <div class="pln-files">Files to <b>${lvEsc(plnUnitName(store))} (${store})</b> · ${plnT(s.start)} – ${plnT((s.start + s.mins) % 1440)}</div>
+      </div>
+      <div class="pln-sec"><h3>What</h3>
+        <div class="pln-fld"><span>Starting price</span><div class="pln-pseg" id="pln-f-price">${PLN_PRICES.map(x => `<button type="button" data-price="${x}" aria-pressed="${p.price === x}">$${x}</button>`).join('')}</div></div>
+        <label class="pln-fld"><span>Theme</span><select class="pln-in" id="pln-f-theme">${p.theme ? '' : '<option value="" selected>Pick a theme</option>'}${themes.map(t => `<option ${t === p.theme ? 'selected' : ''}>${lvEsc(t)}</option>`).join('')}</select></label>
+        <label class="pln-fld"><span>Whatnot title</span><input class="pln-in" id="pln-f-title" value="${lvEsc(s.title)}" maxlength="120"></label>
+        <label class="pln-fld"><span>Whatnot account</span><select class="pln-in" id="pln-f-acct"><option value="main" ${s.account === 'main' ? 'selected' : ''}>Main account</option><option value="second" ${s.account === 'second' ? 'selected' : ''}>Second account</option></select></label>
+      </div>
+      <div class="pln-sec"><h3>Who and goal</h3>
+        <div class="pln-fld"><span>Hosts</span>${hostsAll.length ? `<div class="pln-pseg" id="pln-f-hosts">${hostsAll.map(h => `<button type="button" data-host="${lvEsc(h)}" aria-pressed="${s.hosts.includes(h)}">${lvEsc(h)}</button>`).join('')}</div>` : ''}
+          <div class="pln-hint">${hostsAll.length ? 'Tap every host on this show. ' : 'No host names yet. '}<button type="button" class="pln-lnk" data-pln-settings="1">Edit the host list</button></div></div>
+        <label class="pln-fld"><span>Sales goal</span><input class="pln-in" id="pln-f-goal" inputmode="numeric" value="${s.goal ?? ''}" placeholder="$"></label>
+        <div class="pln-hint">${l ? `This title lately: <b>${plnD(l.avg)}</b> average over its last ${l.n} show${l.n > 1 ? 's' : ''}${l.mins ? `, about ${plnHours(l.mins)} each` : ''}. ${s.goal !== goalUse ? `<button type="button" class="pln-lnk" id="pln-f-use">Use ${plnD(goalUse)}</button>` : ''}` : 'No recent shows of this title, so there is no average to start from.'}</div>
+      </div>
+      <div class="pln-sec"><h3>Prep</h3>
+        <div class="pln-row2"><label class="pln-ck"><input type="checkbox" id="pln-f-pulled" ${s.pulled ? 'checked' : ''}> Items pulled</label>
+          <label class="pln-fld"><span>Items</span><input class="pln-in" id="pln-f-items" inputmode="numeric" value="${s.itemCount ?? ''}" placeholder="How many"></label></div>
+        <label class="pln-fld"><span>Notes for the team</span><textarea class="pln-in" id="pln-f-notes" maxlength="1000" placeholder="Pallet, bins, giveaways, anything the host needs">${lvEsc(s.notes)}</textarea></label>
+      </div>
+      <div class="pln-sec"><h3>Whatnot</h3>
+        ${show ? `<div class="pln-wn ok"><span class="st">Scheduled in Whatnot</span><span>${s.whatnotId ? 'Linked to this Whatnot show.' : 'Matched by account, day and start time.'} <a href="${PLN_WN_EDIT}${encodeURIComponent(show.showId)}" target="_blank" rel="noopener">Open in Whatnot ↗</a></span></div>`
+          : `<div class="pln-wn need"><span class="st">Not in Whatnot yet</span><span>Whatnot doesn't let the Hub create shows. Create it in Whatnot with this title and start time, then check: the Hub links it by account, day and start time.</span>
+            <span class="pln-lnks"><button type="button" class="pln-lnk" data-pln-create="1">Copy title and open Whatnot</button><button type="button" class="pln-lnk" data-pln-check="1">Check Whatnot now</button></span></div>`}
+      </div>
+      <div class="pln-sacts">${s.id ? `<button type="button" class="pln-btn danger" data-pln-del="1">Delete</button><button type="button" class="pln-btn" data-pln-dup="1">Copy to next week</button>` : ''}<span class="sp"></span>
+        <button type="button" class="pln-btn" data-pln-close="1">Cancel</button><button type="button" class="pln-btn go" data-pln-save="1" ${plnState.busy ? 'disabled' : ''}>${s.fromWhatnot ? 'Add to the planner' : s.id ? 'Save' : 'Add show'}</button></div>
+    </aside>`;
+  }
+  // Fields → draft. Called before every redraw so nothing typed is lost.
+  function plnRead() {
+    const s = plnState.draft; if (!s) return;
+    const v = (id) => { const x = el(id); return x ? x.value : null; };
+    if (v('pln-f-date')) s.date = v('pln-f-date');
+    const st = plnToMin(v('pln-f-start')); if (st != null) s.start = st;
+    if (v('pln-f-mins')) s.mins = +v('pln-f-mins');
+    const t = (v('pln-f-title') || '').trim(); if (t) s.title = t;
+    if (v('pln-f-acct')) s.account = v('pln-f-acct');
+    const g = (v('pln-f-goal') || '').replace(/[^0-9.]/g, ''); s.goal = g ? Math.round(+g * 100) / 100 : null;
+    const pc = el('pln-f-pulled'); if (pc) s.pulled = pc.checked;
+    const it = (v('pln-f-items') || '').replace(/[^0-9]/g, ''); s.itemCount = it ? +it : null;
+    if (v('pln-f-notes') != null) s.notes = v('pln-f-notes');
+  }
+  function plnWireEdit() {
+    const s = plnState.draft;
+    const retitle = (price, theme) => {
+      plnRead();
+      const before = s.title; s.title = `$${price} Starts : ${theme}`;
+      if (s.goal == null || s.goal === plnGoalFrom(before)) s.goal = plnGoalFrom(s.title);
+      if (!s.id && plnLately(s.title)) s.mins = plnMinsFor(s.title);
+      plnRenderSheet();
+    };
+    document.querySelectorAll('#pln-f-price [data-price]').forEach(b => { b.onclick = () => retitle(+b.dataset.price, plnParse(s.title).theme || PLN_THEMES[0]); });
+    const th = el('pln-f-theme'); if (th) th.onchange = () => { if (th.value) retitle(plnParse(s.title).price || 5, th.value); };
+    document.querySelectorAll('#pln-f-hosts [data-host]').forEach(b => { b.onclick = () => {
+      plnRead(); const h = b.dataset.host; s.hosts = s.hosts.includes(h) ? s.hosts.filter(x => x !== h) : [...s.hosts, h]; plnRenderSheet(); }; });
+    ['pln-f-date', 'pln-f-start', 'pln-f-mins', 'pln-f-acct', 'pln-f-title'].forEach(id => { const x = el(id); if (x) x.onchange = () => { plnRead(); plnRenderSheet(); }; });
+    const use = el('pln-f-use'); if (use) use.onclick = () => { plnRead(); s.goal = plnGoalFrom(s.title); plnRenderSheet(); };
+  }
+  async function plnSave() {
+    plnRead();
+    const s = plnState.draft; if (!s || plnState.busy) return;
+    const p = plnParse(s.title);
+    const body = { date: s.date, startMin: s.start, mins: s.mins, account: s.account, title: s.title, price: p.price, theme: p.theme,
+      hosts: s.hosts, goal: s.goal, pulled: !!s.pulled, itemCount: s.itemCount, notes: s.notes || null, whatnotId: s.whatnotId || null };
+    if (s.id) Object.assign(body, { id: s.id, expectedRevision: s.revision });
+    plnState.busy = true; plnState.sheetErr = ''; plnRenderSheet();
+    try {
+      await plnPost('live-plan-save', body);
+      plnState.busy = false;
+      window.plnClose();
+      plnState.anchor = s.date; plnState.sel = s.date;
+      plnToast(`Saved · ${plnDayLbl(s.date)} ${plnT(s.start)}`);
+      await plnReload();
+    } catch (e) {
+      plnState.busy = false; plnState.sheetErr = e.message || 'Could not save.'; plnRenderSheet();
+    }
+  }
+  async function plnDelete() {
+    const s = plnState.draft; if (!s || !s.id) return;
+    if (!(await uiConfirm('Delete this planned show? Nothing in Whatnot changes.', { okText: 'Delete', danger: true, title: 'Delete show' }))) return;
+    try { await plnPost('live-plan-delete', { id: s.id }); window.plnClose(); plnToast('Show deleted'); await plnReload(); }
+    catch (e) { plnState.sheetErr = e.message || 'Could not delete.'; plnRenderSheet(); }
+  }
+  async function plnCopyNext() {
+    plnRead();
+    const s = plnState.draft; if (!s) return;
+    const p = plnParse(s.title), date = lvAdd(s.date, 7);
+    try {
+      await plnPost('live-plan-save', { date, startMin: s.start, mins: s.mins, account: s.account, title: s.title, price: p.price, theme: p.theme,
+        hosts: s.hosts, goal: s.goal, pulled: false, itemCount: null, notes: null, whatnotId: null });
+      window.plnClose(); plnToast(`Copied to ${plnDayLbl(date)}`); await plnReload();
+    } catch (e) { plnState.sheetErr = e.message || 'Could not copy.'; plnRenderSheet(); }
+  }
+  async function plnCreateInWhatnot() {
+    plnRead();
+    const s = plnState.draft; if (!s) return;
+    const text = s.title;
+    let copied = false;
+    try { await navigator.clipboard.writeText(text); copied = true; } catch (_) {}
+    window.open(PLN_WN_NEW, '_blank', 'noopener');
+    plnToast(copied ? `Title copied. Start it ${plnDayLbl(s.date)} at ${plnT(s.start)} Eastern.` : `Whatnot opened. Title: ${text}`);
+  }
+  async function plnCheck() {
+    if (plnState.busy) return;
+    plnState.busy = true;
+    try {
+      const r = await plnPost('live-plan-check-whatnot', {});
+      plnToast(r.errors && r.errors.length ? `Whatnot read with a problem: ${r.errors[0]}` : `Whatnot read: ${r.shows} scheduled show${r.shows === 1 ? '' : 's'}`);
+      if (plnState.draft) plnRead();
+      plnState.busy = false;
+      await plnReload();
+    } catch (e) {
+      plnState.busy = false;
+      plnToast(e.code === 'TOO_SOON' ? 'Whatnot was just checked. Try again in a few seconds.' : (e.message || 'Could not read Whatnot.'));
+    }
+  }
+
+  function plnViewSheet(d, it) {
+    const today = etTodayStr(), ph = plnPhase(it, today, plnNowMin()), sh = it.show, sales = sh ? sh.sales : null, pc = plnPace(sales, it.goal);
+    const where = `${plnDayLbl(it.date)} · ${plnT(it.start)} · ${lvEsc(plnUnitName(it.store))} (${it.store})`;
+    const wnLink = sh ? `<a class="pln-btn" href="${PLN_WN_EDIT}${encodeURIComponent(sh.showId)}" target="_blank" rel="noopener">Open in Whatnot ↗</a>` : '';
+    if (ph !== 'plan') {
+      return `${plnBack()}<aside class="pln-sheet" role="dialog" aria-label="Show"><div class="pln-grab"></div>
+        <div class="pln-shead"><div class="tt"><span class="pln-chip">${ph === 'live' ? 'Live now' : 'Done'}</span><h2>${lvEsc(it.title)}</h2>
+          <div class="pln-hint" style="margin-top:4px">${where}${it.hosts.length ? ` · ${lvEsc(it.hosts.join(', '))}` : ''}</div></div>
+          <button type="button" class="pln-ib" data-pln-close="1" aria-label="Close">×</button></div>
+        <div class="pln-kt">
+          <div><div class="l">Sales</div><div class="v ${pc}">${plnD(sales)}</div><div class="s">${sh ? (sales == null ? 'Whatnot is still counting' : "Whatnot's figure") : 'No Whatnot show matched'}</div></div>
+          <div><div class="l">Goal</div><div class="v">${plnD(it.goal)}</div><div class="s">${it.goal && sales != null ? `<span class="${pc}">${plnPct(sales, it.goal)}</span> vs goal` : it.goal ? '' : 'none was set'}</div></div>
+          <div><div class="l">Buyers</div><div class="v">${sh && sh.buyers != null ? sh.buyers : '—'}</div><div class="s">${sales && sh && sh.buyers ? plnD(sales / sh.buyers) + ' each' : ''}</div></div>
+          <div><div class="l">On air</div><div class="v">${sh && sh.minutes ? plnHours(sh.minutes) : '—'}</div><div class="s">${it.plan ? `planned ${plnHours(it.mins)}` : ''}</div></div>
+        </div>
+        ${it.plan && it.plan.notes ? `<div class="pln-hint"><b>Notes:</b> ${lvEsc(it.plan.notes)}</div>` : ''}
+        <div class="pln-sacts">${d.canEdit ? '<button type="button" class="pln-btn" data-pln-again="1">Plan it again</button>' : ''}${wnLink}<span class="sp"></span>${sh ? `<button type="button" class="pln-btn quiet" data-pln-cal="1">See in Show Calendar →</button>` : ''}</div>
+      </aside>`;
+    }
+    const p = it.plan;
+    return `${plnBack()}<aside class="pln-sheet" role="dialog" aria-label="Show"><div class="pln-grab"></div>
+      <div class="pln-shead"><div class="tt"><span class="pln-chip plan">${p ? 'Planned' : 'From Whatnot'}</span><h2>${lvEsc(it.title)}</h2></div>
+        <button type="button" class="pln-ib" data-pln-close="1" aria-label="Close">×</button></div>
+      <dl class="pln-dl">
+        <dt>When</dt><dd>${where} · ${plnHours(it.mins)}</dd>
+        <dt>Account</dt><dd>${it.account === 'second' ? 'Second account' : 'Main account'}</dd>
+        <dt>Hosts</dt><dd>${it.hosts.length ? lvEsc(it.hosts.join(', ')) : 'No host yet'}</dd>
+        <dt>Goal</dt><dd>${it.goal != null ? plnD(it.goal) : 'None set'}</dd>
+        ${p ? `<dt>Prep</dt><dd>${p.pulled ? 'Items pulled' : 'Items not pulled yet'}${p.itemCount != null ? ` · ${p.itemCount} items` : ''}</dd>` : ''}
+        ${p && p.notes ? `<dt>Notes</dt><dd>${lvEsc(p.notes)}</dd>` : ''}
+        <dt>Whatnot</dt><dd>${sh ? 'Scheduled in Whatnot' : 'Not in Whatnot yet'}</dd>
+      </dl>
+      <div class="pln-sacts">${wnLink}<span class="sp"></span><button type="button" class="pln-btn" data-pln-close="1">Close</button></div>
+    </aside>`;
+  }
+
+  function plnCopyDlg() {
+    const c = plnState.copy || {}, a = c.to, e = a ? lvAdd(a, 6) : null;
+    const lbl = a ? `${PLN_MON[plnDt(a).getUTCMonth()]} ${plnDt(a).getUTCDate()} – ${plnDt(e).getUTCMonth() === plnDt(a).getUTCMonth() ? '' : PLN_MON[plnDt(e).getUTCMonth()] + ' '}${plnDt(e).getUTCDate()}` : '';
+    const sk = c.result ? c.result.skipped : null, nSkip = sk ? sk.past + sk.dayOff + sk.taken : 0, n = c.result ? c.result.added : 0;
+    const why = sk ? [[sk.taken, 'a show is already planned or scheduled at that time'], [sk.past, 'the day has passed'], [sk.dayOff, 'it is a day off']].filter(x => x[0]).map(x => `${x[0]}: ${x[1]}`).join('; ') : '';
+    return `${plnBack()}<div class="pln-dlg" role="dialog" aria-label="Copy last week">
+      <h2>Copy last week into ${lbl}?</h2>
+      ${c.error ? `<div class="pln-err" role="alert">${lvEsc(c.error)}</div>` : !c.result ? '<p>Checking last week…</p>' : `
+      <p>${n ? `Adds <b>${n}</b> show${n > 1 ? 's' : ''} at the same days and times, with the same hosts and goals.` : 'Nothing to add: every show from last week already has a slot here.'}</p>
+      <p class="pln-hint">${nSkip ? `Skips ${nSkip} (${why}). ` : ''}Nothing is sent to Whatnot. Each copied show still needs its items pulled and to be created in Whatnot.</p>`}
+      <div class="pln-sacts"><button type="button" class="pln-btn" data-pln-close="1">Cancel</button>${n ? `<button type="button" class="pln-btn go" data-pln-copygo="1" ${plnState.busy ? 'disabled' : ''}>Add ${n} show${n > 1 ? 's' : ''}</button>` : ''}</div></div>`;
+  }
+  async function plnCopyRun(dryRun) {
+    const c = plnState.copy; if (!c) return;
+    if (!dryRun) { plnState.busy = true; plnRenderSheet(); }
+    try {
+      const r = await plnPost('live-plan-copy-week', { from: c.from, to: c.to, dryRun });
+      plnState.busy = false;
+      if (dryRun) { c.result = r; return plnRenderSheet(); }
+      window.plnClose(); plnToast(`Added ${r.added} show${r.added === 1 ? '' : 's'}`); await plnReload();
+    } catch (e) { plnState.busy = false; c.error = e.message || 'Could not copy last week.'; plnRenderSheet(); }
+  }
+
+  function plnSettingsDlg(d) {
+    const st = d.settings || { hosts: [], usualDays: {} }, units = d.units || [];
+    return `${plnBack()}<div class="pln-dlg" role="dialog" aria-label="Planner settings">
+      <h2>Planner settings</h2>${plnErr()}
+      <label class="pln-fld"><span>Host names, one per line</span><textarea class="pln-in" id="pln-s-hosts" style="height:120px">${lvEsc((st.hosts || []).join('\n'))}</textarea></label>
+      ${units.map(u => `<div class="pln-fld"><span>${lvEsc(u.name)} (${u.code}) usually runs shows on</span><div class="pln-pseg" data-usual="${u.code}">${PLN_DOW.map((x, i) => `<button type="button" data-dow="${i}" aria-pressed="${((st.usualDays || {})[u.code] || []).includes(i)}">${x}</button>`).join('')}</div></div>`).join('')}
+      <p class="pln-hint">A usual day with no show and no day off shows as an open day under Needs attention.</p>
+      <div class="pln-sacts"><button type="button" class="pln-btn" data-pln-close="1">Cancel</button><button type="button" class="pln-btn go" data-pln-setsave="1" ${plnState.busy ? 'disabled' : ''}>Save</button></div></div>`;
+  }
+  async function plnSettingsSave() {
+    const hosts = (el('pln-s-hosts').value || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const usualDays = {};
+    document.querySelectorAll('#pln-sheet-root [data-usual]').forEach(g => {
+      usualDays[g.dataset.usual] = [...g.querySelectorAll('[data-dow]')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => +b.dataset.dow);
+    });
+    plnState.busy = true;
+    try {
+      await plnPost('live-plan-settings', { hosts, usualDays });
+      plnState.busy = false;
+      const back = plnState.sheet && plnState.sheet.back;
+      plnToast('Planner settings saved');
+      await plnReload();
+      if (back && plnState.draft) { plnState.sheet = { kind: 'edit' }; plnRenderSheet(); } else window.plnClose();
+    } catch (e) { plnState.busy = false; plnState.sheetErr = e.message || 'Could not save the settings.'; plnRenderSheet(); }
+  }
+  async function plnDay(date, store, off) {
+    try { await plnPost('live-plan-day', { date, store, off }); plnToast(off ? 'Marked as a day off' : 'Day off removed'); await plnReload(); }
+    catch (e) { plnToast(e.message || 'Could not change the day.'); }
+  }
+
+  window.plnSetView = (v) => { plnState.view = v; window.plnClose(); plnLoad(false); };
+  window.plnStep = (n) => {
+    if (plnState.view === 'week') plnState.anchor = lvAdd(plnState.anchor, 7 * n);
+    else { const d = plnDt(plnState.anchor); plnState.anchor = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1, 12)).toISOString().slice(0, 10); }
+    plnLoad(false);
+  };
+  window.plnToday = () => { plnState.anchor = etTodayStr(); plnState.sel = plnState.anchor; plnLoad(false); };
+  window.plnSetStore = (v) => { plnState.store = v; plnRender(); };
+  window.plnAdd = () => { const t = etTodayStr(); plnNewDraft({ date: plnState.sel && plnState.sel >= t ? plnState.sel : t }); };
+  window.plnOpenCopy = () => {
+    const to = plnWeekStart(plnState.anchor);
+    plnState.copy = { from: lvAdd(to, -7), to, result: null, error: null };
+    plnState.sheet = { kind: 'copy' }; plnRenderSheet(); plnCopyRun(true);
+  };
+  window.plnOpenSettings = (back) => { plnState.sheet = { kind: 'settings', back: !!back }; plnState.sheetErr = ''; plnRenderSheet(); };
+
+  // One listener for the page and its sheet: each button says what it does in a data-pln-* attribute.
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('#page-live-planner [data-pln-open], #page-live-planner [data-pln-sel], #page-live-planner [data-pln-addday], #page-live-planner [data-pln-dayoff], #page-live-planner [data-pln-dayon], #page-live-planner [data-pln-check], #pln-sheet-root button, #pln-sheet-root [data-pln-close]');
+    if (!t) return;
+    const ds = t.dataset;
+    if (ds.plnClose) {
+      if (plnState.sheet && plnState.sheet.kind === 'settings' && plnState.sheet.back && plnState.draft) { plnState.sheet = { kind: 'edit' }; plnState.sheetErr = ''; return plnRenderSheet(); }
+      return window.plnClose();
+    }
+    if (ds.plnOpen) return plnOpenItem(ds.plnOpen);
+    if (ds.plnSel) { plnState.sel = ds.plnSel; return plnRender(); }
+    if (ds.plnAddday) {
+      const d = plnData(), day = ds.plnAddday, L = ds.plnAddstore;
+      const taken = d ? plnItems(d).filter(it => it.date === day).map(it => it.start) : [];
+      const start = L === 'BL14' ? 17 * 60 : [510, 660, 840].find(x => !taken.includes(x)) ?? 660;
+      return plnNewDraft({ date: day, start });
+    }
+    if (ds.plnDayoff) { const [day, L] = ds.plnDayoff.split('|'); return plnDay(day, L, true); }
+    if (ds.plnDayon) { const [day, L] = ds.plnDayon.split('|'); return plnDay(day, L, false); }
+    if (ds.plnCheck) return plnCheck();
+    if (ds.plnSave) return plnSave();
+    if (ds.plnDel) return plnDelete();
+    if (ds.plnDup) return plnCopyNext();
+    if (ds.plnCreate) return plnCreateInWhatnot();
+    if (ds.plnSettings) { plnRead(); return window.plnOpenSettings(true); }
+    if (ds.plnSetsave) return plnSettingsSave();
+    if (ds.plnCopygo) return plnCopyRun(false);
+    if (ds.dow != null && t.closest('[data-usual]')) { t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); return; }
+    if (ds.plnAgain) {
+      const it = plnFind(plnState.sheet && plnState.sheet.key); if (!it) return;
+      const today = etTodayStr(); let day = lvAdd(it.date, 7); while (day < today) day = lvAdd(day, 7);
+      return plnNewDraft({ date: day, start: it.start, mins: it.mins, title: it.title, account: it.account, hosts: [...it.hosts], goal: it.goal ?? plnGoalFrom(it.title) });
+    }
+    if (ds.plnCal) {
+      const it = plnFind(plnState.sheet && plnState.sheet.key); if (!it || !it.show) return;
+      window.plnClose();
+      lcState.month = it.date.slice(0, 7); lcState.sel = it.date; lcState.open = it.show.showId;
+      return navigateToPage('live-calendar');
+    }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && plnState.sheet) window.plnClose(); });
 
   // ── Which business the session is currently "inside" ─────────────
   // Kept in sessionStorage, not memory: landingPageFor() is also called when a
@@ -46825,6 +47709,7 @@
     'nav-live-overview': 'live',
     'nav-live-shows': 'live',
     'nav-live-calendar': 'live',
+    'nav-live-planner': 'live',
     'nav-live-auction': 'live',
     'nav-live-promotion': 'live',
     'nav-live-money': 'live',
@@ -47467,9 +48352,9 @@
     const holdsEcom = userBusinesses(user).some(b => b.id === 'ecom');
     ['nav-ecom-overview', 'nav-ebay-cases']
       .forEach(id => { const n = el(id); if (n) n.classList.toggle('hidden', !holdsEcom); });
-    // Live Sales' six pages, on the same rule: holding the business.
+    // Live Sales' pages, on the same rule: holding the business.
     const holdsLive = userBusinesses(user).some(b => b.id === 'live');
-    ['nav-live-overview', 'nav-live-shows', 'nav-live-calendar', 'nav-live-auction', 'nav-live-promotion', 'nav-live-money', 'nav-live-backroom']
+    ['nav-live-overview', 'nav-live-shows', 'nav-live-calendar', 'nav-live-planner', 'nav-live-auction', 'nav-live-promotion', 'nav-live-money', 'nav-live-backroom']
       .forEach(id => { const n = el(id); if (n) n.classList.toggle('hidden', !holdsLive); });
     // The three catalog pages carry the old single Inventory page's audience: admins
     // only. The GROUP wrapper they sit in is gated further down, once binDumpRoles is
@@ -49659,7 +50544,7 @@
       gate('bn-live-overview', vis('nav-live-overview'), 'flex');
       gate('bn-live-shows', vis('nav-live-shows'), 'flex');
       gate('bn-live-calendar', vis('nav-live-calendar'), 'flex');
-      gate('bn-live-money', vis('nav-live-money'), 'flex');
+      gate('bn-live-planner', vis('nav-live-planner'), 'flex');
       // Manager bar: Dashboard · Retail · Submit · Supply · Menu. Price Scan was a
       // sixth tab here until Brian moved it to the Menu (2026-09-22); that is what
       // puts two tabs either side of Submit, and so centres it.

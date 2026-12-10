@@ -5807,6 +5807,9 @@ const ACTION_BUSINESS = new Map([
   // whatnot-* actions below stay on bl until the phase-2 cutover moves the money.
   ["live-sales", "live"],
   ["live-calendar", "live"],
+  // Show Planner (migration-110). Reads on the gate + liveScope; writes admin-only inside handleLivePlannerAction.
+  ["live-plans", "live"], ["live-plan-save", "live"], ["live-plan-delete", "live"], ["live-plan-copy-week", "live"],
+  ["live-plan-day", "live"], ["live-plan-settings", "live"], ["live-plan-check-whatnot", "live"],
   // Bin Preview + store settings for the website pilot (migration-093). Store-scoped and
   // reviewer-gated inside handleSitePilotAction.
   ["bin-preview-save", "bl"], ["bin-preview-submit", "bl"], ["bin-previews", "bl"], ["bin-preview-photos", "bl"],
@@ -24073,6 +24076,391 @@ async function syncWhatnot(env, { now = new Date(), budget } = {}) {
   return out;
 }
 
+// ─── Live Sales › Show Planner (migration-110, docs/plans/show-planner.md) ─────────────────────────────
+// Admins plan Whatnot shows a week or a month ahead; the read matches each plan to the Whatnot show it became.
+// 🛑 Whatnot's Seller API cannot create, edit or cancel a show (two read-only show endpoints, no write:shows —
+// openapi.json read in full 2026-12-10), so nothing here is ever sent to Whatnot. "Check Whatnot now" only READS
+// both accounts' scheduled shows, so a show just made in Whatnot links at once instead of at the next hourly sync.
+const LP_STORES = ["BL1", "BL14"];
+const LP_ACCOUNTS = ["main", "second"];
+// Weekdays (0 = Sunday) a location normally runs shows, until an admin changes them (Brian: "the shows can change").
+const LP_USUAL_DEFAULT = { BL1: [1, 2, 3, 4, 5], BL14: [0, 1, 2, 3, 4, 5, 6] };
+const LP_MATCH_MIN = 30;        // a plan matches a Whatnot show on its account and day starting within 30 minutes
+const LP_SLOT_MIN = 60;         // Copy last week: a slot is taken by a show on the same account within an hour
+const LP_CHECK_GAP_MS = 30e3;   // Check Whatnot now: at most once per 30 seconds
+const LP_CHECK_PAGES = 5;       // ... reading up to 5 pages (250 scheduled shows) per account
+const LP_HOSTS_MAX = 8;         // hosts on one show
+const LP_HOST_LIST_MAX = 60;    // names in the planner's host list
+// Whatnot's filing rule (whatnotStoreFor), on Eastern minutes after midnight: before 3:30 PM = BL1, else BL14.
+const lpStoreFor = (startMin) => (startMin < WHATNOT_FW_CUTOFF_MIN ? "BL1" : "BL14");
+const lpYmd = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
+const lpAddDays = (ymd, n) => new Date(Date.parse(ymd + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const lpDow = (ymd) => new Date(ymd + "T00:00:00Z").getUTCDay();
+const lpName = (s) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ") : "");
+
+async function lpReady(env) {
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('live_show_plans', 'live_plan_days_off', 'live_plan_settings')"
+  ).first();
+  return !!r && r.n === 3;
+}
+
+// Who edits the planner (Brian, 2026-12-10: "admins"): a superuser, or someone who holds Live Sales and is an
+// admin — by their account's role or their Live Sales grant's. Everyone else in Live Sales reads it.
+function livePlannerCanEdit(user) {
+  if (!user) return false;
+  if (user.role === "superuser") return true;
+  if (!canAccessBusiness(user, "live")) return false;
+  const g = grantFor(user, "live");
+  return user.role === "admin" || (!!g && g.role === "admin");
+}
+
+function lpPlanView(r) {
+  let hosts = [];
+  try { const h = JSON.parse(r.hosts || "[]"); if (Array.isArray(h)) hosts = h.filter(x => typeof x === "string"); } catch (_) {}
+  return {
+    id: r.id, date: r.show_date, startMin: r.start_min, mins: r.mins, store: r.store, account: r.account || "main",
+    title: r.title, price: r.price ?? null, theme: r.theme ?? null, hosts, goal: r.goal ?? null,
+    goalSource: r.goal_source || "manual", pulled: r.pulled === 1, itemCount: r.item_count ?? null, notes: r.notes ?? null,
+    whatnotId: r.whatnot_id ?? null, revision: r.revision, updatedBy: r.updated_by ?? null, updatedAt: r.updated_at,
+  };
+}
+
+// Host names: trimmed, single-spaced, 1–40 characters, the first spelling of each kept (case-insensitively).
+function lpNames(v, max, label) {
+  if (v == null) return { value: [] };
+  if (!Array.isArray(v) || v.length > max) return { error: `${label} must be a list of at most ${max} names` };
+  const out = [], seen = new Set();
+  for (const raw of v) {
+    const n = lpName(raw);
+    if (!n || n.length > 40) return { error: `Each name in ${label} must be 1 to 40 characters` };
+    if (!seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); out.push(n); }
+  }
+  return { value: out };
+}
+
+function lpValidPlan(b) {
+  const bad = siteOnlyKeys(b, ["id", "date", "startMin", "mins", "account", "title", "price", "theme", "hosts", "goal",
+    "pulled", "itemCount", "notes", "whatnotId", "expectedRevision"]);
+  if (bad) return { error: bad };
+  if (b.id != null && (typeof b.id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(b.id))) return { error: "id is not a plan id" };
+  if (!lpYmd(b.date)) return { error: "date must be a YYYY-MM-DD date" };
+  if (!Number.isInteger(b.startMin) || b.startMin < 0 || b.startMin >= 1440) return { error: "startMin must be minutes after midnight (0 to 1439)" };
+  if (!Number.isInteger(b.mins) || b.mins < 15 || b.mins > 720) return { error: "mins must be 15 to 720" };
+  const account = b.account == null ? "main" : b.account;
+  if (!LP_ACCOUNTS.includes(account)) return { error: "account must be main or second" };
+  const title = lpName(b.title);
+  if (!title || title.length > 120) return { error: "A title is required (at most 120 characters)" };
+  if (b.price != null && (!Number.isInteger(b.price) || b.price < 0 || b.price > 10000)) return { error: "price must be whole dollars" };
+  if (b.theme != null && typeof b.theme !== "string") return { error: "theme must be text" };
+  const theme = lpName(b.theme).slice(0, 80) || null;
+  const hosts = lpNames(b.hosts, LP_HOSTS_MAX, "hosts");
+  if (hosts.error) return hosts;
+  if (b.goal != null && (typeof b.goal !== "number" || !Number.isFinite(b.goal) || b.goal < 0 || b.goal > 1e6)) return { error: "goal must be dollars (0 or more)" };
+  if (b.pulled != null && typeof b.pulled !== "boolean") return { error: "pulled must be true or false" };
+  if (b.itemCount != null && (!Number.isInteger(b.itemCount) || b.itemCount < 0 || b.itemCount > 100000)) return { error: "itemCount must be a whole number" };
+  if (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 1000)) return { error: "notes must be text of at most 1000 characters" };
+  if (b.whatnotId != null && (typeof b.whatnotId !== "string" || !/^[A-Za-z0-9_:-]{1,100}$/.test(b.whatnotId))) return { error: "whatnotId is not a Whatnot show id" };
+  if (b.id && (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 1)) return { error: "expectedRevision is required to change a plan" };
+  return { value: {
+    id: b.id || null, date: b.date, startMin: b.startMin, mins: b.mins, account, title, price: b.price ?? null, theme,
+    hosts: hosts.value, goal: b.goal == null ? null : roundCents(b.goal), pulled: b.pulled === true,
+    itemCount: b.itemCount ?? null, notes: (b.notes || "").trim() || null, whatnotId: b.whatnotId || null,
+  } };
+}
+
+// Plan id → Whatnot show id. A plan's saved whatnotId wins when that show is in the read; the rest pair by account,
+// Eastern day and SCHEDULED start within LP_MATCH_MIN, closest first, one to one. Removed and cancelled shows never
+// reach here (the read leaves them out).
+function lpMatch(plans, shows) {
+  const links = {}, taken = new Set(), ids = new Set(shows.map(s => s.showId));
+  for (const p of plans) if (p.whatnotId && ids.has(p.whatnotId) && !taken.has(p.whatnotId)) { links[p.id] = p.whatnotId; taken.add(p.whatnotId); }
+  const pairs = [];
+  for (const p of plans) {
+    if (links[p.id]) continue;
+    for (const s of shows) {
+      if (taken.has(s.showId) || s.date !== p.date || s.account !== p.account || s.schedMin == null) continue;
+      const d = Math.abs(s.schedMin - p.startMin);
+      if (d <= LP_MATCH_MIN) pairs.push([d, p.id, s.showId]);
+    }
+  }
+  pairs.sort((a, b) => a[0] - b[0]);
+  for (const [, pid, sid] of pairs) {
+    if (links[pid] || taken.has(sid)) continue;
+    links[pid] = sid; taken.add(sid);
+  }
+  return links;
+}
+
+// Whatnot shows dated in [from, to] at these stores, not removed or cancelled, with the figures the planner draws.
+async function lpShows(env, from, to, codes) {
+  if (!codes.length || !(await whatnotReady(env))) return [];
+  const acct = await whatnotAccountCol(env);
+  const rows = (await env.DB.prepare(
+    `SELECT s.id, s.title, s.status, s.store, s.show_date, s.scheduled_start_at, COALESCE(s.started_at, s.scheduled_start_at) AS start_at,
+            ${acct ? "s.account" : "NULL AS account"}, a.sales, a.buyers, a.stream_minutes, a.calculation_status
+       FROM whatnot_shows s LEFT JOIN whatnot_show_analytics a ON a.show_id = s.id
+      WHERE COALESCE(s.status, '') NOT IN ('removed', 'cancelled') AND s.show_date BETWEEN ? AND ? AND s.store IN (${codes.map(() => "?").join(",")})
+      ORDER BY start_at`
+  ).bind(from, to, ...codes).all()).results || [];
+  return rows.map(r => {
+    const sched = whatnotEt(r.scheduled_start_at), start = whatnotEt(r.start_at);
+    return { showId: r.id, account: r.account || "main", title: r.title, status: r.status, store: r.store, date: r.show_date,
+      startAt: r.start_at, schedMin: sched ? sched.minutes : null, startMin: start ? start.minutes : null,
+      sales: r.sales ?? null, buyers: r.buyers ?? null, minutes: r.stream_minutes ?? null, calculationStatus: r.calculation_status ?? null };
+  });
+}
+
+async function lpSettings(env) {
+  const rows = (await env.DB.prepare("SELECT key, value FROM live_plan_settings").all()).results || [];
+  const get = (k) => { const r = rows.find(x => x.key === k); try { return r ? JSON.parse(r.value) : null; } catch (_) { return null; } };
+  const hosts = get("hosts"), usual = get("usual_days") || {};
+  const usualDays = {};
+  for (const st of LP_STORES) usualDays[st] = Array.isArray(usual[st]) ? usual[st].filter(d => Number.isInteger(d) && d >= 0 && d <= 6) : LP_USUAL_DEFAULT[st];
+  return { hosts: Array.isArray(hosts) ? hosts.filter(h => typeof h === "string") : [], usualDays };
+}
+
+//    GET  ?action=live-plans&from&to[&store]        plans, Whatnot shows, links, days off, settings, title averages
+//    POST ?action=live-plan-save                    one plan, new (no id) or changed (id + expectedRevision)
+//    POST ?action=live-plan-delete                  { id }
+//    POST ?action=live-plan-copy-week               { from, to (Sundays), dryRun } — into slots still free
+//    POST ?action=live-plan-day                     { date, store, off } — a day off, or not
+//    POST ?action=live-plan-settings                { hosts?, usualDays? }
+//    POST ?action=live-plan-check-whatnot           read both accounts' scheduled shows now
+// Reads: the Live Sales gate + liveScope's stores. Writes: livePlannerCanEdit, inside the caller's stores, signed in.
+async function handleLivePlannerAction(request, env, url, currentUser, corsJson) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  const isRead = action === "live-plans";
+  if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
+  if (!env.DB) return send(500, { error: "DB not configured" });
+  const allow = allowedUnits(currentUser, "live");
+  const storeOk = (st) => LP_STORES.includes(st) && (allow === null || allow.includes(st));
+
+  if (isRead) {
+    const scope = await liveScope(url, env, currentUser, corsJson);
+    if (scope.response) return scope.response;
+    if (!(await lpReady(env))) return send(503, { error: "The Show Planner isn't set up on the server yet: migration-110 has not run.", code: "NOT_MIGRATED" });
+    const { from, to } = scope;
+    const units = scope.units.filter(u => LP_STORES.includes(u.code)), codes = units.map(u => u.code);
+    const inList = codes.map(() => "?").join(",") || "NULL";
+    const plans = codes.length ? ((await env.DB.prepare(
+      `SELECT * FROM live_show_plans WHERE show_date BETWEEN ? AND ? AND store IN (${inList}) ORDER BY show_date, start_min`
+    ).bind(from, to, ...codes).all()).results || []).map(lpPlanView) : [];
+    const shows = await lpShows(env, from, to, codes);
+    const daysOff = codes.length ? ((await env.DB.prepare(
+      `SELECT show_date, store FROM live_plan_days_off WHERE show_date BETWEEN ? AND ? AND store IN (${inList}) ORDER BY show_date, store`
+    ).bind(from, to, ...codes).all()).results || []).map(r => ({ date: r.show_date, store: r.store })) : [];
+    // "This title lately": each title's last five ended shows that sold something, over the last 120 days.
+    const lately = {};
+    if (codes.length && (await whatnotReady(env))) {
+      const since = lpAddDays(whatnotEt(new Date().toISOString()).date, -120);
+      const rr = (await env.DB.prepare(
+        `SELECT title, COUNT(*) AS n, ROUND(AVG(sales), 2) AS avg, ROUND(AVG(mins)) AS mins FROM (
+           SELECT s.title, a.sales, a.stream_minutes AS mins,
+                  ROW_NUMBER() OVER (PARTITION BY s.title ORDER BY COALESCE(s.started_at, s.scheduled_start_at) DESC) AS rn
+             FROM whatnot_shows s JOIN whatnot_show_analytics a ON a.show_id = s.id
+            WHERE s.status = 'ended' AND a.sales > 0 AND s.title IS NOT NULL AND s.show_date >= ? AND s.store IN (${inList}))
+          WHERE rn <= 5 GROUP BY title ORDER BY n DESC, title LIMIT 200`
+      ).bind(since, ...codes).all()).results || [];
+      for (const r of rr) lately[r.title] = { n: r.n, avg: r.avg, mins: r.mins ?? null };
+    }
+    const lastRun = (await whatnotReady(env)) ? await whatnotState(env, "last_run") : null;
+    return send(200, {
+      ok: true, from, to, units, canEdit: livePlannerCanEdit(currentUser),
+      plans, shows, links: lpMatch(plans, shows), daysOff, settings: await lpSettings(env), lately,
+      accounts: WHATNOT_ACCOUNTS.filter(a => env[a.secret]).map(a => a.key),
+      sync: { lastRun: lastRun ? (JSON.parse(lastRun).at || null) : null },
+    });
+  }
+
+  // ── Writes ──
+  // 🛑 A signed-in admin only. The X-Snapshot-Secret bypass arrives with no user (and that secret was public).
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  if (!livePlannerCanEdit(currentUser)) return send(403, { error: "Only admins can change the Show Planner", code: "NEED_ADMIN" });
+  if (!(await lpReady(env))) return send(503, { error: "The Show Planner isn't set up on the server yet: migration-110 has not run.", code: "NOT_MIGRATED" });
+  let b;
+  try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+  const nowIso = new Date().toISOString(), who = currentUser.email || currentUser.id || null;
+  const noStore = () => send(403, { error: "Not your store", code: "NO_STORE_ACCESS" });
+
+  if (action === "live-plan-save") {
+    const v = lpValidPlan(b);
+    if (v.error) return send(400, { error: v.error });
+    const p = v.value, store = lpStoreFor(p.startMin);
+    if (!storeOk(store)) return noStore();
+    if (p.whatnotId) {
+      const sh = (await whatnotReady(env)) ? await env.DB.prepare("SELECT id FROM whatnot_shows WHERE id = ?").bind(p.whatnotId).first() : null;
+      if (!sh) return send(400, { error: "That Whatnot show isn't in the Hub" });
+      const other = await env.DB.prepare("SELECT id FROM live_show_plans WHERE whatnot_id = ? AND id <> ?").bind(p.whatnotId, p.id || "").first();
+      if (other) return send(409, { error: "Another planned show is already linked to that Whatnot show", code: "LINKED" });
+    }
+    const vals = [p.date, p.startMin, p.mins, store, p.account, p.title, p.price, p.theme, JSON.stringify(p.hosts), p.goal,
+      p.pulled ? 1 : 0, p.itemCount, p.notes, p.whatnotId];
+    let id = p.id;
+    if (id) {
+      const old = await env.DB.prepare("SELECT store FROM live_show_plans WHERE id = ?").bind(id).first();
+      if (!old) return send(404, { error: "That planned show no longer exists" });
+      if (!storeOk(old.store)) return noStore();
+      const res = await env.DB.prepare(
+        `UPDATE live_show_plans SET show_date = ?, start_min = ?, mins = ?, store = ?, account = ?, title = ?, price = ?, theme = ?,
+           hosts = ?, goal = ?, goal_source = 'manual', pulled = ?, item_count = ?, notes = ?, whatnot_id = ?,
+           revision = revision + 1, updated_by = ?, updated_at = ?
+         WHERE id = ? AND revision = ?`
+      ).bind(...vals, who, nowIso, id, b.expectedRevision).run();
+      if (!res.meta || res.meta.changes !== 1) return send(409, { error: "Someone changed this show since you opened it. Reload and try again.", code: "STALE" });
+    } else {
+      id = crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO live_show_plans (show_date, start_min, mins, store, account, title, price, theme, hosts, goal, pulled, item_count, notes,
+           whatnot_id, id, goal_source, created_by, created_at, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?)`
+      ).bind(...vals, id, who, nowIso, who, nowIso).run();
+    }
+    const row = await env.DB.prepare("SELECT * FROM live_show_plans WHERE id = ?").bind(id).first();
+    return send(200, { ok: true, plan: lpPlanView(row) });
+  }
+
+  if (action === "live-plan-delete") {
+    const bad = siteOnlyKeys(b, ["id"]);
+    if (bad) return send(400, { error: bad });
+    if (typeof b.id !== "string" || !b.id) return send(400, { error: "id is required" });
+    const old = await env.DB.prepare("SELECT store FROM live_show_plans WHERE id = ?").bind(b.id).first();
+    if (!old) return send(404, { error: "That planned show no longer exists" });
+    if (!storeOk(old.store)) return noStore();
+    await env.DB.prepare("DELETE FROM live_show_plans WHERE id = ?").bind(b.id).run();
+    return send(200, { ok: true, id: b.id });
+  }
+
+  if (action === "live-plan-copy-week") {
+    const bad = siteOnlyKeys(b, ["from", "to", "dryRun"]);
+    if (bad) return send(400, { error: bad });
+    if (!lpYmd(b.from) || !lpYmd(b.to) || lpDow(b.from) !== 0 || lpDow(b.to) !== 0 || b.from === b.to) {
+      return send(400, { error: "from and to must be two different Sundays (YYYY-MM-DD)" });
+    }
+    const codes = LP_STORES.filter(storeOk);
+    if (!codes.length) return noStore();
+    const inList = codes.map(() => "?").join(",");
+    const src = ((await env.DB.prepare(
+      `SELECT * FROM live_show_plans WHERE show_date BETWEEN ? AND ? AND store IN (${inList}) ORDER BY show_date, start_min`
+    ).bind(b.from, lpAddDays(b.from, 6), ...codes).all()).results || []).map(lpPlanView);
+    const toEnd = lpAddDays(b.to, 6);
+    const there = ((await env.DB.prepare(
+      `SELECT show_date, start_min, account FROM live_show_plans WHERE show_date BETWEEN ? AND ?`
+    ).bind(b.to, toEnd).all()).results || []).map(r => ({ date: r.show_date, min: r.start_min, account: r.account || "main" }));
+    for (const s of await lpShows(env, b.to, toEnd, LP_STORES)) if (s.schedMin != null) there.push({ date: s.date, min: s.schedMin, account: s.account });
+    const off = new Set(((await env.DB.prepare("SELECT show_date, store FROM live_plan_days_off WHERE show_date BETWEEN ? AND ?")
+      .bind(b.to, toEnd).all()).results || []).map(r => `${r.show_date}|${r.store}`));
+    const today = whatnotEt(nowIso).date;
+    const adds = [], skipped = { past: 0, dayOff: 0, taken: 0 };
+    const shift = Math.round((Date.parse(b.to) - Date.parse(b.from)) / 864e5);
+    for (const p of src) {
+      const date = lpAddDays(p.date, shift);
+      if (date < today) { skipped.past++; continue; }
+      if (off.has(`${date}|${p.store}`)) { skipped.dayOff++; continue; }
+      if (there.some(t => t.date === date && t.account === p.account && Math.abs(t.min - p.startMin) < LP_SLOT_MIN)) { skipped.taken++; continue; }
+      there.push({ date, min: p.startMin, account: p.account });
+      adds.push({ ...p, date });
+    }
+    if (!b.dryRun && adds.length) {
+      // Copied: when, what, account, hosts and goal. Not copied: prep (pulled, item count, notes) or a Whatnot link.
+      await env.DB.batch(adds.map(p => env.DB.prepare(
+        `INSERT INTO live_show_plans (id, show_date, start_min, mins, store, account, title, price, theme, hosts, goal, goal_source, pulled,
+           item_count, notes, whatnot_id, created_by, created_at, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, ?, ?, ?, ?)`
+      ).bind(crypto.randomUUID(), p.date, p.startMin, p.mins, p.store, p.account, p.title, p.price, p.theme, JSON.stringify(p.hosts),
+        p.goal, p.goalSource, who, nowIso, who, nowIso)));
+    }
+    return send(200, { ok: true, dryRun: !!b.dryRun, from: b.from, to: b.to, added: adds.length, skipped,
+      adds: adds.map(p => ({ date: p.date, startMin: p.startMin, title: p.title, store: p.store })) });
+  }
+
+  if (action === "live-plan-day") {
+    const bad = siteOnlyKeys(b, ["date", "store", "off"]);
+    if (bad) return send(400, { error: bad });
+    if (!lpYmd(b.date)) return send(400, { error: "date must be a YYYY-MM-DD date" });
+    if (!LP_STORES.includes(b.store)) return send(400, { error: "store must be BL1 or BL14" });
+    if (typeof b.off !== "boolean") return send(400, { error: "off must be true or false" });
+    if (!storeOk(b.store)) return noStore();
+    if (b.off) {
+      await env.DB.prepare(
+        `INSERT INTO live_plan_days_off (show_date, store, updated_by, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (show_date, store) DO UPDATE SET updated_by = excluded.updated_by, updated_at = excluded.updated_at`
+      ).bind(b.date, b.store, who, nowIso).run();
+    } else {
+      await env.DB.prepare("DELETE FROM live_plan_days_off WHERE show_date = ? AND store = ?").bind(b.date, b.store).run();
+    }
+    return send(200, { ok: true, date: b.date, store: b.store, off: b.off });
+  }
+
+  if (action === "live-plan-settings") {
+    const bad = siteOnlyKeys(b, ["hosts", "usualDays"]);
+    if (bad) return send(400, { error: bad });
+    if (b.hosts === undefined && b.usualDays === undefined) return send(400, { error: "Nothing to save" });
+    const stmts = [];
+    const put = (key, value) => env.DB.prepare(
+      `INSERT INTO live_plan_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`
+    ).bind(key, JSON.stringify(value), who, nowIso);
+    if (b.hosts !== undefined) {
+      const h = lpNames(b.hosts, LP_HOST_LIST_MAX, "hosts");
+      if (h.error) return send(400, { error: h.error });
+      stmts.push(put("hosts", h.value));
+    }
+    if (b.usualDays !== undefined) {
+      const u = b.usualDays;
+      if (!u || typeof u !== "object" || Array.isArray(u) || Object.keys(u).some(k => !LP_STORES.includes(k))) {
+        return send(400, { error: "usualDays must be { BL1: [...], BL14: [...] }" });
+      }
+      const cur = (await lpSettings(env)).usualDays, next = { ...cur };
+      for (const [st, days] of Object.entries(u)) {
+        if (!Array.isArray(days) || days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) return send(400, { error: "Each location's usual days must be weekdays 0 (Sunday) to 6" });
+        if (!storeOk(st)) return noStore();
+        next[st] = [...new Set(days)].sort((x, y) => x - y);
+      }
+      stmts.push(put("usual_days", next));
+    }
+    await env.DB.batch(stmts);
+    return send(200, { ok: true, settings: await lpSettings(env) });
+  }
+
+  if (action === "live-plan-check-whatnot") {
+    const bad = siteOnlyKeys(b, []);
+    if (bad) return send(400, { error: bad });
+    if (!(await whatnotReady(env))) return send(503, { error: "Whatnot isn't set up in the Hub yet", code: "NO_WHATNOT" });
+    const accs = (await whatnotAccounts(env)).filter(a => a.ready);
+    if (!accs.length) return send(503, { error: "No Whatnot account is connected", code: "NO_WHATNOT" });
+    const last = JSON.parse((await whatnotState(env, "planner_check")) || "null");
+    if (last && Date.now() - Date.parse(last.at) < LP_CHECK_GAP_MS) {
+      return send(429, { error: "Whatnot was checked a moment ago. Try again in a few seconds.", code: "TOO_SOON", at: last.at });
+    }
+    // Claimed before reading, so a double tap reads Whatnot once.
+    await whatnotSetState(env, "planner_check", JSON.stringify({ at: nowIso, by: who }), nowIso).run();
+    const extras = await whatnotShowExtras(env);
+    let shows = 0;
+    const errors = [];
+    for (const acc of accs) {
+      const api = whatnotClient(env, { budget: LP_CHECK_PAGES, token: acc.token });
+      try {
+        let cursor = null;
+        for (let page = 0; page < LP_CHECK_PAGES; page++) {
+          const body = await api.get("/shows", { status: "scheduled", limit: WHATNOT_PAGE, cursor, reverse: false });
+          const list = (body && body.data) || [];
+          if (list.length) { await env.DB.batch(list.map(s => whatnotShowRow(env, s, nowIso, extras, acc))); shows += list.length; }
+          if (!body || !body.next_cursor) break;
+          cursor = body.next_cursor;
+        }
+      } catch (e) {
+        errors.push(`${acc.key === "main" ? "Main" : "Second"} account: ${String((e && e.message) || e).slice(0, 160)}`);
+      }
+    }
+    return send(errors.length && !shows ? 502 : 200, { ok: !errors.length, at: nowIso, shows, errors });
+  }
+
+  return send(404, { error: "Unknown action" });
+}
+
 async function publishDraft(env, { draftId, published, token, unattended }) {
   if (env.BUFFER_API_KEY) return publishDraftViaBuffer(env, { draftId, published, unattended });
   if (!env.DB || !env.MEDIA) return { ok: false, error: "Storage not configured (DB/MEDIA)", status: 500 };
@@ -38988,6 +39376,15 @@ export default {
         for (const r of rr) recent[r.title] = { n: r.n, avg: r.avg, min: r.min, max: r.max };
       }
       return new Response(JSON.stringify({ ok: true, from, to, units, shows, recent, sync }), { headers: corsJson });
+    }
+
+    // ─── Live Sales › Show Planner (migration-110, docs/plans/show-planner.md) ──
+    // Spelled out so test-business-gate's completeness scan sees each one.
+    if (url.searchParams.get("action") === "live-plans" || url.searchParams.get("action") === "live-plan-save"
+      || url.searchParams.get("action") === "live-plan-delete" || url.searchParams.get("action") === "live-plan-copy-week"
+      || url.searchParams.get("action") === "live-plan-day" || url.searchParams.get("action") === "live-plan-settings"
+      || url.searchParams.get("action") === "live-plan-check-whatnot") {
+      return handleLivePlannerAction(request, env, url, currentUser, corsJson);
     }
 
     // ─── Whatnot (2026-10-30): the Seller API mirror, read-only ──
