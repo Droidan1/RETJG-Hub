@@ -20,7 +20,9 @@ Check Whatnot now.
 - [x] tests: test-live-planner 118/0 (6 of 6 mutants caught); browser-live-planner 138/0 (light/dark/OLED, phone +
       desktop, every state, lowest contrast 4.88:1); browser-mobile-menu 190/0; test-index-unique-names extended
       (const/let and window.x clashes)
-- [ ] PR; Brian: migration-110 staging + prod, worker deploy, merge
+- [x] PR #472 (811f1a9). Frozen deploy folder at 811f1a9; dry run 1,705.47 KiB / gzip 398.09 KiB (+23.7 KiB on
+      the MOS pallets deploy)
+- [ ] Brian: migration-110 staging + prod, worker deploy from the frozen folder, merge #472
 
 Review: Whatnot-only shows (scheduled in Whatnot, no plan) are drawn as "From Whatnot · Not planned"; opening one
 and saving pins a plan to it. browser-live-sales has 4 date-dependent failures that main has too (This Month tick,
