@@ -1,3 +1,31 @@
+# Live Sales › Show Planner (2026-12-10) — Hub `claude/show-planner`
+
+**Ask:** Brian: a Show Planner page in Live Sales to plan shows for the week or month. Previewed first
+(`_preview/live-sales-show-planner.html`); his answers: write shows to Whatnot if possible, several hosts from a plain
+name list, user-entered goal (budget upload later), usual days are a setting, Planner takes Money's phone tab, admins
+edit. Plan: [docs/plans/show-planner.md](../docs/plans/show-planner.md).
+
+🛑 Whatnot's Seller API cannot create, edit or cancel a show (two read-only show endpoints, no `write:shows`; full
+`openapi.json` read 2026-12-10). Built instead: Create in Whatnot (copies the title, opens the seller dashboard) +
+Check Whatnot now.
+
+- [x] migration-110 (additive, re-runnable): `live_show_plans` (with `revision`), `live_plan_days_off`,
+      `live_plan_settings`
+- [x] worker `handleLivePlannerAction`: `live-plans` read (plans, Whatnot shows with account, links, days off,
+      settings, title averages, `canEdit`) + six writes, admin-only and signed in: save (stale check on `revision`),
+      delete, copy-week (dry run first), day off, settings, check-whatnot (reads scheduled shows only, 30 s throttle)
+- [x] page `live-planner` (prefix `pln`): week board, month grid, show drawer (several hosts), done and read-only
+      sheets, Needs attention, Copy last week, Planner settings; sidebar after Show Calendar; phone bar Planner where
+      Money was; `FINANCIAL_PAGES`; cache + HUB_VERSION v360
+- [x] tests: test-live-planner 118/0 (6 of 6 mutants caught); browser-live-planner 138/0 (light/dark/OLED, phone +
+      desktop, every state, lowest contrast 4.88:1); browser-mobile-menu 190/0; test-index-unique-names extended
+      (const/let and window.x clashes)
+- [ ] PR; Brian: migration-110 staging + prod, worker deploy, merge
+
+Review: Whatnot-only shows (scheduled in Whatnot, no plan) are drawn as "From Whatnot · Not planned"; opening one
+and saving pins a plan to it. browser-live-sales has 4 date-dependent failures that main has too (This Month tick,
+phone calendar "4th").
+
 # MOS: FW2, pallets, pallet catalog (2026-12-09) — Hub `claude/mos-pallets`
 
 **Ask:** Brian: "add FW2 to the MOS page and since this is a warehouse they also need the ability to MOS a pallet (allow
