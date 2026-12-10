@@ -1871,10 +1871,10 @@ await section('12a. page reminders: who sees it — superuser and admin, in the 
   const side = await page.evaluate(() => ({ groups: [...document.querySelectorAll('#ad-side [data-ad-group]')].map(n => n.dataset.adGroup),
     bl: [...document.querySelectorAll('#ad-side [data-ad-sub="bl"] [data-ad-tool]')].map(n => n.dataset.adTool),
     sub: document.querySelector('#page-admin-settings h1 + p').textContent }));
-  // MOS pallets joined Page reminders in an admin's Bargain Lane on 2026-12-09 (migration-109).
-  check(JSON.stringify(side.groups) === '["people","bl"]' && JSON.stringify(side.bl) === '["page-reminders","mos-pallets"]',
-    `an admin sees People and Bargain Lane, and in Bargain Lane only Page reminders and MOS pallets (${JSON.stringify(side)})`);
-  check(side.sub === 'People, page reminders and MOS pallets in the businesses you administer', `…and the subtitle says so (${side.sub})`);
+  // MOS pallets joined Page reminders in an admin's Bargain Lane on 2026-12-09 (migration-109); Truck emails on 2026-12-10.
+  check(JSON.stringify(side.groups) === '["people","bl"]' && JSON.stringify(side.bl) === '["page-reminders","mos-pallets","truck-emails"]',
+    `an admin sees People and Bargain Lane, and in Bargain Lane only Page reminders, MOS pallets and Truck emails (${JSON.stringify(side)})`);
+  check(side.sub === 'People, page reminders, MOS pallets and truck emails in the businesses you administer', `…and the subtitle says so (${side.sub})`);
   await prOpen(page);
   check((await prCalls(page, 'backroom-reminders')).length === 1, 'opening it reads the settings once');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
@@ -1883,7 +1883,7 @@ await section('12a. page reminders: who sees it — superuser and admin, in the 
   await page.evaluate(() => window.navigateToPage('admin-settings')); await settle(page);
   const rail = await page.evaluate(() => [...document.querySelectorAll('#ad-rail .ad-group:not([hidden]):not(.ad-off)')].map(g => [g.dataset.group,
     [...g.querySelectorAll('.ad-item:not(.ad-off):not([hidden])')].map(b => b.dataset.tool)]));
-  check(JSON.stringify(rail) === '[["people",["users","associates"]],["bl",["page-reminders","mos-pallets"]]]', `an admin's phone list: the same (${JSON.stringify(rail)})`);
+  check(JSON.stringify(rail) === '[["people",["users","associates"]],["bl",["page-reminders","mos-pallets","truck-emails"]]]', `an admin's phone list: the same (${JSON.stringify(rail)})`);
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 });
 

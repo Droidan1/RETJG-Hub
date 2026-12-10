@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v362';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v363';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -9926,6 +9926,18 @@
         #mp-pane .mp-tbl td.empty{text-align:center;color:var(--ad-dim);padding:18px 12px}
         #mp-pane #mp-status.err, #mp-pane #mp-bulk-sum.err{color:var(--ad-bad)}
         #mp-pane #mp-status.ok{color:var(--ad-brand)}
+        /* Admin › Truck emails (2026-12-10). Panel tokens only, as MOS pallets (§4.8 trap 3). */
+        #tre-pane .tre-h3{margin:0 0 4px;font-size:15px;font-weight:600;color:var(--ad-ink)}
+        #tre-pane .tre-box{border:1px solid var(--ad-hair);border-radius:10px}
+        #tre-pane .tre-tbl thead th{text-align:left}
+        #tre-pane .tre-tbl tbody td{padding:8px 12px;border-bottom:1px solid var(--ad-hair);color:var(--ad-ink);font-size:13px;vertical-align:middle;background:var(--ad-panel);overflow-wrap:anywhere}
+        #tre-pane .tre-tbl tbody tr:last-child td{border-bottom:0}
+        #tre-pane .tre-tbl td.dim{color:var(--ad-dim);font-size:12px}
+        #tre-pane .tre-tbl td.act{text-align:right;white-space:nowrap;width:1%}
+        #tre-pane .tre-tbl td.empty{text-align:center;color:var(--ad-dim);padding:18px 12px}
+        #tre-pane .tre-why{display:block;margin-top:2px;color:var(--ad-dim);font-size:12px}
+        #tre-pane #tre-status.err{color:var(--ad-bad)}
+        #tre-pane #tre-status.ok{color:var(--ad-brand)}
         #page-admin-settings .ad-off{display:none !important}
         /* Admin's own sidebar: #sidebar.ad-mode swaps the business's items for #ad-side. */
         /* Report a problem too (2026-12-07): Admin is where its reports are read, and its own list needs the height. */
@@ -10002,6 +10014,8 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2A2 2 0 0 1 3 12V5a2 2 0 0 1 2-2h7a2 2 0 0 1 1.4.6l7.2 7.2a2 2 0 0 1 0 2.6z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg><span>Costs</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="mos-pallets" data-ad-needs="bl" data-kw="mos mark out of stock pallets pallet names cost bulk upload csv warehouse fw2 tag">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h18M3 19h18M5 15v4M12 15v4M19 15v4"/><rect x="5" y="5" width="14" height="10" rx="1"/></svg><span>MOS pallets</span><span class="ad-chev">›</span></button>
+            <button type="button" class="ad-item" data-tool="truck-emails" data-ad-needs="bl" data-kw="truck emails inventory receiver truck down received bol email recipients notify who gets">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Truck emails</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="categories" data-kw="custom sales categorization uncategorized l2 l3 rules overrides unmapped">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Categories</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="repull" data-kw="re-snapshot resnapshot re-pull backfill rebuild week summaries basket counts t13">
@@ -10449,6 +10463,37 @@
                 <span id="mp-bulk-sum" class="ad-note"></span>
               </div>
               <div id="mp-preview"></div>
+            </div></div>
+          </div>
+
+          <!-- ═══ Bargain Lane › Truck emails (Brian, 2026-12-10) ═══
+               Who gets Inventory Receiver's "Truck received" email on Truck Down. treLoad() reads ?action=truck-emails;
+               Add and Remove each post ONE address. Superusers and the store's managers get it whatever the list says. -->
+          <div class="ad-tool" data-tool="truck-emails" id="tre-pane" hidden>
+            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
+            <div><span class="ad-scope">Bargain Lane · Inventory Receiver</span><h2 class="ad-h2">Truck emails</h2>
+              <p class="ad-lede">Who is emailed when a truck is taken down in Inventory Receiver: what was short or over, with every pallet and the Bill of Lading attached.</p></div>
+            <div class="ad-panel"><div class="ad-body">
+              <div><h3 class="tre-h3">Also send to</h3>
+                <p class="ad-note">These addresses get every truck at every store. They don't need a Hub login.</p></div>
+              <form class="ad-row" id="tre-form" novalidate onsubmit="event.preventDefault(); treAdd()">
+                <label class="ad-field" style="flex:1 1 260px"><span>Email address</span><input id="tre-email" type="email" maxlength="254" class="ad-in" placeholder="name@bargainlane.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                <span class="ad-act"><button type="submit" id="tre-add" class="ad-btn ad-primary">Add email</button><span class="ad-tag ad-save">Saves changes</span></span>
+              </form>
+              <div id="tre-status" class="ad-note" role="status"></div>
+              <div class="ad-tbl-wrap tre-box"><table class="ad-tbl tre-tbl">
+                <thead><tr><th>Email</th><th><span class="sr-only">Remove</span></th></tr></thead>
+                <tbody id="tre-list"></tbody>
+              </table></div>
+              <p id="tre-meta" class="ad-note"></p>
+            </div></div>
+            <div class="ad-panel"><div class="ad-body">
+              <div><h3 class="tre-h3">Always sent to</h3>
+                <p class="ad-note">Superusers get every truck, and a store's managers get their store's trucks, whatever the list above says. Who they are is set in People › Users.</p></div>
+              <div class="ad-tbl-wrap tre-box"><table class="ad-tbl tre-tbl">
+                <thead><tr><th>Email</th><th>Gets</th></tr></thead>
+                <tbody id="tre-always"></tbody>
+              </table></div>
             </div></div>
           </div>
 
@@ -30700,6 +30745,8 @@
     if (tool === 'page-reminders') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
     // MOS pallets: admins and superusers in Bargain Lane, as the worker's mos-pallets-save is.
     if (tool === 'mos-pallets') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
+    // Truck emails: admins and superusers in Bargain Lane, as the worker's truck-emails action is.
+    if (tool === 'truck-emails') return adReaches('bl') && (adIsSu() || (currentUser && currentUser.role === 'admin'));
     return adIsSu() || AD_PEOPLE.includes(tool);
   }
   const adIsPhone = () => window.matchMedia('(max-width: 1023.98px)').matches;
@@ -30755,6 +30802,7 @@
     if (tool === 'page-reminders' && adShown !== 'page-reminders') rmdLoad();
     if (tool === 'problems' && adShown !== 'problems') prbLoad();
     if (tool === 'mos-pallets' && adShown !== 'mos-pallets') mpLoad();
+    if (tool === 'truck-emails' && adShown !== 'truck-emails') treLoad();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -30776,6 +30824,114 @@
     adWrap().classList.remove('ad-open');
     window.scrollTo(0, 0);
   }
+
+  // ── Admin › Bargain Lane › Truck emails (Brian, 2026-12-10) ─────────────────────────────────────────────────
+  // Who gets Inventory Receiver's "Truck received" email. The list here gets every truck at every store; superusers
+  // and the store's managers always get it (the worker's truckReviewRecipients). Add and Remove each send ONE address,
+  // never the whole list, so a page left open cannot put back an address someone removed since. The worker answers
+  // every call with the list as it now stands. 🛑 Addresses are typed in: every one through escapeHtml, and Remove
+  // reads its address from a data attribute rather than from an onclick string.
+  const treState = { emails: [], always: [], max: 25, busy: false };
+  const treSup = (e) => treState.always.find(p => p.role === 'superuser' && p.email.toLowerCase() === e);
+  const treMgr = (e) => treState.always.find(p => p.role === 'manager' && p.email.toLowerCase() === e);
+  const treStores = (p) => p.stores === null ? 'Every truck' : p.stores.join(', ') + ' trucks';
+  function treSay(msg, tone) {
+    const n = el('tre-status');
+    n.textContent = msg || '';
+    n.className = 'ad-note' + (tone ? ' ' + tone : '');
+  }
+  function treErr(j, r) {
+    if (j && (j.code === 'NEED_ADMIN' || j.code === 'NEED_SUPERUSER')) return 'Only admins and superusers change who gets truck emails.';
+    if (j && j.code === 'NOT_MIGRATED') return 'Truck emails are not set up yet — the database half of the deploy is missing.';
+    if (j && j.code === 'BAD_EMAIL') return "That isn't an email address.";
+    if (j && j.code === 'TOO_MANY') return `The list is full (${treState.max} addresses). Remove one first.`;
+    return (j && j.error) || `HTTP ${r.status}`;
+  }
+  function treTake(j) {
+    treState.emails = Array.isArray(j.emails) ? j.emails : [];
+    treState.always = Array.isArray(j.always) ? j.always : [];
+    if (Number(j.max) > 0) treState.max = Number(j.max);
+    const when = j.updated_at ? new Date(j.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    el('tre-meta').textContent = (treState.emails.length ? `${treState.emails.length} of ${treState.max} addresses.` : '')
+      + (when ? ` Last changed ${when}${j.updated_by ? ' by ' + j.updated_by : ''}.` : '');
+  }
+  async function treLoad() {
+    treSay('Loading…');
+    try {
+      const r = await fetch(`${WORKER_BASE}?action=truck-emails`, { credentials: 'include' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(treErr(j, r));
+      treTake(j);
+      treSay('');
+    } catch (e) {
+      treState.emails = []; treState.always = [];
+      el('tre-meta').textContent = '';
+      treSay((e && e.message) || String(e), 'err');
+    }
+    treRender();
+  }
+  function treRender() {
+    el('tre-list').innerHTML = treState.emails.length ? treState.emails.map(e => {
+      const su = treSup(e), mgr = treMgr(e);
+      const why = su ? 'Superuser: gets every truck anyway.'
+        : mgr ? `Manager (${mgr.stores.join(', ')}): this list adds every other store.` : '';
+      return `<tr data-email="${escapeHtml(e)}"><td>${escapeHtml(e)}${why ? `<span class="tre-why">${escapeHtml(why)}</span>` : ''}</td>
+        <td class="act"><button type="button" class="ad-btn ad-small ad-danger" data-tre-remove="${escapeHtml(e)}">Remove</button></td></tr>`;
+    }).join('') : '<tr><td colspan="2" class="empty">No one yet. Add an address above.</td></tr>';
+    el('tre-always').innerHTML = treState.always.length ? treState.always.map(p =>
+      `<tr><td>${escapeHtml(p.email)}<span class="tre-why">${p.role === 'superuser' ? 'Superuser' : 'Manager'}</span></td>
+        <td class="dim">${escapeHtml(treStores(p))}</td></tr>`).join('')
+      : '<tr><td colspan="2" class="empty">Nobody.</td></tr>';
+  }
+  async function trePost(body) {
+    const r = await fetch(`${WORKER_BASE}?action=truck-emails`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(treErr(j, r));
+    return j;
+  }
+  async function treAdd() {
+    if (treState.busy) return;
+    const raw = el('tre-email').value.trim();
+    const e = raw.toLowerCase();
+    if (!e) { treSay('Type an email address.', 'err'); el('tre-email').focus(); return; }
+    // The worker has the last word (BAD_EMAIL); this only saves a round trip on an obvious slip.
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e)) { treSay(`"${raw}" isn't an email address.`, 'err'); el('tre-email').focus(); return; }
+    if (treState.emails.includes(e)) { treSay(`${e} is already on the list.`, 'err'); return; }
+    if (treSup(e)) { treSay(`${e} is a superuser and already gets every truck.`, 'err'); return; }
+    if (treState.emails.length >= treState.max) { treSay(`The list is full (${treState.max} addresses). Remove one first.`, 'err'); return; }
+    treState.busy = true; el('tre-add').disabled = true;
+    try {
+      const j = await trePost({ add: e });
+      treTake(j);
+      el('tre-email').value = '';
+      treSay(`Added ${e}. They get the next truck taken down, at any store.`, 'ok');
+    } catch (err) {
+      treSay((err && err.message) || String(err), 'err');
+    } finally {
+      treState.busy = false; el('tre-add').disabled = false;
+      treRender();
+    }
+  }
+  async function treRemove(e) {
+    if (treState.busy || !treState.emails.includes(e)) return;
+    const mgr = treMgr(e);
+    const go = await uiConfirm(`${e}\n\n${mgr ? `They stop getting other stores' trucks. As a manager they still get ${mgr.stores.join(', ')} trucks.`
+      : 'They stop getting truck emails from the next truck taken down.'}`, { title: 'Remove this email?', okText: 'Remove', danger: true });
+    if (!go) return;
+    treState.busy = true;
+    try {
+      treTake(await trePost({ remove: e }));
+      treSay(`Removed ${e}.`, 'ok');
+    } catch (err) {
+      treSay((err && err.message) || String(err), 'err');
+    } finally { treState.busy = false; treRender(); }
+  }
+  el('tre-list').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tre-remove]');
+    if (b) treRemove(b.getAttribute('data-tre-remove'));
+  });
 
   // ── Admin › Bargain Lane › MOS pallets (migration-109, Brian 2026-12-09) ─────────────────────────────────────
   // The list Mark Out of Stock costs a pallet from. One pallet at a time from the form (Edit fills it), or a bulk
@@ -31174,7 +31330,7 @@
     document.querySelectorAll('#ad-rail .ad-search, #ad-rail .ad-legend').forEach(n => n.classList.toggle('ad-off', !su));
     const sub = document.querySelector('#page-admin-settings h1 + p');
     if (sub) sub.textContent = su ? "People, hub settings and each business's data tools"
-      : adAllowed('page-reminders') ? 'People, page reminders and MOS pallets in the businesses you administer' : 'People in the businesses you administer';
+      : adAllowed('page-reminders') ? 'People, page reminders, MOS pallets and truck emails in the businesses you administer' : 'People in the businesses you administer';
     if (su) adRenderAudience();
     adFilter();
     adRenderSide();

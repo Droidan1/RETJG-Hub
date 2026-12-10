@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dashboard-cache-v362';
+const CACHE_NAME = 'dashboard-cache-v363';
 
 // Pre-fetched and cached on install
 const PRECACHE_ASSETS = [

@@ -1,3 +1,28 @@
+# Truck-received email: who gets it, set in Admin (2026-12-10) — WORKER LIVE, PR #477 awaiting merge
+
+**Ask:** an Admin tool to add and remove the email addresses that get the Inventory Receiver's "Truck received"
+email (sent on Truck Down). Brian, asked whether the list replaces today's rule (superusers + admins + that store's
+managers): "It will replace it, but by default, the store manager will always get that email and the super user".
+
+So: **always** superusers (every truck) and that store's managers (their store's trucks); **plus** every address on
+the admin list (every truck, every store). Admins are no longer automatic: they get it only if listed.
+
+- [x] worker: list in `page_settings` row `inventory-receiver` (`truck_emails`), no migration (table is migration-097)
+- [x] worker: `?action=truck-emails` GET (list + who always gets it) / POST `{add}` or `{remove}`, admins + superusers,
+      one address per POST, max 25, lowercased; business gate `bl`; no page grant reaches it
+- [x] worker: `truckReviewRecipients` = superusers + store managers + list, deduped by address (case-insensitive).
+      A listed address with no Hub account is keyed `truck-down-<id>-e-<address>` and logged to Workers Logs
+      (notification_log.user_id is NOT NULL); an unreadable list still mails the always half
+- [x] page: Admin › Bargain Lane › Truck emails (add, remove with a confirm, "always sent to" list); cache v363
+- [x] tests: `test-truck-review-email.mjs` 154 (rule + list + endpoint + who may change it); `npm test` 16075 / 170 suites
+- [x] browser: `browser-truck-emails.mjs` 95/0 (light, dark, OLED phone; every new text ≥ 4.5:1);
+      `browser-admin-page.mjs` 164/0 (rail now 16 rows; sidebar fit measured at 980px, was 940);
+      `browser-mos-pallets.mjs` 232/0; `browser-backroom.mjs` 646/0 (admin subtitle + tool lists)
+- [x] PR #477 (8c967f6, main merged in; cache v363 after #476 took v362)
+- [x] worker LIVE: Brian deployed `e8a0667` 20:41:45Z, version 211c62df (100%), guard ok, upload = dry run
+      (1716.37 / 400.51 KiB); 3 consecutive passes 20:42–20:44Z. Byte-compare of live content not run (token read refused)
+- [ ] merge #477 (Pages ships the page)
+
 # Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — LIVE (#476, main f57b2af, worker c2a16933, cache v362)
 
 **Ask:** Brian: remove the "Auction lots" box and add SPHL (sales per hour live): a show's sales over its hours

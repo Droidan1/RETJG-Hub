@@ -5896,6 +5896,8 @@ const ACTION_BUSINESS = new Map([
   // Whole pallets and FW2 (migration-109): the pallet list (read by the MOS page, written by admins in
   // Admin › MOS pallets) and the pallet-tag read.
   ["mos-pallets", "bl"], ["mos-pallets-save", "bl"], ["mos-pallets-delete", "bl"], ["mos-pallet-scan", "bl"],
+  // Who gets the Inventory Receiver's truck email (Admin › Truck emails, 2026-12-10).
+  ["truck-emails", "bl"],
   ["cancel-sale-schedule", "bl"],
   ["category-costs", "bl"],
   ["channel-range", "bl"],
@@ -15533,12 +15535,18 @@ function truckExceptions(truck, pallets) {
   return out;
 }
 
-// Superusers, admins, and the managers of THAT store (Brian, 2026-09-16).
+// Who gets the truck review email (Brian, 2026-12-10, replacing 2026-09-16's
+// "superusers, admins and that store's managers"): "by default, the store manager
+// will always get that email and the super user". So two halves:
+//   ALWAYS  superusers (every truck) and the managers of THAT store, worked out
+//           from users here. Admins are no longer automatic.
+//   LIST    the addresses in Admin › Truck emails (truckEmailList), every truck
+//           at every store. An admin who still wants it is added there.
 //
-// 🛑 Two gates, both fail closed, and both are the ones the daily cron already
-// uses for the same reason: an E-Commerce-only admin must not be emailed Bargain
-// Lane's receiving, and a BL14 manager must not be emailed BL1's truck. A role
-// this function does not recognise is not on the list at all.
+// 🛑 Two gates on the ALWAYS half, both fail closed, and both are the ones the
+// daily cron already uses for the same reason: an E-Commerce-only manager must
+// not be emailed Bargain Lane's receiving, and a BL14 manager must not be emailed
+// BL1's truck. A role this function does not recognise is not on it at all.
 //
 // 🔑 superuser is checked by ROLE rather than through canAccessBusiness(), which
 // resolves the flag via `user.allBusinessIds` — populated by getAuthUser on the
@@ -15548,7 +15556,10 @@ function truckExceptions(truck, pallets) {
 // 🔑 `pin_hash IS NOT NULL` is what makes someone an associate, and an
 // associate's email address is synthetic. It is read as a boolean so the hash
 // itself never enters this process.
-async function truckReviewRecipients(env, store) {
+//
+// Returns [{ id, email, role, stores }]: stores null = every store, else the
+// stores whose trucks they get. A manager with no store is left off.
+async function truckAlwaysPeople(env) {
   if (!env.DB) return [];
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.email, u.role, u.stores,
@@ -15556,7 +15567,7 @@ async function truckReviewRecipients(env, store) {
             g.business_id, g.role AS grant_role, g.units
        FROM users u
        LEFT JOIN user_grants g ON g.user_id = u.id
-      WHERE u.status = 'active' AND u.role IN ('superuser','admin','manager')`
+      WHERE u.status = 'active' AND u.role IN ('superuser','manager')`
   ).all();
 
   const byId = new Map();
@@ -15580,11 +15591,67 @@ async function truckReviewRecipients(env, store) {
   for (const u of byId.values()) {
     if (u.is_associate) continue;
     if (!u.email || !String(u.email).includes("@")) continue;
-    if (u.role !== "superuser") {
-      if (!canAccessBusiness(u, "bl")) continue;
-      if (!canAccessStore(u, store)) continue;
-    }
-    out.push({ id: u.id, email: u.email, role: u.role });
+    if (u.role === "superuser") { out.push({ id: u.id, email: u.email, role: u.role, stores: null }); continue; }
+    if (!canAccessBusiness(u, "bl")) continue;
+    // allowedStores, the list canAccessStore itself reads, so "that store's managers"
+    // means exactly what it did before. Only an array is trusted (canAccessStore's backstop).
+    const stores = allowedStores(u);
+    if (stores !== null && (!Array.isArray(stores) || !stores.length)) continue;
+    out.push({ id: u.id, email: u.email, role: u.role, stores: stores === null ? null : [...stores] });
+  }
+  return out.sort((a, b) => (a.role === b.role ? 0 : a.role === "superuser" ? -1 : 1)
+    || String(a.email).toLowerCase().localeCompare(String(b.email).toLowerCase()));
+}
+
+// Admin › Bargain Lane › Truck emails: the LIST half. Kept in page_settings (migration-097's
+// table, one JSON row per page) as {"truck_emails": [...]}, so it needs no migration of its own.
+// Addresses are stored lowercased, which is what makes "already on the list" and the send's
+// dedupe one comparison.
+const TRUCK_EMAILS_MAX = 25;
+const TRUCK_EMAILS_PAGE = "inventory-receiver";
+// ASCII only: the address also goes into an Idempotency-Key header, which must be.
+function truckEmailNorm(raw) {
+  const e = String(raw == null ? "" : raw).trim().toLowerCase();
+  if (e.length > 254) return null;
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(e) ? e : null;
+}
+// 🛑 A read that fails gives an EMPTY list, never a thrown send: the ALWAYS half must still go out.
+async function truckEmailList(env) {
+  const none = { emails: [], updated_by: null, updated_at: null };
+  if (!env.DB) return none;
+  try {
+    const r = await env.DB.prepare("SELECT json, updated_by, updated_at FROM page_settings WHERE page = ?").bind(TRUCK_EMAILS_PAGE).first();
+    if (!r) return none;
+    const j = JSON.parse(r.json);
+    const raw = j && Array.isArray(j.truck_emails) ? j.truck_emails : [];
+    return { emails: [...new Set(raw.map(truckEmailNorm).filter(Boolean))], updated_by: r.updated_by || null, updated_at: r.updated_at || null };
+  } catch (e) {
+    console.error("Truck email list unreadable:", String((e && e.message) || e));
+    return none;
+  }
+}
+
+// Everyone one truck at `store` goes to: ALWAYS first, then the LIST, one message per address.
+// A listed address that is a Hub user's (an admin, say) carries that user's id, so its send is
+// logged in notification_log like the rest; an address with no account has id null.
+async function truckReviewRecipients(env, store) {
+  if (!env.DB) return [];
+  const out = [], seen = new Set();
+  for (const p of await truckAlwaysPeople(env)) {
+    if (p.stores !== null && !p.stores.includes(store)) continue;
+    const key = String(p.email).trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: p.id, email: p.email, role: p.role });
+  }
+  const extra = (await truckEmailList(env)).emails.filter(e => !seen.has(e));
+  if (extra.length) {
+    // json_each, not IN (?,…): the list is capped at 25, but D1's 100-parameter ceiling is not the place to find out.
+    const { results } = await env.DB.prepare(
+      "SELECT id, lower(email) AS email FROM users WHERE lower(email) IN (SELECT value FROM json_each(?))"
+    ).bind(JSON.stringify(extra)).all();
+    const idOf = new Map((results || []).map(r => [r.email, r.id]));
+    for (const e of extra) out.push({ id: idOf.get(e) || null, email: e, role: null });
   }
   return out;
 }
@@ -15802,17 +15869,22 @@ async function notifyTruckDown(env, { truckId }) {
   let sent = 0;
   for (const u of recipients) {
     // A truck comes down once, so keying on truck + recipient makes a repeated
-    // Truck Down idempotent too, not only resendSend's own retry.
+    // Truck Down idempotent too, not only resendSend's own retry. A listed address
+    // with no Hub account is keyed by the address (truckEmailNorm keeps it ASCII).
     const r = await resendSend(env, {
       from: "RETJG HUB <noreply@retjghub.com>",
       to: u.email,
       subject,
       html,
       ...(attachments.length ? { attachments } : {}),
-    }, `truck-down-${truckId}-${u.id}`);
+    }, `truck-down-${truckId}-${u.id || `e-${u.email}`}`);
     if (r.ok) sent++;
     else if (!r.skipped) console.error(`Truck review email failed for ${u.email} after ${r.attempts} attempt(s): ${r.error}`);
-    await logEmailAttempt(env, { userId: u.id, eventType: "truck-review", result: r });
+    // ⚠️ notification_log.user_id is NOT NULL, so an address with no account cannot have a row:
+    // its outcome goes to the Workers log instead.
+    if (u.id) await logEmailAttempt(env, { userId: u.id, eventType: "truck-review", result: r });
+    else console.log(JSON.stringify({ truck_review_email: r.ok ? "sent" : r.skipped ? "skipped" : "failed",
+      truck: truckId, to: u.email, id: r.id || null, error: r.ok ? null : String(r.error || "").slice(0, 200) }));
   }
   return { ok: true, sent, of: recipients.length };
 }
@@ -35955,7 +36027,7 @@ export default {
           .bind(actorLabel(currentUser), at, tagText(body?.note, 200), id).run();
         const got = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(units),0) AS u FROM truck_pallets WHERE truck_id = ?")
           .bind(id).first();
-        // The review email, to superusers, admins and this store's managers.
+        // The review email: superusers, this store's managers and Admin › Truck emails' list.
         //
         // 🛑 AFTER the UPDATE and in waitUntil, not before and not awaited. Building
         // the sheet reads every pallet and the BOL photo out of R2; doing that on the
@@ -36485,6 +36557,57 @@ export default {
         return new Response(JSON.stringify({ ok: true, id }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // ── Truck emails (Brian, 2026-12-10) ───────────────────────────────────────────────
+    // GET  ?action=truck-emails                       the list, and who gets every email regardless
+    // POST ?action=truck-emails { add: "a@b.com" }    one address on
+    // POST ?action=truck-emails { remove: "a@b.com" } one address off
+    // Admins and superusers, as Admin › Bargain Lane's other tools are. No page grant reaches it (absent from
+    // the page-action map on purpose). 🔑 One address per POST, never the whole list: a page left open since
+    // yesterday cannot put back an address someone else removed since.
+    if (url.searchParams.get("action") === "truck-emails" && (request.method === "GET" || request.method === "POST")) {
+      const unauth = requireAdminAccess(request, currentUser, isAdminSecret, corsJson, { allowAdminMutation: true });
+      if (unauth) return unauth;
+      if (!env.DB) return new Response(JSON.stringify({ error: "DB not configured" }), { status: 500, headers: corsJson });
+      const say = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+      const payload = async (extra) => {
+        const [list, always] = await Promise.all([truckEmailList(env), truckAlwaysPeople(env)]);
+        return Object.assign({ ok: true, emails: list.emails, max: TRUCK_EMAILS_MAX,
+          always: always.map(p => ({ email: p.email, role: p.role, stores: p.stores })),
+          updated_by: list.updated_by, updated_at: list.updated_at }, extra || {});
+      };
+      try {
+        if (request.method === "GET") return say(await payload());
+        let body;
+        try { body = await request.json(); } catch (_) { return say({ error: "Not JSON", code: "BAD_BODY" }, 400); }
+        const adding = body && body.add != null, removing = body && body.remove != null;
+        if (adding === removing) return say({ error: "Send add or remove, one address", code: "BAD_BODY" }, 400);
+        const cur = (await truckEmailList(env)).emails;
+        let next;
+        if (adding) {
+          const e = truckEmailNorm(body.add);
+          if (!e) return say({ error: "That is not an email address", code: "BAD_EMAIL" }, 400);
+          if (cur.includes(e)) return say(await payload({ unchanged: true }));
+          if (cur.length >= TRUCK_EMAILS_MAX) return say({ error: `At most ${TRUCK_EMAILS_MAX} addresses`, code: "TOO_MANY" }, 400);
+          next = cur.concat(e);
+        } else {
+          const e = String(body.remove).trim().toLowerCase();
+          if (!cur.includes(e)) return say(await payload({ unchanged: true }));
+          next = cur.filter(x => x !== e);
+        }
+        // json_set on conflict, so any other setting this page's row gains later rides along untouched.
+        const list = JSON.stringify(next), by = actorLabel(currentUser), at = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO page_settings (page, json, updated_by, updated_at) VALUES (?, json_object('truck_emails', json(?)), ?, ?)
+           ON CONFLICT(page) DO UPDATE SET json = json_set(page_settings.json, '$.truck_emails', json(?)),
+                                           updated_by = excluded.updated_by, updated_at = excluded.updated_at`
+        ).bind(TRUCK_EMAILS_PAGE, list, by, at, list).run();
+        return say(await payload());
+      } catch (e) {
+        if (/no such table/i.test(String((e && e.message) || e))) return say({ error: "Settings are not set up yet (migration-097)", code: "NOT_MIGRATED" }, 503);
+        return say({ error: String((e && e.message) || e) }, 500);
       }
     }
 
