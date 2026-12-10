@@ -13,12 +13,38 @@ the admin list (every truck, every store). Admins are no longer automatic: they 
 - [x] worker: `truckReviewRecipients` = superusers + store managers + list, deduped by address (case-insensitive).
       A listed address with no Hub account is keyed `truck-down-<id>-e-<address>` and logged to Workers Logs
       (notification_log.user_id is NOT NULL); an unreadable list still mails the always half
-- [x] page: Admin › Bargain Lane › Truck emails (add, remove with a confirm, "always sent to" list); cache v362
+- [x] page: Admin › Bargain Lane › Truck emails (add, remove with a confirm, "always sent to" list); cache v363
 - [x] tests: `test-truck-review-email.mjs` 154 (rule + list + endpoint + who may change it); `npm test` 16075 / 170 suites
 - [x] browser: `browser-truck-emails.mjs` 95/0 (light, dark, OLED phone; every new text ≥ 4.5:1);
       `browser-admin-page.mjs` 164/0 (rail now 16 rows; sidebar fit measured at 980px, was 940);
       `browser-mos-pallets.mjs` 232/0; `browser-backroom.mjs` 646/0 (admin subtitle + tool lists)
 - [ ] PR; worker deploy is backward-compatible (page calls a new action; old page never calls it) → deploy first
+
+# Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — LIVE (#476, main f57b2af, worker c2a16933, cache v362)
+
+**Ask:** Brian: remove the "Auction lots" box and add SPHL (sales per hour live): a show's sales over its hours
+live. His pick: the big number is $ per live hour; the small line is items per hour and hours live.
+
+- [x] worker: the Overview's `live-sales` shows carry `streamMinutes` (Whatnot's own minutes live, from show
+      analytics; null until counted). Backward compatible: a new field only
+- [x] page: `lvSphl` = Σ show sales ÷ Σ live hours over the range and store filter, so a long show weighs more;
+      a show Whatnot is still counting is left out of both sides and named ("1 show still counting"). A worker
+      from before this says "Available after the server update". Auction lots tile removed (lots still show in
+      the online auction row and table). Cache v362
+- [x] test-live-sales 70/0 (the two new checks fail without the worker change); browser-live-sales 376 passed,
+      4 failed, the same 4 date-dependent failures as main (356/4 there), with SPHL checked in light, dark and
+      black at desktop and phone width, by store, and against a pre-SPHL worker; contrast audit passes
+- [x] npm test: 169 of 170 suites; the other, test-bin-tickets-reserve, fails ~1 run in 13 on its own (see Found)
+- [x] LIVE 2026-12-10, in the right order this time: worker c2a16933 deployed from a folder at c3b3130 BEFORE the
+      merge (100% on 3 status reads, live script byte-identical to the dry-run bundle ×3, api answers); #476 merged
+      as f57b2af (tree == c3b3130); live `/` + `/sw.js` == main ×3 (v362); a live load has no page errors, serves
+      the SPHL code and no Auction lots tile
+- [ ] Brian: delete the first revision of #476's description (it held a real show's figures; replaced within a
+      minute, but GitHub keeps edit history public)
+
+**Found, not fixed:** `scripts/test-bin-tickets-reserve.mjs:252` asserts every party of 2 sits side by side, but
+`ticketDraw` (worker.js) seats a pair apart when no free run is left, by design; section D fills 30 of 40 spots,
+so 3 of 40 runs failed. A test expectation, not an app fault.
 
 # browser-sign-studio: six stale checks fixed (2026-12-10) — MERGED (#473, d736253)
 

@@ -39473,13 +39473,15 @@ export default {
                           FROM whatnot_orders o JOIN sh ON sh.id = o.show_id GROUP BY o.show_id)
            SELECT sh.id, sh.title, sh.store, sh.show_date, COALESCE(sh.started_at, sh.scheduled_start_at) AS start_at,
                   a.calculation_status, a.sales, a.orders_count, a.buyers, a.first_time_buyers, a.distinct_viewers,
-                  ord.orders, ord.lost, ord.lost_amt
+                  a.stream_minutes, ord.orders, ord.lost, ord.lost_amt
              FROM sh LEFT JOIN whatnot_show_analytics a ON a.show_id = sh.id LEFT JOIN ord ON ord.show_id = sh.id
             ORDER BY start_at`
         ).bind(from, to, ...codes).all()).results || []).map(r => ({
           showId: r.id, title: r.title, store: r.store, date: r.show_date, startAt: r.start_at,
           calculationStatus: r.calculation_status ?? null, sales: r.sales ?? null, orders: r.orders_count ?? null,
           buyers: r.buyers ?? null, newBuyers: r.first_time_buyers ?? null, viewers: r.distinct_viewers ?? null,
+          // Whatnot's own minutes live, for the Overview's SPHL (sales per live hour). null until counted.
+          streamMinutes: r.stream_minutes ?? null,
           // null until that show's orders have synced — "no orders loaded" is not "nothing lost"
           lost: r.orders == null ? null : { orders: r.lost || 0, subtotal: r.lost_amt || 0, of: r.orders },
         }));

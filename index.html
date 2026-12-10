@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v362';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v363';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -45705,6 +45705,18 @@
     return { sales: sum(r => r.total), shows: sum(r => r.count), items: sum(r => m(r).items), ship: sum(r => m(r).shipments),
              nb: sum(r => m(r).new_buyers), days: new Set(rows.filter(r => r.count > 0).map(r => r.date)).size };
   }
+  // SPHL, sales per live hour (Brian, 2026-12-10): each finished show's Whatnot sales over its minutes
+  // live, summed across the range, so a three-hour show weighs three times a one-hour one. A show
+  // Whatnot is still counting (no sales or no minutes yet) is left out of both sides.
+  function lvSphl(shows) {
+    const done = shows.filter(s => s.sales != null && Number(s.streamMinutes) > 0);
+    const hours = done.reduce((n, s) => n + Number(s.streamMinutes), 0) / 60;
+    const items = done.every(s => s.orders != null) ? done.reduce((n, s) => n + Number(s.orders), 0) : null;
+    // A worker from before SPHL sends no streamMinutes at all: say so rather than "still counting".
+    return { counted: done.length, waiting: shows.length - done.length, hours, old: shows.length > 0 && shows.every(s => s.streamMinutes === undefined),
+             perHour: hours ? done.reduce((n, s) => n + Number(s.sales), 0) / hours : null,
+             itemsPerHour: hours && items != null ? items / hours : null };
+  }
   // An auction row with no total is unknown, not a $0 auction day, so it counts nowhere.
   const lvAk = (rows) => { const auc = rows.filter(r => r.total != null);
     return { sales: auc.reduce((n, r) => n + Number(r.total), 0), lots: auc.reduce((n, r) => n + (Number(r.count) || 0), 0), days: new Set(auc.map(r => r.date)).size }; };
@@ -45769,7 +45781,11 @@
     const split = [['whatnot', k.sales, `${lvInt(k.shows)} shows`], ['auction', a.sales, `${lvInt(a.lots)} lots`]].map(([ch, v, n]) =>
       `<div class="lv-chrow"><span class="lv-sw" style="background:${LV_CH[ch].color}"></span><span>${LV_CH[ch].name}</span><span class="amt">${fmtDollar(v)}</span><span class="n">${n}</span></div>
        <div class="lv-track"><div class="lv-fill" style="width:${total ? v / total * 100 : 0}%;background:${LV_CH[ch].color}"></div></div>`).join('');
-    const perItem = k.items ? k.sales / k.items : null, aov = k.ship ? k.sales / k.ship : null;
+    const perItem = k.items ? k.sales / k.items : null, aov = k.ship ? k.sales / k.ship : null, sp = lvSphl(x.shows);
+    const spSub = sp.perHour != null
+      ? [sp.itemsPerHour != null ? `${Math.round(sp.itemsPerHour)} items/hr` : '', `${sp.hours.toFixed(1)} hrs live`,
+         sp.waiting ? `${sp.waiting} show${sp.waiting === 1 ? '' : 's'} still counting` : ''].filter(Boolean).join(' · ')
+      : sp.old ? 'Available after the server update' : sp.waiting ? 'Whatnot is still counting these shows' : 'No shows in this range';
     return `<div class="lv-hero">
       <div class="lv-card"><div class="lv-eyebrow">Live sales · ${lvEsc(x.w.label)}${x.w.dates ? ` · ${lvEsc(x.w.dates)}` : ''}</div>
         <div class="lv-big">${any ? fmtDollar(total) : '—'}</div><div class="lv-delta">${delta}</div>${note}
@@ -45781,7 +45797,7 @@
         <div class="lv-tile"><div class="l">Items sold</div><div class="v">${lvInt(k.items)}</div><div class="s">${perItem ? fmtDollar(perItem) + ' per item · Whatnot' : '—'}</div></div>
         <div class="lv-tile"><div class="l">Shipments</div><div class="v">${lvInt(k.ship)}</div><div class="s">${aov ? fmtDollar(aov) + ' avg order · ' + (k.items / k.ship).toFixed(1) + ' items' : '—'}</div></div>
         <div class="lv-tile"><div class="l">New buyers</div><div class="v">${lvInt(k.nb)}</div><div class="s">${k.ship ? Math.round(k.nb / k.ship * 100) + '% of shipments' : '—'}</div></div>
-        <div class="lv-tile"><div class="l">Auction lots</div><div class="v">${lvInt(a.lots)}</div><div class="s">${a.lots ? fmtDollar(a.sales / a.lots) + ' per lot' : '—'}</div></div>
+        <div class="lv-tile" data-lv-sphl><div class="l">SPHL · per live hour</div><div class="v">${sp.perHour != null ? fmtDollar(sp.perHour) : '—'}</div><div class="s">${spSub}</div></div>
       </div></div>`;
   }
 

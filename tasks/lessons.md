@@ -1,3 +1,18 @@
+## A real figure went into a PR description on a public repo (2026-12-10, #476)
+
+The rule "no live figures in todo or commits" was in memory, and I kept it there: the todo and the commit used
+made-up numbers. The PR description then gave a real show's sales, minutes and items as the worked example, which
+I had quoted to Brian in chat a few minutes earlier. Caught after posting and edited, but GitHub keeps every earlier
+version of a description in its "edited" history, readable by anyone on a public repo.
+
+### The rule
+1. Everything that reaches GitHub is public: commits, `tasks/`, PR titles and descriptions, comments, review
+   replies. A worked example there uses made-up numbers, and says so.
+2. A figure I showed Brian in chat is the likeliest one to leak, because it is the example already in my head.
+   Before `gh pr create` or `gh pr comment`, reread the body for any number taken from the RETJG HUB tools.
+3. If one leaks anyway, editing does not remove it: tell Brian, who can delete the revision from the
+   description's history (the "edited" menu → the revision → Delete revision from history).
+
 ## A test fixture took its expiry from a clock the test had faked (2026-12-10)
 
 `makeEnv` seeded logins at `Date.now() + 1h`. `test-site-slides` faked `Date.now` to Dec 10 15:00Z, then built a
