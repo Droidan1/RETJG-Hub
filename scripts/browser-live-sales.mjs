@@ -52,6 +52,7 @@ const URL_ = 'http://127.0.0.1:8097/index.html';
 
 const results = [];
 const check = (c, m) => results.push([!!c, m]);
+const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m} (got ${JSON.stringify(a)})`);
 const b = await chromium.launch({ executablePath: CHROME });
 
 // Made-up live sales for the 70 days to yesterday (Eastern): Whatnot at BL1 and BL14, the
@@ -66,13 +67,13 @@ const STUB = () => {
     if (i % 5 === 2) ledger.push({ date: d, store: null, type: 'CARRIER_ADJUSTMENT', amount: -4.5, n: 1 }, { date: d, store: null, type: 'CARRIER_ADJUSTMENT_REFUND', amount: 1.25, n: 1 });
     if (i % 4 === 1) ledger.push({ date: d, store: 'BL14', type: 'TIP', amount: 3, n: 1 });
     channels.push({ channel: 'whatnot', store: 'BL1', date: d, total: 1000 + i, count: 2, meta: { items: 100 + i, shipments: 40, new_buyers: 5 } });
-    shows.push({ showId: 's1-' + i, title: '$1 Starts : Fashion Finds', store: 'BL1', date: d, startAt: d + 'T12:30:00Z', calculationStatus: 'GENERATED', sales: 480 + i, orders: 50, buyers: 20, newBuyers: 3, viewers: 300, lost: { orders: 1, subtotal: 9, of: 51 } });
-    shows.push({ showId: 's2-' + i, title: '$5 Starts : Bag Deals', store: 'BL1', date: d, startAt: d + 'T15:00:00Z', calculationStatus: 'GENERATED', sales: 500, orders: 45, buyers: 18, newBuyers: 2, viewers: 250, lost: null });
+    shows.push({ showId: 's1-' + i, title: '$1 Starts : Fashion Finds', store: 'BL1', date: d, startAt: d + 'T12:30:00Z', calculationStatus: 'GENERATED', sales: 480 + i, orders: 50, buyers: 20, newBuyers: 3, viewers: 300, streamMinutes: 120, lost: { orders: 1, subtotal: 9, of: 51 } });
+    shows.push({ showId: 's2-' + i, title: '$5 Starts : Bag Deals', store: 'BL1', date: d, startAt: d + 'T15:00:00Z', calculationStatus: 'GENERATED', sales: 500, orders: 45, buyers: 18, newBuyers: 2, viewers: 250, streamMinutes: 90, lost: null });
     // The second Whatnot account's general-merchandise show (2026-12-03), once a week (i = 3, 10, 17, 24, …).
-    if (i % 7 === 3) shows.push({ showId: 's4-' + i, title: '📦 Pallet Pull Party | General Merchandise Finds', store: 'BL1', date: d, startAt: d + 'T16:00:00Z', calculationStatus: 'GENERATED', sales: 800, orders: 40, buyers: 15, newBuyers: 2, viewers: 200, lost: null });
+    if (i % 7 === 3) shows.push({ showId: 's4-' + i, title: '📦 Pallet Pull Party | General Merchandise Finds', store: 'BL1', date: d, startAt: d + 'T16:00:00Z', calculationStatus: 'GENERATED', sales: 800, orders: 40, buyers: 15, newBuyers: 2, viewers: 200, streamMinutes: null, lost: null });
     if (i % 2) {
       channels.push({ channel: 'whatnot', store: 'BL14', date: d, total: 700, count: 1, meta: { items: 60, shipments: 25, new_buyers: 4 } });
-      shows.push({ showId: 's3-' + i, title: '$10 Starts : Coat Finds', store: 'BL14', date: d, startAt: d + 'T22:59:00Z', calculationStatus: 'GENERATED', sales: 690, orders: 59, buyers: 22, newBuyers: 4, viewers: null, lost: null });
+      shows.push({ showId: 's3-' + i, title: '$10 Starts : Coat Finds', store: 'BL14', date: d, startAt: d + 'T22:59:00Z', calculationStatus: 'GENERATED', sales: 690, orders: 59, buyers: 22, newBuyers: 4, viewers: null, streamMinutes: 180, lost: null });
     }
     if (i % 3 === 0) channels.push({ channel: 'auction', store: 'BL2', date: d, total: 200, count: 40, meta: null });
     if (i % 4 === 0) channels.push({ channel: 'auction', store: 'BL14', date: d, total: 300, count: 50, meta: null });
@@ -144,7 +145,9 @@ async function open({ theme = 'dark', width = 1400, height = 900, live = true, w
         window.__lvCalls.push(s);
         if (worker === 'old') return J({ error: 'Unclassified action', code: 'UNCLASSIFIED_ACTION' }, 403);
         const q = new URL(s).searchParams, from = q.get('from'), to = q.get('to');
-        return J({ ...data, from, to, channels: [...data.channels, ...data.today].filter(r => r.date >= from && r.date <= to), shows: data.shows.filter(r => r.date >= from && r.date <= to),
+        // 'preSphl': a worker from before SPHL (2026-12-10), whose shows carry no streamMinutes.
+        const shows = data.shows.filter(r => r.date >= from && r.date <= to).map(r => { if (worker !== 'preSphl') return r; const { streamMinutes, ...rest } = r; return rest; });
+        return J({ ...data, from, to, channels: [...data.channels, ...data.today].filter(r => r.date >= from && r.date <= to), shows,
           ledger: data.ledger.filter(r => r.date >= from && r.date <= to),
           ledgerSync: ledgerSync || data.ledgerSync });
       }
@@ -202,9 +205,16 @@ for (const theme of ['light', 'dark', 'oled']) {
     // Last 7 Days = today and the 6 days before: today's Whatnot rows so far (698 + 240.50) and i = 1..6:
     // Whatnot BL1 Σ(1000+i) = 6021, BL14 on odd i (3 × 700) = 2100, auction BL2 i=3,6 (400), BL14 i=4 (300), BL16 null.
     check(big === '$9,759.50', `${tag}: Overview total for Last 7 Days (8,821 + today's 938.50) — got ${big}`);
+    // SPHL (2026-12-10), Last 7 Days = i 1..6: s1 Σ(480+i) 2,901 over 6×120 min, s2 3,000 over 6×90, s3 (i 1,3,5)
+    // 2,070 over 3×180. $7,971 over 30 hours = $265.70; items 300+270+177 = 747 → 24.9/hr. s4 (i=3) has no minutes yet.
+    const sphl = () => page.evaluate(() => { const t = document.querySelector('#lv-overview-body [data-lv-sphl]');
+      return t && [t.querySelector('.l').textContent, t.querySelector('.v').textContent, t.querySelector('.s').textContent]; });
+    eq(await sphl(), ['SPHL · per live hour', '$265.70', '25 items/hr · 30.0 hrs live · 1 show still counting'], `${tag}: SPHL is sales over live hours, the uncounted show left out`);
+    check(await page.evaluate(() => !/Auction lots/.test(document.querySelector('#lv-overview-body .lv-tiles')?.innerText || 'x')), `${tag}: no Auction lots tile`);
     await page.evaluate(() => lvSetStore('BL14'));
     const big14 = await page.evaluate(() => document.querySelector('#lv-overview-body .lv-big')?.textContent);
     check(big14 === '$2,640.50', `${tag}: store filter re-renders (Battle Creek 2,100 + 300 + today's 240.50) — got ${big14}`);
+    eq(await sphl(), ['SPHL · per live hour', '$230.00', '20 items/hr · 9.0 hrs live'], `${tag}: SPHL follows the store filter (2,070 over 9 hours; 177 items)`);
     await page.evaluate(() => lvSetStore('all'));
     await page.evaluate(() => lvSetView('table'));
     check(await page.evaluate(() => document.querySelectorAll('#lv-overview-body .lv-dt tbody tr').length >= 7), `${tag}: chart → table view renders`);
@@ -393,6 +403,18 @@ for (const live of [false, true]) {
   const msg = await page.evaluate(() => document.getElementById('lv-overview-body')?.innerText || '');
   check(/server has not been updated/i.test(msg) && /Retry/.test(msg), `old worker: says the server needs updating (${msg.slice(0, 80)})`);
   check(errs.length === 0, `old worker: no JS errors${errs.length ? ': ' + errs[0] : ''}`);
+  await ctx.close();
+}
+
+// ── 4b. A worker from before SPHL ───────────────────────────────────────────
+{
+  const { ctx, page, errs } = await open({ worker: 'preSphl' });
+  await go(page, 'live-overview');
+  await page.evaluate(() => lvSetRange('last7'));
+  await page.waitForTimeout(250);
+  const t = await page.evaluate(() => { const n = document.querySelector('#lv-overview-body [data-lv-sphl]'); return n && [n.querySelector('.v').textContent, n.querySelector('.s').textContent]; });
+  eq(t, ['—', 'Available after the server update'], 'pre-SPHL worker: the tile says it waits on the server, not "still counting"');
+  check(errs.length === 0, `pre-SPHL worker: no JS errors${errs.length ? ': ' + errs[0] : ''}`);
   await ctx.close();
 }
 

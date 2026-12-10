@@ -53,8 +53,8 @@ function freshEnv({ live = true } = {}) {
   sh.run('sh-1', '$1 Starts : Womens Fashion Finds', 'ended', '2026-10-29T12:30:00Z', '2026-10-29T12:31:00Z', '2026-10-29', 'BL1', 'x');
   sh.run('sh-2', '$5 Starts : Bag Deals', 'ended', '2026-10-29T21:00:00Z', null, '2026-10-29', 'BL14', 'x');
   sh.run('sh-3', 'Next week', 'scheduled', '2026-11-04T17:00:00Z', null, '2026-11-04', 'BL1', 'x');
-  db.prepare('INSERT INTO whatnot_show_analytics (show_id,calculation_status,sales,orders_count,buyers,first_time_buyers,distinct_viewers,fetched_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run('sh-1', 'GENERATED', 1000, 130, 40, 12, 320, 'x');
+  db.prepare('INSERT INTO whatnot_show_analytics (show_id,calculation_status,sales,orders_count,buyers,first_time_buyers,distinct_viewers,stream_minutes,fetched_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run('sh-1', 'GENERATED', 1000, 130, 40, 12, 320, 150, 'x');
   const or = db.prepare('INSERT INTO whatnot_orders (id,show_id,status,created_at,subtotal,items_synced,synced_at) VALUES (?,?,?,?,?,?,?)');
   [['o1', 'completed', 10], ['o2', 'completed', 20], ['o3', 'pending_fulfillment', 30], ['o4', 'cancelled', 5], ['o5', 'failed', 3]]
     .forEach(([id, st, amt]) => or.run(id, 'sh-1', st, '2026-10-29T13:00:00Z', amt, 1, 'x'));
@@ -140,8 +140,9 @@ const counts = (db) => ['channel_sales', 'daily_sales', 'whatnot_shows', 'whatno
   const s1 = b.shows.find(s => s.showId === 'sh-1'), s2 = b.shows.find(s => s.showId === 'sh-2');
   eq(b.shows.map(s => s.showId), ['sh-1', 'sh-2'], 'ended shows in range only (no scheduled show)');
   eq([s1.sales, s1.orders, s1.newBuyers, s1.viewers], [1000, 130, 12, 320], 'show analytics');
+  eq(s1.streamMinutes, 150, "the show's minutes live, for SPHL");
   eq(s1.lost, { orders: 2, subtotal: 8, of: 5 }, 'lost = cancelled + failed, with the order count it is out of');
-  ok(s2.sales === null && s2.lost === null, 'no analytics and no orders loaded stay null, not 0');
+  ok(s2.sales === null && s2.lost === null && s2.streamMinutes === null, 'no analytics and no orders loaded stay null, not 0');
   eq(counts(db), before, 'the read writes nothing');
 }
 
