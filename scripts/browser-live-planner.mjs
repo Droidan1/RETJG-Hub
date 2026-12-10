@@ -78,11 +78,16 @@ const D1_ = add(TODAY, 1);
 const D2_ = add(TODAY, 2);
 const sameWeek = (d) => weekStart(d) === weekStart(TODAY);
 
-function freshDb({ m110 = true } = {}) {
+function freshDb({ m110 = true, m111 = true } = {}) {
   const { db, env } = H.makeEnv(repo);
   for (const m of ['015', '031', '033', '084', '085', '086']) db.exec(sql(m));
   H.applyMigrationAlters(db, repo);
   if (m110) db.exec(sql('110'));
+  if (m110 && m111) {
+    db.exec(sql('111'));
+    // This week's Coliseum budget, so the Budget tile and the lane line have something to say.
+    db.prepare("INSERT INTO live_plan_budgets (period, period_start, store, amount, updated_by, updated_at) VALUES ('week', ?, 'BL1', 9000, 'seed', ?)").run(weekStart(TODAY), new Date().toISOString());
+  }
   db.prepare("UPDATE sessions SET expires_at = '2099-01-01T00:00:00.000Z'").run();
   db.prepare('INSERT OR REPLACE INTO user_grants (user_id,business_id,role,units) VALUES (?,?,?,?)').run('u-exec', 'live', 'executive', null);
   env.WHATNOT_API_TOKEN = 'wn_main';
@@ -380,6 +385,71 @@ await section('5. month + phone', async () => {
   check(/migration-110/.test(await n.page.textContent('#pln-body')), 'no migration-110: the page says so');
 });
 
+// ── 7. Budgets (migration-111): tile, lane line, upload, remove ───────────────────
+const mdY = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}/${d.slice(0, 4)}`;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const budgetRow = (period, start, store) => W.db.prepare('SELECT amount FROM live_plan_budgets WHERE period = ? AND period_start = ? AND store = ?').get(period, start, store);
+await section('7. budgets', async () => {
+  W = freshDb();
+  const { page, errs } = await open({ theme: 'light' });
+  await go(page);
+  const tile = await page.$eval('#pln-body .pln-tile-bud', n => n.textContent.replace(/\s+/g, ' ').trim());
+  check(/Budget this week/.test(tile) && /\$9,000/.test(tile), `the Budget tile shows this week's $9,000 (${tile})`);
+  check(/BL14 has none/.test(tile), '…and says Battle Creek has none');
+  check(/sold \+ planned/.test(tile) && /(short|over)/.test(tile), '…against sold + planned, short or over');
+  const lane = await page.$$eval('#pln-body .pln-lane', ns => ns.map(n => n.textContent.replace(/\s+/g, ' ')));
+  check(/Budget \$9,000/.test(lane[0]) && !/Budget/.test(lane[1]), 'the Coliseum row carries its budget; Battle Creek, with none, does not');
+  eq(await page.$eval('#pln-body .pln-tiles', n => getComputedStyle(n).gridTemplateColumns.split(' ').length), 5, 'five tiles across on a desktop');
+  // Upload: one line wrong, then fixed.
+  await page.click('#pln-body .pln-tile-bud [data-pln-budgets]'); await sheetOpen(page);
+  await page.waitForFunction(() => !/Loading/.test(document.querySelector('#pln-sheet-root .pln-dlg')?.textContent || 'Loading'), null, { timeout: 5000 });
+  const next = add(weekStart(TODAY), 7);
+  const good = `Week, Location, Amount\n${mdY(add(next, 3))}\tBattle Creek\t$7,000\n${mdY(TODAY)}, BL1, 9500`;
+  await page.fill('#pln-b-text', good + '\nsoon, BL1, 5');
+  const p1 = await page.$eval('#pln-b-prev', n => n.textContent.replace(/\s+/g, ' '));
+  check(/1 line to fix/.test(p1) && /"soon" is not a date/.test(p1), `a bad line is named and stops the save (${p1.slice(0, 80)})`);
+  check(await page.$eval('[data-pln-budsave]', b => b.disabled), '…Save is off');
+  await page.fill('#pln-b-text', good);
+  const p2 = await page.$eval('#pln-b-prev', n => n.textContent.replace(/\s+/g, ' '));
+  check(/1 new · 1 changed/.test(p2) && /\$9,000 → \$9,500/.test(p2), `the preview says what each line does (${p2.slice(0, 90)})`);
+  check(/Week of Sun/.test(p2), '…a date mid-week files to its Sunday');
+  await page.click('[data-pln-budsave]');
+  await page.waitForFunction(() => /None yet|Remove/.test(document.querySelector('#pln-sheet-root .pln-dlg')?.textContent || '') && !document.querySelector('#pln-b-prev table'), null, { timeout: 6000 });
+  eq([budgetRow('week', next, 'BL14')?.amount, budgetRow('week', weekStart(TODAY), 'BL1')?.amount], [7000, 9500], 'both written to D1');
+  // Monthly, by month name.
+  await page.click('[data-pln-budper="month"]');
+  const ym = TODAY.slice(0, 7);
+  await page.fill('#pln-b-text', `${MONTHS[+ym.slice(5) - 1]} ${ym.slice(0, 4)}, Battle Creek, 40000`);
+  await page.click('[data-pln-budsave]');
+  await page.waitForFunction(() => !document.querySelector('#pln-b-prev table'), null, { timeout: 6000 });
+  eq(budgetRow('month', ym + '-01', 'BL14')?.amount, 40000, 'a monthly budget by month name is written');
+  // Remove, through the app's own confirm.
+  await page.click(`[data-pln-buddel="month|${ym}-01|BL14"]`);
+  await page.click('button[data-act="ok"]');
+  await page.waitForFunction(() => !document.querySelector('[data-pln-buddel^="month|"]'), null, { timeout: 6000 });
+  check(!budgetRow('month', ym + '-01', 'BL14'), 'Remove deletes it');
+  await page.click('#pln-sheet-root button[data-pln-close]'); await sheetGone(page);
+  check(/\$9,500/.test(await page.$eval('#pln-body .pln-tile-bud', n => n.textContent)), 'the tile shows the new $9,500');
+  await page.click('#pln-v-month'); await page.waitForTimeout(500);
+  check(/Budget this month/.test(await page.$eval('#pln-body .pln-tile-bud', n => n.textContent)), 'the month view reads the month budget (none now)');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+  // A reader: the tile, no link.
+  const rd = await open({ role: 'executive' });
+  await go(rd.page);
+  eq(await rd.page.$$eval('#pln-body [data-pln-budgets]', ns => ns.length), 0, 'a reader sees the budget but no Change link');
+  // Phone: the Budget tile spans the row.
+  const ph = await open({ phone: true });
+  await go(ph.page);
+  const sp = await ph.page.$eval('#pln-body .pln-tile-bud', n => { const r = n.getBoundingClientRect(), p = n.parentElement.getBoundingClientRect(); return Math.round(r.width) === Math.round(p.width); });
+  check(sp, 'phone: the Budget tile is full width');
+  // Before migration-111: four tiles, no Budgets anywhere.
+  W = freshDb({ m111: false });
+  const nm = await open();
+  await go(nm.page);
+  eq([await nm.page.$$eval('#pln-body .pln-tile', ns => ns.length), await nm.page.$$eval('#pln-body .pln-tile-bud', ns => ns.length)], [4, 0], 'before migration-111: the four tiles, no Budget tile');
+  check(!nm.errs.length, `before 111: no page errors (${nm.errs.slice(0, 2).join(' | ')})`);
+});
+
 // ── 6. Contrast, type size and weight, every state ────────────────────────────
 await section('6. contrast', async () => {
   W = freshDb();
@@ -402,6 +472,10 @@ await section('6. contrast', async () => {
     await page.evaluate(() => plnClose());
     await page.evaluate(() => plnOpenSettings()); await page.waitForTimeout(200);
     mins.push(await audit(page, `${tag} settings`, ['#pln-sheet-root']));
+    await page.evaluate(() => plnClose());
+    await page.evaluate(() => plnOpenBudgets()); await page.waitForTimeout(500);
+    await page.fill('#pln-b-text', `Week, Location, Amount\n${mdY(TODAY)}, BL1, 9500\n${mdY(TODAY)}, BL14, 7000\nsoon, BL1, 5`);
+    mins.push(await audit(page, `${tag} budgets`, ['#pln-sheet-root']));
     await page.evaluate(() => plnClose());
     void done;
   }
