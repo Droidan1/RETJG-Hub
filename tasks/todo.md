@@ -1,4 +1,4 @@
-# Live Sales › Show Planner (2026-12-10) — Hub `claude/show-planner`
+# Live Sales › Show Planner (2026-12-10) — LIVE (#472, main 1bc1b48, worker 88742ab1, cache v360)
 
 **Ask:** Brian: a Show Planner page in Live Sales to plan shows for the week or month. Previewed first
 (`_preview/live-sales-show-planner.html`); his answers: write shows to Whatnot if possible, several hosts from a plain
@@ -22,7 +22,15 @@ Check Whatnot now.
       (const/let and window.x clashes)
 - [x] PR #472 (811f1a9). Frozen deploy folder at 811f1a9; dry run 1,705.47 KiB / gzip 398.09 KiB (+23.7 KiB on
       the MOS pallets deploy)
-- [ ] Brian: migration-110 staging + prod, worker deploy from the frozen folder, merge #472
+- [x] migration-110 applied by Brian, staging + prod 2026-12-10 ("Executed 4 commands" each; read-only check: the
+      three tables + index present on both)
+- [x] Worker deployed by Brian from the frozen folder (811f1a9): version 88742ab1, 1,705.47 KiB; 100% on 88742ab1
+      in 3 status reads 16:15–16:17Z
+- [x] #472 merged by Brian (main 1bc1b48); Pages deploy succeeded. Live `/` and `/sw.js` byte-identical to main,
+      cache v360, 3 passes 16:17–16:18Z; live page loads with no page errors and has the planner page, sidebar item
+      and Planner tab (no Money tab)
+- [ ] Brian: add host names in Show Planner › Settings (the list is empty), and check that "Copy title and open
+      Whatnot" lands where shows are scheduled
 
 Review: Whatnot-only shows (scheduled in Whatnot, no plan) are drawn as "From Whatnot · Not planned"; opening one
 and saving pins a plan to it. browser-live-sales has 4 date-dependent failures that main has too (This Month tick,
