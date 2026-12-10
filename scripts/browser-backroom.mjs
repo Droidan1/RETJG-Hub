@@ -1874,7 +1874,7 @@ await section('12a. page reminders: who sees it — superuser and admin, in the 
   // MOS pallets joined Page reminders in an admin's Bargain Lane on 2026-12-09 (migration-109).
   check(JSON.stringify(side.groups) === '["people","bl"]' && JSON.stringify(side.bl) === '["page-reminders","mos-pallets"]',
     `an admin sees People and Bargain Lane, and in Bargain Lane only Page reminders and MOS pallets (${JSON.stringify(side)})`);
-  check(side.sub === 'People, page reminders and MOS pallets in the businesses you administer', `…and the subtitle says so (${side.sub})`);
+  check(side.sub === 'People, page reminders, MOS pallets and truck emails in the businesses you administer', `…and the subtitle says so (${side.sub})`);
   await prOpen(page);
   check((await prCalls(page, 'backroom-reminders')).length === 1, 'opening it reads the settings once');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);

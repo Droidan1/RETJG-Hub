@@ -2,10 +2,12 @@
 //
 // 🔑 THE POINT OF THIS SUITE is the three things that are decisions rather than code:
 //
-//   1. RECIPIENTS FAIL CLOSED. Superusers, admins and THAT STORE's managers, and
-//      nobody else. An E-Commerce-only admin must not be emailed Bargain Lane's
-//      receiving; a BL4 manager must not be emailed a BL1 truck. Both gates are
-//      invisible in the diff and both have been got wrong in this repo before.
+//   1. RECIPIENTS FAIL CLOSED. Superusers and THAT STORE's managers always, plus
+//      the addresses on Admin › Truck emails (Brian, 2026-12-10; admins are no
+//      longer automatic), and nobody else. An E-Commerce-only manager must not be
+//      emailed Bargain Lane's receiving; a BL4 manager must not be emailed a BL1
+//      truck. Both gates are invisible in the diff and both have been got wrong in
+//      this repo before.
 //
 //   2. THE BODY CARRIES EXCEPTIONS, THE ATTACHMENT CARRIES EVERY PALLET (Brian,
 //      2026-09-16). A body that grows with the truck is a body Gmail clips at
@@ -78,6 +80,13 @@ function env0() {
   db.exec(`INSERT INTO users (id,email,role,stores,status,created_at)
            VALUES ('u-ecom','ecom@retjg.com','admin',NULL,'active','2026-01-01')`);
   db.exec(`INSERT INTO user_grants (user_id,business_id,role,units) VALUES ('u-ecom','ec','admin',NULL)`);
+  // 🔑 A MANAGER whose only grant is another business, with a legacy users.stores of BL1. Without the
+  // canAccessBusiness gate, allowedStores falls back to that column and mails them every BL1 truck.
+  db.exec(`INSERT INTO users (id,email,role,stores,status,created_at)
+           VALUES ('u-ecmgr','ecmgr@retjg.com','manager','["BL1"]','active','2026-01-01')`);
+  db.exec(`INSERT INTO user_grants (user_id,business_id,role,units) VALUES ('u-ecmgr','ec','manager',NULL)`);
+  // migration-097's page_settings, where Admin › Truck emails keeps its list.
+  db.exec(`CREATE TABLE IF NOT EXISTS page_settings (page TEXT PRIMARY KEY, json TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL)`);
   // An associate: role staff, a synthetic address, and a pin_hash. Never a recipient.
   db.exec(`INSERT INTO users (id,email,role,stores,status,created_at)
            VALUES ('u-assoc','assoc-9f2@associates.local','staff','["BL1"]','active','2026-01-01')`);
@@ -135,7 +144,7 @@ async function down(db, env, truckId, user = 'u-mgr1') {
   return { status: r.status, body: await json(r), sent };
 }
 
-// ── 1. Recipients: superusers, admins, and that store's managers ────────────
+// ── 1. Recipients: superusers and that store's managers, always ────────────
 {
   const { db, env } = env0();
   const id = seedTruck(db, { pallets: nPallets(40) });
@@ -143,15 +152,16 @@ async function down(db, env, truckId, user = 'u-mgr1') {
   const to = sent.map(m => m.body.to).sort();
 
   ok(to.includes('bhoward@bargainlane.com'), 'the superuser is emailed');
-  ok(to.includes('bgeorges@retjg.com'), 'the admin is emailed');
   ok(to.includes('howardbrian260@gmail.com'), "the BL1 truck reaches BL1's manager");
-  // 🛑 The four that must not be on it, each for a different reason.
+  // 🛑 The ones that must not be on it, each for a different reason.
+  ok(!to.includes('bgeorges@retjg.com'), "🔑 an admin is NOT automatic any more (Brian, 2026-12-10) — only if listed");
   ok(!to.includes('alyson@bargainlane.com'), '🔑 a BL4 manager is NOT emailed a BL1 truck');
-  ok(!to.includes('ecom@retjg.com'), '🔑 an E-Commerce-only admin is NOT emailed Bargain Lane receiving');
+  ok(!to.includes('ecmgr@retjg.com'), '🔑 an E-Commerce-only manager is NOT emailed Bargain Lane receiving');
+  ok(!to.includes('ecom@retjg.com'), 'nor an E-Commerce-only admin');
   ok(!to.includes('owner@retjg.com'), 'an executive is not on the list Brian named');
   ok(!to.includes('lead@bargainlane.com'), 'a staff lead is not on the list Brian named');
   ok(!to.some(e => e.includes('associates.local')), "🔑 an associate's synthetic address is never mailed");
-  eq(to.length, 3, 'three recipients, one message each');
+  eq(to.length, 2, 'two recipients, one message each');
   eq(new Set(to).size, to.length, 'nobody is mailed twice');
 
   // A truck at a store mgr2 DOES hold reaches them and not mgr1.
@@ -174,7 +184,7 @@ async function down(db, env, truckId, user = 'u-mgr1') {
   eq(new Set(keys).size, keys.length, 'one key per recipient, not one shared key');
 
   const logged = db.prepare("SELECT user_id, status, provider_message_id FROM notification_log WHERE event_type = 'truck-review'").all();
-  eq(logged.length, 3, 'every recipient gets a notification_log row');
+  eq(logged.length, 2, 'every recipient gets a notification_log row');
   ok(logged.every(r => r.status === 'sent'), '...recording what the mailer actually said');
   ok(logged.every(r => r.provider_message_id), "...with Resend's message id, so it is a lookup and not a guess");
 
@@ -184,7 +194,7 @@ async function down(db, env, truckId, user = 'u-mgr1') {
   await call('/?action=truck-down', { user: 'u-mgr1', method: 'POST', body: { truck_id: id2 }, env });
   await settle();
   const failedRows = db.prepare("SELECT status FROM notification_log WHERE event_type = 'truck-review' AND status = 'failed'").all();
-  eq(failedRows.length, 3, 'a 4xx from Resend is logged as failed, not as sent');
+  eq(failedRows.length, 2, 'a 4xx from Resend is logged as failed, not as sent');
 
   // ...and must not fail Truck Down itself.
   globalThis.fetch = async () => { throw new Error('resend is down'); };
@@ -454,6 +464,93 @@ async function down(db, env, truckId, user = 'u-mgr1') {
   ok(!/await notifyTruckDown/.test(handler.slice(0, 2000)), '...and never awaited on the response path');
   // The one thing that would silently stop the whole feature.
   ok(/eventType: "truck-review"/.test(src), 'every attempt is recorded under one event type');
+}
+
+// ── 11. Admin › Truck emails: the list, and who may change it (Brian, 2026-12-10) ──
+{
+  const { db, env } = env0();
+  const te = (user, body) => call('/?action=truck-emails', body ? { user, method: 'POST', body, env } : { user, env });
+  // u-ecom is added after makeEnv, so it has no login of its own until given one.
+  db.exec(`INSERT INTO sessions (id,user_id,expires_at,created_at) VALUES ('sess-u-ecom','u-ecom','2099-01-01T00:00:00.000Z','2026-01-01')`);
+
+  // Who may read and write it: Bargain Lane's admins and superusers, nobody else.
+  for (const [u, why] of [['u-mgr1', 'a manager'], ['u-staff', 'a staff lead'], ['u-exec', 'an executive'], ['u-ecom', 'an E-Commerce-only admin']]) {
+    eq((await te(u)).status, 403, `${why} cannot read the list`);
+    eq((await te(u, { add: 'x@example.com' })).status, 403, `${why} cannot add to it`);
+  }
+  eq(db.prepare("SELECT COUNT(*) AS n FROM page_settings WHERE page = 'inventory-receiver'").get().n, 0, '...and none of those wrote anything');
+
+  const g = await json(await te('u-admin'));
+  ok(Array.isArray(g.emails) && g.emails.length === 0, 'an admin reads it: empty before anyone adds');
+  const always = g.always || [];
+  eq(always[0] && always[0].email, 'bhoward@bargainlane.com', 'who ALWAYS gets it: the superuser first...');
+  ok(always[0] && always[0].stores === null, '...for every store');
+  const kevin = always.find(p => p.email === 'howardbrian260@gmail.com');
+  ok(kevin && kevin.role === 'manager' && JSON.stringify(kevin.stores) === '["BL1"]', "...then each manager, with the stores whose trucks they get");
+  ok(!always.some(p => p.email === 'bgeorges@retjg.com'), '...and an admin is not on it');
+  ok(!always.some(p => p.email === 'ecmgr@retjg.com'), "🔑 ...nor a manager with no Bargain Lane access");
+
+  // Add: trimmed and lowercased, so the list and the send compare one way.
+  let r = await te('u-admin', { add: '  Buyer@Example.COM ' });
+  let j = await json(r);
+  eq(r.status, 200, 'an admin adds an address');
+  eq(JSON.stringify(j.emails), '["buyer@example.com"]', '...stored trimmed and lowercased');
+  eq(j.updated_by, 'bgeorges@retjg.com', '...and who changed it last');
+  j = await json(await te('u-admin', { add: 'BUYER@example.com' }));
+  ok(j.unchanged === true && j.emails.length === 1, 'adding it again changes nothing');
+  for (const bad of ['buyer', 'a@b', 'two@example.com, three@example.com', 'é@example.com', '']) {
+    r = await te('u-admin', { add: bad });
+    eq(r.status, 400, `"${bad}" is refused`);
+  }
+  eq((await te('u-admin', { add: 'a@example.com', remove: 'buyer@example.com' })).status, 400, 'add and remove at once is refused');
+  await te('u-su', { add: 'bgeorges@retjg.com' });            // the admin, listed by the superuser
+  await te('u-su', { add: 'BHoward@BargainLane.com' });       // the superuser, already ALWAYS
+  // Another setting on the same row rides along through a write.
+  db.exec(`UPDATE page_settings SET json = json_set(json, '$.other', 7) WHERE page = 'inventory-receiver'`);
+  await te('u-su', { add: 'dock@example.com' });
+  eq(JSON.parse(db.prepare("SELECT json FROM page_settings WHERE page = 'inventory-receiver'").get().json).other, 7,
+     "🔑 a write sets truck_emails only, and any other setting on the row survives");
+
+  // The send: ALWAYS + LIST, one message per address.
+  const id = seedTruck(db, { pallets: nPallets(3) });
+  const { sent } = await down(db, env, id);
+  const to = sent.map(m => m.body.to);
+  eq(JSON.stringify(to.slice().sort()),
+     JSON.stringify(['bgeorges@retjg.com', 'bhoward@bargainlane.com', 'buyer@example.com', 'dock@example.com', 'howardbrian260@gmail.com']),
+     'a BL1 truck goes to the superuser, its manager and everyone listed');
+  eq(to.filter(e => e.toLowerCase() === 'bhoward@bargainlane.com').length, 1, '🔑 a listed address that is ALWAYS anyway is mailed once, whatever its case');
+  const keyOf = (e) => (sent.find(m => m.body.to === e) || { headers: {} }).headers['Idempotency-Key'];
+  eq(keyOf('bgeorges@retjg.com'), `truck-down-${id}-u-admin`, "a listed address with a Hub account is keyed by that account");
+  eq(keyOf('buyer@example.com'), `truck-down-${id}-e-buyer@example.com`, 'one with no account is keyed by the address');
+  const logged = db.prepare("SELECT user_id FROM notification_log WHERE event_type = 'truck-review'").all().map(x => x.user_id).sort();
+  eq(JSON.stringify(logged), JSON.stringify(['u-admin', 'u-mgr1', 'u-su']), 'every Hub account mailed gets its notification_log row');
+
+  // A BL4 truck: the list again, and BL4's manager rather than BL1's.
+  const id4 = seedTruck(db, { store: 'BL4', bol: '8124', pallets: nPallets(1) });
+  const to4 = (await down(db, env, id4, 'u-su')).sent.map(m => m.body.to);
+  ok(to4.includes('alyson@bargainlane.com') && !to4.includes('howardbrian260@gmail.com'), "the list never changes which store's managers get it");
+  ok(to4.includes('buyer@example.com') && to4.includes('dock@example.com'), 'listed addresses get every store');
+
+  // Remove.
+  j = await json(await te('u-admin', { remove: ' Buyer@example.com' }));
+  ok(!j.emails.includes('buyer@example.com'), 'an admin removes an address');
+  j = await json(await te('u-admin', { remove: 'nobody@example.com' }));
+  ok(j.unchanged === true, 'removing one that is not listed changes nothing');
+  const id5 = seedTruck(db, { bol: '7690', pallets: nPallets(1) });
+  ok(!(await down(db, env, id5)).sent.some(m => m.body.to === 'buyer@example.com'), '...and the next truck does not go to it');
+
+  // A ceiling, so the list cannot become a mailing list by accident.
+  const have = (await json(await te('u-su'))).emails.length;
+  for (let i = have; i < 25; i++) await te('u-su', { add: `p${i}@example.com` });
+  r = await te('u-su', { add: 'one-more@example.com' });
+  eq(r.status, 400, 'a 26th address is refused');
+  eq((await json(r)).code, 'TOO_MANY', '...saying why');
+
+  // 🛑 A list that cannot be read must not stop the ALWAYS half going out.
+  db.exec(`UPDATE page_settings SET json = 'not json' WHERE page = 'inventory-receiver'`);
+  const id6 = seedTruck(db, { bol: '7691', pallets: nPallets(1) });
+  const to6 = (await down(db, env, id6)).sent.map(m => m.body.to).sort();
+  eq(JSON.stringify(to6), JSON.stringify(['bhoward@bargainlane.com', 'howardbrian260@gmail.com']), '🛑 an unreadable list still mails the superuser and the manager');
 }
 
 console.log(`\n${assertions} passed, ${failures} failed`);

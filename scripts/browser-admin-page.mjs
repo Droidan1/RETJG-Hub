@@ -191,15 +191,16 @@ const TOOLS = ['users', 'associates', 'announcement', 'health', 'manual', 'compa
   await page.click('#ad-side [data-ad-group="bl"]');
   eq([await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')),
     await page.$$eval('#ad-side [data-ad-sub="bl"] .nav-item', ns => ns.filter(n => n.getClientRects().length).map(n => n.dataset.adTool))],
-    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'mos-pallets', 'categories', 'repull', 'stickers']], 'opening Bargain Lane shows its nine tools');
-  // 🔑 940px since MOS pallets (2026-12-09): eight Bargain Lane tools filled a 900px window exactly, and a ninth row
-  // (40px) does not fit it. Measured at 940 so a TENTH still fails here; the 900px window scrolls the list by one row.
+    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'mos-pallets', 'truck-emails', 'categories', 'repull', 'stickers']], 'opening Bargain Lane shows its ten tools');
+  // 🔑 980px since Truck emails (2026-12-10); 940 since MOS pallets (2026-12-09): eight Bargain Lane tools filled a
+  // 900px window exactly, and each further row is 40px. Measured at 980 so an ELEVENTH still fails here; a shorter
+  // window scrolls the list.
   const vp0 = page.viewportSize();
-  await page.setViewportSize({ width: vp0.width, height: 940 }); await page.waitForTimeout(150);
+  await page.setViewportSize({ width: vp0.width, height: 980 }); await page.waitForTimeout(150);
   const fitOpen = await page.$eval('#ad-side', n => [n.scrollHeight, n.clientHeight]);
   await page.setViewportSize(vp0); await page.waitForTimeout(150);
   eq(await page.$eval('#ad-side [data-ad-group="people"]', h => h.getAttribute('aria-expanded')), 'false', '…which shuts People: one group open at a time');
-  ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 940px-tall window (${fitOpen[0]} ≤ ${fitOpen[1]})`);
+  ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 980px-tall window (${fitOpen[0]} ≤ ${fitOpen[1]})`);
   await page.click('#ad-side [data-ad-group="bl"]');
   eq(await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')), 'false', '…and it shuts again');
   await page.evaluate(() => adOpenTool('repull'));
@@ -386,8 +387,8 @@ const TOOLS = ['users', 'associates', 'announcement', 'health', 'manual', 'compa
   console.log('\n[People, admin]');
   const { ctx, page, errs } = await open({ role: 'admin', businesses: BUSINESSES.filter(b => b.id !== 'ecom') });
   eq(await page.evaluate(() => currentPage), 'admin-settings', 'an admin can open Admin Settings');
-  eq(await page.$$eval('#ad-side .nav-item', bs => bs.map(b => b.dataset.adTool || b.dataset.adGroup || 'hub')), ['hub', 'people', 'users', 'associates', 'bl', 'page-reminders', 'mos-pallets'],
-    "…and Admin's sidebar is Hub, People, and Bargain Lane holding only Page reminders (2026-12-04) and MOS pallets (2026-12-09)");
+  eq(await page.$$eval('#ad-side .nav-item', bs => bs.map(b => b.dataset.adTool || b.dataset.adGroup || 'hub')), ['hub', 'people', 'users', 'associates', 'bl', 'page-reminders', 'mos-pallets', 'truck-emails'],
+    "…and Admin's sidebar is Hub, People, and Bargain Lane holding only Page reminders (2026-12-04), MOS pallets (2026-12-09) and Truck emails (2026-12-10)");
   ok(!(await shown(page, '#ad-legend-top')), '…with no legend for tools they cannot open');
   await page.waitForFunction(() => !/Loading/.test(document.getElementById('users-tbody').textContent));
   eq(await page.$eval('#users-scope', n => n.textContent), 'Bargain Lane, Live Sales', 'the scope names their businesses');
@@ -515,7 +516,7 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await page.fill('#ad-q', 'zzz');
   ok(await shown(page, '#ad-nomatch') && (await rows()).length === 0, 'nothing matching says so');
   await page.fill('#ad-q', '');
-  eq((await rows()).length, 15, 'clearing the box brings all fifteen rows back');   // 15 since Bargain Lane › MOS pallets (2026-12-09)
+  eq((await rows()).length, 16, 'clearing the box brings all sixteen rows back');   // 16 since Bargain Lane › Truck emails (2026-12-10)
   for (const t of TOOLS) {
     await page.click(`#ad-rail .ad-item[data-tool="${t}"]`);
     await page.waitForTimeout(60);
