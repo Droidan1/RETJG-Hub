@@ -1,4 +1,4 @@
-# Truck-received email: who gets it, set in Admin (2026-12-10) — WORKER LIVE, PR #477 awaiting merge
+# Truck-received email: who gets it, set in Admin (2026-12-10) — LIVE (#477, main 1227284, worker 211c62df, cache v363)
 
 **Ask:** an Admin tool to add and remove the email addresses that get the Inventory Receiver's "Truck received"
 email (sent on Truck Down). Brian, asked whether the list replaces today's rule (superusers + admins + that store's
@@ -21,7 +21,10 @@ the admin list (every truck, every store). Admins are no longer automatic: they 
 - [x] PR #477 (8c967f6, main merged in; cache v363 after #476 took v362)
 - [x] worker LIVE: Brian deployed `e8a0667` 20:41:45Z, version 211c62df (100%), guard ok, upload = dry run
       (1716.37 / 400.51 KiB); 3 consecutive passes 20:42–20:44Z. Byte-compare of live content not run (token read refused)
-- [ ] merge #477 (Pages ships the page)
+- [x] merged as 1227284 (20:45:11Z); every branch commit on main. Pages run 48643546803 success; live `/` and `/sw.js`
+      byte-identical to 1227284 on 3 consecutive passes (20:46:04–20:46:46Z), cache v363
+- [x] live check in Brian's signed-in Chrome: Admin › Bargain Lane › Truck emails in the rail and sidebar, the list
+      loads empty from the live worker, and "Always sent to" lists the superuser and each store's managers
 
 # Live Sales › Overview: SPHL replaces Auction lots (2026-12-10) — LIVE (#476, main f57b2af, worker c2a16933, cache v362)
 
