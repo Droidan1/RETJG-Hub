@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v364';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v365';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -38043,7 +38043,9 @@
       // 🔑 Said BEFORE the click, not after. The review email goes out automatically
       // and names anything that needs a look, so somebody who is one pallet from
       // finished should know that now rather than read about it in their inbox.
-      + `\n\nA review email goes to the managers and admins as soon as it's down.`;
+      // 🛑 It names no recipients: who gets it is Admin › Truck emails' to change
+      // (2026-12-10), and "the managers and admins" stopped being true that day.
+      + `\n\nA review email naming anything short or flagged goes out as soon as it's down.`;
     const go = await uiConfirm(msg, { title: `Take BOL ${t.bol_no || t.id} down?`, okText: 'Truck Down' });
     if (!go) return;
     try {

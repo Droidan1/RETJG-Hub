@@ -1,4 +1,18 @@
-# Truck emails: stores per address, and stores off always-sent people (2026-12-11) — PR OPEN (#478)
+# Inventory Receiver: managers' SOP + Truck Down wording (2026-12-11) — PR OPEN
+
+**Ask (Brian):** "Create a SOP for managers on how to use the inventory receiver page".
+
+- [x] SOP written as a Claude doc ("Inventory Receiver SOP for store managers"), from the code (index.html
+      `#page-inventory-receiver` + `ir*`, worker `truck-*`): open a truck, receive pallets, duplicates and fixes,
+      Truck Down, the email and its flags, past trucks, troubleshooting
+- [x] Found while mapping it: Truck Down's confirm still said the email "goes to the managers and admins", stale since
+      Admin › Truck emails (2026-12-10). Now: "A review email naming anything short or flagged goes out as soon as it's
+      down." `browser-inventory-receiver.mjs` checks it (fails on main 8d34b00, passes here); cache v365
+- [x] `npm test` all passed; `browser-inventory-receiver.mjs` 156 passed, 2 failed — the same 2 fail on main
+      ("no page errors of our own": real-API CORS errors from the dashboard's own fetches, which the mock passes through)
+- [ ] PR (page only: merge = deploy)
+
+# Truck emails: stores per address, and stores off always-sent people (2026-12-11) — LIVE (#478, main 8d34b00, worker c1107a50, cache v364)
 
 **Ask (Brian):** "Add option to remove a store from user and when adding new email add option to select which
 stores or all stores". Asked whose stores: **Always-sent people** (superusers and store managers in "Always sent
@@ -15,7 +29,10 @@ to"), truck emails only, Hub access untouched.
       `npm test` 16120 / 170 suites; `browser-truck-emails.mjs` 155/0 (light, dark, OLED phone; chips ≥ 5.7:1);
       `browser-admin-page.mjs` 164/0
 - [x] PR #478 (0ab91d0)
-- [ ] 🛑 worker deploy FIRST (the new page sends `stores` and `person`, which the live worker ignores / refuses), then merge
+- [x] worker LIVE first: Brian deployed `3fb6b11` 13:0xZ, version c1107a50 (100%), upload = dry run (1720.14 / 401.56 KiB),
+      3 consecutive passes 13:08–13:10Z; then merged as 8d34b00 (13:08:28Z), every branch commit on main
+- [x] Pages: live `/` and `/sw.js` byte-identical to 8d34b00 on 3 passes (13:10:16–13:10:57Z), v364. Live check in
+      Brian's Chrome: picker "All stores" + 5 stores, a list entry saved on 12-10 reads "Every store", 10 always-sent rows
 
 # Truck-received email: who gets it, set in Admin (2026-12-10) — LIVE (#477, main 1227284, worker 211c62df, cache v363)
 

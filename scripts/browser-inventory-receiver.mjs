@@ -328,6 +328,18 @@ for (const scheme of ['dark', 'light']) {
   check(await page.isVisible('#ir-pane-receive'), `[${t}] and back again`);
   check((await page.textContent('#ir-tile-pallets')) === '2', `[${t}] 🛑 the SECOND render still holds`);
 
+  // Truck Down's confirmation (2026-12-11): it says a review email goes out, and names no
+  // recipients — "the managers and admins" went stale when Admin › Truck emails took over who
+  // gets it. Cancelled, so nothing is taken down.
+  const downMsg = await page.evaluate(async () => {
+    const real = window.uiConfirm; let said = null;
+    window.uiConfirm = async (m) => { said = m; return false; };
+    try { await window.irAskDown(); } finally { window.uiConfirm = real; }
+    return said;
+  });
+  check(!!downMsg && /review email/.test(downMsg), `[${t}] Truck Down warns that a review email goes out (${JSON.stringify(downMsg)})`);
+  check(!!downMsg && !/admins/.test(downMsg), `[${t}] 🛑 ...without promising it to "the managers and admins"`);
+
   if (t === 'dark') {
     await page.evaluate(() => window.irSetTab('trucks'));
     await page.waitForTimeout(400);
