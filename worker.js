@@ -15603,10 +15603,15 @@ async function truckAlwaysPeople(env) {
     || String(a.email).toLowerCase().localeCompare(String(b.email).toLowerCase()));
 }
 
-// Admin › Bargain Lane › Truck emails: the LIST half. Kept in page_settings (migration-097's
-// table, one JSON row per page) as {"truck_emails": [...]}, so it needs no migration of its own.
-// Addresses are stored lowercased, which is what makes "already on the list" and the send's
-// dedupe one comparison.
+// Admin › Bargain Lane › Truck emails. Kept in page_settings (migration-097's table, one JSON row per
+// page), so it needs no migration of its own:
+//   truck_emails  the LIST half: [{ "email": "a@b.com", "stores": null | ["BL1", ...] }]. stores null =
+//                 every store, now and any opened later (Brian, 2026-12-11: "select which stores or all
+//                 stores"). A bare string is the 2026-12-10 shape and reads as every store.
+//   truck_off     stores taken off an ALWAYS person (Brian, 2026-12-11: "remove a store from user"):
+//                 { "<user id>": ["BL4"] }. Truck emails only; their Hub access is not touched.
+// Addresses are stored lowercased, which is what makes "already on the list" and the send's dedupe
+// one comparison.
 const TRUCK_EMAILS_MAX = 25;
 const TRUCK_EMAILS_PAGE = "inventory-receiver";
 // ASCII only: the address also goes into an Idempotency-Key header, which must be.
@@ -15615,36 +15620,62 @@ function truckEmailNorm(raw) {
   if (e.length > 254) return null;
   return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(e) ? e : null;
 }
-// 🛑 A read that fails gives an EMPTY list, never a thrown send: the ALWAYS half must still go out.
+// The stores a truck can come into: truck-open refuses a closed one (storeActionGuard).
+function truckStores() {
+  return ALL_STORES.filter(s => !STORE_CLOSED_FROM[s]);
+}
+// A stored store list, kept to real truck stores in truckStores' order. null stays null (every store).
+function truckStoreList(v) {
+  if (v === null || v === undefined) return null;
+  const want = new Set((Array.isArray(v) ? v : []).map(x => String(x).trim().toUpperCase()));
+  return truckStores().filter(s => want.has(s));
+}
+// 🛑 A read that fails gives an EMPTY list and nothing off, never a thrown send: the ALWAYS half must
+// still go out.
 async function truckEmailList(env) {
-  const none = { emails: [], updated_by: null, updated_at: null };
+  const none = { entries: [], emails: [], off: {}, updated_by: null, updated_at: null };
   if (!env.DB) return none;
   try {
     const r = await env.DB.prepare("SELECT json, updated_by, updated_at FROM page_settings WHERE page = ?").bind(TRUCK_EMAILS_PAGE).first();
     if (!r) return none;
-    const j = JSON.parse(r.json);
-    const raw = j && Array.isArray(j.truck_emails) ? j.truck_emails : [];
-    return { emails: [...new Set(raw.map(truckEmailNorm).filter(Boolean))], updated_by: r.updated_by || null, updated_at: r.updated_at || null };
+    const j = JSON.parse(r.json) || {};
+    const entries = [], seen = new Set();
+    for (const x of Array.isArray(j.truck_emails) ? j.truck_emails : []) {
+      const email = truckEmailNorm(typeof x === "string" ? x : x && x.email);
+      if (!email || seen.has(email)) continue;
+      seen.add(email);
+      entries.push({ email, stores: typeof x === "string" ? null : truckStoreList(x.stores) });
+    }
+    const off = {};
+    const rawOff = j.truck_off && typeof j.truck_off === "object" && !Array.isArray(j.truck_off) ? j.truck_off : {};
+    for (const [id, list] of Object.entries(rawOff)) {
+      const stores = truckStoreList(list) || [];
+      if (stores.length) off[id] = stores;
+    }
+    return { entries, emails: entries.map(e => e.email), off, updated_by: r.updated_by || null, updated_at: r.updated_at || null };
   } catch (e) {
     console.error("Truck email list unreadable:", String((e && e.message) || e));
     return none;
   }
 }
 
-// Everyone one truck at `store` goes to: ALWAYS first, then the LIST, one message per address.
-// A listed address that is a Hub user's (an admin, say) carries that user's id, so its send is
-// logged in notification_log like the rest; an address with no account has id null.
+// Everyone one truck at `store` goes to: ALWAYS first (less any store taken off them), then the LIST
+// entries that include the store, one message per address. A listed address that is a Hub user's
+// (an admin, say) carries that user's id, so its send is logged in notification_log like the rest; an
+// address with no account has id null.
 async function truckReviewRecipients(env, store) {
   if (!env.DB) return [];
   const out = [], seen = new Set();
+  const list = await truckEmailList(env);
   for (const p of await truckAlwaysPeople(env)) {
     if (p.stores !== null && !p.stores.includes(store)) continue;
+    if ((list.off[p.id] || []).includes(store)) continue;
     const key = String(p.email).trim().toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ id: p.id, email: p.email, role: p.role });
   }
-  const extra = (await truckEmailList(env)).emails.filter(e => !seen.has(e));
+  const extra = list.entries.filter(e => !seen.has(e.email) && (e.stores === null || e.stores.includes(store))).map(e => e.email);
   if (extra.length) {
     // json_each, not IN (?,…): the list is capped at 25, but D1's 100-parameter ceiling is not the place to find out.
     const { results } = await env.DB.prepare(
@@ -36560,13 +36591,16 @@ export default {
       }
     }
 
-    // ── Truck emails (Brian, 2026-12-10) ───────────────────────────────────────────────
-    // GET  ?action=truck-emails                       the list, and who gets every email regardless
-    // POST ?action=truck-emails { add: "a@b.com" }    one address on
-    // POST ?action=truck-emails { remove: "a@b.com" } one address off
+    // ── Truck emails (Brian, 2026-12-10; stores 2026-12-11) ─────────────────────────────
+    // GET  ?action=truck-emails                                     the list, who always gets it, the stores
+    // POST ?action=truck-emails { add: "a@b.com", stores }          one address on (or its stores changed);
+    //                                                               stores null/absent = every store
+    // POST ?action=truck-emails { remove: "a@b.com" }               one address off
+    // POST ?action=truck-emails { person: "<user id>", store, get } one store off (get false) or back on (get true)
+    //                                                               for someone who always gets it
     // Admins and superusers, as Admin › Bargain Lane's other tools are. No page grant reaches it (absent from
-    // the page-action map on purpose). 🔑 One address per POST, never the whole list: a page left open since
-    // yesterday cannot put back an address someone else removed since.
+    // the page-action map on purpose). 🔑 One change per POST, never the whole list: a page left open since
+    // yesterday cannot put back an address, or a store, someone else removed since.
     if (url.searchParams.get("action") === "truck-emails" && (request.method === "GET" || request.method === "POST")) {
       const unauth = requireAdminAccess(request, currentUser, isAdminSecret, corsJson, { allowAdminMutation: true });
       if (unauth) return unauth;
@@ -36574,36 +36608,69 @@ export default {
       const say = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
       const payload = async (extra) => {
         const [list, always] = await Promise.all([truckEmailList(env), truckAlwaysPeople(env)]);
-        return Object.assign({ ok: true, emails: list.emails, max: TRUCK_EMAILS_MAX,
-          always: always.map(p => ({ email: p.email, role: p.role, stores: p.stores })),
+        const open = truckStores();
+        return Object.assign({ ok: true, emails: list.emails, list: list.entries, max: TRUCK_EMAILS_MAX,
+          stores: open.map(code => ({ code, name: STORE_LABELS[code] || code })),
+          // `stores` is whose trucks they can get (null = every store); `off` is the ones taken off them here.
+          always: always.map(p => ({ id: p.id, email: p.email, role: p.role,
+            stores: p.stores === null ? null : p.stores.filter(x => open.includes(x)),
+            off: (list.off[p.id] || []).filter(x => p.stores === null || p.stores.includes(x)) }))
+            .filter(p => p.stores === null || p.stores.length),   // a manager of a closed store only: no trucks to show
           updated_by: list.updated_by, updated_at: list.updated_at }, extra || {});
       };
       try {
         if (request.method === "GET") return say(await payload());
         let body;
         try { body = await request.json(); } catch (_) { return say({ error: "Not JSON", code: "BAD_BODY" }, 400); }
-        const adding = body && body.add != null, removing = body && body.remove != null;
-        if (adding === removing) return say({ error: "Send add or remove, one address", code: "BAD_BODY" }, 400);
-        const cur = (await truckEmailList(env)).emails;
-        let next;
-        if (adding) {
+        const ops = ["add", "remove", "person"].filter(k => body && body[k] != null);
+        if (ops.length !== 1) return say({ error: "Send one of add, remove or person", code: "BAD_BODY" }, 400);
+        const cur = await truckEmailList(env);
+        const entries = cur.entries.map(e => ({ ...e })), off = { ...cur.off };
+        const open = truckStores();
+        if (ops[0] === "add") {
           const e = truckEmailNorm(body.add);
           if (!e) return say({ error: "That is not an email address", code: "BAD_EMAIL" }, 400);
-          if (cur.includes(e)) return say(await payload({ unchanged: true }));
-          if (cur.length >= TRUCK_EMAILS_MAX) return say({ error: `At most ${TRUCK_EMAILS_MAX} addresses`, code: "TOO_MANY" }, 400);
-          next = cur.concat(e);
-        } else {
+          let stores = null;
+          if (body.stores != null) {
+            if (!Array.isArray(body.stores)) return say({ error: "stores is a list of stores, or null for every store", code: "BAD_STORE" }, 400);
+            const bad = body.stores.map(x => String(x).trim().toUpperCase()).filter(x => !open.includes(x));
+            if (bad.length) return say({ error: `Not a store trucks come into: ${bad.join(", ")}`, code: "BAD_STORE" }, 400);
+            stores = truckStoreList(body.stores);
+            if (!stores.length) return say({ error: "Pick at least one store, or every store", code: "NO_STORES" }, 400);
+          }
+          const had = entries.find(x => x.email === e);
+          if (had) {
+            if (JSON.stringify(had.stores) === JSON.stringify(stores)) return say(await payload({ unchanged: true }));
+            had.stores = stores;
+          } else {
+            if (entries.length >= TRUCK_EMAILS_MAX) return say({ error: `At most ${TRUCK_EMAILS_MAX} addresses`, code: "TOO_MANY" }, 400);
+            entries.push({ email: e, stores });
+          }
+        } else if (ops[0] === "remove") {
           const e = String(body.remove).trim().toLowerCase();
-          if (!cur.includes(e)) return say(await payload({ unchanged: true }));
-          next = cur.filter(x => x !== e);
+          if (!entries.some(x => x.email === e)) return say(await payload({ unchanged: true }));
+          entries.splice(entries.findIndex(x => x.email === e), 1);
+        } else {
+          if (typeof body.get !== "boolean") return say({ error: "get is true or false", code: "BAD_BODY" }, 400);
+          const who = (await truckAlwaysPeople(env)).find(p => p.id === String(body.person));
+          if (!who) return say({ error: "Not someone who always gets truck emails", code: "NOT_ALWAYS" }, 400);
+          const store = String(body.store || "").trim().toUpperCase();
+          if (!open.includes(store) || (who.stores !== null && !who.stores.includes(store))) {
+            return say({ error: `${who.email} does not get ${store || "that store"}'s trucks`, code: "BAD_STORE" }, 400);
+          }
+          const now = new Set(off[who.id] || []);
+          if (body.get ? !now.has(store) : now.has(store)) return say(await payload({ unchanged: true }));
+          if (body.get) now.delete(store); else now.add(store);
+          if (now.size) off[who.id] = open.filter(x => now.has(x)); else delete off[who.id];
         }
         // json_set on conflict, so any other setting this page's row gains later rides along untouched.
-        const list = JSON.stringify(next), by = actorLabel(currentUser), at = new Date().toISOString();
+        const listJson = JSON.stringify(entries), offJson = JSON.stringify(off), by = actorLabel(currentUser), at = new Date().toISOString();
         await env.DB.prepare(
-          `INSERT INTO page_settings (page, json, updated_by, updated_at) VALUES (?, json_object('truck_emails', json(?)), ?, ?)
-           ON CONFLICT(page) DO UPDATE SET json = json_set(page_settings.json, '$.truck_emails', json(?)),
+          `INSERT INTO page_settings (page, json, updated_by, updated_at)
+             VALUES (?, json_object('truck_emails', json(?), 'truck_off', json(?)), ?, ?)
+           ON CONFLICT(page) DO UPDATE SET json = json_set(page_settings.json, '$.truck_emails', json(?), '$.truck_off', json(?)),
                                            updated_by = excluded.updated_by, updated_at = excluded.updated_at`
-        ).bind(TRUCK_EMAILS_PAGE, list, by, at, list).run();
+        ).bind(TRUCK_EMAILS_PAGE, listJson, offJson, by, at, listJson, offJson).run();
         return say(await payload());
       } catch (e) {
         if (/no such table/i.test(String((e && e.message) || e))) return say({ error: "Settings are not set up yet (migration-097)", code: "NOT_MIGRATED" }, 503);

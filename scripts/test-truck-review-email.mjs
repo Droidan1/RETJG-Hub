@@ -553,5 +553,93 @@ async function down(db, env, truckId, user = 'u-mgr1') {
   eq(JSON.stringify(to6), JSON.stringify(['bhoward@bargainlane.com', 'howardbrian260@gmail.com']), '🛑 an unreadable list still mails the superuser and the manager');
 }
 
+// ── 12. Stores: per listed address, and taken off someone who always gets it (Brian, 2026-12-11) ──
+{
+  const { db, env } = env0();
+  const te = (user, body) => call('/?action=truck-emails', body ? { user, method: 'POST', body, env } : { user, env });
+  const toFor = async (store, bol) => {
+    const id = seedTruck(db, { store, bol, pallets: nPallets(1) });
+    return (await down(db, env, id, 'u-su')).sent.map(m => m.body.to).sort();
+  };
+
+  const g = await json(await te('u-admin'));
+  eq(JSON.stringify((g.stores || []).map(s => s.code)), JSON.stringify(['BL1', 'BL2', 'BL4', 'BL14', 'BL16']),
+     'the stores offered are the ones a truck can come into: BL8 (closed) is not one');
+  ok(g.stores.every(s => s.name), '...each with its name');
+
+  // Add with stores.
+  let r = await te('u-admin', { add: 'bl4buyer@example.com', stores: ['bl4', 'BL14'] });
+  let j = await json(r);
+  eq(r.status, 200, 'an address is added for some stores');
+  eq(JSON.stringify(j.list.find(x => x.email === 'bl4buyer@example.com').stores), '["BL4","BL14"]', '...stored uppercased, in store order');
+  await te('u-admin', { add: 'every@example.com' });
+  eq(JSON.stringify(((await json(await te('u-admin'))).list.find(x => x.email === 'every@example.com') || {}).stores), 'null', 'no stores sent = every store');
+  for (const [stores, why, code] of [[[], 'no store at all', 'NO_STORES'], [['BL8'], 'a closed store', 'BAD_STORE'], [['BL99'], 'a store that does not exist', 'BAD_STORE'], ['BL1', 'a store that is not in a list', 'BAD_STORE']]) {
+    r = await te('u-admin', { add: 'x@example.com', stores });
+    eq(r.status, 400, `${why} is refused`);
+    eq((await json(r)).code, code, '...saying why');
+  }
+  ok(!(await json(await te('u-admin'))).emails.includes('x@example.com'), '...and none of them added the address');
+
+  let to1 = await toFor('BL1', 'S1');
+  ok(!to1.includes('bl4buyer@example.com'), '🔑 an address listed for BL4 and BL14 does NOT get a BL1 truck');
+  ok(to1.includes('every@example.com'), '...while an every-store address does');
+  ok((await toFor('BL14', 'S2')).includes('bl4buyer@example.com'), '...and it gets a BL14 truck');
+
+  // Its stores can be changed by adding it again.
+  j = await json(await te('u-admin', { add: 'BL4Buyer@example.com', stores: ['BL1'] }));
+  ok(!j.unchanged && JSON.stringify(j.list.find(x => x.email === 'bl4buyer@example.com').stores) === '["BL1"]', 'adding it again with other stores changes its stores');
+  eq(j.list.filter(x => x.email === 'bl4buyer@example.com').length, 1, '...without listing it twice');
+  ok((await json(await te('u-admin', { add: 'bl4buyer@example.com', stores: ['BL1'] }))).unchanged === true, 'the same stores again change nothing');
+
+  // The 2026-12-10 shape (bare strings) still reads, as every store.
+  db.exec(`UPDATE page_settings SET json = json_set(json, '$.truck_emails', json('["old@example.com",{"email":"new@example.com","stores":["BL4"]}]')) WHERE page = 'inventory-receiver'`);
+  j = await json(await te('u-admin'));
+  eq(JSON.stringify(j.list), JSON.stringify([{ email: 'old@example.com', stores: null }, { email: 'new@example.com', stores: ['BL4'] }]),
+     '🔑 a list saved before stores existed reads as every store');
+  to1 = await toFor('BL1', 'S3');
+  ok(to1.includes('old@example.com') && !to1.includes('new@example.com'), '...and is mailed that way');
+
+  // Always-sent people: what the page draws.
+  const su = j.always.find(p => p.email === 'bhoward@bargainlane.com');
+  const kevin = j.always.find(p => p.email === 'howardbrian260@gmail.com');
+  ok(su && su.id === 'u-su' && su.stores === null && JSON.stringify(su.off) === '[]', 'the superuser: every store, none taken off');
+  ok(kevin && JSON.stringify(kevin.stores) === '["BL1"]', "a manager: their stores");
+
+  // Take a store off the superuser.
+  r = await te('u-admin', { person: 'u-su', store: 'BL1', get: false });
+  j = await json(r);
+  eq(r.status, 200, 'an admin takes BL1 off the superuser');
+  eq(JSON.stringify(j.always.find(p => p.id === 'u-su').off), '["BL1"]', '...and the list says so');
+  to1 = await toFor('BL1', 'S4');
+  ok(!to1.includes('bhoward@bargainlane.com'), '🔑 the superuser no longer gets a BL1 truck');
+  ok(to1.includes('howardbrian260@gmail.com'), "...while BL1's manager still does");
+  ok((await toFor('BL4', 'S5')).includes('bhoward@bargainlane.com'), '...and the superuser still gets every other store');
+  ok((await json(await te('u-admin', { person: 'u-su', store: 'BL1', get: false }))).unchanged === true, 'taking it off twice changes nothing');
+
+  // A manager.
+  await te('u-su', { person: 'u-mgr1', store: 'BL1', get: false });
+  ok(!(await toFor('BL1', 'S6')).includes('howardbrian260@gmail.com'), "a store taken off a manager stops that store's trucks reaching them");
+  eq(db.prepare("SELECT stores FROM users WHERE id = 'u-mgr1'").get().stores, '["BL1"]', "🔑 ...and their Hub access is untouched");
+  r = await te('u-su', { person: 'u-mgr1', store: 'BL4', get: false });
+  eq(r.status, 400, "a store a manager never got cannot be taken off them");
+  r = await te('u-su', { person: 'u-admin', store: 'BL1', get: false });
+  eq((await json(r)).code, 'NOT_ALWAYS', 'nor can a store be taken off someone who does not always get it');
+  r = await te('u-su', { person: 'u-su', store: 'BL8', get: false });
+  eq(r.status, 400, 'nor a closed store');
+  eq((await te('u-su', { person: 'u-su', store: 'BL1' })).status, 400, 'get must say true or false');
+  eq((await te('u-su', { person: 'u-su', store: 'BL1', get: false, add: 'a@example.com' })).status, 400, 'one change per request');
+  for (const u of ['u-mgr1', 'u-staff', 'u-exec']) eq((await te(u, { person: 'u-su', store: 'BL4', get: false })).status, 403, `${u} cannot take a store off anyone`);
+
+  // Put them back.
+  j = await json(await te('u-admin', { person: 'u-su', store: 'BL1', get: true }));
+  eq(JSON.stringify(j.always.find(p => p.id === 'u-su').off), '[]', 'a store is put back');
+  await te('u-admin', { person: 'u-mgr1', store: 'BL1', get: true });
+  to1 = await toFor('BL1', 'S7');
+  ok(to1.includes('bhoward@bargainlane.com') && to1.includes('howardbrian260@gmail.com'), '...and both get BL1 trucks again');
+  eq(JSON.parse(db.prepare("SELECT json FROM page_settings WHERE page = 'inventory-receiver'").get().json).truck_off && Object.keys(JSON.parse(db.prepare("SELECT json FROM page_settings WHERE page = 'inventory-receiver'").get().json).truck_off).length, 0,
+     'nobody with nothing taken off is left in the saved settings');
+}
+
 console.log(`\n${assertions} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);
