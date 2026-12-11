@@ -10,8 +10,10 @@ connection). Plan: docs/plans/bin-tickets.md §10c "Abuse limits".
       break up every pair; 80 guarantees one). 40 runs on the branch: 0 failures
 - [x] Site: the `ADDRESS_LIMIT` message; `TOO_MANY_HOLDS` kept until the Hub deploy is live. npm test 265/0 (new case
       fails on main)
-- [ ] Brian: approve the new wording (doc 8.7, 8.8); deploy the site (#41) first, then the Hub worker (#480), before
-      Thu Dec 17 4 PM ET, when Coliseum's Dec 18 sales open
+- [x] Deployed 2026-12-11: site #41 + #42 (version 0cd0f4ef, worker byte-identical to main e29ade2, has ADDRESS_LIMIT),
+      then Hub #480 (worker 6f82a8c1, redeployed as c619588a, both byte-identical to main 12dd856). 3 passes: tickets
+      feed 200 (Dec 18 opens 2026-12-17T21:00Z), bargainlane.com/tickets 200
+- [ ] Brian: approve the new wording (doc 8.7, 8.8)
 - [ ] then: drop the site's `TOO_MANY_HOLDS` message
 
 # Inventory Receiver: managers' SOP + Truck Down wording (2026-12-11) — LIVE (#479, main 26e44b8, cache v365)
