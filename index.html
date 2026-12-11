@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v363';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v364';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -9938,6 +9938,8 @@
         #tre-pane .tre-why{display:block;margin-top:2px;color:var(--ad-dim);font-size:12px}
         #tre-pane #tre-status.err{color:var(--ad-bad)}
         #tre-pane #tre-status.ok{color:var(--ad-brand)}
+        /* A store taken off an always-sent person: the chip stays, struck through, so it can be tapped back on. */
+        #tre-pane #tre-always .ad-chip[aria-pressed="false"]{text-decoration:line-through}
         #page-admin-settings .ad-off{display:none !important}
         /* Admin's own sidebar: #sidebar.ad-mode swaps the business's items for #ad-side. */
         /* Report a problem too (2026-12-07): Admin is where its reports are read, and its own list needs the height. */
@@ -10468,16 +10470,19 @@
 
           <!-- ═══ Bargain Lane › Truck emails (Brian, 2026-12-10) ═══
                Who gets Inventory Receiver's "Truck received" email on Truck Down. treLoad() reads ?action=truck-emails;
-               Add and Remove each post ONE address. Superusers and the store's managers get it whatever the list says. -->
+               Add and Remove each post ONE address. Superusers and the store's managers get it whatever the list says,
+               less any store taken off them here (2026-12-11). Each listed address has its stores, or every store. -->
           <div class="ad-tool" data-tool="truck-emails" id="tre-pane" hidden>
             <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
             <div><span class="ad-scope">Bargain Lane · Inventory Receiver</span><h2 class="ad-h2">Truck emails</h2>
               <p class="ad-lede">Who is emailed when a truck is taken down in Inventory Receiver: what was short or over, with every pallet and the Bill of Lading attached.</p></div>
             <div class="ad-panel"><div class="ad-body">
               <div><h3 class="tre-h3">Also send to</h3>
-                <p class="ad-note">These addresses get every truck at every store. They don't need a Hub login.</p></div>
+                <p class="ad-note">Each address gets the trucks of the stores picked for it, or of every store. It doesn't need a Hub login. To change an address's stores, add it again.</p></div>
               <form class="ad-row" id="tre-form" novalidate onsubmit="event.preventDefault(); treAdd()">
                 <label class="ad-field" style="flex:1 1 260px"><span>Email address</span><input id="tre-email" type="email" maxlength="254" class="ad-in" placeholder="name@bargainlane.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                <div class="ad-field" style="flex:1 1 100%"><span id="tre-pick-label">Stores</span>
+                  <div class="ad-chips" id="tre-pick" role="group" aria-labelledby="tre-pick-label"></div></div>
                 <span class="ad-act"><button type="submit" id="tre-add" class="ad-btn ad-primary">Add email</button><span class="ad-tag ad-save">Saves changes</span></span>
               </form>
               <div id="tre-status" class="ad-note" role="status"></div>
@@ -10489,9 +10494,9 @@
             </div></div>
             <div class="ad-panel"><div class="ad-body">
               <div><h3 class="tre-h3">Always sent to</h3>
-                <p class="ad-note">Superusers get every truck, and a store's managers get their store's trucks, whatever the list above says. Who they are is set in People › Users.</p></div>
+                <p class="ad-note">Superusers get every store's trucks and a store's managers get their store's, whatever the list above says. Tap a store to stop that person's truck emails for it, and tap it again to start them. Their Hub access doesn't change; who they are is set in People › Users.</p></div>
               <div class="ad-tbl-wrap tre-box"><table class="ad-tbl tre-tbl">
-                <thead><tr><th>Email</th><th>Gets</th></tr></thead>
+                <thead><tr><th>Email</th><th>Stores</th></tr></thead>
                 <tbody id="tre-always"></tbody>
               </table></div>
             </div></div>
@@ -30825,16 +30830,20 @@
     window.scrollTo(0, 0);
   }
 
-  // ── Admin › Bargain Lane › Truck emails (Brian, 2026-12-10) ─────────────────────────────────────────────────
-  // Who gets Inventory Receiver's "Truck received" email. The list here gets every truck at every store; superusers
-  // and the store's managers always get it (the worker's truckReviewRecipients). Add and Remove each send ONE address,
-  // never the whole list, so a page left open cannot put back an address someone removed since. The worker answers
-  // every call with the list as it now stands. 🛑 Addresses are typed in: every one through escapeHtml, and Remove
-  // reads its address from a data attribute rather than from an onclick string.
-  const treState = { emails: [], always: [], max: 25, busy: false };
+  // ── Admin › Bargain Lane › Truck emails (Brian, 2026-12-10; stores 2026-12-11) ──────────────────────────────
+  // Who gets Inventory Receiver's "Truck received" email. Each listed address gets the stores picked for it, or every
+  // store; superusers and the store's managers always get it (the worker's truckReviewRecipients), less any store taken
+  // off them here. Every change sends ONE thing — an address, or one person's one store — never the whole list, so a
+  // page left open cannot put back something someone changed since. The worker answers every call with the settings as
+  // they now stand, and its `stores` (the stores a truck can come into) is the only store list this tool uses.
+  // 🛑 Addresses are typed in: every one through escapeHtml, and buttons carry what they act on in data attributes
+  // rather than in onclick strings.
+  const treState = { list: [], always: [], stores: [], max: 25, pick: null, busy: false };
+  const treEmails = () => treState.list.map(x => x.email);
   const treSup = (e) => treState.always.find(p => p.role === 'superuser' && p.email.toLowerCase() === e);
   const treMgr = (e) => treState.always.find(p => p.role === 'manager' && p.email.toLowerCase() === e);
-  const treStores = (p) => p.stores === null ? 'Every truck' : p.stores.join(', ') + ' trucks';
+  const treWhere = (stores) => stores === null ? 'Every store' : stores.join(', ');
+  const treSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function treSay(msg, tone) {
     const n = el('tre-status');
     n.textContent = msg || '';
@@ -30845,18 +30854,22 @@
     if (j && j.code === 'NOT_MIGRATED') return 'Truck emails are not set up yet — the database half of the deploy is missing.';
     if (j && j.code === 'BAD_EMAIL') return "That isn't an email address.";
     if (j && j.code === 'TOO_MANY') return `The list is full (${treState.max} addresses). Remove one first.`;
+    if (j && j.code === 'NO_STORES') return 'Pick at least one store, or All stores.';
     return (j && j.error) || `HTTP ${r.status}`;
   }
   function treTake(j) {
-    treState.emails = Array.isArray(j.emails) ? j.emails : [];
+    // `list` since 2026-12-11; a worker from before it sends bare `emails`, which are every store.
+    treState.list = Array.isArray(j.list) ? j.list : (Array.isArray(j.emails) ? j.emails.map(email => ({ email, stores: null })) : []);
     treState.always = Array.isArray(j.always) ? j.always : [];
+    treState.stores = Array.isArray(j.stores) ? j.stores : [];
     if (Number(j.max) > 0) treState.max = Number(j.max);
     const when = j.updated_at ? new Date(j.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-    el('tre-meta').textContent = (treState.emails.length ? `${treState.emails.length} of ${treState.max} addresses.` : '')
+    el('tre-meta').textContent = (treState.list.length ? `${treState.list.length} of ${treState.max} addresses.` : '')
       + (when ? ` Last changed ${when}${j.updated_by ? ' by ' + j.updated_by : ''}.` : '');
   }
   async function treLoad() {
     treSay('Loading…');
+    treState.pick = null;
     try {
       const r = await fetch(`${WORKER_BASE}?action=truck-emails`, { credentials: 'include' });
       const j = await r.json().catch(() => ({}));
@@ -30864,24 +30877,38 @@
       treTake(j);
       treSay('');
     } catch (e) {
-      treState.emails = []; treState.always = [];
+      treState.list = []; treState.always = []; treState.stores = [];
       el('tre-meta').textContent = '';
       treSay((e && e.message) || String(e), 'err');
     }
     treRender();
   }
+  const treChip = (attrs, label, on, title) =>
+    `<button type="button" class="ad-chip" ${attrs} aria-pressed="${on}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(label)}</button>`;
+  function treRenderPick() {
+    const pick = treState.pick;
+    el('tre-pick').innerHTML = treChip('data-tre-pick=""', 'All stores', pick === null)
+      + treState.stores.map(st => treChip(`data-tre-pick="${escapeHtml(st.code)}"`, st.code, pick !== null && pick.has(st.code), st.name)).join('');
+  }
   function treRender() {
-    el('tre-list').innerHTML = treState.emails.length ? treState.emails.map(e => {
+    treRenderPick();
+    el('tre-list').innerHTML = treState.list.length ? treState.list.map(({ email: e, stores }) => {
       const su = treSup(e), mgr = treMgr(e);
-      const why = su ? 'Superuser: gets every truck anyway.'
-        : mgr ? `Manager (${mgr.stores.join(', ')}): this list adds every other store.` : '';
-      return `<tr data-email="${escapeHtml(e)}"><td>${escapeHtml(e)}${why ? `<span class="tre-why">${escapeHtml(why)}</span>` : ''}</td>
+      const who = su ? ' · Superuser' : mgr ? ` · Manager of ${mgr.stores.join(', ')}` : '';
+      return `<tr data-email="${escapeHtml(e)}"><td>${escapeHtml(e)}<span class="tre-why">${escapeHtml(treWhere(stores) + who)}</span></td>
         <td class="act"><button type="button" class="ad-btn ad-small ad-danger" data-tre-remove="${escapeHtml(e)}">Remove</button></td></tr>`;
     }).join('') : '<tr><td colspan="2" class="empty">No one yet. Add an address above.</td></tr>';
-    el('tre-always').innerHTML = treState.always.length ? treState.always.map(p =>
-      `<tr><td>${escapeHtml(p.email)}<span class="tre-why">${p.role === 'superuser' ? 'Superuser' : 'Manager'}</span></td>
-        <td class="dim">${escapeHtml(treStores(p))}</td></tr>`).join('')
-      : '<tr><td colspan="2" class="empty">Nobody.</td></tr>';
+    el('tre-always').innerHTML = treState.always.length ? treState.always.map(p => {
+      const scope = p.stores === null ? treState.stores.map(st => st.code) : p.stores;
+      const off = Array.isArray(p.off) ? p.off : [];
+      const chips = scope.map(code => {
+        const st = treState.stores.find(x => x.code === code);
+        return treChip(`data-tre-person="${escapeHtml(p.id)}" data-tre-store="${escapeHtml(code)}"`, code, !off.includes(code),
+          `${st ? st.name : code}: ${off.includes(code) ? 'off — tap to start' : 'on — tap to stop'}`);
+      }).join('');
+      return `<tr data-person="${escapeHtml(p.id)}"><td>${escapeHtml(p.email)}<span class="tre-why">${p.role === 'superuser' ? 'Superuser' : 'Manager'}</span></td>
+        <td><div class="ad-chips">${chips}</div></td></tr>`;
+    }).join('') : '<tr><td colspan="2" class="empty">Nobody.</td></tr>';
   }
   async function trePost(body) {
     const r = await fetch(`${WORKER_BASE}?action=truck-emails`, {
@@ -30891,6 +30918,16 @@
     if (!r.ok) throw new Error(treErr(j, r));
     return j;
   }
+  // The picker: All stores, or any set of stores. Emptying the set goes back to All stores.
+  function trePickTap(code) {
+    if (!code) treState.pick = null;
+    else {
+      const next = new Set(treState.pick || []);
+      if (next.has(code)) next.delete(code); else next.add(code);
+      treState.pick = next.size ? next : null;
+    }
+    treRenderPick();
+  }
   async function treAdd() {
     if (treState.busy) return;
     const raw = el('tre-email').value.trim();
@@ -30898,15 +30935,21 @@
     if (!e) { treSay('Type an email address.', 'err'); el('tre-email').focus(); return; }
     // The worker has the last word (BAD_EMAIL); this only saves a round trip on an obvious slip.
     if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e)) { treSay(`"${raw}" isn't an email address.`, 'err'); el('tre-email').focus(); return; }
-    if (treState.emails.includes(e)) { treSay(`${e} is already on the list.`, 'err'); return; }
     if (treSup(e)) { treSay(`${e} is a superuser and already gets every truck.`, 'err'); return; }
-    if (treState.emails.length >= treState.max) { treSay(`The list is full (${treState.max} addresses). Remove one first.`, 'err'); return; }
+    // In store order, whatever order they were tapped in.
+    const stores = treState.pick === null ? null : treState.stores.map(st => st.code).filter(c => treState.pick.has(c));
+    const had = treState.list.find(x => x.email === e);
+    if (had && treSame(had.stores, stores)) { treSay(`${e} is already on the list for ${stores === null ? 'every store' : stores.join(', ')}.`, 'err'); return; }
+    if (had && !(await uiConfirm(`${e} gets ${treWhere(had.stores)} now.\n\nChange it to ${treWhere(stores)}?`, { title: 'Already on the list', okText: 'Change stores' }))) return;
+    if (!had && treState.list.length >= treState.max) { treSay(`The list is full (${treState.max} addresses). Remove one first.`, 'err'); return; }
     treState.busy = true; el('tre-add').disabled = true;
     try {
-      const j = await trePost({ add: e });
+      const j = await trePost({ add: e, stores });
       treTake(j);
       el('tre-email').value = '';
-      treSay(`Added ${e}. They get the next truck taken down, at any store.`, 'ok');
+      treState.pick = null;
+      treSay(had ? `${e} now gets ${stores === null ? 'every store' : stores.join(', ')}.`
+        : `Added ${e}. They get the next truck taken down at ${stores === null ? 'any store' : stores.join(', ')}.`, 'ok');
     } catch (err) {
       treSay((err && err.message) || String(err), 'err');
     } finally {
@@ -30915,7 +30958,7 @@
     }
   }
   async function treRemove(e) {
-    if (treState.busy || !treState.emails.includes(e)) return;
+    if (treState.busy || !treEmails().includes(e)) return;
     const mgr = treMgr(e);
     const go = await uiConfirm(`${e}\n\n${mgr ? `They stop getting other stores' trucks. As a manager they still get ${mgr.stores.join(', ')} trucks.`
       : 'They stop getting truck emails from the next truck taken down.'}`, { title: 'Remove this email?', okText: 'Remove', danger: true });
@@ -30928,9 +30971,31 @@
       treSay((err && err.message) || String(err), 'err');
     } finally { treState.busy = false; treRender(); }
   }
+  // One store on or off for someone who always gets it. Reversible with the same tap, so no confirm.
+  async function treToggle(id, code) {
+    const p = treState.always.find(x => x.id === id);
+    if (treState.busy || !p) return;
+    const get = (p.off || []).includes(code);
+    treState.busy = true;
+    try {
+      treTake(await trePost({ person: id, store: code, get }));
+      treSay(get ? `${p.email} gets ${code}'s trucks again.`
+        : `${p.email} no longer gets ${code}'s trucks. Tap ${code} again to start them.`, 'ok');
+    } catch (err) {
+      treSay((err && err.message) || String(err), 'err');
+    } finally { treState.busy = false; treRender(); }
+  }
   el('tre-list').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-tre-remove]');
     if (b) treRemove(b.getAttribute('data-tre-remove'));
+  });
+  el('tre-pick').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tre-pick]');
+    if (b) trePickTap(b.getAttribute('data-tre-pick'));
+  });
+  el('tre-always').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tre-person]');
+    if (b) treToggle(b.getAttribute('data-tre-person'), b.getAttribute('data-tre-store'));
   });
 
   // ── Admin › Bargain Lane › MOS pallets (migration-109, Brian 2026-12-09) ─────────────────────────────────────

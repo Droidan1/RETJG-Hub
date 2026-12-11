@@ -13,6 +13,9 @@
 //   3. A typo, a duplicate and a superuser are refused before anything is sent, saying why
 //   4. Remove asks first, naming the address (and, for a manager, the store they keep), then posts ONE address
 //   5. A refusal from the worker is shown, not swallowed
+//   6. Stores (2026-12-11): the picker (All stores, or any set, posted in store order); adding a listed address
+//      again changes its stores after a confirm; a store chip on an always-sent person posts ONE store off, is
+//      drawn struck through, and the same tap puts it back
 //   + painted contrast ≥ 4.5:1 for every new text, in every theme, and nothing wider than a phone
 let chromium;
 try {
@@ -78,18 +81,20 @@ function pageMocks({ who, theme }) {
   } catch (e) {}
   const M = window.__tre = {
     calls: [],
-    emails: ['buyer@example.com', 'kevin@bargainlane.com'],
+    list: [{ email: 'buyer@example.com', stores: null }, { email: 'kevin@bargainlane.com', stores: null }],
+    stores: [['BL1', 'Fort Wayne'], ['BL2', 'Coliseum'], ['BL4', 'Lafayette'], ['BL14', 'Kokomo'], ['BL16', 'Indy East']].map(([code, name]) => ({ code, name })),
     always: [
-      { email: 'bhoward@bargainlane.com', role: 'superuser', stores: null },
-      { email: 'kevin@bargainlane.com', role: 'manager', stores: ['BL1'] },
-      { email: 'alyson@bargainlane.com', role: 'manager', stores: ['BL1', 'BL4'] },
+      { id: 'u-su', email: 'bhoward@bargainlane.com', role: 'superuser', stores: null, off: [] },
+      { id: 'u-kev', email: 'kevin@bargainlane.com', role: 'manager', stores: ['BL1'], off: [] },
+      { id: 'u-aly', email: 'alyson@bargainlane.com', role: 'manager', stores: ['BL1', 'BL4'], off: [] },
     ],
     refuse: null,
   };
   const J = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { 'content-type': 'application/json' } });
   const API = 'https://api.retjghub.com/';
   const real = window.fetch;
-  const payload = (extra) => Object.assign({ ok: true, emails: M.emails.slice(), max: 25, always: M.always,
+  const payload = (extra) => Object.assign({ ok: true, emails: M.list.map(x => x.email), list: M.list.map(x => ({ ...x })), max: 25,
+    stores: M.stores, always: M.always.map(p => ({ ...p, off: p.off.slice() })),
     updated_by: 'sam@example.com', updated_at: '2026-12-10T15:00:00Z' }, extra || {});
   window.fetch = async (u, o = {}) => {
     const s = String(u && u.url ? u.url : u);
@@ -102,8 +107,15 @@ function pageMocks({ who, theme }) {
       case 'truck-emails': {
         if ((o.method || 'GET') === 'GET') return J(payload());
         if (M.refuse) return J(M.refuse, 400);
-        if (body.add) M.emails.push(String(body.add));
-        if (body.remove) M.emails = M.emails.filter(e => e !== body.remove);
+        if (body.add) {
+          const had = M.list.find(x => x.email === body.add);
+          if (had) had.stores = body.stores; else M.list.push({ email: String(body.add), stores: body.stores });
+        }
+        if (body.remove) M.list = M.list.filter(x => x.email !== body.remove);
+        if (body.person) {
+          const p = M.always.find(x => x.id === body.person);
+          p.off = body.get ? p.off.filter(x => x !== body.store) : p.off.concat(body.store);
+        }
         return J(payload());
       }
       default: return J({ ok: false, error: 'not in this harness' }, 404);
@@ -175,14 +187,18 @@ for (const [theme, phone] of [['light', false], ['dark', false], ['oled', true]]
     const { page, errs } = await open({ who: ADMIN, theme, phone });
     await openTool(page);
     check(/buyer@example\.com/.test(await text(page, '#tre-list')), `[${theme}] the list loads`);
-    check(/Manager \(BL1\): this list adds every other store/.test(await text(page, '#tre-list tr[data-email="kevin@bargainlane.com"]')),
-          `[${theme}] a listed manager is told what the list adds`);
-    check(/bhoward@bargainlane\.com Superuser Every truck/.test(await text(page, '#tre-always')), `[${theme}] the superuser is shown as getting every truck`);
-    check(/alyson@bargainlane\.com Manager BL1, BL4 trucks/.test(await text(page, '#tre-always')), `[${theme}] a manager with their stores`);
+    check(/kevin@bargainlane\.com Every store · Manager of BL1/.test(await text(page, '#tre-list tr[data-email="kevin@bargainlane.com"]')),
+          `[${theme}] a listed address shows its stores, and that it is a manager (${await text(page, '#tre-list tr[data-email="kevin@bargainlane.com"]')})`);
+    check(/^bhoward@bargainlane\.com Superuser BL1 BL2 BL4 BL14 BL16$/.test(await text(page, '#tre-always tr[data-person="u-su"]')), `[${theme}] the superuser has a chip for every store`);
+    check(/^alyson@bargainlane\.com Manager BL1 BL4$/.test(await text(page, '#tre-always tr[data-person="u-aly"]')), `[${theme}] a manager has a chip for each of their stores`);
+    check(await page.$$eval('#tre-always .ad-chip', cs => cs.every(c => c.getAttribute('aria-pressed') === 'true')), `[${theme}] every always-sent chip starts on`);
+    check(/^All stores BL1 BL2 BL4 BL14 BL16$/.test(await text(page, '#tre-pick')) && await page.getAttribute('#tre-pick [data-tre-pick=""]', 'aria-pressed') === 'true',
+          `[${theme}] the picker offers All stores and each store the worker sent, All stores on`);
     check(/2 of 25 addresses\. Last changed Dec 10, 2026 by sam@example\.com\./.test(await text(page, '#tre-meta')), `[${theme}] how full and who changed it (${await text(page, '#tre-meta')})`);
     await contrast(page, '#tre-list tr td', 'listed address', theme);
     await contrast(page, '#tre-list .tre-why', 'listed note', theme);
-    await contrast(page, '#tre-always tr td.dim', 'always: stores', theme);
+    await contrast(page, '#tre-always .ad-chip[aria-pressed="true"]', 'always: store chip on', theme);
+    await contrast(page, '#tre-pick .ad-chip[aria-pressed="false"]', 'picker: store chip off', theme);
     await contrast(page, '#tre-always .tre-why', 'always: role', theme);
     await contrast(page, '#tre-pane .tre-tbl thead th', 'table head', theme);
     await contrast(page, '#tre-meta', 'meta line', theme);
@@ -201,7 +217,7 @@ for (const [theme, phone] of [['light', false], ['dark', false], ['oled', true]]
     await page.press('#tre-email', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('#tre-list tr[data-email]').length === 3, null, { timeout: 4000 });
     const add = (await posts(page))[0];
-    check(add && JSON.stringify(add.body) === JSON.stringify({ add: 'dock@example.com' }), `[${theme}] Add posts ONE address, trimmed and lowercased (${JSON.stringify(add && add.body)})`);
+    check(add && JSON.stringify(add.body) === JSON.stringify({ add: 'dock@example.com', stores: null }), `[${theme}] Add posts ONE address, trimmed and lowercased, every store (${JSON.stringify(add && add.body)})`);
     check(await page.inputValue('#tre-email') === '', `[${theme}] the box is cleared`);
     check(/Added dock@example\.com/.test(await text(page, '#tre-status')), `[${theme}] and says so`);
     await contrast(page, '#tre-status', 'added line', theme);
@@ -215,6 +231,46 @@ for (const [theme, phone] of [['light', false], ['dark', false], ['oled', true]]
     const rm = (await posts(page)).pop();
     check(rm && JSON.stringify(rm.body) === JSON.stringify({ remove: 'kevin@bargainlane.com' }), `[${theme}] Remove posts ONE address`);
     check(/Removed kevin@bargainlane\.com/.test(await text(page, '#tre-status')), `[${theme}] and says so`);
+
+    // 6. The picker: tapped out of order, posted in store order, and reset after the add.
+    await page.click('#tre-pick [data-tre-pick="BL14"]'); await page.click('#tre-pick [data-tre-pick="BL4"]');
+    check(await page.getAttribute('#tre-pick [data-tre-pick=""]', 'aria-pressed') === 'false' && await page.getAttribute('#tre-pick [data-tre-pick="BL4"]', 'aria-pressed') === 'true',
+          `[${theme}] picking a store turns All stores off`);
+    await contrast(page, '#tre-pick .ad-chip[aria-pressed="true"]', 'picker: store chip on', theme);
+    await page.click('#tre-pick [data-tre-pick="BL14"]'); await page.click('#tre-pick [data-tre-pick="BL4"]');
+    check(await page.getAttribute('#tre-pick [data-tre-pick=""]', 'aria-pressed') === 'true', `[${theme}] un-picking the last store goes back to All stores`);
+    await page.click('#tre-pick [data-tre-pick="BL14"]'); await page.click('#tre-pick [data-tre-pick="BL4"]');
+    await page.fill('#tre-email', 'bl4@example.com'); await page.click('#tre-add');
+    await page.waitForFunction(() => !!document.querySelector('#tre-list tr[data-email="bl4@example.com"]'), null, { timeout: 4000 });
+    const pk = (await posts(page)).pop();
+    check(pk && JSON.stringify(pk.body) === JSON.stringify({ add: 'bl4@example.com', stores: ['BL4', 'BL14'] }), `[${theme}] 🔑 the picked stores are posted, in store order (${JSON.stringify(pk && pk.body)})`);
+    check(/bl4@example\.com BL4, BL14/.test(await text(page, '#tre-list tr[data-email="bl4@example.com"]')), `[${theme}] the row shows its stores`);
+    check(/Added bl4@example\.com\. They get the next truck taken down at BL4, BL14/.test(await text(page, '#tre-status')), `[${theme}] and the line says where`);
+    check(await page.getAttribute('#tre-pick [data-tre-pick=""]', 'aria-pressed') === 'true', `[${theme}] the picker goes back to All stores`);
+    // Adding it again with other stores asks, then changes them.
+    await page.click('#tre-pick [data-tre-pick="BL1"]');
+    await page.fill('#tre-email', 'BL4@example.com'); await page.click('#tre-add');
+    await page.waitForFunction(() => /now gets BL1/.test(document.getElementById('tre-status').textContent), null, { timeout: 4000 });
+    check(/gets BL4, BL14 now/.test(await page.evaluate(() => window.__confirms.at(-1) || '')) && /Change it to BL1/.test(await page.evaluate(() => window.__confirms.at(-1) || '')),
+          `[${theme}] adding a listed address again asks before changing its stores`);
+    check(JSON.stringify((await posts(page)).pop().body) === JSON.stringify({ add: 'bl4@example.com', stores: ['BL1'] }), `[${theme}] ...and posts its new stores`);
+    check(await page.$$eval('#tre-list tr[data-email="bl4@example.com"]', r => r.length) === 1, `[${theme}] ...without listing it twice`);
+
+    // 6. A store off an always-sent person, and back on.
+    const n0 = (await posts(page)).length;
+    await page.click('#tre-always tr[data-person="u-aly"] [data-tre-store="BL4"]');
+    await page.waitForFunction(() => document.querySelector('#tre-always tr[data-person="u-aly"] [data-tre-store="BL4"]').getAttribute('aria-pressed') === 'false', null, { timeout: 4000 });
+    const off = (await posts(page)).slice(n0);
+    check(off.length === 1 && JSON.stringify(off[0].body) === JSON.stringify({ person: 'u-aly', store: 'BL4', get: false }), `[${theme}] 🔑 a store chip posts ONE store off for ONE person (${JSON.stringify(off.map(x => x.body))})`);
+    check(await page.$eval('#tre-always tr[data-person="u-aly"] [data-tre-store="BL4"]', c => getComputedStyle(c).textDecorationLine) === 'line-through', `[${theme}] the store off is struck through`);
+    check(await page.getAttribute('#tre-always tr[data-person="u-aly"] [data-tre-store="BL1"]', 'aria-pressed') === 'true', `[${theme}] ...and only that store`);
+    check(/alyson@bargainlane\.com no longer gets BL4's trucks\. Tap BL4 again to start them\./.test(await text(page, '#tre-status')), `[${theme}] the line says what changed and how to undo it`);
+    await contrast(page, '#tre-always .ad-chip[aria-pressed="false"]', 'always: store chip off', theme);
+    await shot(page, `truck-emails-stores-${theme}${phone ? '-phone' : ''}`);
+    await page.click('#tre-always tr[data-person="u-aly"] [data-tre-store="BL4"]');
+    await page.waitForFunction(() => document.querySelector('#tre-always tr[data-person="u-aly"] [data-tre-store="BL4"]').getAttribute('aria-pressed') === 'true', null, { timeout: 4000 });
+    check(JSON.stringify((await posts(page)).pop().body) === JSON.stringify({ person: 'u-aly', store: 'BL4', get: true }), `[${theme}] the same tap puts it back`);
+    check(/gets BL4's trucks again/.test(await text(page, '#tre-status')), `[${theme}] ...and says so`);
 
     // 5. A refusal from the worker is shown.
     await page.evaluate(() => { window.__tre.refuse = { error: 'At most 25 addresses', code: 'TOO_MANY' }; });

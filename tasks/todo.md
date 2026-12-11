@@ -1,3 +1,21 @@
+# Truck emails: stores per address, and stores off always-sent people (2026-12-11) — PR OPEN
+
+**Ask (Brian):** "Add option to remove a store from user and when adding new email add option to select which
+stores or all stores". Asked whose stores: **Always-sent people** (superusers and store managers in "Always sent
+to"), truck emails only, Hub access untouched.
+
+- [x] worker: `truck_emails` entries are `{email, stores}` (null = every store, incl. stores opened later); the
+      2026-12-10 bare-string shape reads as every store. `truck_off` = `{userId: [stores]}` taken off an always-sent
+      person. Store choices = open stores a truck can come into (`ALL_STORES` less `STORE_CLOSED_FROM`: no BL8)
+- [x] worker: POST `{add, stores}` (adding a listed address again changes its stores), `{person, store, get}`
+      (one store off/on for one person; only stores they get; not for anyone outside "Always sent to")
+- [x] page: store picker on Add (All stores, or any set; posted in store order); each listed row shows its stores;
+      "Always sent to" rows are store chips, a tap turns one off (struck through) and the same tap back on; cache v364
+- [x] tests: `test-truck-review-email.mjs` 197 (section 12; a mutant without the off check fails 2);
+      `npm test` 16120 / 170 suites; `browser-truck-emails.mjs` 155/0 (light, dark, OLED phone; chips ≥ 5.7:1);
+      `browser-admin-page.mjs` 164/0
+- [ ] PR; 🛑 worker FIRST: the new page sends `stores` and `person`, which the live worker ignores / refuses
+
 # Truck-received email: who gets it, set in Admin (2026-12-10) — LIVE (#477, main 1227284, worker 211c62df, cache v363)
 
 **Ask:** an Admin tool to add and remove the email addresses that get the Inventory Receiver's "Truck received"
