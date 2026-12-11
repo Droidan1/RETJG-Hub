@@ -1,4 +1,4 @@
-# Truck emails: stores per address, and stores off always-sent people (2026-12-11) — PR OPEN
+# Truck emails: stores per address, and stores off always-sent people (2026-12-11) — PR OPEN (#478)
 
 **Ask (Brian):** "Add option to remove a store from user and when adding new email add option to select which
 stores or all stores". Asked whose stores: **Always-sent people** (superusers and store managers in "Always sent
@@ -14,7 +14,8 @@ to"), truck emails only, Hub access untouched.
 - [x] tests: `test-truck-review-email.mjs` 197 (section 12; a mutant without the off check fails 2);
       `npm test` 16120 / 170 suites; `browser-truck-emails.mjs` 155/0 (light, dark, OLED phone; chips ≥ 5.7:1);
       `browser-admin-page.mjs` 164/0
-- [ ] PR; 🛑 worker FIRST: the new page sends `stores` and `person`, which the live worker ignores / refuses
+- [x] PR #478 (0ab91d0)
+- [ ] 🛑 worker deploy FIRST (the new page sends `stores` and `person`, which the live worker ignores / refuses), then merge
 
 # Truck-received email: who gets it, set in Admin (2026-12-10) — LIVE (#477, main 1227284, worker 211c62df, cache v363)
 
