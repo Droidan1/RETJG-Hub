@@ -11862,9 +11862,11 @@ const TICKET_REPLY_TO = "assistance@bargainlane.com";         // Brian, 2026-12-
 const TICKET_SITE_DEFAULT = "https://bargainlane.com";
 // Links in emails go back to the site that took the reservation: the live site, or its own workers.dev test address.
 const TICKET_SITE_ORIGIN = /^https:\/\/(?:bargainlane\.com|bargainlane-site\.[a-z0-9-]+\.workers\.dev)$/;
-// Unconfirmed holds one address (its /64 for IPv6) may have on one Friday. A household reserving for its people fits;
-// a script holding a Friday full for 30 minutes at a time doesn't. Confirmed tickets don't count.
-const TICKET_HOLDS_PER_ADDRESS = 5;
+// Reservations one address (its /64 for IPv6) may have on one Friday, confirmed or still held (Brian, 2026-12-11):
+// a household reserving for its people fits (4 × 2 people); one connection taking a Friday's spots, by hand or by
+// script, doesn't. Cancelled and expired ones don't count. Until then only unconfirmed holds counted (5), so confirming
+// each one let a connection keep going.
+const TICKET_ORDERS_PER_ADDRESS = 4;
 const TICKET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const TICKET_NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const TICKET_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L: it is read out at the door
@@ -11922,7 +11924,17 @@ function ticketCleanName(v) {
   return s && s.length <= TICKET_NAME_MAX && !TICKET_HIDDEN.test(s) && TICKET_NAME_RE.test(s) && !/\.\p{L}/u.test(s) ? s : null;
 }
 // The once-per-Friday key of an address: pat+2@x.com and pat@x.com are one person.
-const ticketEmailKey = (email) => { const at = email.lastIndexOf("@"); return email.slice(0, at).replace(/\+.*$/, "") + email.slice(at); };
+// The key "once per Friday per address" is held to: one inbox, one key. +tags go everywhere; Gmail also ignores dots
+// and answers googlemail.com too, so p.a.t@googlemail.com is pat@gmail.com (Brian, 2026-12-11: one Gmail inbox had
+// dozens of spellings).
+const TICKET_GMAIL = new Set(["gmail.com", "googlemail.com"]);
+const ticketEmailKey = (email) => {
+  const at = email.lastIndexOf("@"), domain = email.slice(at + 1);
+  let local = email.slice(0, at).replace(/\+.*$/, "");
+  if (!TICKET_GMAIL.has(domain)) return `${local}@${domain}`;
+  local = local.replace(/\./g, "");
+  return `${local}@gmail.com`;
+};
 function ticketCleanEmail(v) {
   if (typeof v !== "string") return null;
   const s = v.trim().toLowerCase();
@@ -12144,9 +12156,9 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
              AND e.capacity >= ? + (SELECT COALESCE(SUM(o.qty), 0) FROM ticket_orders o
                WHERE o.event_id = e.id AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))
              AND (? IS NULL OR (SELECT COUNT(*) FROM ticket_orders o WHERE o.event_id = e.id AND o.ip_hash = ?
-               AND o.status = 'held' AND o.hold_until > ?) < ?))`
+               AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?))) < ?))`
         ).bind(eventId, b.qty, name, email, b.formNonce, holdUntil, tokenHash, ticketNewCode(), ipHash, b.deals ? 1 : 0, nowIso,
-          eventId, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_HOLDS_PER_ADDRESS),
+          eventId, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_ORDERS_PER_ADDRESS),
         // 🔑 Once per Friday per address (Brian, 2026-12-09): this key's PRIMARY KEY fails the whole batch for an address
         // that already reserved this Friday, live or cancelled, +tags included.
         env.DB.prepare(
@@ -12167,9 +12179,9 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
   }
   if (res[2].meta.changes !== 1) {
     if (ipHash) {
-      const h = await env.DB.prepare("SELECT COUNT(*) AS n FROM ticket_orders WHERE event_id = ? AND ip_hash = ? AND status = 'held' AND hold_until > ?")
+      const h = await env.DB.prepare("SELECT COUNT(*) AS n FROM ticket_orders WHERE event_id = ? AND ip_hash = ? AND (status = 'confirmed' OR (status = 'held' AND hold_until > ?))")
         .bind(eventId, ipHash, nowIso).first();
-      if (h && h.n >= TICKET_HOLDS_PER_ADDRESS) return send(409, { ok: false, code: "TOO_MANY_HOLDS" });
+      if (h && h.n >= TICKET_ORDERS_PER_ADDRESS) return send(409, { ok: false, code: "ADDRESS_LIMIT" });
     }
     const cur = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays[0];
     if (cur.state === "full" || (cur.state === "on_sale" && cur.left < b.qty)) return send(409, { ok: false, code: "FULL", left: cur.state === "on_sale" ? cur.left : 0 });

@@ -1,3 +1,19 @@
+# Bin tickets: tighter abuse limits before Dec 18 (2026-12-11) — Hub `claude/bin-tickets-abuse`, site `bin-tickets-abuse`
+
+**Ask (Brian):** "Is there any bot protection for tickets?" → "Yes, fix both" (the Gmail-dot hole and a cap per
+connection). Plan: docs/plans/bin-tickets.md §10c "Abuse limits".
+
+- [x] Hub: `ticketEmailKey` folds Gmail dots + `googlemail.com` (ticket still mailed to the address as typed); a
+      connection may hold 4 live reservations a Friday, confirmed or held (`ADDRESS_LIMIT`), replacing "5 unconfirmed
+      holds". test-bin-tickets-reserve 135/0 (7 new assertions fail on main); npm test 16131 assertions, all passed
+- [x] Hub test fix: the side-by-side check in section D failed ~1 run in 20 on main too (40 spots let random singles
+      break up every pair; 80 guarantees one). 40 runs on the branch: 0 failures
+- [x] Site: the `ADDRESS_LIMIT` message; `TOO_MANY_HOLDS` kept until the Hub deploy is live. npm test 265/0 (new case
+      fails on main)
+- [ ] Brian: approve the new wording (doc 8.7, 8.8); deploy the site (#41) first, then the Hub worker (#480), before
+      Thu Dec 17 4 PM ET, when Coliseum's Dec 18 sales open
+- [ ] then: drop the site's `TOO_MANY_HOLDS` message
+
 # Inventory Receiver: managers' SOP + Truck Down wording (2026-12-11) — LIVE (#479, main 26e44b8, cache v365)
 
 **Ask (Brian):** "Create a SOP for managers on how to use the inventory receiver page".
@@ -261,7 +277,11 @@ need to do with TicketLeap". Plan: docs/plans/bin-tickets.md §10c. Plan only; n
       the Coliseum box. Goes live by itself Fri Dec 11 8:30 AM ET
 - [ ] Brian: approve the wording (doc + 3 open questions); Coliseum spots for Dec 18; door grants; TicketLeap has no
       Dec 18 event; spam-folder test (Gmail, Outlook, Yahoo); print the poster
-- [ ] Claude, Fri Dec 11 after 8:30 AM ET: check bargainlane.com/tickets 200, the bins button, Coliseum's box, footer
+- [x] Claude, Fri Dec 11 16:39Z: went live by itself: /tickets 200, the bins button, Coliseum's box ("open Wednesday at
+      12 AM"), the footer link, 3 passes
+- [x] Dec 18 sales-open time: the setting said Wednesday; Brian set Thursday at 4 PM (2026-12-11). Live feed
+      2026-12-17T21:00Z, Coliseum's box and /tickets say "Thursday at 4 PM", 3 passes; poster redone (site
+      `bin-tickets-poster-4pm`)
 
 # Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
 
