@@ -343,7 +343,7 @@ About four sessions to T5. T0 is worth doing whether or not the rest goes ahead.
 - **After the security review (2026-12-09)**: once per Friday per address (Brian: a cancel is final, `pat+tag@` =
   `pat@`; `ticket_email_keys` in migration-108, an expired hold gives its address back); a hold never outlasts the
   close of sales (nothing confirms after the line forms); at most 5 unconfirmed holds per address (IPv6 /64) per
-  Friday; unsubscribe links and address hashes signed by a Hub-only secret `TICKETS_SIGNING_KEY` (never rotated
+  Friday (replaced 2026-12-11, below); unsubscribe links and address hashes signed by a Hub-only secret `TICKETS_SIGNING_KEY` (never rotated
   casually: a new key breaks every sent unsubscribe link); names are letters, spaces and `' . -` (no link-like names
   in emails) and the hold email carries no name; the ticket email is sent in `waitUntil`. Brian kept the deals consent
   as the ticked box on the form (a mail scanner confirming a ticket for an address someone else typed is accepted).
@@ -425,9 +425,19 @@ Remove `TICKETS_LIVE` (or set it to anything but "1" or a past start time) in on
 again and the bins button, the store-page box and the footer link all go with it (they follow the same switch). Reservations already made stay in the Hub; the door can still check them in. Re-open
 TicketLeap for the following Friday.
 
+### Abuse limits, tightened 2026-12-11 (Brian: "Is there any bot protection for tickets?")
+Two holes one person could use by hand: Gmail ignores dots and answers `googlemail.com`, so one inbox had dozens of
+spellings, each a reservation of 2; and only UNCONFIRMED holds counted per connection, so confirming each one let a
+connection keep reserving. Now `ticketEmailKey` folds Gmail's dots and `googlemail.com` (`p.a.t+x@googlemail.com` =
+`pat@gmail.com`; the ticket still goes to the address as typed), and a connection (IPv6 /64) may hold at most 4 live
+reservations a Friday, confirmed or held (`TICKET_ORDERS_PER_ADDRESS`, refusal `ADDRESS_LIMIT`; cancelled and expired
+don't count). Still open on purpose: no human check (Cloudflare Turnstile would need a script on the no-script
+/tickets page), and a domain that forwards every address to one inbox. Watch the Check in list on Dec 18.
+
 ### Risks
 Email landing in spam (test Gmail, Outlook and Yahoo before Thursday); a midnight rush (5 posts a minute per address,
-5 unconfirmed holds per address, one reservation per address per Friday); phones at the door without camera
+4 reservations per address, one reservation per inbox per Friday); a household of more than 4 reservations sharing one
+connection (refused; rare); phones at the door without camera
 permission (type the code instead); no signal (the printed list).
 
 ## 11. Out of scope

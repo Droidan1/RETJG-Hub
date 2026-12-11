@@ -234,9 +234,12 @@ await section('O', async () => {
 
 // ── D: numbers never collide, and fill up at random ──────────────────────────
 await section('D', async () => {
-  // A fresh store-day with 40 spots: 25 reservations of 1 or 2, all confirmed.
-  db.prepare("UPDATE ticket_settings SET capacity = 40 WHERE store = 'BL1'").run();
-  db.prepare("UPDATE ticket_events SET capacity = 40 WHERE store = 'BL1'").run();
+  // A fresh store-day with 80 spots: 20 reservations of 1 or 2 (30 people), all confirmed. 80 so that a free pair
+  // always exists: t numbers taken leave at most t + 1 free runs, and 80 − t free numbers outnumber them while t < 40,
+  // so some run holds two. At 40 spots random singles could break up every pair, and a party of 2 then rightly sits
+  // apart: the side-by-side check below failed about 1 run in 20 (2026-12-11).
+  db.prepare("UPDATE ticket_settings SET capacity = 80 WHERE store = 'BL1'").run();
+  db.prepare("UPDATE ticket_events SET capacity = 80 WHERE store = 'BL1'").run();
   const tokens = [];
   for (let i = 0; i < 20; i++) {
     const r = await post('reserve', R({ qty: i % 2 + 1, deals: false }));
@@ -245,7 +248,7 @@ await section('D', async () => {
   for (const tk of tokens) await post('order', { token: tk });
   const all = db.prepare("SELECT number FROM ticket_numbers").all().map(r => r.number);
   eq(new Set(all).size, all.length, `D 🛑 ${all.length} numbers, every one different`);
-  ok(all.every(n => n >= 1 && n <= 40), 'D   all within 1…40');
+  ok(all.every(n => n >= 1 && n <= 80), 'D   all within 1…80');
   ok(JSON.stringify([...all].sort((a, b) => a - b)) !== JSON.stringify([...all].sort((a, b) => a - b).map((_, i) => i + 1)) || all.length < 5,
     'D   not simply handed out 1, 2, 3… (they are drawn)');
   const pairs = db.prepare("SELECT line_from, line_to FROM ticket_orders WHERE status = 'confirmed' AND qty = 2").all();
@@ -348,6 +351,14 @@ await section('R', async () => {
   eq((await post('reserve', R({ email: 'other+1@example.com' }))).status, 200, 'R   a +tag on its own is fine');
   eq((await post('reserve', R({ email: 'other@example.com' }))).body?.code, 'ALREADY_RESERVED', 'R   and then the plain address is the same person');
   ok(Array.isArray(first) && first.length === 1, 'R   (the first number was drawn)');
+  // Gmail ignores dots and answers googlemail.com too: one inbox, one reservation (Brian, 2026-12-11).
+  eq((await post('reserve', R({ email: 'dot.ted.name@gmail.com' }))).status, 200, 'R (dot.ted.name@gmail.com reserves)');
+  eq(orderByEmail('dot.ted.name@gmail.com')?.email, 'dot.ted.name@gmail.com', 'R   the ticket keeps the address as typed (the email goes there)');
+  for (const twin of ['dottedname@gmail.com', 'd.o.t.t.e.d.n.a.m.e@gmail.com', 'Dot.Ted.Name+fri@GoogleMail.com', 'dottedname@googlemail.com']) {
+    eq((await post('reserve', R({ email: twin }))).body?.code, 'ALREADY_RESERVED', `R 🛑 ${twin} is the same Gmail inbox: refused`);
+  }
+  eq((await post('reserve', R({ email: 'dot.ted.name@yahoo.com' }))).status, 200, 'R   dots elsewhere are different people…');
+  eq((await post('reserve', R({ email: 'dottedname@yahoo.com' }))).status, 200, 'R   …so dottedname@yahoo.com may reserve too');
   // A hold ends at the close of sales, so nothing confirms after the line has formed.
   at('2026-12-04T13:20:00Z');   // Friday 8:20 AM
   await post('reserve', R({ email: 'lastminute@example.com' }));
@@ -357,17 +368,23 @@ await section('R', async () => {
   const late = (await post('order', { token: lateTok })).body?.ticket;
   eq([late?.status, late?.numbers], ['expired', []], 'R 🛑 opened at 8:35: expired, no number after the line formed');
   at('2026-12-03T18:00:00Z');
-  // Unconfirmed holds per address per Friday: 5, then refused; another address isn't affected; a confirmed one frees a slot.
+  // Reservations per address per Friday: 4, confirmed or held, then refused (Brian, 2026-12-11). Before, only unconfirmed
+  // holds counted, so confirming each one let a connection keep reserving.
   const ip = '203.0.113.77', toks = [];
-  for (let i = 0; i < 5; i++) { eq((await post('reserve', R(), { ip })).status, 200, `R (hold ${i + 1} from one address)`); toks.push(linkToken(mail.at(-1))); }
-  eq((await post('reserve', R(), { ip })).body?.code, 'TOO_MANY_HOLDS', 'R 🛑 a sixth unconfirmed hold from one address is refused');
+  for (let i = 0; i < 4; i++) { eq((await post('reserve', R(), { ip })).status, 200, `R (reservation ${i + 1} from one address)`); toks.push(linkToken(mail.at(-1))); }
+  eq((await post('reserve', R(), { ip })).body?.code, 'ADDRESS_LIMIT', 'R 🛑 a fifth reservation from one address is refused');
   eq((await post('reserve', R(), { ip: '203.0.113.78' })).status, 200, 'R   another address is not affected');
   await post('order', { token: toks[0] });
-  eq((await post('reserve', R(), { ip })).status, 200, 'R   confirming one frees a slot (confirmed tickets don\'t count)');
+  await post('order', { token: toks[2] });
+  eq((await post('reserve', R(), { ip })).body?.code, 'ADDRESS_LIMIT', 'R 🛑 confirming doesn\'t free a slot: confirmed tickets count');
+  eq((await post('cancel', { token: toks[2] })).body?.ticket?.status, 'cancelled', 'R (one of them cancels)');
+  eq((await post('reserve', R(), { ip })).status, 200, 'R   a cancelled one frees its slot');
+  eq((await post('reserve', R(), { ip })).body?.code, 'ADDRESS_LIMIT', 'R   …and only that one');
   // An expired hold gives its address back.
   const expiredEmail = db.prepare("SELECT email FROM ticket_orders WHERE token_hash = ?").get(sha(toks[1])).email;
   at('2026-12-03T18:31:00Z');
   eq((await post('reserve', R({ email: expiredEmail }))).status, 200, 'R   an address whose hold expired unconfirmed may reserve again');
+  eq((await post('reserve', R(), { ip })).status, 200, 'R   holds that expired unconfirmed free their connection\'s slots too');
 });
 
 // ── E: the email doesn't go ──────────────────────────────────────────────────
