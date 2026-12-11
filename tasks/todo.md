@@ -1,4 +1,4 @@
-# Inventory Receiver: managers' SOP + Truck Down wording (2026-12-11) — PR OPEN
+# Inventory Receiver: managers' SOP + Truck Down wording (2026-12-11) — LIVE (#479, main 26e44b8, cache v365)
 
 **Ask (Brian):** "Create a SOP for managers on how to use the inventory receiver page".
 
@@ -10,7 +10,9 @@
       down." `browser-inventory-receiver.mjs` checks it (fails on main 8d34b00, passes here); cache v365
 - [x] `npm test` all passed; `browser-inventory-receiver.mjs` 156 passed, 2 failed — the same 2 fail on main
       ("no page errors of our own": real-API CORS errors from the dashboard's own fetches, which the mock passes through)
-- [ ] PR (page only: merge = deploy)
+- [x] merged as 26e44b8 (13:30:15Z); live `/` and `/sw.js` byte-identical on 3 passes (13:30:57–13:31:38Z), v365; the
+      live page carries the new sentence and not the old one
+- [x] SOP cut to one page with step screenshots (mock data) at Brian's ask
 
 # Truck emails: stores per address, and stores off always-sent people (2026-12-11) — LIVE (#478, main 8d34b00, worker c1107a50, cache v364)
 
