@@ -11,7 +11,7 @@ connection). Plan: docs/plans/bin-tickets.md §10c "Abuse limits".
 - [x] Site: the `ADDRESS_LIMIT` message; `TOO_MANY_HOLDS` kept until the Hub deploy is live. npm test 265/0 (new case
       fails on main)
 - [ ] Brian: approve the new wording (doc 8.7, 8.8); deploy the site (#41) first, then the Hub worker (#480), before
-      Wed Dec 16 12 AM ET: Coliseum's Hub setting opens Dec 18 sales Wednesday, not Thursday (live feed, 2026-12-11)
+      Thu Dec 17 4 PM ET, when Coliseum's Dec 18 sales open
 - [ ] then: drop the site's `TOO_MANY_HOLDS` message
 
 # Inventory Receiver: managers' SOP + Truck Down wording (2026-12-11) — LIVE (#479, main 26e44b8, cache v365)
@@ -279,8 +279,9 @@ need to do with TicketLeap". Plan: docs/plans/bin-tickets.md §10c. Plan only; n
       Dec 18 event; spam-folder test (Gmail, Outlook, Yahoo); print the poster
 - [x] Claude, Fri Dec 11 16:39Z: went live by itself: /tickets 200, the bins button, Coliseum's box ("open Wednesday at
       12 AM"), the footer link, 3 passes
-- [ ] Brian: Dec 18 sales open WEDNESDAY per Coliseum's settings, but the poster, wording 1.6 and the plan say Thursday:
-      change the setting back, or have the poster and 1.6 say Wednesday
+- [x] Dec 18 sales-open time: the setting said Wednesday; Brian set Thursday at 4 PM (2026-12-11). Live feed
+      2026-12-17T21:00Z, Coliseum's box and /tickets say "Thursday at 4 PM", 3 passes; poster redone (site
+      `bin-tickets-poster-4pm`)
 
 # Bin tickets slice T3: QR on the ticket + door check-in (2026-12-09) — Hub `claude/bin-tickets-t3`, site `bin-tickets-t3`
 
