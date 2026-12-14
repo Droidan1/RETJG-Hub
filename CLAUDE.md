@@ -92,9 +92,11 @@ setting only Brian can change, and one that would also stop him pushing straight
 `main`. Until that exists, every PR needs his merge click, and saying so is the correct
 answer rather than trying again.
 
-⚠️ **Merging is not deploying — except for the frontend.** Pages rebuilds `main`
-automatically, so a merged `index.html` change reaches www.retjghub.com with no
-further step. The worker and every migration still need an explicit `wrangler` run, and
+⚠️ **Merging is not deploying — except for the frontend.** Production is **GitHub Pages**:
+`.github/workflows/deploy-pages.yml` runs `scripts/build.sh` on every push to `main` and publishes
+`dist/`, so a merged `index.html` change reaches www.retjghub.com with no further step. The two
+`Cloudflare Pages` checks on a PR (`labor-dashboard`, `labor-dashboard-staging`) are preview and
+staging builds; neither serves www.retjghub.com. The worker and every migration still need an explicit `wrangler` run, and
 the Destructive Operations rules below apply to those in full and are not softened by
 this. Claude does not run `wrangler deploy` or a migration: ask for each one under
 **Blocked on me**. `wrangler.toml`'s `[build]` guard refuses a stale or dirty prod deploy; never
