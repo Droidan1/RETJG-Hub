@@ -1,4 +1,4 @@
-# D1 catch-alls: the other endpoints say which failure it was (2026-12-14) — `claude/d1-honest-errors`
+# D1 catch-alls: the other endpoints say which failure it was (2026-12-14) — LIVE (#483, main c7c75bd, worker 79ee0f27)
 
 **Ask (Brian):** after #482, "fix the other 13 catch-all labels the same way".
 
@@ -14,7 +14,9 @@ that degrade to "nothing archived" and already log `e.message` (payment archive 
 - [x] scripts/test-d1-failed.mjs drives all five through worker.fetch: 45/0 here, 35 fail on main's worker.
       test-item-lines' missing-table case now expects NOT_MIGRATED (fails on main). npm test 16202 assertions across
       171 suites, all passed. Dry run 1720.64 KiB, has d1Failed
-- [ ] PR; Brian: merge, `wrangler deploy` of the worker (no page change, no cache bump)
+- [x] PR #483. Worker deployed by Brian from the branch (6fe0051, guard ok, 1720.64 KiB = dry run): version 79ee0f27,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (20:47:15–20:47:58Z), api.retjghub.com 200.
+      Merged as c7c75bd (20:47:46Z); main's worker.js = the branch's. No page change, so no Pages check needed
 
 # Discounts page: honest error for a failed read (2026-12-14) — LIVE (#482, main ea45af2, worker 7bd793e7, cache v366)
 
