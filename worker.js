@@ -2364,6 +2364,21 @@ function buildTransactions(orders, refunds, credits, tenderMap, employeeMap, sto
   };
 }
 
+// A read of the Discounts & Returns tables that threw (Brian, 2026-12-14). These catches used to answer every D1
+// error with "… not available (migration-089)", so a read that failed once looked like a missing migration, and the
+// real error reached no log: Problem Reports counted four `discounts → 503` with migration-089 in place. Only "no such
+// table/column" means a migration is missing; anything else is this one read failing, worth another try (code
+// DB_ERROR, which the page retries once). Logged either way, so Workers Logs keeps what the database said.
+function discountsReadFailed(e, corsJson, { tag, what, migration }) {
+  const detail = String(e?.message || e);
+  console.error(`[${tag}] D1 read failed: ${detail}`);
+  const missing = /no such (table|column)/i.test(detail);
+  return new Response(JSON.stringify(missing
+    ? { error: `The ${what} is not set up yet (${migration} not applied)`, code: "NOT_MIGRATED", detail }
+    : { error: `The ${what} could not be read just now. Try again in a moment.`, code: "DB_ERROR", detail }),
+    { status: 503, headers: corsJson });
+}
+
 // ═══ THE DISCOUNT RECORD (migration-089) ═══════════════════════════════════
 // Which discount, on what, rung by whom — one row per application and category, built by
 // aggregateItemSales' line sink in the pass that books the Retail Summary's discounts.
@@ -39169,7 +39184,7 @@ export default {
                            WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...stores, from, to).all().then(r => r.results || []),
         ]);
       } catch (e) {
-        return new Response(JSON.stringify({ error: "The discount record is not available (migration-089)", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return discountsReadFailed(e, corsJson, { tag: "discounts", what: "discount record", migration: "migration-089" });
       }
 
       // Gross retail per store from the items: snapshots: every category but Bin Products and
@@ -39343,7 +39358,7 @@ export default {
                            WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...stores, from, to).all().then(x => x.results || []),
         ]);
       } catch (e) {
-        return new Response(JSON.stringify({ error: "The payment archive is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return discountsReadFailed(e, corsJson, { tag: "returns", what: "payment archive", migration: "migration-063 or 064" });
       }
 
       const weekCount = new Map();
@@ -39497,7 +39512,7 @@ export default {
             amount: s.fmin == null ? null : (s.fmin === s.fmax ? $(s.fmin) : [$(s.fmin), $(s.fmax)]) })),
         }), { headers: corsJson });
       } catch (e) {
-        return new Response(JSON.stringify({ error: "The discount record is not available (migration-089)", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return discountsReadFailed(e, corsJson, { tag: "discount-classes", what: "discount record", migration: "migration-089" });
       }
     }
 

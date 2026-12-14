@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v365';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v366';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -35766,13 +35766,20 @@
   function drSort(by) { const s = drState(); s.sort = by; drRender(); }
 
   // ── Loading ──
-  async function drGet(action, params) {
+  // A 503 is one read the database failed (2026-12-14: Problem Reports counted four `discounts → 503` with migration-089
+  // in place), so it is asked once more before the page shows an error. Not when the worker says a table is missing.
+  const DR_RETRY_MS = 1500;
+  async function drGet(action, params, retried) {
     const q = new URLSearchParams({ action });
     for (const [k, v] of Object.entries(params)) if (v !== '' && v != null) q.set(k, String(v));
     try {
       const r = await fetch(`${WORKER_BASE}?${q}`, { credentials: 'include' });
       let j = null;
       try { j = await r.json(); } catch (e) {}
+      if (r.status === 503 && !retried && !(j && j.code === 'NOT_MIGRATED')) {
+        await new Promise(res => setTimeout(res, DR_RETRY_MS));
+        return drGet(action, params, true);
+      }
       if (!r.ok || !j || j.error) return { status: r.status, error: (j && (j.error || j.code)) || `HTTP ${r.status}`, code: j && j.code };
       return { status: r.status, data: j };
     } catch (e) {
