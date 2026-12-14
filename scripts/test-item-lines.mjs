@@ -250,7 +250,8 @@ const keyed = async (q) => { const r = await worker.fetch(new Request('https://a
     const bare = makeEnv(repo).env;
     bare.MORNING_BRIEFING_KEY = UP;
     const r = await worker.fetch(new Request('https://api.retjghub.com/?action=item-lines&store=BL1&from=2026-10-14&to=2026-10-14', { headers: { 'X-API-Key': UP } }), bare, ctx);
-    eq([r.status, (await r.json()).error], [503, 'item_day_lines is not available'], 'without its table: 503 and says why');
+    const j = await r.json();
+    eq([r.status, j.code, j.error], [503, 'NOT_MIGRATED', 'The item record is not set up yet (migration-078 not applied)'], 'without its table: 503 and says why');
   }
   const su = await worker.fetch(req(`/?action=item-lines&store=BL1&from=2026-10-10&to=${etToday}`, { user: 'u-su' }), env, ctx);
   eq(await su.json(), b, 'the key answers exactly as a superuser does');
