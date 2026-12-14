@@ -2364,18 +2364,19 @@ function buildTransactions(orders, refunds, credits, tenderMap, employeeMap, sto
   };
 }
 
-// A read of the Discounts & Returns tables that threw (Brian, 2026-12-14). These catches used to answer every D1
-// error with "… not available (migration-089)", so a read that failed once looked like a missing migration, and the
-// real error reached no log: Problem Reports counted four `discounts → 503` with migration-089 in place. Only "no such
-// table/column" means a migration is missing; anything else is this one read failing, worth another try (code
-// DB_ERROR, which the page retries once). Logged either way, so Workers Logs keeps what the database said.
-function discountsReadFailed(e, corsJson, { tag, what, migration }) {
+// A D1 read or save that threw, as a 503 that says which kind of failure it was (Brian, 2026-12-14). These catches
+// used to answer every D1 error with "… not available (migration-089)" and the like, so a read that failed once looked
+// like a missing migration, and the real error reached no log: Problem Reports counted four `discounts → 503` with
+// migration-089 in place. Only "no such table/column" means a migration is missing (NOT_MIGRATED); anything else is
+// this one call failing, worth another try (DB_ERROR; the Discounts page retries it once). Logged either way, so
+// Workers Logs keeps what the database said. `saving` for a write: "could not be saved".
+function d1Failed(e, corsJson, { tag, what, migration, saving = false }) {
   const detail = String(e?.message || e);
-  console.error(`[${tag}] D1 read failed: ${detail}`);
+  console.error(`[${tag}] D1 ${saving ? "write" : "read"} failed: ${detail}`);
   const missing = /no such (table|column)/i.test(detail);
   return new Response(JSON.stringify(missing
     ? { error: `The ${what} is not set up yet (${migration} not applied)`, code: "NOT_MIGRATED", detail }
-    : { error: `The ${what} could not be read just now. Try again in a moment.`, code: "DB_ERROR", detail }),
+    : { error: `The ${what} could not be ${saving ? "saved" : "read"} just now. Try again in a moment.`, code: "DB_ERROR", detail }),
     { status: 503, headers: corsJson });
 }
 
@@ -38930,7 +38931,7 @@ export default {
             WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...scope).all(),
       ]); } catch (e) {
         // Before migration-078 the table does not exist: say so, as JSON, not as an exception.
-        return new Response(JSON.stringify({ error: "item_day_lines is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return d1Failed(e, corsJson, { tag: "item-lines", what: "item record", migration: "migration-078" });
       }
       const cents = (n) => Math.round((Number(n) || 0) * 100) / 100;
       const items = (itemRows.results || []).map(r => ({
@@ -39064,7 +39065,7 @@ export default {
           env.DB.prepare(`SELECT store, date, order_count FROM daily_sales
               WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...scope).all(),
         ]); } catch (e) {
-          return new Response(JSON.stringify({ error: "item_day_lines is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+          return d1Failed(e, corsJson, { tag: "bin-split", what: "item record", migration: "migration-078" });
         }
         const saved = new Map();   // "store|date" → { snapshotTime, items }
         for (const r of itemRows.results || []) {
@@ -39184,7 +39185,7 @@ export default {
                            WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...stores, from, to).all().then(r => r.results || []),
         ]);
       } catch (e) {
-        return discountsReadFailed(e, corsJson, { tag: "discounts", what: "discount record", migration: "migration-089" });
+        return d1Failed(e, corsJson, { tag: "discounts", what: "discount record", migration: "migration-089" });
       }
 
       // Gross retail per store from the items: snapshots: every category but Bin Products and
@@ -39358,7 +39359,7 @@ export default {
                            WHERE store IN (${inList}) AND date BETWEEN ? AND ?`).bind(...stores, from, to).all().then(x => x.results || []),
         ]);
       } catch (e) {
-        return discountsReadFailed(e, corsJson, { tag: "returns", what: "payment archive", migration: "migration-063 or 064" });
+        return d1Failed(e, corsJson, { tag: "returns", what: "payment archive", migration: "migration-063 or 064" });
       }
 
       const weekCount = new Map();
@@ -39477,7 +39478,7 @@ export default {
             return c.class === null ? clear.bind(key) : upsert.bind(key, name, c.class, who, now);
           }));
         } catch (e) {
-          return new Response(JSON.stringify({ error: "Could not save (migration-089 applied?)", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+          return d1Failed(e, corsJson, { tag: "discount-classes", what: "discount names", migration: "migration-089", saving: true });
         }
         return new Response(JSON.stringify({ ok: true, saved: list.length }), { headers: corsJson });
       }
@@ -39512,7 +39513,7 @@ export default {
             amount: s.fmin == null ? null : (s.fmin === s.fmax ? $(s.fmin) : [$(s.fmin), $(s.fmax)]) })),
         }), { headers: corsJson });
       } catch (e) {
-        return discountsReadFailed(e, corsJson, { tag: "discount-classes", what: "discount record", migration: "migration-089" });
+        return d1Failed(e, corsJson, { tag: "discount-classes", what: "discount record", migration: "migration-089" });
       }
     }
 
@@ -40047,7 +40048,7 @@ export default {
               GROUP BY store, order_id`).bind(...stores, discFrom, discTo),
         ]);
       } catch (e) {
-        return new Response(JSON.stringify({ error: "the receipt archive, item record or discount record is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return d1Failed(e, corsJson, { tag: "ticket-sizes", what: "receipt archive, item record or discount record", migration: "migration-063, 064, 078 or 089" });
       }
 
       // ── Classify each key ──
@@ -40143,7 +40144,7 @@ export default {
           .bind(...scope, retailKeysJson, ...scope)
           .all();
       } catch (e) {
-        return new Response(JSON.stringify({ error: "the receipt archive is not available", detail: String(e?.message || e) }), { status: 503, headers: corsJson });
+        return d1Failed(e, corsJson, { tag: "ticket-sizes", what: "receipt archive", migration: "migration-063 or 064" });
       }
 
       const discByOrder = new Map((discRows.results || []).map(r => [r.store + "|" + r.order_id, Number(r.cents) || 0]));

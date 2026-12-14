@@ -1,3 +1,21 @@
+# D1 catch-alls: the other endpoints say which failure it was (2026-12-14) — `claude/d1-honest-errors`
+
+**Ask (Brian):** after #482, "fix the other 13 catch-all labels the same way".
+
+**Inventory (13 was my miscount):** 5 catches answered EVERY D1 error with a missing-table label; the other 8 lines I
+counted already test for the missing table first (MOS pallets ×5, Truck emails settings, Sellercloud SKU photos) or are internal helpers
+that degrade to "nothing archived" and already log `e.message` (payment archive reads, worker.js ~2737/2774).
+`whatnotReady` checks sqlite_master; Live Sales' "not set up" is a row count, not a catch. Left alone.
+
+- [x] `discountsReadFailed` → `d1Failed` (one helper, `saving` for a write: "could not be saved"). Applied to
+      item-lines and bin-split (item record, migration-078), ticket-sizes ×2 (receipt archive / item / discount
+      record; payment archive), discount-classes save (discount names, migration-089). No page change: only the
+      Discounts page retries a DB_ERROR
+- [x] scripts/test-d1-failed.mjs drives all five through worker.fetch: 45/0 here, 35 fail on main's worker.
+      test-item-lines' missing-table case now expects NOT_MIGRATED (fails on main). npm test 16202 assertions across
+      171 suites, all passed. Dry run 1720.64 KiB, has d1Failed
+- [ ] PR; Brian: merge, `wrangler deploy` of the worker (no page change, no cache bump)
+
 # Discounts page: honest error for a failed read (2026-12-14) — LIVE (#482, main ea45af2, worker 7bd793e7, cache v366)
 
 **Ask (Brian):** the Discounts & Returns page said "Couldn't load discounts. The discount record is not available
