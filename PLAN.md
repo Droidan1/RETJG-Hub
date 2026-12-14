@@ -183,3 +183,10 @@ Also established: `Sku Book Items` is a POS convenience page, not a category; th
 - **AI cover generation** — Slice 1 on staging, needs `OPENAI_API_KEY` in prod.
 - **Marketing / Meta ads** — Phase 1 on staging; live API + cron pending.
 - **FB post reach** — dashboard-published posts get ~0 organic reach; cause is the multi-photo `attached_media` method, not privacy.
+- **Installed app: update on resume** — 🅿️ parked by Brian 2026-12-14 ("keep this in the future"); don't build until he asks.
+  A deploy reaches installed apps only when the browser re-checks `sw.js`: on a page load, or a push event after 24 h.
+  The Hub never changes URL, so an app resumed from the background runs the old build until it is fully closed.
+  Plan: on `visibilitychange` → visible, `registration.update()` (at most every ~15 min), plus a timer while open; the
+  existing `controllerchange` auto-reload (`index.html`, held back only for a dirty Content post or Sign Studio sign)
+  does the rest. First add the same hold to other pages with forms (Inventory Receiver, supply requests). Only for an
+  urgent fix: a worker-sent minimum version that makes older apps reload.
