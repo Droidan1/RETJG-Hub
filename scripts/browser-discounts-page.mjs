@@ -212,7 +212,9 @@ function makeMock(cfg) {
 function installFetch(cfg) {
   const api = window.__makeMock(cfg);
   const log = window.__drMock = { reqs: [], posts: [], failed: 0 };
+  // dbErrors: each distinct discounts read answers 503 DB_ERROR that many times before it succeeds.
   let failNext = !!cfg.failOnce;
+  const dbErrors = cfg.dbErrors || 0, dbFailed = new Map();
   window.fetch = async (u, o = {}) => {
     const s = String(u);
     const J = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -223,6 +225,9 @@ function installFetch(cfg) {
       log.reqs.push({ ...q, method: (o.method || 'GET').toUpperCase() });
       if (failNext && q.action === 'discounts') { failNext = false; log.failed++; throw new TypeError('Failed to fetch'); }
       if (cfg.deny) return J({ error: 'Forbidden', code: 'NO_STORE_ACCESS' }, 403);
+      if (cfg.notMigrated && q.action === 'discounts') return J({ error: 'The discount record is not set up yet (migration-089 not applied)', code: 'NOT_MIGRATED', detail: 'D1_ERROR: no such table: discount_lines' }, 503);
+      const dbKey = JSON.stringify(q);
+      if (q.action === 'discounts' && (dbFailed.get(dbKey) || 0) < dbErrors) { dbFailed.set(dbKey, (dbFailed.get(dbKey) || 0) + 1); log.failed++; return J({ error: 'The discount record could not be read just now. Try again in a moment.', code: 'DB_ERROR', detail: 'D1_ERROR: Network connection lost.' }, 503); }
       await new Promise(r => setTimeout(r, 60));    // long enough for the skeleton to paint
       if (q.action === 'discounts') return J(api.discounts(q));
       if (q.action === 'returns') return J(api.returns(q));
@@ -626,6 +631,45 @@ for (const theme of ['light', 'dark']) {
   ok(/Couldn't load discounts\. Your account cannot see this/.test(t), `a 403 reads as access, not an outage ("${t.slice(0, 80)}…")`);
   ok(!(await page.$('#dr-disc .dr-err button')), 'and offers no Retry, which cannot help');
   ok(/Couldn't load refunds\./.test(await text(page, '#dr-ret')), 'refunds say the same');
+  ok(errs.length === 0, 'no page errors');
+  await ctx.close();
+}
+
+// A 503 is one read the database failed (2026-12-14): the page asks once more before it shows an error, and never
+// asks again when the worker says the table is missing.
+{
+  console.log('\n── a database error, once ──');
+  const { ctx, page, errs } = await open({ cfg: { dbErrors: 1 } });
+  await page.click('#nav-discounts');
+  await settle(page);
+  ok(!(await page.$('#dr-disc .dr-err')), 'a read that fails once is asked again: no error note');
+  ok(await page.$$eval('#dr-disc .dr-tile', n => n.length) === 7, '…and the seven discount tiles');
+  ok((await reqs(page)).filter(r => r.action === 'discounts').length === 4, '…from four discounts reads (the month and the one before, each asked twice)');
+  ok(errs.length === 0, 'no page errors');
+  await ctx.close();
+}
+{
+  console.log('\n── a database error, twice ──');
+  const { ctx, page, errs } = await open({ cfg: { dbErrors: 2 } });
+  await page.click('#nav-discounts');
+  await page.waitForSelector('#dr-disc .dr-err', { timeout: 10000 });
+  const t = await text(page, '#dr-disc');
+  ok(/Couldn't load discounts\. The discount record could not be read just now/.test(t), `it then says what the worker said ("${t.slice(0, 90)}…")`);
+  ok(!/migration/i.test(t), '…without blaming a migration');
+  ok(await page.isVisible('#dr-disc .dr-err button'), '…and offers Retry');
+  await page.click('#dr-disc .dr-err button');
+  await settle(page);
+  ok(await page.$$eval('#dr-disc .dr-tile', n => n.length) === 7, 'Retry recovers');
+  ok(errs.length === 0, 'no page errors');
+  await ctx.close();
+}
+{
+  console.log('\n── a missing table ──');
+  const { ctx, page, errs } = await open({ cfg: { notMigrated: true } });
+  await page.click('#nav-discounts');
+  await page.waitForSelector('#dr-disc .dr-err', { timeout: 10000 });
+  ok(/migration-089 not applied/.test(await text(page, '#dr-disc')), 'NOT_MIGRATED names the migration');
+  ok((await reqs(page)).filter(r => r.action === 'discounts').length === 2, '…and is not asked again (two reads, no retry)');
   ok(errs.length === 0, 'no page errors');
   await ctx.close();
 }

@@ -239,9 +239,17 @@ const ADMIN = { email: 'a@example.com', role: 'admin', stores: null };
   t.dr.initDiscounts(); await tick();
   ok('a 403 says it is access, and offers no Retry', /Couldn't load discounts\.<\/b> Your account does not have access to sales figures\./.test(t.el('dr-disc').innerHTML)
     && !/Retry/.test(t.el('dr-disc').innerHTML));
-  t = boot(ADMIN, q => q.action === 'discounts' ? [503, { error: 'The discount record is not available (migration-089)' }] : q.action === 'returns' ? [200, ret] : [200, classes]);
+  // A missing table (NOT_MIGRATED) is shown at once; a database error (DB_ERROR) is asked once more first (2026-12-14).
+  t = boot(ADMIN, q => q.action === 'discounts' ? [503, { error: 'The discount record is not set up yet (migration-089 not applied)', code: 'NOT_MIGRATED' }] : q.action === 'returns' ? [200, ret] : [200, classes]);
   t.dr.initDiscounts(); await tick();
-  ok('a 503 shows the reason and Retry', /The discount record is not available \(migration-089\)/.test(t.el('dr-disc').innerHTML) && /onclick="drLoad\(true\)">Retry/.test(t.el('dr-disc').innerHTML));
+  ok('a NOT_MIGRATED 503 shows the reason and Retry', /The discount record is not set up yet \(migration-089 not applied\)/.test(t.el('dr-disc').innerHTML) && /onclick="drLoad\(true\)">Retry/.test(t.el('dr-disc').innerHTML));
+  ok('…without asking again', t.reqs.filter(q => q.action === 'discounts').length === 2);
+  t = boot(ADMIN, q => q.action === 'discounts' ? [503, { error: 'The discount record could not be read just now. Try again in a moment.', code: 'DB_ERROR' }] : q.action === 'returns' ? [200, ret] : [200, classes]);
+  t.dr.initDiscounts(); await tick();
+  ok('a DB_ERROR 503 is not shown yet: the page is asking again', !/Couldn't load discounts/.test(t.el('dr-disc').innerHTML));
+  await new Promise(r => setTimeout(r, 1700));
+  ok('…then shows the reason and Retry', /could not be read just now/.test(t.el('dr-disc').innerHTML) && /onclick="drLoad\(true\)">Retry/.test(t.el('dr-disc').innerHTML));
+  ok('…after asking each read twice', t.reqs.filter(q => q.action === 'discounts').length === 4);
   ok('…while the refunds still render', (t.el('dr-ret').innerHTML.match(/class="dr-tile"/g) || []).length === 4);
   t.dr.drState().preset = 'custom'; t.dr.drState().cFrom = '2026-01-01'; t.dr.drState().cTo = '2026-06-30';
   const before = t.reqs.length;

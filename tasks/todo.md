@@ -1,3 +1,25 @@
+# Discounts page: honest error for a failed read (2026-12-14) — `claude/discounts-honest-error`
+
+**Ask (Brian):** the Discounts & Returns page said "Couldn't load discounts. The discount record is not available
+(migration-089)" for Nov 1–30 → "Can you investigate why this is happening?" → "Yes, fix it".
+
+**Found:** migration-089 is fine (the same Nov read via MCP returned its totals with 145/145 store-days complete; the page's three
+reads re-run 3× in Brian's browser, all 200). The worker's catch around the read's nine D1 queries answered EVERY
+error with that label, logged nothing, and the page dropped the response's `detail`, so the real error is lost.
+Problem Reports #194: `discounts → 503`, count 4, last at 19:43Z; `discount-classes` took 5.4 s on that load too.
+No deploy that day.
+
+- [x] Worker: `discountsReadFailed()` for the discounts, discount-classes and returns reads. "no such table/column" →
+      `NOT_MIGRATED` naming the migration; anything else → `DB_ERROR` "could not be read just now"; both keep `detail`
+      and `console.error` it (Workers Logs). test-discount-record §11: 107/0 here, 15 fail on main's worker
+- [x] Page: `drGet` asks a 503 once more after 1.5 s, unless `NOT_MIGRATED`. browser-discounts-page: 12 new checks
+      (once → recovers, twice → the worker's message + Retry, missing table → no retry); 4 fail on main's page.
+      The 2 "…and compares it with that month (—)" failures happen on main too. Cache v366
+- [x] Unit test (test-discounts-page): the old 503 case now splits into NOT_MIGRATED (shown at once, 2 reads) and
+      DB_ERROR (asked again, shown after, 4 reads). `HUB_VERSION` v366 with `CACHE_NAME`. npm test 16157 assertions
+      across 170 suites, all passed; browser-discounts-page 217 passed, 2 failed (the 2 that fail on main)
+- [ ] PR; Brian: merge (frontend), `wrangler deploy` of the worker (backward-compatible: either side alone is safe)
+
 # Bin tickets: tighter abuse limits before Dec 18 (2026-12-11) — Hub `claude/bin-tickets-abuse`, site `bin-tickets-abuse`
 
 **Ask (Brian):** "Is there any bot protection for tickets?" → "Yes, fix both" (the Gmail-dot hole and a cap per
