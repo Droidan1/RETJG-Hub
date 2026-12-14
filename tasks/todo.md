@@ -1,4 +1,4 @@
-# Discounts page: honest error for a failed read (2026-12-14) — `claude/discounts-honest-error`
+# Discounts page: honest error for a failed read (2026-12-14) — LIVE (#482, main ea45af2, worker 7bd793e7, cache v366)
 
 **Ask (Brian):** the Discounts & Returns page said "Couldn't load discounts. The discount record is not available
 (migration-089)" for Nov 1–30 → "Can you investigate why this is happening?" → "Yes, fix it".
@@ -18,7 +18,11 @@ No deploy that day.
 - [x] Unit test (test-discounts-page): the old 503 case now splits into NOT_MIGRATED (shown at once, 2 reads) and
       DB_ERROR (asked again, shown after, 4 reads). `HUB_VERSION` v366 with `CACHE_NAME`. npm test 16157 assertions
       across 170 suites, all passed; browser-discounts-page 217 passed, 2 failed (the 2 that fail on main)
-- [ ] PR; Brian: merge (frontend), `wrangler deploy` of the worker (backward-compatible: either side alone is safe)
+- [x] PR #482. Worker deployed by Brian from the branch (edc2f5c, guard ok, 1720.85 KiB = dry run): version 7bd793e7,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (20:26:49–20:27:31Z), api.retjghub.com 200.
+      main's worker.js = the branch's (merge adds only #481's CLAUDE.md)
+- [x] Merged as ea45af2; Pages run 49384931403 success 20:28:20Z. Live `/` and `/sw.js` byte-identical to main on
+      3 passes (20:28:30–20:29:11Z), v366 (v365 still served at 20:28:09Z)
 
 # Bin tickets: tighter abuse limits before Dec 18 (2026-12-11) — Hub `claude/bin-tickets-abuse`, site `bin-tickets-abuse`
 
