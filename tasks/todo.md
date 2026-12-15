@@ -67,6 +67,9 @@ that degrade to "nothing archived" and already log `e.message` (payment archive 
 - [x] PR #483. Worker deployed by Brian from the branch (6fe0051, guard ok, 1720.64 KiB = dry run): version 79ee0f27,
       100%; live content/v2 byte-identical to the dry run on 3 passes (20:47:15–20:47:58Z), api.retjghub.com 200.
       Merged as c7c75bd (20:47:46Z); main's worker.js = the branch's. No page change, so no Pages check needed
+- [x] Decided 2026-12-15 (Brian): no retry in the get_bin_split / get_ticket_sizes tools or their retjg commands.
+      There are no bin-split or ticket-sizes pages; the callers are agents, which can call again on a DB_ERROR (its
+      message says to). Revisit only if Workers Logs show `[bin-split]` / `[ticket-sizes]` "D1 read failed" lines
 
 # Discounts page: honest error for a failed read (2026-12-14) — LIVE (#482, main ea45af2, worker 7bd793e7, cache v366)
 
