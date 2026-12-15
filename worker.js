@@ -9502,6 +9502,8 @@ async function servePublicSite(request, env, url, ctx) {
   const notFound = () => new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { ...base, "Cache-Control": "no-store" } });
   // Bin tickets T2: the site's server reserves, confirms and cancels here (POST, with the site's key).
   if (url.pathname.startsWith("/public/v1/tickets/")) return await servePublicTicketPost(request, env, url, ctx);
+  // Deals emails, Klaviyo Phase 2: the site's server asks for a signup and confirms it here (POST, with the same key).
+  if (url.pathname.startsWith("/public/v1/signup/")) return await servePublicSignupPost(request, env, url, ctx);
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD", "Access-Control-Allow-Origin": "*" } });
   }
@@ -13076,6 +13078,250 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
     return e.cls === "neverSuppressed" && o === "unchanged" && !neverHad.has(e.email) ? "skipped" : o;
   }, (p, i) => outcome(smsAt[i]));
   return send(200, { ok: true, chunkIndex: b.chunkIndex, ...counts, unknown: [] });
+}
+
+// ── Klaviyo replacement, Phase 2: website signup with double opt-in (migration-113, docs/plans/klaviyo-phase-2-signup.md §3) ──
+// Two routes for the website's SERVER, keyed like the ticket routes (X-Site-Key = SITE_TICKETS_KEY, constant time):
+//   POST /public/v1/signup/request  { email, store, siteOrigin }  → one marketing_signups row and a confirm email
+//   POST /public/v1/signup/confirm  { token, confirm, siteOrigin } → confirm: true adds or re-subscribes the address
+// 🛑 A marketing_signups row is a request, never consent. Only confirm: true (the site sends it when the person presses
+// Confirm on the page the email links to) writes marketing_contacts, so a mail scanner opening the link confirms nothing.
+// 🛑 The request's answer never depends on the list: the same { ok: true } for a new, pending, subscribed or opted-out
+// address, and for an inbox already sent enough (then nothing is sent). It reads no marketing_contacts row at all.
+const SIGNUP_CONFIRM_MS = 48 * 3600 * 1000;      // a confirm link works for 48 hours
+const SIGNUP_PURGE_DAYS = 30;                    // the nightly cron deletes requests still unconfirmed after this
+const SIGNUP_INBOX_PER_DAY = 3;                  // confirm emails to one inbox (ticketEmailKey) in a rolling 24 hours…
+const SIGNUP_INBOX_GAP_MS = 10 * 60 * 1000;      // …and none within 10 minutes of the last
+const SIGNUP_ADDR_PER_DAY = 10;                  // signups one connection may start in a UTC day (then 429)
+// The words beside the form (plan §4, the page copy Brian reviewed 2026-12-15), kept with every request and copied to
+// the contact on confirm. The request body carries no consent words (plan §3.4), so they live here: the /deals page
+// shows exactly these, and changing them means a new SIGNUP_FORM_VERSION.
+const SIGNUP_CONSENT_TEXT = "Get Bargain Lane deals. New bin previews, store events and sales in your inbox, about once a week. "
+  + "We'll email you a link to confirm. You're added only after you tap it, and every email has a one-tap unsubscribe.";
+const SIGNUP_FORM_VERSION = "deals-2026-12-15";
+// The postal address every marketing email carries (plan §3.4).
+const BL_POSTAL_ADDRESS = "820 North Coliseum Boulevard, Fort Wayne, IN 46815";
+const SIGNUP_DAY_NAMES = { fri: "Friday", sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
+
+// migration-113's table, and migration-112's columns (the re-subscribe rule writes them).
+// 🛑 No .catch: a D1 error must reach the caller's 503 UNAVAILABLE, not read as "not migrated".
+async function signupHasTables(env) {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM pragma_table_info('marketing_signups')) AS s,
+            (SELECT COUNT(*) FROM pragma_table_info('marketing_contacts') WHERE name IN ('suppressed_reason', 'suppressed_at', 'source_detail')) AS c`
+  ).first();
+  return !!(r && r.s > 0 && r.c === 3);
+}
+// The connection as a keyed hash for one UTC day (problemAddrHash's pattern, keyed with TICKETS_SIGNING_KEY, which these
+// routes require). IPv6 by its /48, the bucket the problem reports' daily cap uses (problemAddrKey says why). A request
+// with no X-Client-IP counts as one shared "unknown" connection, so a site that stopped sending it is capped, not free.
+async function signupAddrHash(env, ip, day) {
+  const mac = await ticketMac(env, `signup|${day}|${problemAddrKey(ip, 3)}`);
+  return [...mac].slice(0, 16).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ── The two emails (plan §3.3). Plain words; every value escaped by ticketMail. ──
+// Transactional: no List-Unsubscribe, and no name (it goes to whatever address was typed).
+function signupConfirmEmail(link) {
+  const subject = "Confirm your Bargain Lane deals emails";
+  const lead = "Tap to confirm you want Bargain Lane deals emails.";
+  const after = "The link works for 48 hours. If you didn't ask, ignore this: nothing happens.";
+  return { subject, ...ticketMail(
+    [{ text: "Hello," }, { text: lead }, { link, label: "Confirm" }, { small: after }, { text: "Bargain Lane" }],
+    `Hello,\n\n${lead}\n\nConfirm: ${link}\n\n${after}\n\nBargain Lane\n`) };
+}
+const signupMoney = (p) => `$${Number.isInteger(p) ? p : p.toFixed(2)}`;
+// A store's weekly bin prices (store_settings.bin_prices_json, as the feed reads it) as one line, from Friday, where the
+// site's bins card starts the cycle: "Friday $10 · Saturday $8 · …". A day with a later price too: "Friday $10, $8 from
+// 2:00 PM". A day with no price is left out; null when no day has one.
+function signupLadder(binPrices) {
+  const days = ["fri", "sat", "sun", "mon", "tue", "wed", "thu"].map(d => {
+    const tiers = (Array.isArray(binPrices && binPrices[d]) ? binPrices[d] : [])
+      .filter(t => t && typeof t.price === "number" && Number.isFinite(t.price) && SITE_HM.test(t.from || ""));
+    if (!tiers.length) return null;
+    return `${SIGNUP_DAY_NAMES[d]} ${tiers.map((t, i) => (i ? `${signupMoney(t.price)} from ${ticketClock(t.from)}` : signupMoney(t.price))).join(", ")}`;
+  }).filter(Boolean);
+  return days.length ? days.join(" · ") : null;
+}
+// Marketing: the caller adds the List-Unsubscribe headers. A visible unsubscribe link and the postal address (§3.4).
+function signupWelcomeEmail(origin, unsubLink, storeName, ladder) {
+  const subject = "Welcome to Bargain Lane deals emails";
+  const thanks = "Thanks for signing up for Bargain Lane deals emails. About once a week you'll get new bin previews, store events and sales.";
+  const bins = "The Bargain Bins get new finds every week, and the price goes down day by day.";
+  const prices = ladder ? `Bin prices at ${storeName}: ${ladder}` : null;
+  const why = "You're getting this because you signed up for Bargain Lane deals emails.";
+  const postal = `Bargain Lane, ${BL_POSTAL_ADDRESS}`;
+  const paras = [{ text: thanks }, { text: bins }];
+  if (prices) paras.push({ text: prices });
+  paras.push({ small: "More about the bins:", href: `${origin}/bargain-bins`, hrefLabel: "How the bins work" },
+    { link: `${origin}/stores`, label: "Find your store" },
+    { small: "Free loyalty rewards:", href: `${origin}/rewards`, hrefLabel: "Bargain Lane Rewards" },
+    { text: "Bargain Lane" },
+    { small: why, href: unsubLink, hrefLabel: "Unsubscribe" },
+    { small: postal });
+  const text = `${thanks}\n\n${bins}\n${prices ? `${prices}\n` : ""}How the bins work: ${origin}/bargain-bins\n\n`
+    + `Find your store: ${origin}/stores\nBargain Lane Rewards: ${origin}/rewards\n\nBargain Lane\n\n`
+    + `${why} Unsubscribe: ${unsubLink}\n${postal}\n`;
+  return { subject, ...ticketMail(paras, text) };
+}
+
+// ── POST /public/v1/signup/<route> (inside servePublicSite, beside the ticket routes, with the same guards) ──
+async function servePublicSignupPost(request, env, url, ctx) {
+  const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: H });
+  const route = url.pathname.slice("/public/v1/signup/".length);
+  if (route !== "request" && route !== "confirm") return send(404, { error: "not_found" });
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+  // 🛑 Never a fallback sender: without SIGNUP_FROM (news.bargainlane.com) nothing goes out, from retjghub.com or anywhere.
+  if (!env.SIGNUP_FROM || !env.SITE_TICKETS_KEY || !env.TICKETS_SIGNING_KEY) return send(503, { ok: false, code: "NOT_CONFIGURED" });
+  if (!timingSafeEqualStr(request.headers.get("X-Site-Key"), env.SITE_TICKETS_KEY)) return send(401, { ok: false, code: "BAD_KEY" });
+  if (!env.DB) return send(503, { ok: false, code: "UNAVAILABLE" });
+  let b;
+  try {
+    if (Number(request.headers.get("Content-Length")) > 4096) return send(413, { ok: false, code: "TOO_LARGE" });
+    const raw = await request.text();
+    if (raw.length > 4096) return send(413, { ok: false, code: "TOO_LARGE" });
+    b = JSON.parse(raw);
+  } catch (_) { return send(400, { ok: false, code: "INVALID", error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { ok: false, code: "INVALID", error: "Body must be a JSON object" });
+  try {
+    if (!(await signupHasTables(env))) return send(503, { ok: false, code: "NOT_MIGRATED" });
+    const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+    const origin = typeof b.siteOrigin === "string" && TICKET_SITE_ORIGIN.test(b.siteOrigin) ? b.siteOrigin : TICKET_SITE_DEFAULT;
+    if (route === "request") return await signupRequest(env, request, b, send, nowMs, nowIso, origin);
+    return await signupConfirm(env, b, send, nowIso, origin, ctx);
+  } catch (e) {
+    console.log(JSON.stringify({ signup_error: String((e && e.message) || e).slice(0, 200), route }));
+    return send(503, { ok: false, code: "UNAVAILABLE" });
+  }
+}
+
+async function signupRequest(env, request, b, send, nowMs, nowIso, origin) {
+  const bad = siteOnlyKeys(b, ["email", "store", "siteOrigin"]);
+  if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
+  const email = ticketCleanEmail(b.email);
+  if (!email) return send(400, { ok: false, code: "INVALID", field: "email" });
+  if (b.store !== undefined && b.store !== "" && !(typeof b.store === "string" && ALL_STORES.includes(b.store))) {
+    return send(400, { ok: false, code: "INVALID", field: "store" });
+  }
+  const emailKey = ticketEmailKey(email);
+  const dayStart = `${nowIso.slice(0, 10)}T00:00:00.000Z`;
+  const addrHash = await signupAddrHash(env, request.headers.get("X-Client-IP"), nowIso.slice(0, 10));
+  const token = ticketNewToken(), tokenHash = await sha256Hex(token);
+  // 🔑 One statement decides (S3), so two requests at once can't both slip under a cap: the connection's signups this
+  // UTC day, then the inbox's confirm emails in the last 24 hours and in the last 10 minutes. A row exists only for a
+  // confirm email that went (a refused one is deleted below), so each row counts as one email.
+  const ins = await env.DB.prepare(
+    `INSERT INTO marketing_signups (email, email_key, store, consent_text, form_version, token_hash, addr_hash, created_at, expires_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE (SELECT COUNT(*) FROM marketing_signups WHERE addr_hash = ? AND created_at >= ?) < ?
+       AND (SELECT COUNT(*) FROM marketing_signups WHERE email_key = ? AND created_at > ?) < ?
+       AND NOT EXISTS (SELECT 1 FROM marketing_signups WHERE email_key = ? AND created_at > ?)`
+  ).bind(email, emailKey, b.store || null, SIGNUP_CONSENT_TEXT, SIGNUP_FORM_VERSION, tokenHash, addrHash, nowIso,
+    new Date(nowMs + SIGNUP_CONFIRM_MS).toISOString(),
+    addrHash, dayStart, SIGNUP_ADDR_PER_DAY,
+    emailKey, new Date(nowMs - 864e5).toISOString(), SIGNUP_INBOX_PER_DAY,
+    emailKey, new Date(nowMs - SIGNUP_INBOX_GAP_MS).toISOString()).run();
+  if (!ins.meta || ins.meta.changes !== 1) {
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM marketing_signups WHERE addr_hash = ? AND created_at >= ?").bind(addrHash, dayStart).first();
+    if (n && n.n >= SIGNUP_ADDR_PER_DAY) return send(429, { ok: false, code: "ADDRESS_LIMIT" });
+    return send(200, { ok: true });   // this inbox has been sent enough: the same answer, and nothing sent
+  }
+  const row = await env.DB.prepare("SELECT id FROM marketing_signups WHERE token_hash = ?").bind(tokenHash).first();
+  const mail = signupConfirmEmail(`${origin}/confirm/${token}`);
+  // 🔑 Keyed by the token's hash, not the row id: staging and production share one Resend account and both number
+  // their rows from 1, so `signup-confirm-1` would be the same key in both.
+  const sent = await resendSend(env, { from: env.SIGNUP_FROM, to: [email], reply_to: TICKET_REPLY_TO,
+    subject: mail.subject, html: mail.html, text: mail.text }, `signup-confirm-${tokenHash.slice(0, 16)}`);
+  if (!sent.ok) {
+    // Undelivered, so nobody can confirm it: the row goes, and counts against neither the inbox nor the connection.
+    await env.DB.prepare("DELETE FROM marketing_signups WHERE id = ? AND confirmed_at IS NULL").bind(row.id).run();
+    console.log(JSON.stringify({ signup_confirm_email_failed: row.id, status: sent.status || null }));
+    return send(502, { ok: false, code: "EMAIL_FAILED" });
+  }
+  await env.DB.prepare("UPDATE marketing_signups SET confirm_email_id = ? WHERE id = ?").bind(sent.id || "sent", row.id).run();
+  return send(200, { ok: true });
+}
+
+async function signupConfirm(env, b, send, nowIso, origin, ctx) {
+  const bad = siteOnlyKeys(b, ["token", "confirm", "siteOrigin"]);
+  if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
+  if (typeof b.token !== "string" || !TICKET_TOKEN_RE.test(b.token)) return send(404, { ok: false, code: "NOT_FOUND" });
+  const row = await env.DB.prepare("SELECT * FROM marketing_signups WHERE token_hash = ?").bind(await sha256Hex(b.token)).first();
+  if (!row) return send(404, { ok: false, code: "NOT_FOUND" });
+  const email = ticketMaskEmail(row.email);
+  if (!row.confirmed_at && row.expires_at <= nowIso) return send(410, { ok: false, code: "EXPIRED" });
+  // 🛑 Only confirm: true writes. Anything else is the page showing which address it is about.
+  if (b.confirm !== true) return send(200, { ok: true, state: row.confirmed_at ? "confirmed" : "pending", email });
+  if (row.confirmed_at) return send(200, { ok: true, state: "confirmed", email, welcomed: false });
+  const ut = await ticketUnsubToken(env, row.email), uh = await sha256Hex(ut);
+  const detail = JSON.stringify({ doubleOptIn: true, requestedAt: row.created_at, form: row.form_version });
+  // 🔑 One batch (plan §6 decision 3). The contact write runs only if THIS call confirmed the request (changes() = 1 is
+  // the UPDATE before it), so a replay, even after an unsubscribe, changes nothing. Then: no row → a new subscribed one;
+  // opted out, or suppressed for HARD_BOUNCE / INVALID_EMAIL / USER_SUPPRESSED → mailable again with this consent, the
+  // state it replaces kept in source_detail.resubscribedFrom; a SPAM_COMPLAINT, or a row already mailable → unchanged.
+  // (Every right-hand side below reads the row as it was: SQLite evaluates SET from the old values.)
+  const res = await env.DB.batch([
+    env.DB.prepare("UPDATE marketing_signups SET confirmed_at = ? WHERE id = ? AND confirmed_at IS NULL").bind(nowIso, row.id),
+    env.DB.prepare(
+      `INSERT INTO marketing_contacts (email, source, store, consent_text, consented_at, unsubscribe_token_hash, source_detail, updated_at)
+       SELECT ?, 'website', ?, ?, ?, ?, ?, ? WHERE changes() = 1
+       ON CONFLICT (email) DO UPDATE SET
+         source = excluded.source, store = COALESCE(excluded.store, marketing_contacts.store),
+         consent_text = excluded.consent_text, consented_at = excluded.consented_at,
+         unsubscribe_token_hash = excluded.unsubscribe_token_hash,
+         unsubscribed_at = NULL, suppressed_reason = NULL, suppressed_at = NULL,
+         source_detail = json_set(excluded.source_detail, '$.resubscribedFrom', json_object(
+           'state', CASE WHEN marketing_contacts.unsubscribed_at IS NOT NULL THEN 'unsubscribed' ELSE marketing_contacts.suppressed_reason END,
+           'source', marketing_contacts.source, 'store', marketing_contacts.store,
+           'consentText', marketing_contacts.consent_text, 'consentedAt', marketing_contacts.consented_at,
+           'unsubscribedAt', marketing_contacts.unsubscribed_at,
+           'suppressedReason', marketing_contacts.suppressed_reason, 'suppressedAt', marketing_contacts.suppressed_at,
+           'sourceDetail', CASE WHEN json_valid(marketing_contacts.source_detail) THEN json(marketing_contacts.source_detail) ELSE marketing_contacts.source_detail END)),
+         updated_at = excluded.updated_at
+       WHERE (marketing_contacts.unsubscribed_at IS NOT NULL AND marketing_contacts.suppressed_reason IS NULL)
+          OR marketing_contacts.suppressed_reason IN ('HARD_BOUNCE', 'INVALID_EMAIL', 'USER_SUPPRESSED')`
+    ).bind(row.email, row.store, row.consent_text, nowIso, uh, detail, nowIso),
+  ]);
+  // Another request confirmed it first (a double tap): that one made any change and sends any welcome.
+  if (res[0].meta.changes !== 1) return send(200, { ok: true, state: "confirmed", email, welcomed: false });
+  const welcomed = res[1].meta.changes === 1;   // inserted or re-subscribed: newly mailable
+  if (welcomed) {
+    // After the answer, in waitUntil: the person is on the list either way, and a slow Resend must not make the site give
+    // up on the page (this branch runs once per request row). A failure is logged by id, never by address.
+    const job = (async () => {
+      const site = row.store ? await siteSettings(env, row.store) : null;
+      const ladder = site && site.public ? signupLadder(site.binPrices) : null;
+      const unsubLink = `${origin}/unsubscribe/${ut}`;
+      const mail = signupWelcomeEmail(origin, unsubLink, (site && site.profile && site.profile.displayName) || "your store", ladder);
+      const sent = await resendSend(env, { from: env.SIGNUP_FROM, to: [row.email], reply_to: TICKET_REPLY_TO,
+        subject: mail.subject, html: mail.html, text: mail.text,
+        headers: { "List-Unsubscribe": `<${unsubLink}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }, `signup-welcome-${row.token_hash.slice(0, 16)}`);   // not the row id: as the confirm email's key
+      if (sent.ok) await env.DB.prepare("UPDATE marketing_signups SET welcome_email_id = ? WHERE id = ?").bind(sent.id || "sent", row.id).run();
+      else console.log(JSON.stringify({ signup_welcome_failed: row.id, status: sent.status || null }));
+    })().catch(e => console.log(JSON.stringify({ signup_welcome_failed: row.id, error: String((e && e.message) || e).slice(0, 200) })));
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job); else await job;
+  }
+  return send(200, { ok: true, state: "confirmed", email, welcomed });
+}
+
+// Nightly (the 03:55 UTC run): signup requests still unconfirmed 30 days after they were made. Confirmed ones stay: each is
+// the record of a double opt-in. And every row's connection hash once the row is over 2 days old, confirmed or not: the
+// per-day cap reads only today's rows, and a keyed hash of an IPv4 address can be reversed by whoever holds the key.
+// Before migration-113 there is nothing to do.
+const SIGNUP_ADDR_KEEP_DAYS = 2;
+async function purgeMarketingSignups(env, nowMs) {
+  if (!env.DB) return { skipped: "not configured" };
+  const before = new Date(nowMs - SIGNUP_PURGE_DAYS * 864e5).toISOString();
+  const addrBefore = new Date(nowMs - SIGNUP_ADDR_KEEP_DAYS * 864e5).toISOString();
+  try {
+    const r = await env.DB.prepare("DELETE FROM marketing_signups WHERE confirmed_at IS NULL AND created_at < ?").bind(before).run();
+    const a = await env.DB.prepare("UPDATE marketing_signups SET addr_hash = NULL WHERE addr_hash IS NOT NULL AND created_at < ?").bind(addrBefore).run();
+    return { purged: (r && r.meta && r.meta.changes) || 0, addrHashesCleared: (a && a.meta && a.meta.changes) || 0, before, addrBefore };
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return { skipped: "not migrated" };
+    throw e;
+  }
 }
 
 // "bytes=a-b" against an object of `size` bytes → { offset, length }, null for no
@@ -41178,6 +41424,9 @@ export default {
       );
       // Problem Reports older than 30 days. On this cron because staging runs it too (staging has no 55 3).
       ctx.waitUntil(purgeProblemReports(env).catch(e => console.error("problem_reports purge failed:", e && e.message)));
+      // Deals signups (Klaviyo Phase 2): on this cron too, because staging runs it (staging has no 55 3). Repeat-safe, so
+      // production running it here and at 55 3 changes nothing the second time.
+      ctx.waitUntil(superviseCronJob(env, "signup-purge", purgeMarketingSignups(env, Date.now())));
       return;
     }
 
@@ -41192,6 +41441,8 @@ export default {
     }
     // Backroom photos past 8 weeks (Brian, 2026-12-03). Its own waitUntil: nothing below depends on it.
     ctx.waitUntil(superviseCronJob(env, "backroom-photo-retention", purgeBackroomPhotos(env, Date.now())));
+    // Deals signups never confirmed, after 30 days (Klaviyo Phase 2). Its own waitUntil, like the one above.
+    ctx.waitUntil(superviseCronJob(env, "signup-purge", purgeMarketingSignups(env, Date.now())));
     const { dateStr: todayStr, startOfDay } = getETToday();
 
     const results = {};

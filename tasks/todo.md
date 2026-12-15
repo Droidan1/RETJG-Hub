@@ -1,3 +1,37 @@
+# Klaviyo replacement, Phase 2: website signup + confirm + welcome email (2026-12-15) — BUILT, reviewed, uncommitted
+
+**Ask (Brian):** "Yes, plan it" (Phase 2 after the Phase 1 import). Plan:
+[docs/plans/klaviyo-phase-2-signup.md](../docs/plans/klaviyo-phase-2-signup.md). Two repos: Hub + bargainlane-site.
+
+- [x] Brian confirmed all eight decisions in plan §6 (2026-12-15; welcome email keeps the price ladder; the pages
+      say "bin previews", reviewed on a mockup)
+- [x] Resend: news.bargainlane.com added by Brian (us-east-1, receiving off). Its 3 records added to the
+      bargainlane.com zone 2026-12-15 by Claude in Chrome on Brian's OK, all DNS only: TXT resend._domainkey.news
+      (DKIM, value checked against Resend), CNAME send.news → send.forge.rmta.net, CNAME rsend.news →
+      rsend.forge.rmta.net. Public resolver sees all 3; root MX/SPF/DMARC (Google Workspace) unchanged. Resend
+      verification started; Verified later the same day.
+- [x] Hub (uncommitted, branch claude/klaviyo-signup-plan): migration-113 (marketing_signups); routes
+      /public/v1/signup/{request,confirm} in their own handler; confirm + welcome emails (List-Unsubscribe +
+      List-Unsubscribe-Post, postal address, price ladder); throttles (3/inbox/24 h folded, 10/connection/day);
+      purge on both 55 3 and 30 10 crons (staging runs only 30 10); idempotency keys from the token hash (staging and
+      prod share Resend). scripts/test-marketing-signup.mjs 243/0 (103 fail on main, 33 mutants caught); npm test
+      16,691 assertions, all passed
+- [x] Site (uncommitted, bargainlane-site branch deals-signup in ~/Projects/bargainlane-site-signup): /deals,
+      /deals/sent, /confirm/<token> (button, GET writes nothing); unsubscribe off TICKETS_LIVE, generic wording,
+      one-click POST exempt from the IP limit AND the Origin check; SIGNUP_LIMIT (namespace 4402); home card + footer
+      link; Privacy page (no deletion date promised for reservations: the Hub never built that purge). npm test
+      284/0 (18 of 19 new fail on main); browser-signup 220/220 both themes; browser-check 1242/1242
+- [x] Fresh-eyes review across both repos: FAIL on 1 important (privacy page promised a reservation purge that
+      doesn't exist) + 4 nits; all fixed except an accepted nit (throttle timing reveals recent requests, never list
+      membership); re-review PASS
+- [x] PRs: Hub #487 (105de88), site Droidan1/bargainlane-site#43 (a4ab1c4). By Brian 2026-12-15: migration-113 on
+      staging and prod (3 statements each; read-only confirm: 13 columns, 2 indexes, empty; prod contacts untouched);
+      Hub worker staging 79c8e5e0 and prod 047a01c4 from 105de88 (guard ok), 100% on 3 passes each; the signup route
+      answered 503 NOT_CONFIGURED (no SIGNUP_FROM yet) and the ticket feed 200
+- [x] SIGNUP_FROM set in [vars] + [env.staging.vars] (follow-up commit on #487)
+- [ ] Brian: deploy the Hub again (staging, prod) so SIGNUP_FROM is live; merge #487 and site #43; deploy the site;
+      launch check S5 + S8 on Brian's own inbox
+
 # Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — DONE: #486 merged, Klaviyo contacts imported to prod
 
 **Ask (Brian):** the company is cancelling Klaviyo; "can we add the same service that it was doing?", then "Yes,
