@@ -16,7 +16,10 @@ inside the same 6-an-hour slot; and the email carries the note's words and who w
 - [x] PR #485. Worker deployed by Brian from the branch (b6fb475, guard ok, 1723.37 KiB = dry run): version 413c9af0,
       100%; live content/v2 byte-identical to the dry run on 3 passes (13:46:26–13:47:10Z), api.retjghub.com 200.
       Merged as 6b50540 (13:47:10Z); main's worker.js and wrangler.toml = the branch's
-- [ ] First real email: confirm it arrives and its notification_log row reads `sent`
+- [x] First real email 2026-12-15: test report #206 (a Report a problem note) → push `pushed`; one `problem_report`
+      notification_log row `sent` with Resend's id at 13:48:16.417Z (one active superuser in prod, which also confirms
+      the table exists there); the email reached the superuser's inbox at 13:48:16Z with the note, who, role, page,
+      time and the link. Gmail filed it under Updates, not Primary
 
 # Hourly chart: log what Clover said when its fetch fails (2026-12-15) — LIVE (#484, main 16d7e60, worker f387812d)
 
