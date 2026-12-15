@@ -827,7 +827,11 @@ written, Workers Logs included). Plan: [docs/plans/problem-reports.md](../docs/p
       - page: GitHub Pages deploy of 23b9972 succeeded; live / and /sw.js byte-identical to main, cache v347, 3/3 passes
 - [x] Seen 2026-12-08: Brian's test report (kind user, v347, installed app, 32 steps) is in prod problem_reports,
       and its steps show the Admin list loaded (problem-reports → 200 ×2). No automatic reports in that session
-- [ ] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01)
+- [x] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01). Checked
+      2026-12-15 (Observability › Usage, cycle Nov 28 – Dec 27, day 18 of 30, Workers Paid): 0.94 GB ingested of 50 GB
+      included, 0.16 GB-month stored of 10, $0.00 so far and projected. 275.5K events, 3.4 kB average:
+      bargainlane-site 0.60 GB, clover-sales-api 0.34 GB. About 0.07–0.11 GB a day since Dec 8, so 2–3 GB a cycle:
+      ~5% of the ingestion allowance, ~6% of storage (which runs out first, at ~43 GB ingested). No change needed
 
 # Store Preview: the photo picker in week folders (2026-12-07) — branch `claude/store-preview-week-folders`
 
