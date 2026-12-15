@@ -1,4 +1,4 @@
-# Klaviyo replacement, Phase 2: website signup + confirm + welcome email (2026-12-15) — BUILT, reviewed, uncommitted
+# Klaviyo replacement, Phase 2: website signup + confirm + welcome email (2026-12-15) — LIVE (#487, site #43); launch check owed
 
 **Ask (Brian):** "Yes, plan it" (Phase 2 after the Phase 1 import). Plan:
 [docs/plans/klaviyo-phase-2-signup.md](../docs/plans/klaviyo-phase-2-signup.md). Two repos: Hub + bargainlane-site.
@@ -29,8 +29,17 @@
       Hub worker staging 79c8e5e0 and prod 047a01c4 from 105de88 (guard ok), 100% on 3 passes each; the signup route
       answered 503 NOT_CONFIGURED (no SIGNUP_FROM yet) and the ticket feed 200
 - [x] SIGNUP_FROM set in [vars] + [env.staging.vars] (follow-up commit on #487)
-- [ ] Brian: deploy the Hub again (staging, prod) so SIGNUP_FROM is live; merge #487 and site #43; deploy the site;
-      launch check S5 + S8 on Brian's own inbox
+- [x] Hub with SIGNUP_FROM (Brian, 2026-12-15): staging 95634bf6 (stays NOT_CONFIGURED on purpose: staging has no
+      SITE_TICKETS_KEY, and the site only calls prod); prod first refused by the predeploy guard (the folder lacked
+      #487's own merge commit c618774), fast-forwarded to main with the same tree, then ecea8800, 100% on 3 passes;
+      signup without the site key → 401 BAD_KEY (configured), ticket feed 200. #487 merged c618774 (every branch
+      commit on main)
+- [x] Site #43 merged fad9519; deployed by Brian from main → 1967a32a (bargainlane.com + www). Live, 3 consecutive
+      clean passes after the rollout settled: /deals 200 with the approved copy, form-action 'self', no-store;
+      /deals/sent 200; home links /deals; privacy has the deals section; a bogus /unsubscribe token → 404 via the Hub
+- [ ] Launch check on Brian's own inbox: sign up at bargainlane.com/deals → confirm → welcome email; S8 (SPF, DKIM
+      d=news.bargainlane.com, DMARC pass; DKIM h= covers List-Unsubscribe + List-Unsubscribe-Post); S5 (a real
+      one-click POST opts out)
 
 # Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — DONE: #486 merged, Klaviyo contacts imported to prod
 
