@@ -1,3 +1,20 @@
+# Problem Reports: email the superusers too (2026-12-15) — `claude/problem-report-email`
+
+**Ask (Brian):** "add an email to superusers for new problem reports". His choices: the same reports as the push (each
+Report a problem note, each new kind; never no-response/timed-out, stuck screens, muted kinds or signed-out reports),
+inside the same 6-an-hour slot; and the email carries the note's words and who wrote it, unlike the push.
+
+- [x] worker.js `problemEmailSuperusers`, called from `problemAfterStore` beside the push once the hour's slot is taken,
+      whether or not a phone took the push. Every active superuser, one Resend call each (idempotency key
+      `problem-report:<id>:<user>`), each result in notification_log as `problem_report`. Neutral subject ("New
+      problem in the Hub" / "Problem reported in the Hub"); body: who (name, email), role, page, time ET, what (kinds),
+      the note (escaped, line breaks kept), link to #problem-reports. Gated by `PROBLEM_PUSH = "on"` (prod only):
+      staging holds live Resend credentials. wrangler.toml comment updated
+- [x] test-problem-reports-2: 21 new assertions (who/what/link, escaping, both superusers not the suspended one,
+      repeats, staging off, no-response, signed out, over the cap, no phones, refused mail logged as failed); 8 fail
+      on main's worker. npm test 16228 assertions across 172 suites, all passed. Dry run 1723.37 KiB
+- [ ] PR; Brian: merge, `wrangler deploy` of the worker (no page change, no migration: notification_log exists)
+
 # Hourly chart: log what Clover said when its fetch fails (2026-12-15) — LIVE (#484, main 16d7e60, worker f387812d)
 
 **Ask (Brian):** after the Dec 11 investigation, "Yes, add logging".

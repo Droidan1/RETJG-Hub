@@ -64,8 +64,9 @@ VAPID_SUBJECT = "mailto:noreply@retjghub.com"
 # Website › Analytics: bargainlane.com's Cloudflare Web Analytics site tag. An identifier, not a credential (the token
 # that reads it is the CF_ANALYTICS_TOKEN secret); without the token the page says it isn't set up.
 SITE_ANALYTICS_SITE_TAG = "58ec9671b2d9499aa98d52bfb09a9f69"
-# Problem Reports, Phase 2: a push to the superusers for a new kind of problem and each Report a problem. Production
-# only: [env.staging.vars] leaves it out, so staging never pushes.
+# Problem Reports, Phase 2: a push to the superusers for a new kind of problem and each Report a problem, and since
+# 2026-12-15 an email to them for the same reports. Production only: [env.staging.vars] leaves it out, so staging never
+# pushes or emails (staging holds live Resend credentials).
 PROBLEM_PUSH = "on"
 
 # KV namespace for storing daily sales snapshots

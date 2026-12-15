@@ -11193,7 +11193,8 @@ async function handleProblemReport(request, env, currentUser, corsJson, ctx) {
   const row = await env.DB.prepare(`INSERT INTO problem_reports (at, kind, user_id, role, page, message, note, app_version, device, steps, count)
                                     VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id`)
     .bind(at, kind, currentUser.id, role, f.page, f.message, f.note, f.appVersion, f.device, f.steps, f.count).first();
-  await problemAfterStore(env, ctx, { id: row && row.id, at, now, kind, role, page: f.page, message: f.message, note: f.note });
+  await problemAfterStore(env, ctx, { id: row && row.id, at, now, kind, role, page: f.page, message: f.message, note: f.note,
+    who: { name: currentUser.name || null, email: currentUser.email || null } });
   return J({ ok: true });
 }
 
@@ -11322,8 +11323,9 @@ async function problemSeedKinds(env, now) {
   if (stmts.length) await env.DB.batch(stmts);   // one batch: D1 runs it as one transaction
 }
 
-// After a signed-in report is stored: a new kind, or a Report a problem note, pushes to the superusers, at most 6 an
-// hour. 🛑 Never fails the report, which is already in: anything here (no migration-104 yet, a push error) logs and stops.
+// After a signed-in report is stored: a new kind, or a Report a problem note, pushes to the superusers and emails them
+// (problemEmailSuperusers), at most 6 an hour. 🛑 Never fails the report, which is already in: anything here (no
+// migration-104 yet, a push or mail error) logs and stops.
 async function problemAfterStore(env, ctx, r) {
   try {
     let candidate = r.kind === "user", fp = null;
@@ -11344,7 +11346,8 @@ async function problemAfterStore(env, ctx, r) {
       // A muted kind (Phase 3) never pushes.
       if (candidate && await problemKindMuted(env, fp)) candidate = false;
     }
-    if (!candidate || env.PROBLEM_PUSH !== "on" || !r.id) return;   // PROBLEM_PUSH is "on" in prod [vars] only
+    // PROBLEM_PUSH is "on" in prod [vars] only, and gates the email too: staging holds live Resend credentials.
+    if (!candidate || env.PROBLEM_PUSH !== "on" || !r.id) return;
     // One statement takes a slot in the hour's budget, so two at once can't both take the last one.
     const take = await env.DB.prepare(`UPDATE problem_reports SET push = 'pushed' WHERE id = ?
         AND (SELECT COUNT(*) FROM problem_reports WHERE push = 'pushed' AND at > ?) < ?`)
@@ -11363,10 +11366,52 @@ async function problemAfterStore(env, ctx, r) {
     const send = pushSuperusers(env, { title, body, tag, url })
       .then(res => ((res && res.sent > 0) ? null : env.DB.prepare("UPDATE problem_reports SET push = 'not sent' WHERE id = ?").bind(r.id).run()))
       .catch(e => console.error("problem push failed:", e && e.message));
-    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(send); else await send;
+    // The same report by email, inside the same hourly slot, whether or not any phone took the push.
+    const mail = problemEmailSuperusers(env, r).catch(e => console.error("problem email failed:", e && e.message));
+    const both = Promise.all([send, mail]);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(both); else await both;
   } catch (e) {
     console.error(JSON.stringify({ problem_after_store_failed: String((e && e.message) || e).slice(0, 200) }));
   }
+}
+
+// The email to every active superuser for a report that took a push slot (Brian, 2026-12-15: "add an email to
+// superusers for new problem reports"; same reports as the push, and a note's own words and who wrote it ARE in the
+// email, unlike the push). The subject stays neutral, as a mail preview can show on a lock screen. Everything a
+// person typed is escaped. One Resend call per superuser, keyed by report and person so a retry never sends twice;
+// each result goes to notification_log as event problem_report ('sent' means Resend accepted it, not delivered).
+async function problemEmailSuperusers(env, r) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, email FROM users WHERE role = 'superuser' AND status = 'active' AND email IS NOT NULL AND email != ''").all();
+  const to = results || [];
+  if (!to.length) return { sent: 0 };
+  const e = backroomHtmlEsc, isNote = r.kind === "user";
+  const subject = isNote ? "Problem reported in the Hub" : "New problem in the Hub";
+  const name = (r.who && r.who.name) || null, email = (r.who && r.who.email) || null;
+  const who = name && email ? `${name} (${email})` : (name || email || "Someone");
+  const when = new Date(r.now).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short",
+    day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET";
+  const row = (k, v) => `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;vertical-align:top">${e(k)}</td>`
+    + `<td style="padding:4px 0;color:#111827">${e(v)}</td></tr>`;
+  const rows = [row("Who", who), row("Role", r.role || "?"), row("Page", r.page || "the Hub"), row("When", when),
+    isNote ? "" : row("What", `${PROBLEM_KIND_LABEL[r.kind] || r.kind}: ${r.message}`)].join("");
+  const noteBlock = isNote && r.note
+    ? `<p style="margin:0 0 16px;padding:12px 14px;background:#f3f4f6;border-radius:8px;color:#111827">${e(r.note).replace(/\r?\n/g, "<br>")}</p>`
+    : "";
+  const html = `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111827">`
+    + `<p style="margin:0 0 16px">${isNote ? `${e(name || email || "Someone")} reported a problem in the Hub.` : "A new kind of problem showed up in the Hub."}</p>`
+    + noteBlock
+    + `<table style="border-collapse:collapse;font-size:14px;margin:0 0 20px">${rows}</table>`
+    + `<p style="margin:0"><a href="${e(appOrigin(env) + "/#problem-reports")}" style="color:#15803d;font-weight:600">Open Problem reports</a></p></div>`;
+  let sent = 0;
+  for (const u of to) {
+    const res = await resendSend(env, { from: "RETJG HUB <noreply@retjghub.com>", to: [u.email], subject, html },
+      `problem-report:${r.id}:${u.id}`);
+    await logEmailAttempt(env, { userId: u.id, eventType: "problem_report", result: res });
+    if (res && res.ok) sent++;
+  }
+  console.log(JSON.stringify({ problem_email: { id: r.id, recipients: to.length, sent } }));   // no note, no address
+  return { sent };
 }
 
 async function handleProblemReports(env, url, currentUser, corsJson) {
