@@ -38524,6 +38524,9 @@ export default {
         const rounded = hours.map(v => roundCents(v));
         return new Response(JSON.stringify({ store, date: dateParam, hours: rounded }), { headers: corsJson });
       } catch (err) {
+        // Logged (Brian, 2026-12-15): on 2026-12-11 this answered 305 × 500 over about two hours and nothing reached
+        // Workers Logs, so Clover's HTTP 406 had to be inferred from the refund reads' warnings in the same window.
+        console.error(`[hourly] ${store} ${dateParam}: ${err.message}`);
         return new Response(JSON.stringify({ error: "Hourly fetch failed", detail: err.message }), {
           status: 500, headers: corsJson,
         });
