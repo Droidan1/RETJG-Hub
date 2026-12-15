@@ -20,6 +20,10 @@ inside the same 6-an-hour slot; and the email carries the note's words and who w
       notification_log row `sent` with Resend's id at 13:48:16.417Z (one active superuser in prod, which also confirms
       the table exists there); the email reached the superuser's inbox at 13:48:16Z with the note, who, role, page,
       time and the link. Gmail filed it under Updates, not Primary
+- [x] Gmail filter on the superuser inbox (Brian asked, 2026-12-15): `from:(noreply@retjghub.com) subject:("Problem
+      reported in the Hub" OR "New problem in the Hub")` → Categorize as Primary, and nothing else; applied to the
+      test email, which now sits in Primary. Made in Gmail's web settings (the one Gmail connector that can create
+      filters fails to sign in). 🛑 If `problemEmailSuperusers` changes either subject, this filter stops matching
 
 # Hourly chart: log what Clover said when its fetch fails (2026-12-15) — LIVE (#484, main 16d7e60, worker f387812d)
 
