@@ -72,8 +72,9 @@ PROBLEM_PUSH = "on"
 # and welcome emails. Once news.bargainlane.com is Verified in Resend, uncomment the line below here in [vars] (and add it
 # to [env.staging.vars] for staging, which doesn't inherit [vars]). 🛑 Not in the dashboard: a plain var set there is
 # wiped by the next `wrangler deploy` (this file has no keep_vars).
-# SIGNUP_FROM = "Bargain Lane <deals@news.bargainlane.com>"
-# Until then both /public/v1/signup/ routes answer 503 NOT_CONFIGURED: nothing falls back to a retjghub.com sender.
+# news.bargainlane.com Verified in Resend 2026-12-15, so it is set. Removing it turns both /public/v1/signup/ routes back
+# to 503 NOT_CONFIGURED: nothing falls back to a retjghub.com sender.
+SIGNUP_FROM = "Bargain Lane <deals@news.bargainlane.com>"
 
 # KV namespace for storing daily sales snapshots
 # Create with: npx wrangler kv:namespace create SALES_SNAPSHOTS
@@ -138,6 +139,8 @@ enabled = true
 
 [env.staging.vars]
 # Secrets are per-environment — staging needs its own `--env staging` copies.
+# 🛑 Staging sends REAL email through the same Resend account: test signups with our own inboxes only.
+SIGNUP_FROM = "Bargain Lane <deals@news.bargainlane.com>"
 BL1_MERCHANT_ID = "T3M0E73JKKF11"
 BL2_MERCHANT_ID = "57QXWH2573AX1"
 BL4_MERCHANT_ID = "PVBSM4E6G94V1"
