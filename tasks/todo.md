@@ -1,3 +1,41 @@
+# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — PR #486 open; migration + worker LIVE (staging, prod)
+
+**Ask (Brian):** the company is cancelling Klaviyo; "can we add the same service that it was doing?", then "Yes,
+plan it" for the contact import, "Yes, all four" (plan §7 defaults), and "once the review passes, commit, push the
+branch and open a PR". Plan: [docs/plans/klaviyo-replacement.md](../docs/plans/klaviyo-replacement.md).
+Brian's full Klaviyo export (all profiles, all fields) is on his Mac outside the repo; no figures from it go here.
+Checked locally against it, read-only: every row has the header's cell count, so the page's uneven-row refusal won't
+trip on it.
+
+- [x] Brian confirmed the four defaults in plan §7 (opt-out wins; never-subscribed skipped; text consents imported;
+      superusers only)
+- [x] migration-112 (additive): 4 columns on marketing_contacts, sms_contacts, marketing_imports. 112 rechecked free
+- [x] worker.js: `marketing-import-preview`, `marketing-import`, `marketing-contacts-summary` (session-only,
+      superuser, NOT_MIGRATED / NOT_CONFIGURED, ACTION_BUSINESS `bl`, idempotent guarded upserts); a suppressed
+      address gets `deals: null` on the ticket page; ticket lookups use `SELECT *` so tickets work before 112
+- [x] index.html: Admin › Bargain Lane › Contact import (`cim` prefix): RFC 4180 parse in the browser, uneven rows
+      refused, per-channel duplicate merge (unknown values always sent), dry run, Import behind uiConfirm. Cache v367
+- [x] Tests: scripts/test-marketing-import.mjs 207/0 (119 fail on main); browser-contact-import 299/0 in light, dark
+      and pure black, desktop + phone (contrast ≥ 4.70:1); npm test all passed (totals in the PR)
+- [x] Fresh-eyes review: 2 important (a never-subscribed bounce was dropped, leaving a bin-ticket address mailable;
+      the page merge could discard an unknown opt-out) + 3 nits, all fixed and re-reviewed: PASS
+- [x] PR #486 (62116c1). Staging 2026-12-15 by Brian: migration-112 (6 statements; read-only confirm: 4 columns,
+      sms_contacts 10 columns, marketing_imports 7, staging contacts untouched); worker a1f9a375 from 62116c1, 100% on
+      3 passes. Prod by Brian: migration-112 (6 statements; confirm: 4 columns, both tables present and empty);
+      worker 9eaed3ba from 62116c1 (predeploy guard ok, 1744.16 KiB), 100% on 3 passes, public tickets feed 200
+- [x] Staging run 2026-12-15 with a SYNTHETIC file of the real size (built locally: made-up contacts, the real
+      status mix; never committed). Needed first: the `staging` branch fast-forwarded to 0901923 (Brian, with
+      --no-verify: the pre-push hook treats `staging` as a merged PR branch because its head was in main), and a
+      random staging-only TICKETS_SIGNING_KEY (Brian; staging never had one, so the import's NOT_CONFIGURED fired as
+      designed, and a mid-rollout chunk hit it once more until version 2fb832e5 was at 100%).
+      Dry run: every count equal to an independent local calculation. Import: 58 chunks of 500 in about a minute, no
+      D1 batch error, so 500 stays. Imported column = dry run column on every line. Second dry run: 0 new, 0 now,
+      all rows "no change" (E4). Read-only D1: mailable/opted-out/suppressed and SMS counts = the import's, one
+      distinct unsubscribe hash per row, every consented_at a UTC ISO time, every phone E.164, 1 finished import
+- [ ] Prod: read-only backup of marketing_contacts → merge → dry run →
+      Brian confirms → import → summary change = dry run, second dry run = 0 changes
+- [ ] Then Klaviyo can be cancelled as far as contacts go; Phase 2 (signup + welcome) and 3 (campaigns) are separate
+
 # Problem Reports: email the superusers too (2026-12-15) — LIVE (#485, main 6b50540, worker 413c9af0)
 
 **Ask (Brian):** "add an email to superusers for new problem reports". His choices: the same reports as the push (each

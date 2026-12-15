@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v366';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v367';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -9940,6 +9940,40 @@
         #tre-pane #tre-status.ok{color:var(--ad-brand)}
         /* A store taken off an always-sent person: the chip stays, struck through, so it can be tapped back on. */
         #tre-pane #tre-always .ad-chip[aria-pressed="false"]{text-decoration:line-through}
+        /* Admin › Contact import (2026-12-15). Every colour is an --ad-* token, which this page sets for both themes
+           (§4.8 trap 3), plus the red wash below, set for both. The totals table is §4.8's panel + bar + legend, and its
+           cell states are: a count in ink, a zero in inkDim, and the import's count where it differs from the dry run's
+           in the amber draft wash. Alignment sits on each cell (cim-l / cim-n), never base + override. */
+        #cim-pane{--cim-badBg:rgba(192,57,43,.07)}
+        .dark #cim-pane{--cim-badBg:rgba(239,68,68,.10)}
+        #cim-pane .cim-status{padding:10px 18px;font-size:13px;line-height:1.5;color:var(--ad-dim);border-bottom:1px solid var(--ad-hair)}
+        #cim-pane .cim-status b{color:var(--ad-ink);font-weight:600}
+        #cim-pane .cim-tbl th.cim-l, #cim-pane .cim-tbl td.cim-l{text-align:left}
+        #cim-pane .cim-tbl th.cim-n, #cim-pane .cim-tbl td.cim-n{text-align:right}
+        #cim-pane .cim-tbl tbody td{height:42px;padding:0 12px;border-bottom:1px solid var(--ad-hair);color:var(--ad-ink);font-size:13px;background:var(--ad-panel)}
+        #cim-pane .cim-tbl tbody tr:last-child td{border-bottom:0}
+        #cim-pane .cim-tbl td.cim-n{white-space:nowrap}
+        #cim-pane .cim-tbl tbody tr.cim-sec th{height:34px;padding:0 12px;font-size:12px;font-weight:600;color:var(--ad-ink);background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair)}
+        #cim-pane .cim-tbl td.cim-zero{color:var(--ad-dim)}
+        #cim-pane .cim-tbl td.cim-diff{background:var(--ad-warnBg);box-shadow:inset 0 0 0 1px var(--ad-warnB);color:var(--ad-warn);font-weight:600}
+        #cim-pane .cim-tbl td.cim-wrap{overflow-wrap:anywhere}
+        #cim-pane .cim-tbl td.cim-nw{white-space:nowrap}
+        #cim-pane .cim-line{margin:0;padding:10px 18px;font-size:13px;line-height:1.5;color:var(--ad-dim);border-top:1px solid var(--ad-hair)}
+        #cim-pane .cim-line b{color:var(--ad-ink);font-weight:600}
+        #cim-pane .cim-bad{margin:12px 18px;border:1px solid var(--ad-badB);background:var(--cim-badBg);border-radius:10px;overflow:hidden;color:var(--ad-ink)}
+        #cim-pane .cim-bad p{margin:0;padding:10px 14px;font-size:13px;line-height:1.5;color:var(--ad-ink)}
+        #cim-pane .cim-bad p b{color:var(--ad-bad);font-weight:600}
+        #cim-pane .cim-bad .cim-tbl tbody td{background:transparent;border-top:1px solid var(--ad-badB);border-bottom:0}
+        #cim-pane .cim-legend{padding:10px 18px 12px;border-top:1px solid var(--ad-hair);background:var(--ad-panelHi);font-size:12px;line-height:1.5;color:var(--ad-dim);display:flex;flex-wrap:wrap;gap:6px 16px}
+        #cim-pane .cim-sw{display:inline-block;min-width:24px;padding:0 6px;border-radius:6px;text-align:center;font-weight:600;color:var(--ad-ink);font-variant-numeric:tabular-nums}
+        #cim-pane .cim-sw.cim-zero{color:var(--ad-dim);font-weight:500}
+        #cim-pane .cim-sw.cim-diff{background:var(--ad-warnBg);box-shadow:inset 0 0 0 1px var(--ad-warnB);color:var(--ad-warn)}
+        #cim-pane .cim-sw.cim-badsw{background:var(--cim-badBg);box-shadow:inset 0 0 0 1px var(--ad-badB);color:var(--ad-bad)}
+        #cim-pane #cim-progress{display:flex;flex-direction:column;gap:6px}
+        #cim-pane .cim-track{height:8px;border-radius:999px;background:var(--ad-track);overflow:hidden}
+        #cim-pane .cim-fill{height:100%;border-radius:999px;background:rgb(var(--accent-green));transition:width .28s cubic-bezier(.4,0,.2,1)}
+        #cim-pane #cim-msg.err, #cim-pane #cim-file-info.err{color:var(--ad-bad)}
+        #cim-pane #cim-msg.ok{color:var(--ad-brand)}
         #page-admin-settings .ad-off{display:none !important}
         /* Admin's own sidebar: #sidebar.ad-mode swaps the business's items for #ad-side. */
         /* Report a problem too (2026-12-07): Admin is where its reports are read, and its own list needs the height. */
@@ -10024,6 +10058,8 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg><span>Re-pull &amp; rebuild</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="stickers" data-kw="sticker template label zebra print shelf">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 15h8M8 11h5"/></svg><span>Shelf stickers</span><span class="ad-chev">›</span></button>
+            <button type="button" class="ad-item" data-tool="contact-import" data-kw="contact import klaviyo email subscribers sms text messages opt-out unsubscribe suppressed csv marketing contacts">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 7v7M16 11l3 3 3-3"/></svg><span>Contact import</span><span class="ad-chev">›</span></button>
           </div>
           <div id="ad-biz-groups"></div>
           <div class="ad-nomatch" id="ad-nomatch" hidden></div>
@@ -10674,6 +10710,45 @@
               </div>
               <div id="st-status" class="ad-note"></div>
             </div></div>
+          </div>
+
+          <!-- ═══ Bargain Lane › Contact import (superuser, 2026-12-15; docs/plans/klaviyo-replacement.md §4, §4a) ═══
+               Klaviyo's profiles export, read in this tab: cimPick parses it, cimRun sends it 500 rows at a time to
+               ?action=marketing-import-preview (Dry run) and then ?action=marketing-import (Import). Each render target
+               below holds only what its render writes (§4.8 trap 7). -->
+          <div class="ad-tool" data-tool="contact-import" id="cim-pane" hidden>
+            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
+            <div><span class="ad-scope">Bargain Lane · deals emails and texts</span><h2 class="ad-h2">Contact import</h2>
+              <p class="ad-lede">Brings the profiles exported from Klaviyo into the Hub: who gets the deals emails and texts, and every opt-out. The file is read on this computer and only the columns the import needs are sent. A dry run shows what would change and writes nothing.</p></div>
+            <div class="ad-panel">
+              <div class="ad-bar"><span class="ad-ptitle">In the Hub now</span>
+                <div class="ad-right"><span class="ad-act"><button type="button" class="ad-btn ad-small" id="cim-now-refresh">Refresh</button><span class="ad-tag ad-ro">Read-only</span></span></div></div>
+              <div id="cim-now"></div>
+            </div>
+            <div class="ad-panel"><div class="ad-body">
+              <label class="ad-field"><span>Klaviyo profiles export (.csv)</span>
+                <input id="cim-file" type="file" accept=".csv,text/csv" class="block w-full text-sm text-opl-ink dark:text-op-ink file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-[#3BB54A]/10 file:text-[#3BB54A] hover:file:bg-[#3BB54A]/20"></label>
+              <p id="cim-file-info" class="ad-note" role="status"></p>
+              <div class="ad-row">
+                <span class="ad-act"><button type="button" id="cim-dry" class="ad-btn" disabled>Dry run</button><span class="ad-tag ad-ro">Read-only</span></span>
+                <span class="ad-act"><button type="button" id="cim-import" class="ad-btn ad-primary" disabled>Import</button><span class="ad-tag ad-save">Saves changes</span></span>
+              </div>
+              <p class="ad-note">Import turns on after a dry run of the same file finds nothing it doesn't know. It never deletes anyone and never undoes an opt-out, so running it again is safe.</p>
+              <div id="cim-progress" hidden></div>
+              <p id="cim-msg" class="ad-note" role="status"></p>
+            </div></div>
+            <div class="ad-panel" id="cim-totals-panel" hidden>
+              <div class="ad-bar"><span class="ad-ptitle">What the import does</span></div>
+              <div class="cim-status" id="cim-totals-status"></div>
+              <div id="cim-unknown"></div>
+              <div class="ad-tbl-wrap" id="cim-totals"></div>
+              <div class="cim-legend">
+                <span><span class="cim-sw cim-zero">0</span> none in this file</span>
+                <span><span class="cim-sw">12</span> a count</span>
+                <span><span class="cim-sw cim-diff">12</span> the import changed a different number than the dry run counted: expected when Import is run again after it stopped, otherwise compare with In the Hub now</span>
+                <span><span class="cim-sw cim-badsw">Value</span> a value the import doesn't know: Import stays off until the file has none</span>
+              </div>
+            </div>
           </div>
 
           <!-- ═══ Any other business: no tools yet (filled by adOpenTool) ═══ -->
@@ -30808,6 +30883,7 @@
     if (tool === 'problems' && adShown !== 'problems') prbLoad();
     if (tool === 'mos-pallets' && adShown !== 'mos-pallets') mpLoad();
     if (tool === 'truck-emails' && adShown !== 'truck-emails') treLoad();
+    if (tool === 'contact-import' && adShown !== 'contact-import') cimOpen();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -31249,6 +31325,378 @@
     } finally { mpState.busy = false; }
   }
   Object.assign(window, { mpLoad, mpRender, mpEdit, mpCancelEdit, mpSaveOne, mpDelete, mpPreview, mpFile, mpBulkClear, mpBulkSave });
+
+  // ── Admin › Bargain Lane › Contact import (superuser, 2026-12-15; docs/plans/klaviyo-replacement.md §4, §4a) ──────
+  // Klaviyo's profiles export, read in this tab: parsed here (RFC 4180), cut to the sixteen columns §4a names, its
+  // duplicates merged, then sent 500 rows at a time, one chunk after the other, to ?action=marketing-import-preview
+  // (the dry run: the worker classifies against D1 and writes nothing) and, once a dry run of the same file is complete
+  // and knows every value, after a uiConfirm, to ?action=marketing-import. Superuser only: adAllowed's default, and the
+  // worker checks for itself.
+  // 🛑 PRIVACY: the rows are people's emails, names and phone numbers. They live only in cimState, in this tab's memory:
+  // never console.log, never local/session storage or IndexedDB, never in a URL (the query is the action alone).
+  // 🛑 Everything painted goes through cimEsc, which is quote-safe, the worker's unknown values included.
+  const CIM_CHUNK = 500;
+  // §4a: the export's column → the row field sent. A file missing any of them is refused, naming each one missing.
+  const CIM_COLS = [['Klaviyo ID', 'id'], ['Email', 'email'], ['First Name', 'firstName'], ['Last Name', 'lastName'],
+    ['Phone Number', 'phone'], ['Email Marketing Consent', 'emailConsent'], ['Email Marketing Consent Timestamp', 'emailConsentAt'],
+    ['Email Marketing Consent Method', 'emailMethod'], ['Email Marketing Consent Method Detail', 'emailMethodDetail'],
+    ['Email Marketing Double Opted In', 'doubleOptIn'], ['Email Suppressions', 'suppressions'],
+    ['Email Suppressions Timestamp', 'suppressionsAt'], ['sms_marketing_consent', 'smsConsent'],
+    ['sms_marketing_consent_timestamp', 'smsConsentAt'], ['SMS Marketing Consent Method', 'smsMethod'],
+    ['SMS Marketing Consent Method Detail', 'smsMethodDetail']];
+  // A row's two sides: what goes to marketing_contacts (keyed by email) and to sms_contacts (keyed by phone).
+  const CIM_EMAIL_SIDE = ['email', 'emailConsent', 'emailConsentAt', 'emailMethod', 'emailMethodDetail', 'doubleOptIn', 'suppressions', 'suppressionsAt'];
+  const CIM_SMS_SIDE = ['phone', 'smsConsent', 'smsConsentAt', 'smsMethod', 'smsMethodDetail'];
+  // The worker's two count objects (§4a), in the order the table reads them, in plain words.
+  const CIM_EMAIL = [['newSubscribed', 'New, subscribed'], ['newUnsubscribed', 'New, already opted out'],
+    ['newSuppressed', 'New, suppressed (bounced or blocked: kept, never mailed)'], ['nowUnsubscribed', 'Already in the Hub, now opted out'],
+    ['nowSuppressed', 'Already in the Hub, now suppressed'], ['unchanged', 'Already in the Hub, no change'],
+    ['skippedNeverSubscribed', 'Not imported: never subscribed'], ['skippedNoEmail', 'Not imported: no email address'],
+    ['skippedBadEmail', "Not imported: the email address isn't valid"]];
+  const CIM_SMS = [['newSubscribed', 'New, subscribed'], ['newUnsubscribed', 'New, already opted out'],
+    ['nowUnsubscribed', 'Already in the Hub, now opted out'], ['unchanged', 'Already in the Hub, no change'],
+    ['skippedNoConsent', 'Not imported: no text-message consent'], ['skippedBadPhone', "Not imported: the phone number can't be used"]];
+  const CIM_NO_ANSWER = "No answer from the Hub's server. Check the connection and try again.";
+  // pick: reading a file, or why it was refused. file: the file read. dry / imp: the last dry run and import of it.
+  const cimState = { pick: null, file: null, dry: null, imp: null, busy: false, msg: '', tone: '', now: null, nowErr: '', nowBusy: false };
+  const cimEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const cimNum = n => (Number(n) || 0).toLocaleString('en-US');
+  const cimPlural = (n, one, many) => `${cimNum(n)} ${n === 1 ? one : many}`;
+
+  // RFC 4180: quoted fields, "" for a quote inside one, commas and line breaks inside quotes, CRLF or LF (or a lone
+  // CR) between records, and a leading UTF-8 BOM. Calls onRow(cells, line) per record, `line` being the file line it
+  // starts on (a line break inside quotes counts), and skips a record whose fields are all blank (blank and trailing
+  // lines). Returns false when the text ends inside a quoted field.
+  function cimParseCsv(text, onRow) {
+    const n = text.length;
+    let i = text.charCodeAt(0) === 0xFEFF ? 1 : 0, row = [], f = '', q = false, line = 1, start = 1;
+    const end = () => { row.push(f); f = ''; if (row.some(c => c.trim() !== '')) onRow(row, start); row = []; };
+    while (i < n) {
+      const c = text[i];
+      if (q) {
+        if (c !== '"') { if (c === '\n' || (c === '\r' && text[i + 1] !== '\n')) line++; f += c; i++; }
+        else if (text[i + 1] === '"') { f += '"'; i += 2; }
+        else { q = false; i++; }
+      } else if (c === '"' && f === '') { q = true; i++; }
+      else if (c === ',') { row.push(f); f = ''; i++; }
+      else if (c === '\n' || c === '\r') { i += (c === '\r' && text[i + 1] === '\n') ? 2 : 1; end(); start = ++line; }
+      else { f += c; i++; }
+    }
+    if (q) return false;
+    if (f !== '' || row.length) end();
+    return true;
+  }
+  // The file → { rows } (each the sixteen fields, trimmed strings, blank = ""), or { error } in plain words. A data
+  // row with more or fewer cells than the header is refused by its line number alone: its values may be shifted
+  // into the wrong columns, and they are never echoed.
+  function cimReadRows(text) {
+    let at = null, missing = [], width = 0;
+    const rows = [], uneven = [];
+    const whole = cimParseCsv(text, (cells, line) => {
+      if (!at) {
+        const head = cells.map(h => h.trim());
+        width = cells.length;
+        missing = CIM_COLS.filter(([col]) => !head.includes(col)).map(([col]) => col);
+        at = CIM_COLS.map(([col, key]) => [key, head.indexOf(col)]);
+        return;
+      }
+      if (missing.length) return;
+      if (cells.length !== width) { uneven.push(line); return; }
+      const r = {};
+      for (const [key, x] of at) r[key] = String(cells[x] == null ? '' : cells[x]).trim();
+      rows.push(r);
+    });
+    if (!at) return { error: 'That file is empty.' };
+    if (missing.length) return { error: `That file is missing ${missing.length === 1 ? 'a column' : `${missing.length} columns`} the import needs: ${missing.join(', ')}. Export the profiles from Klaviyo again with all fields. Nothing was read.` };
+    if (!whole) return { error: 'That file ends inside a quoted field, so it is cut short or is not a CSV. Nothing was read.' };
+    if (uneven.length) return { error: `Line ${uneven[0]} of the file doesn't have the same number of cells as the header row (a stray comma or quote?)`
+      + (uneven.length > 1 ? `, and nor ${uneven.length === 2 ? 'does 1 other line' : `do ${uneven.length - 1} other lines`}` : '')
+      + ", so its columns can't be matched. Nothing was read." };
+    return { rows };
+  }
+  // §4a's phone formats → E.164, or '' for one the worker skips as a bad phone. A +1 number must be a real North
+  // American one (+1, then [2-9]XX[2-9]XXXXXX); 10 digits, 11 starting with 1 and (999)999-9999 become +1… only if
+  // they are; any other country keeps its 8–15 digits.
+  function cimPhone(p) {
+    const s = String(p || '').trim();
+    const nanp = d => /^[2-9]\d{2}[2-9]\d{6}$/.test(d) ? '+1' + d : '';
+    if (/^\+1/.test(s)) return nanp(s.slice(2));
+    if (/^\+[2-9]\d{7,14}$/.test(s)) return s;
+    if (/^\d{10}$/.test(s)) return nanp(s);
+    if (/^1\d{10}$/.test(s)) return nanp(s.slice(1));
+    const m = s.match(/^\((\d{3})\)(\d{3})-(\d{4})$/);
+    return m ? nanp(m[1] + m[2] + m[3]) : '';
+  }
+  const CIM_EMAIL_WORDS = ['SUBSCRIBED', 'UNSUBSCRIBED', 'NEVER_SUBSCRIBED'];
+  const CIM_SMS_WORDS = ['SUBSCRIBED', 'UNSUBSCRIBED', 'NEVER_SUBSCRIBED', ''];
+  const CIM_OPT_OUT = ['UNSUBSCRIBE', 'SPAM_COMPLAINT'], CIM_HOLD = ['HARD_BOUNCE', 'INVALID_EMAIL', 'USER_SUPPRESSED'];
+  // The suppressions cell as the worker reads it: "" is none, else a JSON list of strings; null for anything else.
+  function cimSuppressions(v) {
+    if (v === '') return [];
+    try { const a = JSON.parse(v); return Array.isArray(a) && a.every(x => typeof x === 'string') ? a : null; } catch (_) { return null; }
+  }
+  // An email's rank among its duplicates. A value the worker doesn't know outranks everything (4), so the row holding
+  // it is the one sent and the worker refuses it rather than the merge hiding it: a consent word other than the three
+  // (blank included, since the row has an email), or a suppressions cell that isn't a list of the five reasons. Then
+  // §3.1's order: opted out (UNSUBSCRIBED, or UNSUBSCRIBE / SPAM_COMPLAINT) 3 > suppressed (HARD_BOUNCE, INVALID_EMAIL
+  // or USER_SUPPRESSED, on a subscribed or a never-subscribed profile) 2 > subscribed 1 > never subscribed 0.
+  function cimEmailRank(r) {
+    const sup = cimSuppressions(r.suppressions);
+    if (!CIM_EMAIL_WORDS.includes(r.emailConsent) || !sup || sup.some(x => !CIM_OPT_OUT.includes(x) && !CIM_HOLD.includes(x))) return 4;
+    if (r.emailConsent === 'UNSUBSCRIBED' || sup.some(x => CIM_OPT_OUT.includes(x))) return 3;
+    if (sup.some(x => CIM_HOLD.includes(x))) return 2;
+    return r.emailConsent === 'SUBSCRIBED' ? 1 : 0;
+  }
+  // A phone's: a text consent word the worker doesn't know 3 > opted out 2 > subscribed 1 > none 0.
+  const cimSmsRank = r => !CIM_SMS_WORDS.includes(r.smsConsent) ? 3 : r.smsConsent === 'UNSUBSCRIBED' ? 2 : r.smsConsent === 'SUBSCRIBED' ? 1 : 0;
+  // Duplicates (§4a): every lowercased email is sent once, with the email side of its highest-ranked row, and every
+  // phone number (as E.164) once, with the text-message side of its highest-ranked row; a tie keeps the earlier row.
+  // A row that loses its phone is sent without it (phone and text fields blank). A row that loses its email is
+  // dropped, unless its text side still has to go (it won its phone, or holds a text word the worker doesn't know):
+  // then it is sent as its own row, email fields blank, under its own Klaviyo ID and name, so the text record traces
+  // to the profile whose consent it is. Every row keeps exactly the sixteen fields.
+  // Returns the rows to send, in file order, and how many emails and phones were merged away.
+  function cimMerge(rows) {
+    const ek = r => r.email.toLowerCase(), pk = r => cimPhone(r.phone);
+    const bestE = new Map(), bestP = new Map();
+    rows.forEach((r, i) => {
+      const e = ek(r), p = pk(r);
+      if (e && (!bestE.has(e) || cimEmailRank(r) > cimEmailRank(rows[bestE.get(e)]))) bestE.set(e, i);
+      if (p && (!bestP.has(p) || cimSmsRank(r) > cimSmsRank(rows[bestP.get(p)]))) bestP.set(p, i);
+    });
+    const blank = (r, side) => { const o = { ...r }; side.forEach(k => { o[k] = ''; }); return o; };
+    const out = [];
+    let emails = 0, phones = 0;
+    rows.forEach((r, i) => {
+      const e = ek(r), p = pk(r);
+      const keepE = !e || bestE.get(e) === i, keepP = !p || bestP.get(p) === i;
+      if (!keepE) emails++;
+      if (!keepP) phones++;
+      if (keepE) out.push(keepP ? { ...r } : blank(r, CIM_SMS_SIDE));
+      else if (p ? keepP : cimSmsRank(r) === 3) out.push(blank(r, CIM_EMAIL_SIDE));
+    });
+    return { rows: out, emails, phones };
+  }
+  async function cimSha256(buf) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+    return Array.from(h, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function cimPick(input) {
+    const file = input.files && input.files[0];
+    Object.assign(cimState, { file: null, dry: null, imp: null, msg: '', tone: '', pick: file ? { busy: true } : null });
+    cimRender();
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const sha = await cimSha256(buf);
+      // ignoreBOM: the decoder leaves a BOM in, so the one place that strips it is cimParseCsv.
+      const got = cimReadRows(new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf));
+      if (got.error) { cimState.pick = { error: got.error }; cimRender(); return; }
+      const m = cimMerge(got.rows);
+      cimState.file = { name: file.name, sha, read: got.rows.length, rows: m.rows, emails: m.emails, phones: m.phones };
+      cimState.pick = null;
+    } catch (_) {
+      cimState.pick = { error: "That file couldn't be read. Pick it again, or export it from Klaviyo again." };
+    }
+    cimRender();
+  }
+
+  // An answer that isn't { ok: true } → a sentence. The worker's codes (§4a), else the status.
+  function cimErr(status, j) {
+    const code = (j && (j.code || (/^[A-Z][A-Z_]+$/.test(j.error || '') ? j.error : ''))) || '';
+    if (code === 'SESSION_ONLY') return "You aren't signed in to the Hub (the import only runs for someone signed in). Sign in again, then retry.";
+    if (code === 'SUPERUSER_ONLY') return 'Only a superuser can import contacts.';
+    if (code === 'NOT_MIGRATED') return "The Hub's database isn't set up for contacts yet (its migration hasn't been run), so nothing can be checked or imported.";
+    if (code === 'NOT_CONFIGURED') return "The server is missing the key that signs each contact's unsubscribe link, so nothing can be imported.";
+    if (code === 'UNKNOWN_VALUES') return "The server refused it: the file has values the import doesn't know (listed below). Nothing in that chunk was written.";
+    if (code === 'TOO_MANY_ROWS') return 'The server refused a chunk of more than 500 rows.';
+    if (status === 405) return 'The server refused how the request was sent.';
+    if (status === 400) return 'The server refused the request as malformed.';
+    if (status === 403) return "Your account isn't allowed to do this.";
+    if (status >= 200 && status < 300) return "The server's answer wasn't one the page understands.";
+    return `The server answered ${status}${j && j.error ? `: ${j.error}` : ''}.`;
+  }
+  // GET (no body) or POST to the worker, as the other admin tools do (session cookie). Throws an Error in plain words,
+  // carrying the worker's `unknown` list when it refused one.
+  async function cimCall(action, body) {
+    let r;
+    try {
+      r = await fetch(`${WORKER_BASE}?action=${action}`, body === undefined ? { credentials: 'include' }
+        : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (_) { throw new Error(CIM_NO_ANSWER); }
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || j.ok !== true) {
+      const e = new Error(cimErr(r.status, j));
+      e.unknown = j && Array.isArray(j.unknown) ? j.unknown : null;
+      throw e;
+    }
+    return j;
+  }
+  const cimZeros = list => Object.fromEntries(list.map(([k]) => [k, 0]));
+  const cimAddUnknown = (map, list) => (list || []).forEach(u => {
+    const key = `${u.field}\n${u.value}`, had = map.get(key);
+    if (had) had.count += Number(u.count) || 0;
+    else map.set(key, { field: String(u.field), value: String(u.value), count: Number(u.count) || 0 });
+  });
+
+  // Dry run ('dry') or Import ('imp'): every chunk, one at a time and in order; stops at the first that fails.
+  async function cimRun(kind) {
+    const f = cimState.file;
+    if (!f || cimState.busy || !f.rows.length || (kind === 'imp' && !cimCanImport())) return;
+    const chunks = [];
+    for (let i = 0; i < f.rows.length; i += CIM_CHUNK) chunks.push(f.rows.slice(i, i + CIM_CHUNK));
+    const run = { sha: f.sha, count: chunks.length, done: 0, running: true, complete: false, failedAt: null,
+      email: cimZeros(CIM_EMAIL), sms: cimZeros(CIM_SMS), unknown: new Map() };
+    const dry = cimState.dry;
+    if (kind === 'dry') Object.assign(cimState, { dry: run, imp: null }); else cimState.imp = run;
+    Object.assign(cimState, { busy: true, msg: '', tone: '' });
+    cimRender();
+    const action = kind === 'dry' ? 'marketing-import-preview' : 'marketing-import';
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        const body = { source: 'klaviyo', fileSha256: f.sha, chunkIndex: i, chunkCount: chunks.length, rows: chunks[i] };
+        if (kind === 'imp' && i === 0) body.totals = { email: { ...dry.email }, sms: { ...dry.sms } };
+        let j;
+        try { j = await cimCall(action, body); }
+        catch (e) { run.failedAt = i; cimAddUnknown(run.unknown, e.unknown); throw e; }
+        if (j.chunkIndex !== i || !j.email || !j.sms) { run.failedAt = i; throw new Error("The server's answer wasn't for the chunk that was sent."); }
+        CIM_EMAIL.forEach(([k]) => { run.email[k] += Number(j.email[k]) || 0; });
+        CIM_SMS.forEach(([k]) => { run.sms[k] += Number(j.sms[k]) || 0; });
+        if (Array.isArray(j.unknown)) cimAddUnknown(run.unknown, j.unknown);
+        run.done = i + 1;
+        cimRender();
+      }
+      run.complete = true;
+      cimState.tone = 'ok';
+      cimState.msg = kind === 'dry'
+        ? (run.unknown.size ? "Dry run finished. Import stays off: the file has values the import doesn't know (listed below)."
+          : 'Dry run finished: nothing was written. Check the totals below, then Import.')
+        : `Import finished: ${cimPlural(chunks.length, 'chunk', 'chunks')}. In the Hub now shows the counts read back from the database.`;
+      if (kind === 'dry' && run.unknown.size) cimState.tone = 'err';
+    } catch (e) {
+      const where = `chunk ${cimNum(run.failedAt + 1)} of ${cimNum(chunks.length)}`;
+      cimState.tone = 'err';
+      cimState.msg = kind === 'dry'
+        ? `The dry run stopped at ${where}: ${e.message} Nothing was written. Run the dry run again.`
+        : `The import stopped at ${where}: ${e.message} ${run.failedAt ? `The ${cimPlural(run.failedAt, 'chunk', 'chunks')} before it ${run.failedAt === 1 ? 'was' : 'were'} imported; ` : ''}nothing after it was sent. Running Import again is safe: rows already imported are left as they are.`;
+    } finally {
+      run.running = false;
+      cimState.busy = false;
+      cimRender();
+      if (kind === 'imp') cimLoadNow();
+    }
+  }
+  function cimCanImport() {
+    const f = cimState.file, d = cimState.dry;
+    // An import the server refused for unknown values (422) needs a new dry run too.
+    return !!f && !!d && d.sha === f.sha && d.complete && !d.unknown.size && !(cimState.imp && cimState.imp.unknown.size) && !cimState.busy;
+  }
+  async function cimImport() {
+    const f = cimState.file, d = cimState.dry;
+    if (!cimCanImport()) return;
+    const lines = (list, side) => list.map(([k, label]) => `  ${label}: ${cimNum(d[side][k])}`).join('\n');
+    const ok = await uiConfirm(`Import ${cimPlural(f.rows.length, 'row', 'rows')} from ${f.name} into the Hub. The dry run counted:\n\nEmail\n${lines(CIM_EMAIL, 'email')}`
+      + `\n\nText messages\n${lines(CIM_SMS, 'sms')}\n\nNothing is deleted and no opt-out is undone. If it stops part way, running Import again is safe.`,
+      { title: 'Import these contacts?', okText: 'Import', defaultCancel: true });
+    if (ok) cimRun('imp');
+  }
+
+  async function cimLoadNow() {
+    Object.assign(cimState, { nowBusy: true, nowErr: '' });
+    cimRenderNow();
+    try { cimState.now = await cimCall('marketing-contacts-summary'); }
+    catch (e) { cimState.now = null; cimState.nowErr = e.message; }
+    cimState.nowBusy = false;
+    cimRenderNow();
+  }
+  function cimWhen(iso) {
+    const d = new Date(iso);
+    return iso && !isNaN(d) ? d.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : String(iso || '');
+  }
+  // A count cell in one of its states: 'diff' (the import's count is not the dry run's), else a zero or a count.
+  const cimCell = (v, diff) => `<td class="cim-n${diff ? ' cim-diff' : Number(v) ? '' : ' cim-zero'}">${cimNum(v)}</td>`;
+  function cimRenderNow() {
+    const box = el('cim-now');
+    if (!box) return;
+    const s = cimState.now;
+    if (!s) {
+      box.innerHTML = `<p class="cim-line" style="border-top:0">${cimEsc(cimState.nowBusy ? 'Loading…' : `Couldn't load the counts. ${cimState.nowErr}`)}</p>`;
+      return;
+    }
+    const e = s.email || {}, t = s.sms || {};
+    const src = Object.entries(e.bySource || {});
+    const imports = Array.isArray(s.imports) ? s.imports : [];
+    box.innerHTML = `<div class="ad-tbl-wrap"><table class="ad-tbl cim-tbl">
+        <thead><tr><th class="cim-l">Contacts</th><th class="cim-n">Subscribed</th><th class="cim-n">Opted out</th><th class="cim-n">Suppressed</th></tr></thead>
+        <tbody><tr data-k="email"><td class="cim-l">Email</td>${cimCell(e.subscribed)}${cimCell(e.unsubscribed)}${cimCell(e.suppressed)}</tr>
+          <tr data-k="sms"><td class="cim-l">Text messages</td>${cimCell(t.subscribed)}${cimCell(t.unsubscribed)}<td class="cim-n cim-zero">—</td></tr></tbody></table></div>
+      <p class="cim-line">Email by where it came from: ${src.length ? src.map(([k, n]) => `<b>${cimEsc(k)}</b> ${cimEsc(cimNum(n))}`).join(' · ') : 'none yet'}</p>
+      ${imports.length ? `<div class="ad-tbl-wrap" style="border-top:1px solid var(--ad-hair)"><table class="ad-tbl cim-tbl">
+        <thead><tr><th class="cim-l">Imported file</th><th class="cim-l">From</th><th class="cim-l">Started by</th><th class="cim-l">Started</th><th class="cim-l">Finished</th></tr></thead>
+        <tbody>${imports.map(x => `<tr><td class="cim-l cim-nw">${cimEsc(x.file)}</td><td class="cim-l">${cimEsc(x.source)}</td><td class="cim-l cim-wrap">${cimEsc(x.startedBy)}</td>`
+          + `<td class="cim-l cim-nw">${cimEsc(cimWhen(x.startedAt))}</td><td class="cim-l cim-nw">${cimEsc(x.finishedAt ? cimWhen(x.finishedAt) : 'Not finished')}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="cim-line">No file has been imported yet.</p>'}`;
+  }
+  function cimRender() {
+    if (!el('cim-pane')) return;
+    const { pick, file: f, dry, imp, busy } = cimState;
+    // The file.
+    const info = el('cim-file-info');
+    info.className = 'ad-note' + (pick && pick.error ? ' err' : '');
+    info.textContent = pick ? (pick.busy ? 'Reading the file…' : pick.error)
+      : !f ? 'Pick the profiles CSV exported from Klaviyo. It is read here and never stored.'
+      : `${f.name}: ${cimPlural(f.read, 'row', 'rows')} read. `
+        + (f.emails || f.phones ? `Merged ${cimPlural(f.emails, 'email', 'emails')} and ${cimPlural(f.phones, 'phone number', 'phone numbers')} that appeared more than once, each keeping its most restrictive status. ` : 'No duplicates. ')
+        + `${cimPlural(f.rows.length, 'row', 'rows')} to send, in ${cimPlural(Math.ceil(f.rows.length / CIM_CHUNK), 'chunk', 'chunks')}. File ${f.sha.slice(0, 12)}.`;
+    el('cim-file').disabled = busy;
+    el('cim-dry').disabled = busy || !f || !f.rows.length;
+    el('cim-import').disabled = !cimCanImport();
+    // Progress of the run under way, or the last one.
+    const run = imp || dry, prog = el('cim-progress');
+    prog.hidden = !run;
+    if (run) {
+      const what = run === imp ? 'Import' : 'Dry run';
+      const pct = run.count ? Math.round(run.done / run.count * 100) : 0;
+      const sent = Math.min(run.done * CIM_CHUNK, f ? f.rows.length : 0);
+      prog.innerHTML = `<div class="cim-track" role="progressbar" aria-label="${cimEsc(what)}" aria-valuemin="0" aria-valuemax="${run.count}" aria-valuenow="${run.done}">`
+        + `<div class="cim-fill" style="width:${pct}%"></div></div><p class="ad-note">${cimEsc(`${what}: ${cimNum(run.done)} of ${cimPlural(run.count, 'chunk', 'chunks')} done (${cimNum(sent)} of ${cimPlural(f ? f.rows.length : 0, 'row', 'rows')})${run.running ? '…' : '.'}`)}</p>`;
+    }
+    const msg = el('cim-msg');
+    msg.className = 'ad-note' + (cimState.tone ? ' ' + cimState.tone : '');
+    msg.textContent = cimState.msg;
+    // The totals (§4.8): the dry run's, and the import's beside them once one has started.
+    const panel = el('cim-totals-panel');
+    panel.hidden = !dry;
+    if (!dry) return;
+    const part = r => r.complete ? `all ${cimPlural(r.count, 'chunk', 'chunks')}` : r.running ? `${cimNum(r.done)} of ${cimPlural(r.count, 'chunk', 'chunks')} so far`
+      : `stopped after ${cimNum(r.done)} of ${cimPlural(r.count, 'chunk', 'chunks')}, so these totals are partial`;
+    el('cim-totals-status').innerHTML = `Dry run of <b>${cimEsc(f ? f.name : '')}</b>: ${cimEsc(part(dry))}. It wrote nothing.`
+      + (imp ? ` Imported: ${cimEsc(part(imp))}.` : '');
+    const unknown = [...dry.unknown.values(), ...(imp ? imp.unknown.values() : [])];
+    const colName = field => (CIM_COLS.find(([, k]) => k === field) || [field])[0];
+    el('cim-unknown').innerHTML = !unknown.length ? '' : `<div class="cim-bad" role="alert">
+        <p><b>Import is off.</b> These values aren't ones the import knows, so the server would refuse them. Nothing was written. Correct them in the file, then run the dry run again.${unknown.some(u => u.value === '') ? ' (blank) is an empty cell where the import needs a value, such as the time a subscriber gave consent.' : ''}</p>
+        <div class="ad-tbl-wrap"><table class="ad-tbl cim-tbl"><thead><tr><th class="cim-l">Column</th><th class="cim-l">Value</th><th class="cim-n">Rows</th></tr></thead>
+        <tbody>${unknown.map(u => `<tr><td class="cim-l cim-wrap">${cimEsc(colName(u.field))}</td><td class="cim-l cim-wrap">${cimEsc(u.value === '' ? '(blank)' : u.value)}</td><td class="cim-n">${cimEsc(cimNum(u.count))}</td></tr>`).join('')}</tbody></table></div></div>`;
+    const cols = imp ? 3 : 2;
+    const rowsOf = (title, list, side) => `<tr class="cim-sec"><th class="cim-l" colspan="${cols}" scope="colgroup">${cimEsc(title)}</th></tr>`
+      + list.map(([k, label]) => {
+        const d = dry[side][k];
+        const i = imp ? cimCell(imp[side][k], !imp.running && imp[side][k] !== d) : '';
+        return `<tr data-k="${side}.${k}"><td class="cim-l">${cimEsc(label)}</td>${cimCell(d)}${i}</tr>`;
+      }).join('');
+    el('cim-totals').innerHTML = `<table class="ad-tbl cim-tbl"><thead><tr><th class="cim-l">What happens</th><th class="cim-n">Dry run</th>${imp ? '<th class="cim-n">Imported</th>' : ''}</tr></thead>`
+      + `<tbody>${rowsOf('Email', CIM_EMAIL, 'email')}${rowsOf('Text messages', CIM_SMS, 'sms')}</tbody></table>`;
+  }
+  function cimOpen() { cimRender(); cimLoadNow(); }
+  (() => {
+    if (!el('cim-pane')) return;
+    el('cim-file').addEventListener('change', e => cimPick(e.target));
+    el('cim-dry').addEventListener('click', () => cimRun('dry'));
+    el('cim-import').addEventListener('click', cimImport);
+    el('cim-now-refresh').addEventListener('click', cimLoadNow);
+  })();
 
   // ── Admin › Hub › Problem reports (2026-12-07; plan docs/plans/problem-reports.md) ─────────────────────────────
   // GET ?action=problem-reports, superuser only: the worker checks, and the Hub group is the superuser's alone.
