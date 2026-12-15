@@ -23,8 +23,15 @@ trip on it.
       sms_contacts 10 columns, marketing_imports 7, staging contacts untouched); worker a1f9a375 from 62116c1, 100% on
       3 passes. Prod by Brian: migration-112 (6 statements; confirm: 4 columns, both tables present and empty);
       worker 9eaed3ba from 62116c1 (predeploy guard ok, 1744.16 KiB), 100% on 3 passes, public tickets feed 200
-- [ ] Staging: a dry run and import with a SYNTHETIC file of the real size (built locally, made-up contacts, real
-      status mix); set the chunk size from it (a chunk can be ~2,000 statements in one batch)
+- [x] Staging run 2026-12-15 with a SYNTHETIC file of the real size (built locally: made-up contacts, the real
+      status mix; never committed). Needed first: the `staging` branch fast-forwarded to 0901923 (Brian, with
+      --no-verify: the pre-push hook treats `staging` as a merged PR branch because its head was in main), and a
+      random staging-only TICKETS_SIGNING_KEY (Brian; staging never had one, so the import's NOT_CONFIGURED fired as
+      designed, and a mid-rollout chunk hit it once more until version 2fb832e5 was at 100%).
+      Dry run: every count equal to an independent local calculation. Import: 58 chunks of 500 in about a minute, no
+      D1 batch error, so 500 stays. Imported column = dry run column on every line. Second dry run: 0 new, 0 now,
+      all rows "no change" (E4). Read-only D1: mailable/opted-out/suppressed and SMS counts = the import's, one
+      distinct unsubscribe hash per row, every consented_at a UTC ISO time, every phone E.164, 1 finished import
 - [ ] Prod: read-only backup of marketing_contacts → merge → dry run →
       Brian confirms → import → summary change = dry run, second dry run = 0 changes
 - [ ] Then Klaviyo can be cancelled as far as contacts go; Phase 2 (signup + welcome) and 3 (campaigns) are separate
