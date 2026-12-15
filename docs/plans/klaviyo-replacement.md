@@ -224,7 +224,7 @@ the last chunk sets `finished_at` if still NULL.
 4. Superusers only run the import.
 
 ## 8. Later phases (separate plans)
-- **2. Signup + welcome:** a form on bargainlane.com posting to the Hub; a confirm email (double opt-in) and a
+- **2. Signup + welcome** (planned in [klaviyo-phase-2-signup.md](klaviyo-phase-2-signup.md)): a form on bargainlane.com posting to the Hub; a confirm email (double opt-in) and a
   welcome email via Resend, sent from bargainlane.com (needs Resend's DNS records in the bargainlane.com zone).
 - **3. Campaigns:** compose, test send, confirm, batched sending through Resend; one-click unsubscribe headers
   (`List-Unsubscribe` + `List-Unsubscribe-Post`); bounce and complaint webhooks that set `suppressed_reason`;

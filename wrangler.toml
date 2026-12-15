@@ -68,6 +68,12 @@ SITE_ANALYTICS_SITE_TAG = "58ec9671b2d9499aa98d52bfb09a9f69"
 # 2026-12-15 an email to them for the same reports. Production only: [env.staging.vars] leaves it out, so staging never
 # pushes or emails (staging holds live Resend credentials).
 PROBLEM_PUSH = "on"
+# Deals emails, Klaviyo Phase 2 (docs/plans/klaviyo-phase-2-signup.md §2): the sender of the website signup's confirm
+# and welcome emails. Once news.bargainlane.com is Verified in Resend, uncomment the line below here in [vars] (and add it
+# to [env.staging.vars] for staging, which doesn't inherit [vars]). 🛑 Not in the dashboard: a plain var set there is
+# wiped by the next `wrangler deploy` (this file has no keep_vars).
+# SIGNUP_FROM = "Bargain Lane <deals@news.bargainlane.com>"
+# Until then both /public/v1/signup/ routes answer 503 NOT_CONFIGURED: nothing falls back to a retjghub.com sender.
 
 # KV namespace for storing daily sales snapshots
 # Create with: npx wrangler kv:namespace create SALES_SNAPSHOTS
