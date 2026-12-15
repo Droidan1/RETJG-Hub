@@ -1,4 +1,4 @@
-# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — PR #486 open; migration + worker LIVE (staging, prod)
+# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — DONE: #486 merged, Klaviyo contacts imported to prod
 
 **Ask (Brian):** the company is cancelling Klaviyo; "can we add the same service that it was doing?", then "Yes,
 plan it" for the contact import, "Yes, all four" (plan §7 defaults), and "once the review passes, commit, push the
@@ -32,8 +32,16 @@ trip on it.
       D1 batch error, so 500 stays. Imported column = dry run column on every line. Second dry run: 0 new, 0 now,
       all rows "no change" (E4). Read-only D1: mailable/opted-out/suppressed and SMS counts = the import's, one
       distinct unsubscribe hash per row, every consented_at a UTC ISO time, every phone E.164, 1 finished import
-- [ ] Prod: read-only backup of marketing_contacts → merge → dry run →
-      Brian confirms → import → summary change = dry run, second dry run = 0 changes
+- [x] #486 merged (078b20f); every branch commit on main; www.retjghub.com served main's index.html (cache v367) on 3
+      consecutive passes
+- [x] Prod import 2026-12-15 (Brian: "Yes, run it" after seeing the dry-run totals). Before: read-only backup of
+      marketing_contacts to Brian's private Klaviyo backup folder (only bin-ticket rows existed). Uploaded a copy of
+      the export with just the 16 columns the import reads (the full file is over the browser tool's 10 MB limit;
+      values unchanged). Dry run: every count equal to an independent local calculation, no unknown values. Import:
+      58 chunks, imported column = dry run on every line, In the Hub now = before + the new counts (E1). Second dry
+      run: 0 new, 0 now (E4). Read-only D1: mailable / opted-out / suppressed / SMS counts = the import's, one
+      distinct unsubscribe hash per row, every consented_at UTC ISO, every phone E.164, 1 finished import; both
+      bin-ticket rows identical to the backup on every original column (E3)
 - [ ] Then Klaviyo can be cancelled as far as contacts go; Phase 2 (signup + welcome) and 3 (campaigns) are separate
 
 # Problem Reports: email the superusers too (2026-12-15) — LIVE (#485, main 6b50540, worker 413c9af0)
