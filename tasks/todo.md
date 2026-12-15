@@ -1,4 +1,4 @@
-# Problem Reports: email the superusers too (2026-12-15) — `claude/problem-report-email`
+# Problem Reports: email the superusers too (2026-12-15) — LIVE (#485, main 6b50540, worker 413c9af0)
 
 **Ask (Brian):** "add an email to superusers for new problem reports". His choices: the same reports as the push (each
 Report a problem note, each new kind; never no-response/timed-out, stuck screens, muted kinds or signed-out reports),
@@ -13,7 +13,10 @@ inside the same 6-an-hour slot; and the email carries the note's words and who w
 - [x] test-problem-reports-2: 21 new assertions (who/what/link, escaping, both superusers not the suspended one,
       repeats, staging off, no-response, signed out, over the cap, no phones, refused mail logged as failed); 8 fail
       on main's worker. npm test 16228 assertions across 172 suites, all passed. Dry run 1723.37 KiB
-- [ ] PR; Brian: merge, `wrangler deploy` of the worker (no page change, no migration: notification_log exists)
+- [x] PR #485. Worker deployed by Brian from the branch (b6fb475, guard ok, 1723.37 KiB = dry run): version 413c9af0,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (13:46:26–13:47:10Z), api.retjghub.com 200.
+      Merged as 6b50540 (13:47:10Z); main's worker.js and wrangler.toml = the branch's
+- [ ] First real email: confirm it arrives and its notification_log row reads `sent`
 
 # Hourly chart: log what Clover said when its fetch fails (2026-12-15) — LIVE (#484, main 16d7e60, worker f387812d)
 
