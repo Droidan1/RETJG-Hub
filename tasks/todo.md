@@ -14,8 +14,12 @@ a 406, which fits the fast failures. No Clover status incident that day. The hou
 - [x] PR #484. Worker deployed by Brian from the branch (b7e9b83, guard ok, 1720.71 KiB = dry run): version f387812d,
       100%; live content/v2 byte-identical to the dry run on 3 passes (13:07:24–13:08:07Z), api.retjghub.com 200.
       Merged as 16d7e60 (13:07:42Z); main's worker.js = the branch's. No page change, so no Pages check needed
-- [ ] Not checked: whether a stored Dec 11 figure was written in that window. `fetchRefundElements` turns a Clover
-      error into "no refunds", so live reads then were missing refunds
+- [x] Checked 2026-12-15: no stored Dec 11 figure came from the 406 window. Every active store's Dec 11 `daily_sales`
+      row (snapshot_time) and `items:<store>:2026-12-11` KV snapshot (snapshotTime) were last written by the nightly
+      sweep, 2026-12-14 03:55:49–03:56:03Z, the items: key under half a second after its row (BL1, BL2, BL4, BL14,
+      BL16). That sweep's Workers Logs (03:50–04:05Z) hold no fetchRefundElements error, only aggregator-drift notes
+      and BL8's zero-order skips. BL8 and BL12 have no snapshot (closed). Only live reads during the window were
+      missing refunds. Read-only: a D1 SELECT and KV gets
 
 # D1 catch-alls: the other endpoints say which failure it was (2026-12-14) — LIVE (#483, main c7c75bd, worker 79ee0f27)
 
