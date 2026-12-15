@@ -5,11 +5,11 @@
 
 - [x] Brian confirmed all eight decisions in plan §6 (2026-12-15; welcome email keeps the price ladder; the pages
       say "bin previews", reviewed on a mockup)
-- [~] Resend: news.bargainlane.com added by Brian (us-east-1, receiving off). Its 3 records added to the
+- [x] Resend: news.bargainlane.com added by Brian (us-east-1, receiving off). Its 3 records added to the
       bargainlane.com zone 2026-12-15 by Claude in Chrome on Brian's OK, all DNS only: TXT resend._domainkey.news
       (DKIM, value checked against Resend), CNAME send.news → send.forge.rmta.net, CNAME rsend.news →
       rsend.forge.rmta.net. Public resolver sees all 3; root MX/SPF/DMARC (Google Workspace) unchanged. Resend
-      verification started: 1 of 3 Verified, 2 Pending at last check. [ ] Verified
+      verification started; Verified later the same day.
 - [x] Hub (uncommitted, branch claude/klaviyo-signup-plan): migration-113 (marketing_signups); routes
       /public/v1/signup/{request,confirm} in their own handler; confirm + welcome emails (List-Unsubscribe +
       List-Unsubscribe-Post, postal address, price ladder); throttles (3/inbox/24 h folded, 10/connection/day);
@@ -24,8 +24,13 @@
 - [x] Fresh-eyes review across both repos: FAIL on 1 important (privacy page promised a reservation purge that
       doesn't exist) + 4 nits; all fixed except an accepted nit (throttle timing reveals recent requests, never list
       membership); re-review PASS
-- [ ] Deploy: migration → Hub worker → SIGNUP_FROM once the domain is verified → site; launch check S5 + S8 on
-      Brian's own inbox
+- [x] PRs: Hub #487 (105de88), site Droidan1/bargainlane-site#43 (a4ab1c4). By Brian 2026-12-15: migration-113 on
+      staging and prod (3 statements each; read-only confirm: 13 columns, 2 indexes, empty; prod contacts untouched);
+      Hub worker staging 79c8e5e0 and prod 047a01c4 from 105de88 (guard ok), 100% on 3 passes each; the signup route
+      answered 503 NOT_CONFIGURED (no SIGNUP_FROM yet) and the ticket feed 200
+- [x] SIGNUP_FROM set in [vars] + [env.staging.vars] (follow-up commit on #487)
+- [ ] Brian: deploy the Hub again (staging, prod) so SIGNUP_FROM is live; merge #487 and site #43; deploy the site;
+      launch check S5 + S8 on Brian's own inbox
 
 # Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — DONE: #486 merged, Klaviyo contacts imported to prod
 
