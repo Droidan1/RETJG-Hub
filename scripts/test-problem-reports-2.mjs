@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { webcrypto, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { loadWorker, makeEnv, applyMigrationAlters } from './lib/worker-harness.mjs';
+import { loadWorker, makeEnv, applyMigrationAlters, USERS } from './lib/worker-harness.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let assertions = 0, failures = 0;
@@ -17,10 +17,15 @@ async function section(name, fn) {
 }
 
 // ── The push service, faked; and the worker's own log lines, kept. ────────────
-const pushes = [];
+const pushes = [], mails = [];
+let resendStatus = 200;   // what the fake Resend answers; 422 is a refusal it never retries
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u.startsWith('https://push.example/')) { pushes.push({ sub: u.slice(21), encrypted: !!opts.body }); return new Response('', { status: 201 }); }
+  if (u === 'https://api.resend.com/emails') {
+    mails.push({ ...JSON.parse(opts.body), key: (opts.headers || {})['Idempotency-Key'] });
+    return resendStatus === 200 ? new Response(JSON.stringify({ id: 'em_' + mails.length }), { status: 200 }) : new Response('refused', { status: resendStatus });
+  }
   throw new Error('outbound fetch blocked in harness: ' + u.slice(0, 80));
 };
 const logs = [];
@@ -499,6 +504,80 @@ await section('problem-kind-mute is classified', () => {
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
   const block = name => { const i = src.indexOf(`const ${name} = new Set([`); return i < 0 ? '' : src.slice(i, src.indexOf(']);', i)); };
   ok(/"problem-kind-mute"/.test(block('BUSINESS_AGNOSTIC_ACTIONS')) && !/problem-kind-mute/.test(block('NON_FINANCIAL_ACTIONS')), 'in BUSINESS_AGNOSTIC_ACTIONS, not NON_FINANCIAL_ACTIONS');
+});
+
+// ══ Email (Brian, 2026-12-15) ═══════════════════════════════════════════════
+// The same reports as the push, inside its hourly slot; a note's words and who wrote it are in the email, escaped,
+// under a neutral subject. RESEND_API_KEY is set only in these sections: everywhere else resendSend skips.
+const mailEnv = (opts) => {
+  const e = withKeys(env0(opts));
+  e.env.RESEND_API_KEY = 're_test';
+  // notification_log (migration-008, CREATE IF NOT EXISTS; applyMigrationAlters already added 038's column to nothing).
+  e.db.exec(fs.readFileSync(path.join(repo, 'migration-008.sql'), 'utf8'));
+  try { e.db.exec('ALTER TABLE notification_log ADD COLUMN provider_message_id TEXT'); } catch (err) { if (!/duplicate column/i.test(err.message)) throw err; }
+  e.db.prepare("INSERT INTO users (id,email,role,stores,status,created_at) VALUES ('u-su2','second.su@example.com','superuser',NULL,'active','2026-01-01')").run();
+  e.db.prepare("INSERT INTO users (id,email,role,stores,status,created_at) VALUES ('u-su3','gone.su@example.com','superuser',NULL,'suspended','2026-01-01')").run();
+  return e;
+};
+const emailOf = (id) => USERS.find(u => u[0] === id)[1];
+const mailLog = (db) => db.prepare("SELECT user_id, event_type, status, provider_message_id FROM notification_log WHERE event_type = 'problem_report' ORDER BY user_id").all();
+
+await section('a new kind emails each active superuser once: who, role, page, what, and a link', async () => {
+  const e = mailEnv(); mails.length = 0; pushes.length = 0; resendStatus = 200;
+  const a = await call(e, { body: R({ page: 'merch-signs', message: 'TypeError: a < b @ index.html:1 in ssPrint' }), session: 'sess-u-mgr1' });
+  eq(a.status, 200, 'stored');
+  const id = rows(e.db).at(-1).id;
+  eq(mails.map(m => m.to).sort(), [[emailOf('u-su')], ['second.su@example.com']].sort(), 'both active superusers, not the suspended one');
+  eq(mails.map(m => m.subject), ['New problem in the Hub', 'New problem in the Hub'], 'subject');
+  eq(mails.map(m => m.key).sort(), [`problem-report:${id}:u-su`, `problem-report:${id}:u-su2`], 'one idempotency key per report and person');
+  const h = mails[0].html || '';
+  ok(h.includes(emailOf('u-mgr1')) && h.includes('manager') && h.includes('merch-signs'), 'the email says who, their role and the page');
+  ok(h.includes('Crash: TypeError: a &lt; b @ index.html:1 in ssPrint') && !h.includes('a < b'), 'what happened, escaped');
+  ok(h.includes('href="https://www.retjghub.com/#problem-reports"'), 'a link to Problem reports');
+  eq(mailLog(e.db).map(r => [r.user_id, r.status, !!r.provider_message_id]), [['u-su', 'sent', true], ['u-su2', 'sent', true]], 'each send is in notification_log with Resend\'s id');
+  eq(pushes.length, 1, 'and the push still goes');
+  await call(e, { body: R({ page: 'merch-signs', message: 'TypeError: a < b @ index.html:2 in ssPrint' }), session: 'sess-u-mgr2' });
+  eq(mails.length, 2, 'the same kind again → no email');
+});
+
+await section('a note emails the words and who wrote them, escaped, under a neutral subject', async () => {
+  const e = mailEnv(); mails.length = 0; resendStatus = 200;
+  await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'Print <b>does</b> nothing\nSecond line' }), session: 'sess-u-staff' });
+  eq(mails.map(m => m.subject), ['Problem reported in the Hub', 'Problem reported in the Hub'], 'neutral subject, no words from the note');
+  const h = mails[0].html || '';
+  ok(h.includes('Print &lt;b&gt;does&lt;/b&gt; nothing<br>Second line') && !h.includes('<b>does</b>'), 'the note, escaped, line breaks kept');
+  ok(h.includes(`${emailOf('u-staff')} reported a problem in the Hub.`), 'who wrote it opens the email');
+  await call(e, { body: R({ kind: 'user', message: 'Report a problem', note: 'again' }), session: 'sess-u-staff' });
+  eq(mails.length, 4, 'every note emails, like every note pushes');
+});
+
+await section('no email where no push goes', async () => {
+  const off = mailEnv({ push: null }); mails.length = 0;
+  await call(off, { body: R(), session: 'sess-u-mgr1' });
+  eq(mails.length, 0, 'PROBLEM_PUSH off (staging) → no email');
+  const e = mailEnv(); mails.length = 0;
+  await call(e, { body: R({ kind: 'server', message: 'live-sales → no response' }), session: 'sess-u-mgr1' });
+  eq(mails.length, 0, 'no response → no email');
+  await call(e, { body: R({ message: 'Error: anon' }) });
+  eq(mails.length, 0, 'a signed-out report → no email');
+  const ins = e.db.prepare("INSERT INTO problem_reports (at,kind,user_id,role,page,message,count,push) VALUES (?,?,?,?,?,?,1,?)");
+  for (let i = 0; i < 6; i++) ins.run(iso(NOW - 10 * 60e3), 'error', 'u-mgr1', 'manager', 'x', 'Error: earlier ' + i, 'pushed');
+  await call(e, { body: R({ message: 'Error: seventh' }), session: 'sess-u-mgr1' });
+  eq([mails.length, rows(e.db).at(-1).push], [0, 'not pushed'], 'over the hourly cap → no email either');
+});
+
+await section('the email goes even when no phone takes the push', async () => {
+  const e = mailEnv({ keys: false }); mails.length = 0; resendStatus = 200;
+  await call(e, { body: R({ message: 'Error: no phones' }), session: 'sess-u-mgr1' });
+  eq([rows(e.db).at(-1).push, mails.length], ['not sent', 2], 'push not sent, both emails sent');
+});
+
+await section('a refused email is logged as failed and never fails the report', async () => {
+  const e = mailEnv(); mails.length = 0; resendStatus = 422;
+  const a = await call(e, { body: R({ message: 'Error: refused mail' }), session: 'sess-u-mgr1' });
+  resendStatus = 200;
+  eq([a.status, rows(e.db).at(-1).push], [200, 'pushed'], 'the report is stored and still pushed');
+  eq(mailLog(e.db).map(r => [r.user_id, r.status]), [['u-su', 'failed'], ['u-su2', 'failed']], 'each refusal is logged as failed');
 });
 
 // ══ Config ═══════════════════════════════════════════════════════════════════
