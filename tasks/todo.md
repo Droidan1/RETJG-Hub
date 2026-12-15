@@ -1,4 +1,4 @@
-# Hourly chart: log what Clover said when its fetch fails (2026-12-15) — `claude/hourly-log-clover-error`
+# Hourly chart: log what Clover said when its fetch fails (2026-12-15) — LIVE (#484, main 16d7e60, worker f387812d)
 
 **Ask (Brian):** after the Dec 11 investigation, "Yes, add logging".
 
@@ -11,7 +11,9 @@ a 406, which fits the fast failures. No Clover status incident that day. The hou
 - [x] worker.js hourly catch: `console.error("[hourly] <store> <date>: <Clover error>")`; the response is unchanged.
       scripts/test-hourly-clover-error.mjs (Clover answers 406): 5/0 here, 3 fail on main. npm test 16207 assertions
       across 172 suites, all passed. Dry run 1720.71 KiB
-- [ ] PR; Brian: merge, `wrangler deploy` of the worker (no page change, no cache bump)
+- [x] PR #484. Worker deployed by Brian from the branch (b7e9b83, guard ok, 1720.71 KiB = dry run): version f387812d,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (13:07:24–13:08:07Z), api.retjghub.com 200.
+      Merged as 16d7e60 (13:07:42Z); main's worker.js = the branch's. No page change, so no Pages check needed
 - [ ] Not checked: whether a stored Dec 11 figure was written in that window. `fetchRefundElements` turns a Clover
       error into "no refunds", so live reads then were missing refunds
 
