@@ -1,3 +1,20 @@
+# Hourly chart: log what Clover said when its fetch fails (2026-12-15) — `claude/hourly-log-clover-error`
+
+**Ask (Brian):** after the Dec 11 investigation, "Yes, add logging".
+
+**Found (Workers Logs, Brian's dashboard):** 2026-12-11 ~13:45–16:00 EST, all 305 error-level events were
+`?action=hourly` → 500 "Hourly fetch failed" (BL1 76, BL4 71, BL2 69, BL14 58, BL16 31), worker c619588a, outcome ok,
+83–341 ms; 200 before and after on the same version. The same window's warnings were `Clover refunds(items) BLx HTTP
+406 (attempt 1)` for every store, and "HTTP 406" appears nowhere else in 7 days; `cloverFetchWithRetry` does not retry
+a 406, which fits the fast failures. No Clover status incident that day. The hourly 500 itself logged nothing.
+
+- [x] worker.js hourly catch: `console.error("[hourly] <store> <date>: <Clover error>")`; the response is unchanged.
+      scripts/test-hourly-clover-error.mjs (Clover answers 406): 5/0 here, 3 fail on main. npm test 16207 assertions
+      across 172 suites, all passed. Dry run 1720.71 KiB
+- [ ] PR; Brian: merge, `wrangler deploy` of the worker (no page change, no cache bump)
+- [ ] Not checked: whether a stored Dec 11 figure was written in that window. `fetchRefundElements` turns a Clover
+      error into "no refunds", so live reads then were missing refunds
+
 # D1 catch-alls: the other endpoints say which failure it was (2026-12-14) — LIVE (#483, main c7c75bd, worker 79ee0f27)
 
 **Ask (Brian):** after #482, "fix the other 13 catch-all labels the same way".
