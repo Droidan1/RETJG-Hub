@@ -1,4 +1,4 @@
-# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — BUILT, PR open, nothing deployed
+# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — PR #486 open; migration + worker LIVE (staging, prod)
 
 **Ask (Brian):** the company is cancelling Klaviyo; "can we add the same service that it was doing?", then "Yes,
 plan it" for the contact import, "Yes, all four" (plan §7 defaults), and "once the review passes, commit, push the
@@ -19,9 +19,13 @@ trip on it.
       and pure black, desktop + phone (contrast ≥ 4.70:1); npm test all passed (totals in the PR)
 - [x] Fresh-eyes review: 2 important (a never-subscribed bounce was dropped, leaving a bin-ticket address mailable;
       the page merge could discard an unknown opt-out) + 3 nits, all fixed and re-reviewed: PASS
-- [ ] Staging: migration-112 + worker, then a dry run and import with a SYNTHETIC file of the real size; set the chunk
-      size from it (a chunk can be ~2,000 statements in one batch)
-- [ ] Prod: read-only backup of marketing_contacts → migration (Brian) → worker deploy (Brian) → merge → dry run →
+- [x] PR #486 (62116c1). Staging 2026-12-15 by Brian: migration-112 (6 statements; read-only confirm: 4 columns,
+      sms_contacts 10 columns, marketing_imports 7, staging contacts untouched); worker a1f9a375 from 62116c1, 100% on
+      3 passes. Prod by Brian: migration-112 (6 statements; confirm: 4 columns, both tables present and empty);
+      worker 9eaed3ba from 62116c1 (predeploy guard ok, 1744.16 KiB), 100% on 3 passes, public tickets feed 200
+- [ ] Staging: a dry run and import with a SYNTHETIC file of the real size (built locally, made-up contacts, real
+      status mix); set the chunk size from it (a chunk can be ~2,000 statements in one batch)
+- [ ] Prod: read-only backup of marketing_contacts → merge → dry run →
       Brian confirms → import → summary change = dry run, second dry run = 0 changes
 - [ ] Then Klaviyo can be cancelled as far as contacts go; Phase 2 (signup + welcome) and 3 (campaigns) are separate
 
