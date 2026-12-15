@@ -5844,6 +5844,8 @@ const ACTION_BUSINESS = new Map([
   ["ticket-settings", "bl"], ["ticket-settings-save", "bl"], ["ticket-events", "bl"], ["ticket-event-save", "bl"],
   // Bin tickets T3: the door (Check in). Page "bin-checkin"; store-scoped inside handleTicketDoorAction.
   ["ticket-door", "bl"], ["ticket-lookup", "bl"], ["ticket-admit", "bl"], ["ticket-release", "bl"], ["ticket-unrelease", "bl"],
+  // Klaviyo contact import (migration-112, docs/plans/klaviyo-replacement.md). Superuser-only inside handleMarketingImportAction.
+  ["marketing-import-preview", "bl"], ["marketing-import", "bl"], ["marketing-contacts-summary", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -12044,8 +12046,11 @@ async function ticketView(env, o, nowIso) {
     const s = await env.DB.prepare("SELECT coupon_text, coupon_code FROM ticket_settings WHERE store = ?").bind(o.store).first();
     if (s && s.coupon_text) coupon = { text: s.coupon_text, code: s.coupon_code || null };
     if (o.marketing_opt_in === 1 && o.email) {
-      const c = await env.DB.prepare("SELECT unsubscribed_at FROM marketing_contacts WHERE email = ?").bind(o.email).first();
-      deals = !c ? null : c.unsubscribed_at ? "unsubscribed" : "subscribed";
+      // A suppressed address (a bounce, migration-112) that never opted out gets null: no deals line at all, since the
+      // site's words for "unsubscribed" say they unsubscribed. SELECT *, not the column by name: the worker may run
+      // before migration-112, and a missing column must read as "not suppressed".
+      const c = await env.DB.prepare("SELECT * FROM marketing_contacts WHERE email = ?").bind(o.email).first();
+      deals = !c ? null : c.unsubscribed_at ? "unsubscribed" : c.suppressed_reason ? null : "subscribed";
     }
   }
   return {
@@ -12315,8 +12320,9 @@ async function ticketOrder(env, token, tokenHash, send, nowIso, origin, ctx) {
         env.DB.prepare("UPDATE marketing_contacts SET unsubscribe_token_hash = ?, updated_at = ? WHERE email = ? AND unsubscribe_token_hash != ?")
           .bind(uh, nowIso, o.email, uh),
       ]);
-      const c = await env.DB.prepare("SELECT unsubscribed_at FROM marketing_contacts WHERE email = ?").bind(o.email).first();
-      if (c && !c.unsubscribed_at) unsubLink = `${origin}/unsubscribe/${ut}`;
+      // A suppressed address gets no deals line either (SELECT * for the same reason as in ticketView).
+      const c = await env.DB.prepare("SELECT * FROM marketing_contacts WHERE email = ?").bind(o.email).first();
+      if (c && !c.unsubscribed_at && !c.suppressed_reason) unsubLink = `${origin}/unsubscribe/${ut}`;
     }
     const v = await ticketView(env, o, nowIso);
     // The ticket is confirmed either way: the page they are on shows it. The email goes after the answer, in
@@ -12711,6 +12717,365 @@ async function handleTicketAction(request, env, url, currentUser, corsJson) {
   }
 
   return send(404, { error: "Unknown action" });
+}
+
+// ── Klaviyo contacts into the Hub, Phase 1: the import (migration-112, docs/plans/klaviyo-replacement.md §3, §4a) ──
+// Admin › Contact import parses Klaviyo's CSV in the browser and sends normalized rows here in chunks, in order: a dry
+// run (marketing-import-preview) that classifies each row against D1 and writes nothing, then the import
+// (marketing-import) with the same chunks. Every write is a no-op the second time (INSERT … ON CONFLICT DO NOTHING, or
+// an UPDATE guarded by … IS NULL), so running the import again after a dropped connection changes nothing (§3.3, E4).
+// 🛑 An opt-out on either side wins; a suppression is never cleared; an existing row's consent words and time are
+// never changed: the import touches an existing row only to opt it out or suppress it.
+const MKT_IMPORT_FIELDS = ["id", "email", "firstName", "lastName", "phone", "emailConsent", "emailConsentAt", "emailMethod",
+  "emailMethodDetail", "doubleOptIn", "suppressions", "suppressionsAt", "smsConsent", "smsConsentAt", "smsMethod", "smsMethodDetail"];
+const MKT_IMPORT_MAX_ROWS = 500;
+const MKT_EMAIL_CONSENT = new Set(["SUBSCRIBED", "UNSUBSCRIBED", "NEVER_SUBSCRIBED"]);
+const MKT_SMS_CONSENT = new Set(["SUBSCRIBED", "UNSUBSCRIBED", "NEVER_SUBSCRIBED", ""]);
+const MKT_OPT_OUT_SUPPRESSIONS = new Set(["UNSUBSCRIBE", "SPAM_COMPLAINT"]);
+const MKT_HOLD_SUPPRESSIONS = new Set(["HARD_BOUNCE", "INVALID_EMAIL", "USER_SUPPRESSED"]);
+const MKT_OPTED_OUT_TEXT = "Imported from Klaviyo already opted out; original consent not recorded";
+// The export's times: "2024-03-09 14:05:00 EST". EST is UTC-5 and EDT UTC-4, as written (plan §4a); UTC is UTC.
+const MKT_TIME_RE = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) (EST|EDT|UTC)$/;
+const MKT_TIME_ZONE_HOURS = { EST: 5, EDT: 4, UTC: 0 };
+
+// "" → null (no time given); a known format → UTC ISO; anything else (a format or zone we don't know, Feb 30) → undefined.
+function mktTime(v) {
+  if (v === "") return null;
+  const m = MKT_TIME_RE.exec(v);
+  if (!m) return undefined;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d || h > 23 || mi > 59 || s > 59) return undefined;
+  return new Date(Date.UTC(y, mo - 1, d, h + MKT_TIME_ZONE_HOURS[m[7]], mi, s)).toISOString();
+}
+// E.164 (plan §4a): a +1 number must be a valid NANP number (+1, then [2-9]XX[2-9]XXXXXX); another country's "+" number
+// keeps its 8-15 digits. 10 digits or (999)999-9999 gets +1, and 11 starting with 1 gets +, only if that is valid NANP.
+// Anything else is a bad phone (null). A "+0…" is bad too: sms_contacts' CHECK refuses it.
+const MKT_NANP_RE = /^[2-9]\d{2}[2-9]\d{6}$/;
+function mktE164(v) {
+  let m;
+  if ((m = /^\+1(\d*)$/.exec(v))) return MKT_NANP_RE.test(m[1]) ? v : null;
+  if ((m = /^\+([2-9]\d{7,14})$/.exec(v))) return "+" + m[1];
+  if (/^\d{10}$/.test(v)) return MKT_NANP_RE.test(v) ? "+1" + v : null;
+  if (/^1\d{10}$/.test(v)) return MKT_NANP_RE.test(v.slice(1)) ? "+" + v : null;
+  if ((m = /^\((\d{3})\)(\d{3})-(\d{4})$/.exec(v))) return MKT_NANP_RE.test(m[1] + m[2] + m[3]) ? "+1" + m[1] + m[2] + m[3] : null;
+  return null;
+}
+// suppressions / suppressionsAt: a JSON list of strings, as text. "" is no list (none). null = not a list.
+function mktList(v) {
+  if (v === "") return [];
+  try { const a = JSON.parse(v); return Array.isArray(a) && a.every(x => typeof x === "string") ? a : null; } catch (_) { return null; }
+}
+
+// Sorts one chunk's rows into the email and text-message entries the import would write, merged by address and by
+// phone (the most restrictive wins), plus every row it skips and every value it doesn't know. Pure: reads no D1.
+// 🛑 `unknown` never shows an email, phone, name or other free text: a value is shown only if it has the shape of
+// Klaviyo's status words (^[A-Z][A-Z0-9_]{0,39}$) or, in a time field, of a date, and is not a name, address or phone
+// that appears anywhere in the chunk (a shifted column must not put one on screen).
+function mktClassify(rows, nowIso) {
+  const priv = new Set();
+  for (const r of rows) for (const k of ["email", "firstName", "lastName", "phone"]) if (r[k]) priv.add(r[k].toLowerCase());
+  const word = (v) => (v === "" || (/^[A-Z][A-Z0-9_]{0,39}$/.test(v) && !priv.has(v.toLowerCase())) ? v : "(not shown: not a status word)");
+  const time = (v) => (/^\d{4}-\d{2}-\d{2}[ T][0-9:.]{5,15}(?: ?[A-Z]{2,5}| ?[+-]\d{2}:?\d{2})?$/.test(v) && !priv.has(v.toLowerCase())
+    ? v : "(not shown: not a date)");
+  const email = { skippedNeverSubscribed: 0, skippedNoEmail: 0, skippedBadEmail: 0 };
+  const sms = { skippedNoConsent: 0, skippedBadPhone: 0 };
+  const emails = new Map(), phones = new Map(), unknown = new Map();
+  // opted out > suppressed > subscribed > never subscribed; a never-subscribed address with a bounce ranks as suppressed.
+  const EMAIL_RANK = { never: 0, subscribed: 1, suppressed: 2, neverSuppressed: 2, optout: 3 };
+  for (const r of rows) {
+    const bad = [];
+    const ec = r.emailConsent, sc = r.smsConsent;
+    // A status is required for every address; a row with no address may leave it blank.
+    if (!MKT_EMAIL_CONSENT.has(ec) && !(ec === "" && r.email === "")) bad.push(["emailConsent", word(ec)]);
+    if (!MKT_SMS_CONSENT.has(sc)) bad.push(["smsConsent", word(sc)]);
+    if (r.doubleOptIn !== "True" && r.doubleOptIn !== "False" && r.doubleOptIn !== "") bad.push(["doubleOptIn", word(r.doubleOptIn)]);
+    const sup = mktList(r.suppressions), supAt = mktList(r.suppressionsAt);
+    if (!sup) bad.push(["suppressions", "(not a JSON list)"]);
+    else for (const s of sup) if (!MKT_OPT_OUT_SUPPRESSIONS.has(s) && !MKT_HOLD_SUPPRESSIONS.has(s)) bad.push(["suppressions", word(s)]);
+    // The times are in the suppressions' order, one each; none at all reads as "not recorded" (now, below).
+    if (!supAt) bad.push(["suppressionsAt", "(not a JSON list)"]);
+    else if (sup && supAt.length && supAt.length !== sup.length) bad.push(["suppressionsAt", "(not one time per suppression)"]);
+    const supTimes = (supAt || []).map(mktTime);
+    (supAt || []).forEach((t, i) => { if (supTimes[i] === undefined) bad.push(["suppressionsAt", time(t)]); });
+    const eAt = mktTime(r.emailConsentAt), sAt = mktTime(r.smsConsentAt);
+    if (eAt === undefined) bad.push(["emailConsentAt", time(r.emailConsentAt)]);
+    if (sAt === undefined) bad.push(["smsConsentAt", time(r.smsConsentAt)]);
+
+    let emailOut = null, smsOut = null;   // a skip counter's name, or an entry
+    const name = [r.firstName, r.lastName].filter(Boolean).join(" ") || null;
+    const addr = r.email === "" ? null : ticketCleanEmail(r.email);
+    if (!bad.length) {
+      const supTime = (i) => (i >= 0 && supTimes[i]) || null;
+      const iOut = sup.findIndex(s => MKT_OPT_OUT_SUPPRESSIONS.has(s)), iHold = sup.findIndex(s => MKT_HOLD_SUPPRESSIONS.has(s));
+      if (r.email === "") emailOut = "skippedNoEmail";
+      else if (!addr) emailOut = "skippedBadEmail";
+      else {
+        // §3.1, in order; the first match wins.
+        // neverSuppressed: NEVER_SUBSCRIBED with a bounce-type suppression. No new row (no consent to keep), but an address
+        // the Hub already has gets the suppression: a suppression on either side wins (plan §3.1, review 2026-12-15).
+        const cls = ec === "UNSUBSCRIBED" || iOut >= 0 ? "optout" : iHold >= 0 ? (ec === "SUBSCRIBED" ? "suppressed" : "neverSuppressed")
+          : ec === "SUBSCRIBED" ? "subscribed" : "never";
+        const e = { cls, email: addr, name, externalId: r.id || null,
+          detail: JSON.stringify({ method: r.emailMethod || null, methodDetail: r.emailMethodDetail || null,
+            doubleOptIn: r.doubleOptIn === "" ? null : r.doubleOptIn === "True" }),
+          consentText: r.emailMethod ? `Klaviyo: ${r.emailMethod}${r.emailMethodDetail ? ` — ${r.emailMethodDetail}` : ""}` : "Klaviyo", consentedAt: eAt,
+          unsubscribedAt: null, suppressedReason: null, suppressedAt: null };
+        if (cls === "optout") {
+          const spam = sup.indexOf("SPAM_COMPLAINT");
+          // The consent's time is the opt-out only when the consent says UNSUBSCRIBED; for a SUBSCRIBED profile it is
+          // when they joined, so the opt-out is dated by its suppression (plan §4a).
+          e.unsubscribedAt = (ec === "UNSUBSCRIBED" && eAt) || supTime(iOut) || nowIso;
+          e.consentedAt = e.unsubscribedAt;   // the column is NOT NULL; the words below say it isn't a consent time
+          e.consentText = MKT_OPTED_OUT_TEXT;
+          if (spam >= 0) { e.suppressedReason = "SPAM_COMPLAINT"; e.suppressedAt = supTime(spam) || nowIso; }
+        } else if (cls === "suppressed" || cls === "neverSuppressed") {
+          e.suppressedReason = sup[iHold]; e.suppressedAt = supTime(iHold) || nowIso;
+        }
+        // A subscribed (or suppressed) row is kept as consent proof, so it needs the consent's time: never "now".
+        if ((cls === "subscribed" || cls === "suppressed") && !eAt) bad.push(["emailConsentAt", ""]);
+        emailOut = e;
+      }
+      // §3.2: a text-message status, and a phone that is E.164.
+      if (sc !== "SUBSCRIBED" && sc !== "UNSUBSCRIBED") smsOut = "skippedNoConsent";
+      else {
+        const phone = mktE164(r.phone);
+        if (!phone) smsOut = "skippedBadPhone";
+        else {
+          if (sc === "SUBSCRIBED" && !sAt) bad.push(["smsConsentAt", ""]);
+          smsOut = { phone, status: sc === "SUBSCRIBED" ? "subscribed" : "unsubscribed", statusAt: sAt || nowIso,
+            method: r.smsMethod || null, methodDetail: r.smsMethodDetail || null, email: addr, name, externalId: r.id || null };
+        }
+      }
+    }
+    if (bad.length) {
+      for (const [field, value] of bad) {
+        const k = JSON.stringify([field, value]);
+        const u = unknown.get(k) || { field, value, count: 0 };
+        u.count++; unknown.set(k, u);
+      }
+      continue;
+    }
+    if (typeof emailOut === "string") email[emailOut]++;
+    else { const cur = emails.get(emailOut.email); if (!cur || EMAIL_RANK[emailOut.cls] > EMAIL_RANK[cur.cls]) emails.set(emailOut.email, emailOut); }
+    if (typeof smsOut === "string") sms[smsOut]++;
+    else { const cur = phones.get(smsOut.phone); if (!cur || (smsOut.status === "unsubscribed" && cur.status === "subscribed")) phones.set(smsOut.phone, smsOut); }
+  }
+  for (const e of emails.values()) if (e.cls === "never") email.skippedNeverSubscribed++;
+  return { emails: [...emails.values()].filter(e => e.cls !== "never"), phones: [...phones.values()], email, sms, unknown: [...unknown.values()] };
+}
+
+// The answer's two count blocks, in the contract's order, from each entry's outcome ("new" | "now" | "unchanged", or
+// "skipped" for a never-subscribed bounce whose address the Hub doesn't have).
+function mktCounts(c, emailOutcome, smsOutcome) {
+  const email = { newSubscribed: 0, newUnsubscribed: 0, newSuppressed: 0, nowUnsubscribed: 0, nowSuppressed: 0, unchanged: 0,
+    skippedNeverSubscribed: c.email.skippedNeverSubscribed, skippedNoEmail: c.email.skippedNoEmail, skippedBadEmail: c.email.skippedBadEmail };
+  const sms = { newSubscribed: 0, newUnsubscribed: 0, nowUnsubscribed: 0, unchanged: 0,
+    skippedNoConsent: c.sms.skippedNoConsent, skippedBadPhone: c.sms.skippedBadPhone };
+  const EMAIL_KEY = { subscribed: "Subscribed", optout: "Unsubscribed", suppressed: "Suppressed", neverSuppressed: "Suppressed" };
+  c.emails.forEach((e, i) => {
+    const o = emailOutcome(e, i);
+    email[o === "unchanged" ? o : o === "skipped" ? "skippedNeverSubscribed" : o + EMAIL_KEY[e.cls]]++;
+  });
+  c.phones.forEach((p, i) => { const o = smsOutcome(p, i); sms[o === "unchanged" ? o : o + (p.status === "subscribed" ? "Subscribed" : "Unsubscribed")]++; });
+  return { email, sms };
+}
+
+// All three of migration-112's pieces, so a migration stopped part-way counts as not run.
+// 🛑 No .catch: a D1 error must surface as an error, not read as "not migrated".
+async function mktHasTables(env) {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM pragma_table_info('marketing_contacts')
+               WHERE name IN ('suppressed_reason', 'suppressed_at', 'source_detail', 'external_id')) AS c,
+            (SELECT COUNT(*) FROM pragma_table_info('sms_contacts')) AS s,
+            (SELECT COUNT(*) FROM pragma_table_info('marketing_imports')) AS i`
+  ).first();
+  return !!(r && r.c === 4 && r.s > 0 && r.i > 0);
+}
+
+async function handleMarketingImportAction(request, env, url, currentUser, corsJson) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that secret is public.
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  if (currentUser.role !== "superuser") return send(403, { error: "Forbidden", code: "SUPERUSER_ONLY" });
+  const isRead = action === "marketing-contacts-summary";
+  if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
+  if (!env.DB) return send(503, { error: "Database unavailable" });
+  if (!(await mktHasTables(env))) {
+    return send(503, { error: "Contact import isn't set up on the server yet: migration-112 has not run.", code: "NOT_MIGRATED" });
+  }
+
+  if (isRead) {
+    const e = await env.DB.prepare(
+      `SELECT COALESCE(SUM(unsubscribed_at IS NULL AND suppressed_reason IS NULL), 0) AS subscribed,
+              COALESCE(SUM(unsubscribed_at IS NOT NULL), 0) AS unsubscribed,
+              COALESCE(SUM(unsubscribed_at IS NULL AND suppressed_reason IS NOT NULL), 0) AS suppressed
+       FROM marketing_contacts`
+    ).first();
+    const { results: src } = await env.DB.prepare("SELECT source, COUNT(*) AS n FROM marketing_contacts GROUP BY source ORDER BY source").all();
+    const s = await env.DB.prepare(
+      `SELECT COALESCE(SUM(status = 'subscribed'), 0) AS subscribed, COALESCE(SUM(status = 'unsubscribed'), 0) AS unsubscribed FROM sms_contacts`
+    ).first();
+    const { results: imp } = await env.DB.prepare(
+      "SELECT file_sha256, source, started_by, started_at, finished_at FROM marketing_imports ORDER BY id DESC"
+    ).all();
+    return send(200, { ok: true,
+      email: { subscribed: e.subscribed, unsubscribed: e.unsubscribed, suppressed: e.suppressed,
+        bySource: Object.fromEntries((src || []).map(x => [x.source, x.n])) },
+      sms: { subscribed: s.subscribed, unsubscribed: s.unsubscribed },
+      imports: (imp || []).map(x => ({ file: x.file_sha256.slice(0, 12), source: x.source, startedBy: x.started_by,
+        startedAt: x.started_at, finishedAt: x.finished_at })) });
+  }
+
+  // Every new row gets a working unsubscribe link, signed with this key (ticketUnsubToken).
+  if (!env.TICKETS_SIGNING_KEY) return send(503, { error: "TICKETS_SIGNING_KEY is not set: it signs every new contact's unsubscribe link.", code: "NOT_CONFIGURED" });
+  let b;
+  try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+  const extra = siteOnlyKeys(b, ["source", "fileSha256", "chunkIndex", "chunkCount", "rows", "totals"]);
+  if (extra) return send(400, { error: extra });
+  if (b.source !== "klaviyo") return send(400, { error: "source must be \"klaviyo\"" });
+  if (typeof b.fileSha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(b.fileSha256)) return send(400, { error: "fileSha256 must be 64 hex characters" });
+  const fileSha = b.fileSha256.toLowerCase();
+  if (!Number.isInteger(b.chunkCount) || b.chunkCount < 1 || !Number.isInteger(b.chunkIndex) || b.chunkIndex < 0 || b.chunkIndex >= b.chunkCount) {
+    return send(400, { error: "chunkIndex and chunkCount must be whole numbers, 0 <= chunkIndex < chunkCount" });
+  }
+  if (!Array.isArray(b.rows)) return send(400, { error: "rows must be a list" });
+  if (b.rows.length > MKT_IMPORT_MAX_ROWS) return send(400, { error: `At most ${MKT_IMPORT_MAX_ROWS} rows a chunk`, code: "TOO_MANY_ROWS" });
+  const rows = [];
+  for (let i = 0; i < b.rows.length; i++) {
+    const r = b.rows[i];
+    if (!r || typeof r !== "object" || Array.isArray(r)) return send(400, { error: `rows[${i}] must be an object` });
+    const bad = siteOnlyKeys(r, MKT_IMPORT_FIELDS) || (MKT_IMPORT_FIELDS.find(k => typeof r[k] !== "string") ? `every field is text; missing or not text: ${MKT_IMPORT_FIELDS.find(k => typeof r[k] !== "string")}` : null);
+    if (bad) return send(400, { error: `rows[${i}]: ${bad}` });
+    rows.push(Object.fromEntries(MKT_IMPORT_FIELDS.map(k => [k, r[k].trim()])));
+  }
+  const isImport = action === "marketing-import";
+  let countsJson = null;
+  if (isImport && b.chunkIndex === 0) {
+    if (!b.totals || typeof b.totals !== "object" || Array.isArray(b.totals)) return send(400, { error: "totals (the dry run's totals) is required on the import's first chunk" });
+    countsJson = JSON.stringify(b.totals);
+    if (countsJson.length > 8192) return send(400, { error: "totals is too large" });
+  } else if (b.totals !== undefined) {
+    return send(400, { error: "totals goes only on the import's first chunk" });
+  }
+
+  const nowIso = new Date(Date.now()).toISOString();
+  const c = mktClassify(rows, nowIso);
+
+  if (!isImport) {
+    // The dry run: the same rules as the import's WHERE clauses, read against D1. Writes nothing.
+    const exE = new Map(), exP = new Map();
+    if (c.emails.length) {
+      const { results } = await env.DB.prepare(
+        "SELECT email, unsubscribed_at, suppressed_reason FROM marketing_contacts WHERE email IN (SELECT value FROM json_each(?))"
+      ).bind(JSON.stringify(c.emails.map(e => e.email))).all();
+      for (const x of results || []) exE.set(x.email, x);
+    }
+    if (c.phones.length) {
+      const { results } = await env.DB.prepare("SELECT phone, status FROM sms_contacts WHERE phone IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(c.phones.map(p => p.phone))).all();
+      for (const x of results || []) exP.set(x.phone, x);
+    }
+    const counts = mktCounts(c, (e) => {
+      const x = exE.get(e.email);
+      if (!x) return e.cls === "neverSuppressed" ? "skipped" : "new";
+      if (e.cls === "optout") return x.unsubscribed_at == null ? "now" : "unchanged";
+      if (e.cls === "suppressed" || e.cls === "neverSuppressed") return x.unsubscribed_at == null && x.suppressed_reason == null ? "now" : "unchanged";
+      return "unchanged";
+    }, (p) => {
+      const x = exP.get(p.phone);
+      if (!x) return "new";
+      return p.status === "unsubscribed" && x.status === "subscribed" ? "now" : "unchanged";
+    });
+    return send(200, { ok: true, chunkIndex: b.chunkIndex, ...counts, unknown: c.unknown });
+  }
+
+  // The import. A chunk with any value we don't know writes nothing (E7).
+  if (c.unknown.length) {
+    return send(422, { ok: false, code: "UNKNOWN_VALUES", error: "This chunk has values the import doesn't know. Nothing was written.",
+      chunkIndex: b.chunkIndex, unknown: c.unknown });
+  }
+  // One statement per write, each well under D1's 100 bound parameters, all in one batch (one transaction).
+  // Each entry's counts come from meta.changes: the INSERT made it new; else the guarded UPDATE changed it; else unchanged.
+  const stmts = [];
+  if (b.chunkIndex === 0) {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO marketing_imports (file_sha256, source, counts_json, started_by, started_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (file_sha256) DO NOTHING`
+    ).bind(fileSha, b.source, countsJson, currentUser.email, nowIso));
+  }
+  // A never-subscribed bounce has no INSERT, so whether its address was there splits "unchanged" from "skipped".
+  const neverHad = new Set();
+  const nevers = c.emails.filter(e => e.cls === "neverSuppressed").map(e => e.email);
+  if (nevers.length) {
+    const { results } = await env.DB.prepare("SELECT email FROM marketing_contacts WHERE email IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(nevers)).all();
+    for (const x of results || []) neverHad.add(x.email);
+  }
+  const emailAt = [], smsAt = [];   // per entry: [insert index or -1, update index or -1]
+  for (const e of c.emails) {
+    if (e.cls === "neverSuppressed") {
+      emailAt.push([-1, stmts.length]);
+      stmts.push(env.DB.prepare(
+        `UPDATE marketing_contacts SET suppressed_reason = ?, suppressed_at = ?, updated_at = ?
+         WHERE email = ? AND unsubscribed_at IS NULL AND suppressed_reason IS NULL`
+      ).bind(e.suppressedReason, e.suppressedAt, nowIso, e.email));
+      continue;
+    }
+    const hash = await sha256Hex(await ticketUnsubToken(env, e.email));
+    emailAt.push([stmts.length, -1]);
+    stmts.push(env.DB.prepare(
+      `INSERT INTO marketing_contacts (email, name, source, consent_text, consented_at, unsubscribe_token_hash, unsubscribed_at,
+         suppressed_reason, suppressed_at, source_detail, external_id, updated_at)
+       VALUES (?, ?, 'klaviyo', ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`
+    ).bind(e.email, e.name, e.consentText, e.consentedAt, hash, e.unsubscribedAt, e.suppressedReason, e.suppressedAt,
+      e.detail, e.externalId, nowIso));
+    // An address already in the Hub (a bin ticket, an earlier file): opted out or suppressed, never anything else.
+    if (e.cls === "optout") {
+      emailAt[emailAt.length - 1][1] = stmts.length;
+      stmts.push(e.suppressedReason
+        ? env.DB.prepare(
+          `UPDATE marketing_contacts SET unsubscribed_at = ?, suppressed_reason = COALESCE(suppressed_reason, ?),
+             suppressed_at = CASE WHEN suppressed_reason IS NULL THEN ? ELSE suppressed_at END, updated_at = ?
+           WHERE email = ? AND unsubscribed_at IS NULL`
+        ).bind(e.unsubscribedAt, e.suppressedReason, e.suppressedAt, nowIso, e.email)
+        : env.DB.prepare("UPDATE marketing_contacts SET unsubscribed_at = ?, updated_at = ? WHERE email = ? AND unsubscribed_at IS NULL")
+          .bind(e.unsubscribedAt, nowIso, e.email));
+    } else if (e.cls === "suppressed") {
+      emailAt[emailAt.length - 1][1] = stmts.length;
+      stmts.push(env.DB.prepare(
+        `UPDATE marketing_contacts SET suppressed_reason = ?, suppressed_at = ?, updated_at = ?
+         WHERE email = ? AND unsubscribed_at IS NULL AND suppressed_reason IS NULL`
+      ).bind(e.suppressedReason, e.suppressedAt, nowIso, e.email));
+    }
+  }
+  for (const p of c.phones) {
+    smsAt.push([stmts.length, -1]);
+    stmts.push(env.DB.prepare(
+      `INSERT INTO sms_contacts (phone, email, name, status, status_at, method, method_detail, source, external_id, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'klaviyo', ?, ?) ON CONFLICT (phone) DO NOTHING`
+    ).bind(p.phone, p.email, p.name, p.status, p.statusAt, p.method, p.methodDetail, p.externalId, nowIso));
+    if (p.status === "unsubscribed") {
+      smsAt[smsAt.length - 1][1] = stmts.length;
+      stmts.push(env.DB.prepare(
+        `UPDATE sms_contacts SET status = 'unsubscribed', status_at = ?, method = ?, method_detail = ?, updated_at = ?
+         WHERE phone = ? AND status = 'subscribed'`
+      ).bind(p.statusAt, p.method, p.methodDetail, nowIso, p.phone));
+    }
+  }
+  if (b.chunkIndex === b.chunkCount - 1) {
+    stmts.push(env.DB.prepare("UPDATE marketing_imports SET finished_at = ? WHERE file_sha256 = ? AND finished_at IS NULL").bind(nowIso, fileSha));
+  }
+  const res = stmts.length ? await env.DB.batch(stmts) : [];
+  const changed = (i) => i >= 0 && res[i].meta.changes > 0;
+  const outcome = ([ins, upd]) => (changed(ins) ? "new" : changed(upd) ? "now" : "unchanged");
+  const counts = mktCounts(c, (e, i) => {
+    const o = outcome(emailAt[i]);
+    return e.cls === "neverSuppressed" && o === "unchanged" && !neverHad.has(e.email) ? "skipped" : o;
+  }, (p, i) => outcome(smsAt[i]));
+  return send(200, { ok: true, chunkIndex: b.chunkIndex, ...counts, unknown: [] });
 }
 
 // "bytes=a-b" against an object of `size` bytes → { offset, length }, null for no
@@ -26540,6 +26905,13 @@ export default {
     if (url.searchParams.get("action") === "ticket-settings" || url.searchParams.get("action") === "ticket-settings-save"
       || url.searchParams.get("action") === "ticket-events" || url.searchParams.get("action") === "ticket-event-save") {
       return handleTicketAction(request, env, url, currentUser, corsJson);
+    }
+    // ── Klaviyo contact import (migration-112, docs/plans/klaviyo-replacement.md §4a) ──
+    // Session only and superuser only: handleMarketingImportAction refuses the X-Snapshot-Secret bypass.
+    // Spelled out, like the blocks above, so test-business-gate's completeness scan sees each one.
+    if (url.searchParams.get("action") === "marketing-import-preview" || url.searchParams.get("action") === "marketing-import"
+      || url.searchParams.get("action") === "marketing-contacts-summary") {
+      return handleMarketingImportAction(request, env, url, currentUser, corsJson);
     }
     // Bin tickets T3, the door: each route checks its page level here (staff and associates reach it by page grant).
     if (url.searchParams.get("action") === "ticket-door") {

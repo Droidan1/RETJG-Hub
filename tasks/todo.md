@@ -1,3 +1,30 @@
+# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — BUILT, PR open, nothing deployed
+
+**Ask (Brian):** the company is cancelling Klaviyo; "can we add the same service that it was doing?", then "Yes,
+plan it" for the contact import, "Yes, all four" (plan §7 defaults), and "once the review passes, commit, push the
+branch and open a PR". Plan: [docs/plans/klaviyo-replacement.md](../docs/plans/klaviyo-replacement.md).
+Brian's full Klaviyo export (all profiles, all fields) is on his Mac outside the repo; no figures from it go here.
+Checked locally against it, read-only: every row has the header's cell count, so the page's uneven-row refusal won't
+trip on it.
+
+- [x] Brian confirmed the four defaults in plan §7 (opt-out wins; never-subscribed skipped; text consents imported;
+      superusers only)
+- [x] migration-112 (additive): 4 columns on marketing_contacts, sms_contacts, marketing_imports. 112 rechecked free
+- [x] worker.js: `marketing-import-preview`, `marketing-import`, `marketing-contacts-summary` (session-only,
+      superuser, NOT_MIGRATED / NOT_CONFIGURED, ACTION_BUSINESS `bl`, idempotent guarded upserts); a suppressed
+      address gets `deals: null` on the ticket page; ticket lookups use `SELECT *` so tickets work before 112
+- [x] index.html: Admin › Bargain Lane › Contact import (`cim` prefix): RFC 4180 parse in the browser, uneven rows
+      refused, per-channel duplicate merge (unknown values always sent), dry run, Import behind uiConfirm. Cache v367
+- [x] Tests: scripts/test-marketing-import.mjs 207/0 (119 fail on main); browser-contact-import 299/0 in light, dark
+      and pure black, desktop + phone (contrast ≥ 4.70:1); npm test all passed (totals in the PR)
+- [x] Fresh-eyes review: 2 important (a never-subscribed bounce was dropped, leaving a bin-ticket address mailable;
+      the page merge could discard an unknown opt-out) + 3 nits, all fixed and re-reviewed: PASS
+- [ ] Staging: migration-112 + worker, then a dry run and import with a SYNTHETIC file of the real size; set the chunk
+      size from it (a chunk can be ~2,000 statements in one batch)
+- [ ] Prod: read-only backup of marketing_contacts → migration (Brian) → worker deploy (Brian) → merge → dry run →
+      Brian confirms → import → summary change = dry run, second dry run = 0 changes
+- [ ] Then Klaviyo can be cancelled as far as contacts go; Phase 2 (signup + welcome) and 3 (campaigns) are separate
+
 # Problem Reports: email the superusers too (2026-12-15) — LIVE (#485, main 6b50540, worker 413c9af0)
 
 **Ask (Brian):** "add an email to superusers for new problem reports". His choices: the same reports as the push (each
