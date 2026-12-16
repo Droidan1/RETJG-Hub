@@ -26,6 +26,18 @@
 //   9. Every theme: painted contrast ≥ 4.5:1 for the totals table and the rest of the tool's text, no console
 //      errors, nothing wider than a phone
 //  10. Privacy: no row reaches the console, local/session storage or a URL
+//  Loyalzoo (2026-12-16; docs/plans/loyalzoo-import.md §4): one store's customer export through the same page
+//  L1. The header row says which export it is ("Loyalzoo export" / "Klaviyo export"); a header that is neither, both,
+//      or short of a Loyalzoo column is refused, naming what is missing, and nothing is sent
+//  L2. The Store picker: only for Loyalzoo, offering the Hub's own stores; Dry run is off until one is picked; another
+//      store means another dry run; a new file needs its store picked again
+//  L3. Only the ten columns leave the page (no address, birthday, comment, points, credit, barcode or spend), with the
+//      store on every chunk; duplicates merge with a "no" outranking a "yes"
+//  L4. The totals: Email, Text messages and Rows, in plain words; uiConfirm names the store; the import sends the same
+//      chunks with totals on chunk 0; the summary lists the import with its store
+//  L5. Every theme: painted contrast ≥ 4.5:1 for the store picker and the Loyalzoo totals; no console errors
+//  L6. The review (2026-12-16): the store a file's name says is picked for it, and Dry run asks first when another
+//      is; closed stores aren't offered; the file's asOf; OLDER_EXPORT and FILE_FOR_ANOTHER_STORE in plain words
 let chromium;
 try {
   ({ chromium } = await import('playwright-core'));
@@ -98,9 +110,15 @@ function pageMocks({ who, theme }) {
   const SMS_KEYS = ['newSubscribed', 'newUnsubscribed', 'nowUnsubscribed', 'unchanged', 'skippedNoConsent', 'skippedBadPhone'];
   const ROW_KEYS = ['id', 'email', 'firstName', 'lastName', 'phone', 'emailConsent', 'emailConsentAt', 'emailMethod', 'emailMethodDetail',
     'doubleOptIn', 'suppressions', 'suppressionsAt', 'smsConsent', 'smsConsentAt', 'smsMethod', 'smsMethodDetail'];
+  // Loyalzoo's shapes, copied from worker.js (LZ_IMPORT_FIELDS, LZ_EMAIL_COUNTS, LZ_SMS_COUNTS, lzImportChunk's answer).
+  const LZ_ROW_KEYS = ['id', 'firstName', 'lastName', 'email', 'phone', 'consent', 'memberSince', 'lastPurchase', 'visits', 'status', 'dup'];
+  const LZ_EMAIL_KEYS = ['newSubscribed', 'withdrawn', 'updated', 'unchanged', 'kept', 'olderExport', 'skippedNoConsent', 'skippedNoEmail', 'skippedBadEmail'];
+  const LZ_SMS_KEYS = ['newSubscribed', 'withdrawn', 'updated', 'unchanged', 'kept', 'olderExport', 'skippedNoConsent', 'skippedNoPhone', 'skippedBadPhone'];
+  const LZ_STORES = ['BL1', 'BL2', 'BL4', 'BL8', 'BL14', 'BL16'];   // worker.js ALL_STORES
   const M = window.__cim = {
     calls: [], refused: [], inflight: 0, maxInflight: 0, delay: 8,
     fail: null,            // (action, body) → { status, body } | 'network' | null
+    lzKnown: new Set(),    // Loyalzoo: emails and E.164 phones the fake Hub already has
     db: { sub: 120, unsub: 14, supp: 3, smsSub: 0, smsUnsub: 0, bySource: { ticket: 137 }, imports: [] },
   };
   // A per-chunk classification simple enough to sum by hand: every count the worker can send, most of them 0.
@@ -144,6 +162,32 @@ function pageMocks({ who, theme }) {
     }
     return { email, sms, unknown: [...unknown.values()] };
   }
+  // A Loyalzoo chunk, simply: a "yes" with a usable phone or email is new, a "no" is not imported; M.lzKnown holds
+  // contacts already in the fake Hub (a "yes" for one of them is "updated"). Unknown: a consent or status word it
+  // doesn't know, shown only if it is letters (worker.js lzClassify).
+  const lzWord = v => v === '' || /^[A-Za-z][A-Za-z_]{0,39}$/.test(v) ? v : '(not shown: not a status word)';
+  function lzClassify(rows) {
+    const email = Object.fromEntries(LZ_EMAIL_KEYS.map(k => [k, 0])), sms = Object.fromEntries(LZ_SMS_KEYS.map(k => [k, 0]));
+    const counts = { skippedNoContact: 0, skippedNoConsentDate: 0, mergedDuplicates: 0 }, unknown = new Map();
+    const unk = (field, value) => { const k = field + '|' + value; unknown.set(k, { field, value, count: ((unknown.get(k) || {}).count || 0) + 1 }); };
+    for (const r of rows) {
+      const bad = [];
+      if (r.consent !== 'true' && r.consent !== 'false') bad.push(['consent', lzWord(r.consent)]);
+      if (!['', 'new', 'active', 'vip', 'slipping_away'].includes(r.status)) bad.push(['status', lzWord(r.status)]);
+      if (bad.length) { bad.forEach(([f, v]) => unk(f, v)); continue; }
+      if (r.consent === 'true' && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(r.memberSince)) { counts.skippedNoConsentDate++; continue; }
+      const dupE = r.dup === 'email' || r.dup === 'both', dupP = r.dup === 'phone' || r.dup === 'both';
+      if (r.dup) counts.mergedDuplicates++;
+      const addr = !dupE && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email) ? r.email.toLowerCase() : null, phone = dupP ? null : e164(r.phone);
+      if (!dupE) { if (!r.email) email.skippedNoEmail++; else if (!addr) email.skippedBadEmail++; }
+      if (!dupP) { if (!r.phone) sms.skippedNoPhone++; else if (!phone) sms.skippedBadPhone++; }
+      if (!addr && !phone) { if (!r.dup) counts.skippedNoContact++; continue; }
+      const out = (key) => (M.lzKnown.has(key) ? 'updated' : r.consent === 'true' ? 'newSubscribed' : 'skippedNoConsent');
+      if (addr) email[out(addr)]++;
+      if (phone) sms[out(phone)]++;
+    }
+    return { email, sms, rows: counts, unknown: [...unknown.values()] };
+  }
   const J = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { 'content-type': 'application/json' } });
   const API = 'https://api.retjghub.com/';
   const real = window.fetch;
@@ -173,20 +217,44 @@ function pageMocks({ who, theme }) {
       // The body, refused as the worker refuses it (§4a, "Clarified while building"): rows strict, totals on the
       // import's chunk 0 only and under 8 KB. A page that sends anything else fails here, not in production.
       const refuse = (error, code) => { M.refused.push(error); return J(code ? { error, code } : { error }, 400); };
-      const extra = Object.keys(body || {}).filter(k => !['source', 'fileSha256', 'chunkIndex', 'chunkCount', 'rows', 'totals'].includes(k));
+      const extra = Object.keys(body || {}).filter(k => !['source', 'store', 'asOf', 'fileSha256', 'chunkIndex', 'chunkCount', 'rows', 'totals'].includes(k));
       if (extra.length) return refuse(`unknown keys: ${extra.join(', ')}`);
-      if (body.source !== 'klaviyo') return refuse('source must be "klaviyo"');
+      if (body.source !== 'klaviyo' && body.source !== 'loyalzoo') return refuse('source must be "klaviyo" or "loyalzoo"');
+      const lz = body.source === 'loyalzoo';
+      if (lz && !LZ_STORES.includes(body.store)) return refuse('store must be one of the Hub\'s stores', 'STORE_REQUIRED');
+      if (!lz && (body.store !== undefined || body.asOf !== undefined)) return refuse('store and asOf go only with a Loyalzoo file');
+      if (lz && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(body.asOf || '')) return refuse("asOf must be the file's latest Last purchase");
+      // Only a real date is compared (worker.js lzTime): an impossible one is an unknown value, not a later purchase.
+      const real = v => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(v || ''); if (!m) return false;
+        const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3])); return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3] && +m[4] < 24 && +m[5] < 60 && +m[6] < 60; };
+      if (lz && body.rows.some(r => r && real(r.lastPurchase) && r.lastPurchase > body.asOf)) return refuse('a Last purchase is later than asOf');
+      if (lz && body.rows.some(r => r && !['', 'email', 'phone', 'both'].includes(r.dup))) return refuse('dup must be "", email, phone or both');
       if (!/^[0-9a-f]{64}$/i.test(body.fileSha256 || '')) return refuse('fileSha256 must be 64 hex characters');
       if (!Number.isInteger(body.chunkCount) || body.chunkCount < 1 || !Number.isInteger(body.chunkIndex) || body.chunkIndex < 0 || body.chunkIndex >= body.chunkCount) return refuse('bad chunkIndex/chunkCount');
       if (!Array.isArray(body.rows)) return refuse('rows must be a list');
       if (body.rows.length > 500) return refuse('At most 500 rows a chunk', 'TOO_MANY_ROWS');
-      const badRow = body.rows.findIndex(r => !r || typeof r !== 'object' || Object.keys(r).length !== ROW_KEYS.length
-        || !ROW_KEYS.every(k => typeof r[k] === 'string'));
-      if (badRow >= 0) return refuse(`rows[${badRow}]: exactly the 16 fields, every one text`);
+      const KEYS = lz ? LZ_ROW_KEYS : ROW_KEYS;
+      const badRow = body.rows.findIndex(r => !r || typeof r !== 'object' || Object.keys(r).length !== KEYS.length
+        || !KEYS.every(k => typeof r[k] === 'string'));
+      if (badRow >= 0) return refuse(`rows[${badRow}]: exactly the ${KEYS.length} fields, every one text`);
       if (action === 'marketing-import' && body.chunkIndex === 0) {
         if (!body.totals || typeof body.totals !== 'object' || Array.isArray(body.totals)) return refuse("totals (the dry run's totals) is required on the import's first chunk");
         if (JSON.stringify(body.totals).length > 8192) return refuse('totals is too large');
       } else if (body.totals !== undefined) return refuse("totals goes only on the import's first chunk");
+      if (lz) {
+        const c = lzClassify(body.rows);
+        if (action === 'marketing-import') {
+          if (c.unknown.length) return J({ ok: false, code: 'UNKNOWN_VALUES', error: "This chunk has values the import doesn't know. Nothing was written.", chunkIndex: body.chunkIndex, unknown: c.unknown }, 422);
+          const d = M.db, key = body.fileSha256.slice(0, 12);
+          if (body.chunkIndex === 0 && !d.imports.some(x => x.file === key && x.store === body.store))
+            d.imports.unshift({ file: key, source: 'loyalzoo', store: body.store, startedBy: 'owner@example.com', startedAt: '2026-12-16T20:04:00.000Z', finishedAt: null });
+          d.sub += c.email.newSubscribed; d.smsSub += c.sms.newSubscribed;
+          d.bySource.loyalzoo = (d.bySource.loyalzoo || 0) + c.email.newSubscribed;
+          if (body.chunkIndex === body.chunkCount - 1) d.imports.find(x => x.file === key && x.store === body.store).finishedAt = '2026-12-16T20:05:00.000Z';
+          return J({ ok: true, chunkIndex: body.chunkIndex, email: c.email, sms: c.sms, rows: c.rows, unknown: [] });
+        }
+        return J({ ok: true, chunkIndex: body.chunkIndex, email: c.email, sms: c.sms, rows: c.rows, unknown: c.unknown });
+      }
       const c = classify(body.rows);
       if (action === 'marketing-import') {
         if (c.unknown.length) return J({ ok: false, code: 'UNKNOWN_VALUES', error: "This chunk has values the import doesn't know. Nothing was written.", chunkIndex: body.chunkIndex, unknown: c.unknown }, 422);
@@ -784,6 +852,283 @@ await section('10. privacy', async () => {
   const dbs = await page.evaluate(async () => (indexedDB.databases ? (await indexedDB.databases()).map(d => d.name) : []));
   check(!dbs.some(d => /cim|contact|klaviyo|import/i.test(d || '')), `…and no IndexedDB of its own (${dbs.join(', ')})`);
 });
+
+// ═════ Loyalzoo ═══════════════════════════════════════════════════════
+// Loyalzoo's customer export: exactly this header row, one store per file, no store column. Every value is made up; the
+// columns that must never leave the page carry values easy to search for in what was sent.
+const LZ_HEAD = ['Customer ID', 'First name', 'Last name', 'Email', 'Phone', 'Address', 'Birthday', 'Comment', 'Last purchase', 'Points',
+  'Credit balance', 'Barcode', 'Consent', 'Channel', 'Last check-in', 'Status', 'Member since', 'Lifetime points', 'Total amount spent', 'Visits'];
+const LZ_PRIVATE = { Address: '12 Secretive Lane, Fort Wayne', Birthday: '1990-02-03', Comment: 'COMMENT-XYZZY', Points: '4242', 'Credit balance': '17.25',
+  Barcode: 'BC-99887766', 'Lifetime points': '9191', 'Total amount spent': '777.77', Channel: 'sms', 'Last check-in': '2025-08-09 10:11:12' };
+const lzRow = (o = {}) => ({ 'Customer ID': 'C1', 'First name': 'Pat', 'Last name': 'Example', Email: '', Phone: '', 'Last purchase': '2025-07-01 12:00:00',
+  Consent: 'true', Status: 'active', 'Member since': '2025-06-01 10:00:00', Visits: '3', ...LZ_PRIVATE, ...o });
+const lzCsv = (rows, head = LZ_HEAD) => [head.map(field).join(','), ...rows.map(r => head.map(h => field(String(r[h] ?? ''))).join(','))].join('\r\n') + '\r\n';
+const LZ_KEYS = ['id', 'firstName', 'lastName', 'email', 'phone', 'consent', 'memberSince', 'lastPurchase', 'visits', 'status', 'dup'];
+// 601 customers: 2 chunks. Every 4th said no; every 10th has no email; every 50th has a 9-digit phone.
+const LZ_BIG = Array.from({ length: 601 }, (_, i) => lzRow({ 'Customer ID': `C${String(i).padStart(5, '0')}`, 'First name': `Lz${i}`,
+  Email: i % 10 === 0 ? '' : `member${String(i).padStart(4, '0')}@example.com`, Phone: i % 50 === 7 ? '260555012' : `317556${String(i).padStart(4, '0')}`,
+  Consent: i % 4 === 0 ? 'false' : 'true', 'Member since': i % 4 === 0 ? '' : '2025-06-01 10:00:00' }));
+const LZ_BIG_CSV = Buffer.from(lzCsv(LZ_BIG), 'utf8');
+const storeOpts = page => page.$$eval('#cim-store option', os => os.map(o => o.value));
+const pickStore = (page, v) => page.selectOption('#cim-store', v);
+
+// ── L1. Which export it is, from the header row ────────────────────────
+await section('L1. detection', async () => {
+  const { page, errs } = await open({ who: SU });
+  await openTool(page);
+  check(await page.$eval('#cim-store-field', n => n.hidden), 'before a file, there is no Store picker');
+  await pick(page, 'coliseum.csv', lzCsv([lzRow({ Phone: '3175560001' })]));
+  await waitInfo(page, /rows? read/);
+  check(/^Loyalzoo export · coliseum\.csv: 1 row read/.test(await text(page, '#cim-file-info')), `🔑 a Loyalzoo file says so (${await text(page, '#cim-file-info')})`);
+  check(!(await page.$eval('#cim-store-field', n => n.hidden)), '…and the Store picker appears');
+  await pick(page, 'klaviyo.csv', csvOf(BIG.slice(0, 3)));
+  await waitInfo(page, /klaviyo\.csv/);
+  check(/^Klaviyo export · klaviyo\.csv: 3 rows read/.test(await text(page, '#cim-file-info')), `🔑 a Klaviyo file says so (${await text(page, '#cim-file-info')})`);
+  check(await page.$eval('#cim-store-field', n => n.hidden) && !(await isDisabled(page, '#cim-dry')), '…with no Store picker, and Dry run on as before');
+  // Refused headers: nothing is read, nothing is sent.
+  const refusals = [
+    ['neither.csv', 'Name,Phone number,Notes\r\nPat,3175550001,hi\r\n', /isn't a Klaviyo profiles export or a Loyalzoo customer export: its header row matches neither\. Nothing was read\./],
+    ['short.csv', lzCsv([lzRow()], LZ_HEAD.filter(h => h !== 'Consent')), /missing a column a Loyalzoo customer export has: Consent\. Export the store's customers from Loyalzoo again\. Nothing was read\./],
+    ['both.csv', [...COLS, ...LZ_HEAD.filter(h => !COLS.includes(h))].join(',') + '\r\n', /has both Klaviyo's and Loyalzoo's columns/],
+    ['klaviyo-short.csv', csvOf(BIG.slice(0, 2), COLS.filter(c => c !== 'Email Suppressions')), /missing a column the import needs: Email Suppressions\. Export the profiles from Klaviyo again/],
+  ];
+  for (const [name, csv, re] of refusals) {
+    await pick(page, name, csv);
+    await waitInfo(page, re);
+    const t = await text(page, '#cim-file-info');
+    check(re.test(t) && await page.$eval('#cim-file-info', n => n.classList.contains('err')), `🔑 ${name} is refused: ${t}`);
+    check(await isDisabled(page, '#cim-dry') && await page.$eval('#cim-store-field', n => n.hidden), `…${name}: Dry run off, no Store picker`);
+  }
+  check(!(await calls(page, 'marketing-import-preview')).length, '…and nothing was sent for any of them');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+// ── L2. The store: required, the Hub's own, never carried over ─────────
+await section('L2. store required', async () => {
+  const { page } = await open({ who: SU });
+  await openTool(page);
+  // The other admin store pickers are filled by adStoreOptions from the page's own store list; this one offers their
+  // open stores only (CLOSED_STORES: Holland and Wyoming have no Loyalzoo export to import).
+  const openCodes = await page.$$eval('#mso-store > option', os => os.map(o => o.value));
+  const closed = await page.evaluate(() => Object.keys(CLOSED_STORES));
+  eq(await storeOpts(page), [''].concat(openCodes), `🔑 the picker offers a blank, then the open stores every other admin picker offers (${openCodes.join(', ')})`);
+  check(openCodes.length >= 4 && openCodes.includes('BL1') && closed.includes('BL8') && closed.includes('BL12') && !(await storeOpts(page)).some(v => closed.includes(v))
+    && !(await page.$('#cim-store optgroup')), `🔑 …and no closed store (${closed.join(', ')}), not even under "Closed"`);
+  check(await page.$$eval('#mso-store optgroup option', os => os.map(o => o.value).includes('BL8')), '…(control: the other pickers still list Holland under Closed)');
+  await pick(page, 'lz.csv', lzCsv([lzRow({ Phone: '3175560001', Email: 'a@example.com' }), lzRow({ 'Customer ID': 'C2', Phone: '3175560002' })]));
+  await waitInfo(page, /2 rows read/);
+  check(await isDisabled(page, '#cim-dry') && await isDisabled(page, '#cim-import'), '🔑 a Loyalzoo file: Dry run stays off until a store is picked');
+  check(/Pick the store it is from to turn on Dry run/.test(await text(page, '#cim-file-info')), '…and the file line says so');
+  await page.evaluate(() => document.getElementById('cim-dry').click());
+  await page.waitForTimeout(150);
+  check(!(await calls(page, 'marketing-import-preview')).length, '…clicking it anyway sends nothing');
+  await pickStore(page, 'BL4');
+  check(!(await isDisabled(page, '#cim-dry')) && !/Pick the store/.test(await text(page, '#cim-file-info')), '…picking BL4 turns it on');
+  await dryRun(page);
+  const [p] = await calls(page, 'marketing-import-preview');
+  check(p && p.body.source === 'loyalzoo' && p.body.store === 'BL4', `🔑 the dry run is sent as loyalzoo, for BL4 (${p && p.body.source}, ${p && p.body.store})`);
+  check(/for BL4 – Dupont/.test(await text(page, '#cim-totals-status')), `…and its totals say which store (${await text(page, '#cim-totals-status')})`);
+  check(!(await isDisabled(page, '#cim-import')), '…Import is on after it');
+  await pickStore(page, 'BL1');
+  check(await page.$eval('#cim-totals-panel', n => n.hidden) && await isDisabled(page, '#cim-import'), '🔑 another store clears the dry run and turns Import off');
+  await dryRun(page);
+  check(!(await isDisabled(page, '#cim-import')) && (await calls(page, 'marketing-import-preview')).at(-1).body.store === 'BL1', '…a dry run for BL1 turns it on again');
+  await pick(page, 'lz2.csv', lzCsv([lzRow({ Phone: '3175560003' })]));
+  await waitInfo(page, /lz2\.csv/);
+  check(await page.$eval('#cim-store', s => s.value) === '' && await isDisabled(page, '#cim-dry'), '🔑 a new file needs its store picked again (never carried over)');
+  // The worker's refusal, in plain words, should a request ever reach it without one.
+  await pickStore(page, 'BL1');
+  await page.evaluate(() => { window.__cim.fail = (a) => a === 'marketing-import-preview' ? { status: 400, body: { error: 'store must be one of …', code: 'STORE_REQUIRED' } } : null; });
+  await dryRun(page);
+  check(/a Loyalzoo file needs the store it is from/.test(await text(page, '#cim-msg')), `STORE_REQUIRED in plain words (${await text(page, '#cim-msg')})`);
+});
+
+// ── L3. What leaves the page ───────────────────────────────────────────
+await section('L3. only ten columns leave', async () => {
+  const { page } = await open({ who: SU });
+  await openTool(page);
+  await pick(page, 'battle-creek.csv', LZ_BIG_CSV);
+  await waitInfo(page, /601 rows read/);
+  await pickStore(page, 'BL14');
+  await dryRun(page);
+  const pv = await calls(page, 'marketing-import-preview');
+  eq(pv.map(c => [c.body.chunkIndex, c.body.chunkCount, c.body.rows.length, c.body.store]), [[0, 2, 500, 'BL14'], [1, 2, 101, 'BL14']], '🔑 601 rows: 500 + 101, the store on every chunk');
+  check(pv.every(c => c.body.rows.every(r => JSON.stringify(Object.keys(r)) === JSON.stringify(LZ_KEYS) && Object.values(r).every(v => typeof v === 'string'))),
+    '🔑 every row is exactly the ten fields and dup, all text');
+  eq(pv.map(c => c.body.asOf), ['2025-07-01 12:00:00', '2025-07-01 12:00:00'], '🔑 the file\'s asOf (its latest Last purchase) on every chunk');
+  const sent = JSON.stringify(pv.map(c => c.body));
+  const leaked = Object.entries(LZ_PRIVATE).filter(([k, v]) => k !== 'Channel' && sent.includes(v)).map(([k]) => k);
+  eq(leaked, [], '🔑 decision 3: address, birthday, comment, points, credit, barcode, lifetime points, spend and last check-in never leave the page');
+  eq([pv[0].body.rows[1], pv[0].body.rows[0].consent], [{ id: 'C00001', firstName: 'Lz1', lastName: 'Example', email: 'member0001@example.com', phone: '3175560001',
+    consent: 'true', memberSince: '2025-06-01 10:00:00', lastPurchase: '2025-07-01 12:00:00', visits: '3', status: 'active', dup: '' }, 'false'], '…a row as sent: Customer ID → id, the rest as read');
+  eq(await page.evaluate(() => window.__cim.refused), [], 'the fake worker, which refuses what the real one refuses, refused nothing');
+  // Duplicates: the same phone in two spellings and the same email in two cases merge; a "no" outranks a "yes".
+  const D = [lzRow({ 'Customer ID': 'D1', Phone: '3175560101', Email: 'dup@example.com' }), lzRow({ 'Customer ID': 'D2', Phone: '(317)556-0101', Consent: 'false', 'Member since': '' }),
+    lzRow({ 'Customer ID': 'D3', Email: 'DUP@example.com', Consent: 'false', 'Member since': '' }), lzRow({ 'Customer ID': 'D4', Phone: '3175560102' })];
+  await pick(page, 'dupes.csv', lzCsv(D));
+  await waitInfo(page, /dupes\.csv/);
+  check(/4 rows read\. Merged 1 email and 1 phone number/.test(await text(page, '#cim-file-info')), `🔑 the merge is counted (${await text(page, '#cim-file-info')})`);
+  await pickStore(page, 'BL14');
+  await dryRun(page);
+  eq((await calls(page, 'marketing-import-preview')).at(-1).body.rows.map(r => [r.id, r.email, r.phone, r.consent, r.dup]),
+    [['D1', '', '', 'true', 'both'], ['D2', '', '(317)556-0101', 'false', ''], ['D3', 'DUP@example.com', '', 'false', ''], ['D4', '', '3175560102', 'true', '']],
+    '🔑 …each phone and email once, the "no" kept over the "yes"; the merged row still sent, its sides blank and named in dup');
+  eq(await totals(page).then(t => [t['rows.mergedDuplicates'], t['sms.skippedNoPhone'], t['email.skippedNoEmail']]), [['1'], ['1'], ['2']],
+    '🔑 …so it counts as a merged duplicate, not as no phone or no email');
+});
+
+// ── L4. The totals, the confirm, the import, the summary ───────────────
+await section('L4. totals and import', async () => {
+  const { page, dialogs, errs } = await open({ who: SU });
+  await openTool(page);
+  await page.evaluate(() => { window.__cim.lzKnown.add('member0001@example.com'); window.__cim.lzKnown.add('+13175560001'); });
+  await pick(page, 'battle-creek.csv', LZ_BIG_CSV);
+  await waitInfo(page, /601 rows read/);
+  await pickStore(page, 'BL14');
+  await dryRun(page);
+  const T = await totals(page);
+  eq(await page.$$eval('#cim-totals tr.cim-sec th', ts => ts.map(t => t.textContent)), ['Email', 'Text messages', 'Rows'], '🔑 three sections: Email, Text messages, Rows');
+  eq(Object.keys(T), ['email.newSubscribed', 'email.withdrawn', 'email.updated', 'email.unchanged', 'email.kept', 'email.olderExport', 'email.skippedNoConsent', 'email.skippedNoEmail',
+    'email.skippedBadEmail', 'sms.newSubscribed', 'sms.withdrawn', 'sms.updated', 'sms.unchanged', 'sms.kept', 'sms.olderExport', 'sms.skippedNoConsent', 'sms.skippedNoPhone',
+    'sms.skippedBadPhone', 'rows.mergedDuplicates', 'rows.skippedNoConsentDate', 'rows.skippedNoContact'], "…a row for every count the worker sends, in its order");
+  const yes = LZ_BIG.filter(r => r.Consent === 'true');
+  const wantSmsNew = yes.filter(r => /^\d{10}$/.test(r.Phone)).length - 1, wantEmailNew = yes.filter(r => r.Email).length - 1;
+  eq([T['email.newSubscribed'], T['email.updated'], T['sms.newSubscribed'], T['sms.updated'], T['sms.skippedBadPhone'], T['email.skippedNoEmail']],
+    [[n(wantEmailNew)], ['1'], [n(wantSmsNew)], ['1'], [n(LZ_BIG.filter(r => r.Phone.length === 9).length)], [n(LZ_BIG.filter(r => !r.Email).length)]], "🔑 both chunks' counts summed");
+  const labels = await page.$$eval('#cim-totals tr[data-k] td.cim-l', tds => tds.map(td => td.textContent));
+  check(labels.includes('Withdrawn: Loyalzoo had subscribed them, and no store says yes now') && labels.some(l => /^Kept as they are: from another source, unsubscribed or suppressed, or opted in elsewhere too/.test(l))
+    && !labels.some(l => /Subscribed again/.test(l))
+    && labels.includes('Not imported at all: no usable phone number or email address'), '…in plain words (withdrawn, kept, no usable phone or email)');
+  await page.click('#cim-import');
+  await page.waitForSelector(UIC, { timeout: 3000 });
+  const dlg = await text(page, UIC);
+  const notE = LZ_BIG.filter(r => r.Consent === 'false' && r.Email).length + LZ_BIG.filter(r => !r.Email).length;
+  check(/Import 601 rows from battle-creek\.csv into the Hub for BL14 – Battle Creek/.test(dlg)
+    && dlg.includes(`Email: ${n(wantEmailNew)} new, 0 withdrawn, 1 store details updated, 0 kept as they are, 0 left for a newer file, ${n(notE)} not imported.`)
+    && dlg.includes(`Text messages: ${n(wantSmsNew)} new, `) && /Rows: 0 merged duplicates, 0 yes without a Member since, 0 with no usable phone or email\./.test(dlg)
+    && /no one who is unsubscribed is subscribed again/.test(dlg) && !/subscribed again:/.test(dlg), `🔑 uiConfirm names the store and the totals, one line a section (${dlg.slice(0, 200)}…)`);
+  await page.click(`${UIC} button[data-act="cancel"]`);
+  await page.waitForTimeout(150);
+  check(!(await calls(page, 'marketing-import')).length, '…Cancel sends nothing');
+  await importNow(page);
+  const im = await calls(page, 'marketing-import'), pv = await calls(page, 'marketing-import-preview');
+  eq(im.map(c => [c.body.chunkIndex, c.body.store, 'totals' in c.body]), [[0, 'BL14', true], [1, 'BL14', false]], '🔑 the import: the same chunks, the store on each, totals on chunk 0 only');
+  eq(im.map(c => c.body.rows), pv.map(c => c.body.rows), '…the very rows the dry run sent');
+  eq(Object.keys(im[0].body.totals), ['email', 'sms', 'rows'], '…and the totals carry all three sections');
+  check(dialogs.length === 0, `no native confirm() or alert() (${dialogs.join(', ')})`);
+  eq(await page.evaluate(() => window.__cim.refused), [], 'the fake worker refused nothing');
+  await page.waitForFunction(() => /loyalzoo · BL14/.test(document.getElementById('cim-now').textContent), null, { timeout: 3000 });
+  check(/loyalzoo · BL14/.test(await text(page, '#cim-now')) && /loyalzoo \d/.test(await text(page, '#cim-now')), '🔑 the summary lists the import with its store, and loyalzoo among the sources');
+  check(!(await page.$('#cim-totals td.cim-diff')), '…and the import matched the dry run (no amber)');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+// ── L6. The review: the file's store, closed stores, asOf, the two refusals ──
+await section('L6. one file, one store, never back in time', async () => {
+  const { page, dialogs } = await open({ who: SU });
+  await openTool(page);
+  // Brian's real files are named by store, one misspelt; the store the name says is picked for it.
+  for (const [name, code] of [['Colisuem_2026-12-16 09_32_49.csv', 'BL1'], ['coliseum.csv', 'BL1'], ['DUPONT export.csv', 'BL4'], ['BattleCreek_2026.csv', 'BL14'],
+    ['battle creek.csv', 'BL14'], ['Indy_2026-12-16.csv', 'BL16'], ['indy east.csv', 'BL16'], ['customers.csv', '']]) {
+    await pick(page, name, lzCsv([lzRow({ Phone: '3175560201' })]));
+    await waitInfo(page, new RegExp(name.replace(/[.()]/g, '\\$&')));
+    eq(await page.$eval('#cim-store', s => s.value), code, `🔑 "${name}" picks ${code || 'no store'}`);
+  }
+  // A picked store that isn't the one the name says: Dry run asks first, in the Hub's dialog; Cancel sends nothing.
+  await pick(page, 'Dupont_2026-12-16 09_32_49.csv', lzCsv([lzRow({ Phone: '3175560202' })]));
+  await waitInfo(page, /Dupont_/);
+  await pickStore(page, 'BL1');
+  await page.click('#cim-dry');
+  await page.waitForSelector(UIC, { timeout: 3000 });
+  const warn = await text(page, UIC);
+  check(/Another store\?/.test(warn) && /The file's name says BL4 – Dupont, but BL1 – Coliseum is picked/.test(warn), `🔑 Dry run asks first when the name says another store (${warn.slice(0, 120)}…)`);
+  check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.act === 'cancel'), '…with Cancel focused');
+  await page.click(`${UIC} button[data-act="cancel"]`);
+  await page.waitForTimeout(150);
+  check(!(await calls(page, 'marketing-import-preview')).length, '…Cancel sends nothing');
+  await page.click('#cim-dry');
+  await page.click(`${UIC} button[data-act="ok"]`);
+  await page.waitForFunction(() => /Dry run finished/.test(document.getElementById('cim-msg').textContent), null, { timeout: 8000 });
+  check((await calls(page, 'marketing-import-preview')).at(-1).body.store === 'BL1', '…"Dry run anyway" runs it for the store picked');
+  await pickStore(page, 'BL4');
+  const n0 = (await calls(page, 'marketing-import-preview')).length;
+  await dryRun(page);
+  check(!(await page.$(UIC)) && (await calls(page, 'marketing-import-preview')).length === n0 + 1, '(control: the store the name says runs without asking)');
+  check(dialogs.length === 0, `no native confirm() (${dialogs.join(', ')})`);
+  // asOf: the latest real Last purchase in the whole file (an impossible date is not one); none at all refuses the file.
+  await pick(page, 'asof.csv', lzCsv([lzRow({ Phone: '3175560203', 'Last purchase': '2025-03-04 05:06:07' }), lzRow({ Phone: '3175560204', 'Last purchase': '2025-13-01 10:00:00' }),
+    lzRow({ Phone: '3175560205', 'Last purchase': '2025-11-30 23:59:59' }), lzRow({ Phone: '3175560206', 'Last purchase': '' })]));
+  await waitInfo(page, /asof\.csv/);
+  await pickStore(page, 'BL1');
+  await dryRun(page);
+  eq((await calls(page, 'marketing-import-preview')).at(-1).body.asOf, '2025-11-30 23:59:59', '🔑 asOf is the latest real Last purchase (month 13 is not one)');
+  check(/Latest purchase in it: 2025-11-30 23:59 Eastern\./.test(await text(page, '#cim-file-info')), `🔑 the file's date is shown before the dry run (${await text(page, '#cim-file-info')})`);
+  // 🛑 A Last purchase in the future is a typo, never the file's date (review, 2026-12-16): dropped from its row and
+  // counted, so it can't lock the store out of every real export after it.
+  await pick(page, 'future.csv', lzCsv([lzRow({ Phone: '3175560209', 'Last purchase': '2025-11-30 10:00:00' }), lzRow({ Phone: '3175560210', 'Last purchase': '2062-01-01 10:00:00' })]));
+  await waitInfo(page, /future\.csv/);
+  await pickStore(page, 'BL1');
+  await dryRun(page);
+  const fut = (await calls(page, 'marketing-import-preview')).at(-1).body;
+  eq([fut.asOf, fut.rows.map(r => r.lastPurchase)], ['2025-11-30 10:00:00', ['2025-11-30 10:00:00', '']], '🔑 a future Last purchase is not the asOf, and is sent blank');
+  check(/1 Last purchase date in the future ignored\./.test(await text(page, '#cim-file-info')), `…and the page says so (${await text(page, '#cim-file-info')})`);
+  await pick(page, 'nodates.csv', lzCsv([lzRow({ Phone: '3175560207', 'Last purchase': '' })]));
+  await waitInfo(page, /no Last purchase dates/);
+  check(await isDisabled(page, '#cim-dry') && /Nothing was read/.test(await text(page, '#cim-file-info')), '🔑 a Loyalzoo file with no Last purchase at all is refused (its age can\'t be told)');
+  // The worker's two refusals, in plain words (their shapes copied from worker.js lzImportChunk).
+  await pick(page, 'coliseum.csv', lzCsv([lzRow({ Phone: '3175560208' })]));
+  await waitInfo(page, /coliseum\.csv/);
+  await page.evaluate(() => { window.__cim.fail = (a) => a === 'marketing-import-preview' ? { status: 409, body: { ok: false, code: 'OLDER_EXPORT', store: 'BL1',
+    asOf: '2025-07-01T16:00:00.000Z', latest: '2026-12-10T17:00:00.000Z', error: 'This file is older than the last one imported for BL1.' } } : null; });
+  await dryRun(page);
+  const older = await text(page, '#cim-msg');
+  check(/This file is older than the last one imported for BL1 – Coliseum: its latest purchase is Jul 1, 2025, 12:00 PM, and that one's is Dec 10, 2026, 12:00 PM\. Nothing was written\./.test(older),
+    `🔑 OLDER_EXPORT in plain words, with both dates in Eastern time (${older})`);
+  check(await isDisabled(page, '#cim-import'), '…and Import stays off');
+  await page.evaluate(() => { window.__cim.fail = (a) => a === 'marketing-import-preview' ? { status: 409, body: { ok: false, code: 'FILE_FOR_ANOTHER_STORE', store: 'BL4',
+    error: 'This file was already imported for BL4. A Loyalzoo file is one store\'s customers.' } } : null; });
+  await dryRun(page);
+  const another = await text(page, '#cim-msg');
+  check(/This file was already imported for BL4 – Dupont\. A Loyalzoo file is one store's customers: pick BL4 – Dupont, or choose this store's own file\. Nothing was written\./.test(another),
+    `🔑 FILE_FOR_ANOTHER_STORE in plain words (${another})`);
+  check(await isDisabled(page, '#cim-import'), '…and Import stays off');
+  eq(await page.evaluate(() => window.__cim.refused), [], 'the fake worker, which refuses what the real one refuses, refused nothing');
+});
+
+// ── L5. Every theme: the store picker and the Loyalzoo totals ──────────
+for (const [theme, phone] of [['light', false], ['dark', false], ['oled', false], ['light', true], ['dark', true]]) {
+  const tag = 'Loyalzoo ' + theme + (phone ? ', phone' : '');
+  await section(`L5. ${tag}`, async () => {
+    const { page, errs, consoleErrs } = await open({ who: SU, theme, phone });
+    await openTool(page);
+    await pick(page, 'battle-creek.csv', LZ_BIG_CSV);
+    await waitInfo(page, /601 rows read/);
+    await contrast(page, '#cim-file-info', 'file: Loyalzoo export line', tag);
+    await contrast(page, '#cim-store-field > span', 'store: label', tag);
+    await contrast(page, '#cim-store', 'store: picker (blank)', tag);
+    await pickStore(page, 'BL14');
+    await contrast(page, '#cim-store', 'store: picker (picked)', tag);
+    await dryRun(page);
+    await page.evaluate(() => { window.__cim.fail = (a, body) => a === 'marketing-import' && body.chunkIndex === 1 ? { status: 503, body: { error: 'Database unavailable' } } : null; });
+    await importNow(page);
+    await page.waitForTimeout(350);
+    await contrast(page, '#cim-totals thead th', 'totals: header', tag);
+    await contrast(page, '#cim-totals tr.cim-sec th', 'totals: sections (Rows too)', tag);
+    await contrast(page, '#cim-totals td.cim-l', 'totals: labels', tag);
+    await contrast(page, '#cim-totals td.cim-n:not(.cim-zero):not(.cim-diff)', 'totals: counts', tag);
+    await contrast(page, '#cim-totals td.cim-zero', 'totals: zeros', tag);
+    await contrast(page, '#cim-totals td.cim-diff', 'totals: import differs (amber)', tag);
+    await contrast(page, '#cim-totals-status', 'totals: status line (store)', tag);
+    await page.evaluate(() => { window.__cim.fail = null; });
+    await importNow(page);
+    await page.waitForFunction(() => /loyalzoo · BL14/.test(document.getElementById('cim-now').textContent), null, { timeout: 3000 });
+    await contrast(page, '#cim-now tbody td', 'summary: imports list (store)', tag);
+    await shot(page, `contact-import-loyalzoo-${theme}${phone ? '-phone' : ''}`);
+    if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${tag}] nothing is wider than the phone`);
+    check(!errs.length, `[${tag}] no page errors (${errs.slice(0, 2).join(' | ')})`);
+    check(!consoleErrs.length, `[${tag}] no console errors (${consoleErrs.slice(0, 2).join(' | ')})`);
+  });
+}
 
 await b.close();
 srv.close();

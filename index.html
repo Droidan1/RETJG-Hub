@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v368';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v369';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -10712,28 +10712,33 @@
             </div></div>
           </div>
 
-          <!-- ═══ Bargain Lane › Contact import (superuser, 2026-12-15; docs/plans/klaviyo-replacement.md §4, §4a) ═══
-               Klaviyo's profiles export, read in this tab: cimPick parses it, cimRun sends it 500 rows at a time to
-               ?action=marketing-import-preview (Dry run) and then ?action=marketing-import (Import). Each render target
-               below holds only what its render writes (§4.8 trap 7). -->
+          <!-- ═══ Bargain Lane › Contact import (superuser, 2026-12-15; docs/plans/klaviyo-replacement.md §4, §4a;
+               Loyalzoo 2026-12-16, docs/plans/loyalzoo-import.md §4) ═══
+               Klaviyo's profiles export, or one store's Loyalzoo customer export, read in this tab: cimPick parses it and
+               tells which it is from the header row, cimRun sends it 500 rows at a time to ?action=marketing-import-preview
+               (Dry run) and then ?action=marketing-import (Import). Each render target below holds only what its render
+               writes (§4.8 trap 7). -->
           <div class="ad-tool" data-tool="contact-import" id="cim-pane" hidden>
             <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
             <div><span class="ad-scope">Bargain Lane · deals emails and texts</span><h2 class="ad-h2">Contact import</h2>
-              <p class="ad-lede">Brings the profiles exported from Klaviyo into the Hub: who gets the deals emails and texts, and every opt-out. The file is read on this computer and only the columns the import needs are sent. A dry run shows what would change and writes nothing.</p></div>
+              <p class="ad-lede">Brings contacts into the Hub from Klaviyo's profiles export or a store's Loyalzoo customer export: who gets the deals emails and texts, and every opt-out. The file is read on this computer and only the columns the import needs are sent. A dry run shows what would change and writes nothing.</p></div>
             <div class="ad-panel">
               <div class="ad-bar"><span class="ad-ptitle">In the Hub now</span>
                 <div class="ad-right"><span class="ad-act"><button type="button" class="ad-btn ad-small" id="cim-now-refresh">Refresh</button><span class="ad-tag ad-ro">Read-only</span></span></div></div>
               <div id="cim-now"></div>
             </div>
             <div class="ad-panel"><div class="ad-body">
-              <label class="ad-field"><span>Klaviyo profiles export (.csv)</span>
+              <label class="ad-field"><span>Klaviyo or Loyalzoo export (.csv)</span>
                 <input id="cim-file" type="file" accept=".csv,text/csv" class="block w-full text-sm text-opl-ink dark:text-op-ink file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-[#3BB54A]/10 file:text-[#3BB54A] hover:file:bg-[#3BB54A]/20"></label>
               <p id="cim-file-info" class="ad-note" role="status"></p>
+              <!-- A Loyalzoo file has no store column: each is one store's customers, so the store is picked here. -->
+              <label class="ad-field" id="cim-store-field" style="max-width:340px" hidden><span>Store this Loyalzoo file is from</span>
+                <select id="cim-store" class="ad-sel"></select></label>
               <div class="ad-row">
                 <span class="ad-act"><button type="button" id="cim-dry" class="ad-btn" disabled>Dry run</button><span class="ad-tag ad-ro">Read-only</span></span>
                 <span class="ad-act"><button type="button" id="cim-import" class="ad-btn ad-primary" disabled>Import</button><span class="ad-tag ad-save">Saves changes</span></span>
               </div>
-              <p class="ad-note">Import turns on after a dry run of the same file finds nothing it doesn't know. It never deletes anyone and never undoes an opt-out, so running it again is safe.</p>
+              <p class="ad-note">Import turns on after a dry run of the same file (and, for Loyalzoo, the same store) finds nothing it doesn't know. It never deletes anyone and never undoes an opt-out, so running it again is safe.</p>
               <div id="cim-progress" hidden></div>
               <p id="cim-msg" class="ad-note" role="status"></p>
             </div></div>
@@ -30845,12 +30850,14 @@
   // Every store picker on the page, filled from the dashboard's own store list rather than
   // seven typed-out copies of it. Closed stores (BUDGET_ONLY_STORES: Holland) come last,
   // under "Closed", and stay pickable — their history can still need a fix.
-  function adStoreOptions(withAll) {
+  // openOnly leaves out every store CLOSED_STORES names (and so the Closed group), for a picker where a closed one has
+  // nothing to offer.
+  function adStoreOptions(withAll, { openOnly = false } = {}) {
     const split = s => { const m = String(s).match(/^([^/\s]+)\/\S+\s+(.+)$/); return m ? [m[1], m[2]] : null; };
     const opt = ([code, name]) => `<option value="${code}">${code} – ${name}</option>`;
-    const closed = BUDGET_ONLY_STORES.map(split).filter(Boolean);
+    const closed = openOnly ? [] : BUDGET_ONLY_STORES.map(split).filter(Boolean);
     return (withAll ? '<option value="all">All Stores</option>' : '')
-      + STORES.map(split).filter(Boolean).map(opt).join('')
+      + STORES.map(split).filter(Boolean).filter(([code]) => !openOnly || !CLOSED_STORES[code]).map(opt).join('')
       + (closed.length ? `<optgroup label="Closed">${closed.map(opt).join('')}</optgroup>` : '');
   }
   document.querySelectorAll('#page-admin-settings select[data-ad-stores]')
@@ -31337,8 +31344,10 @@
   Object.assign(window, { mpLoad, mpRender, mpEdit, mpCancelEdit, mpSaveOne, mpDelete, mpPreview, mpFile, mpBulkClear, mpBulkSave });
 
   // ── Admin › Bargain Lane › Contact import (superuser, 2026-12-15; docs/plans/klaviyo-replacement.md §4, §4a) ──────
-  // Klaviyo's profiles export, read in this tab: parsed here (RFC 4180), cut to the sixteen columns §4a names, its
-  // duplicates merged, then sent 500 rows at a time, one chunk after the other, to ?action=marketing-import-preview
+  // Klaviyo's profiles export, or one store's Loyalzoo customer export (docs/plans/loyalzoo-import.md), read in this tab:
+  // parsed here (RFC 4180), told apart by its header row, cut to the columns the import needs (Klaviyo's sixteen, §4a;
+  // Loyalzoo's ten: no address, birthday, comment, points, credit, barcode or spend ever leaves), its duplicates merged,
+  // then sent 500 rows at a time, one chunk after the other, to ?action=marketing-import-preview
   // (the dry run: the worker classifies against D1 and writes nothing) and, once a dry run of the same file is complete
   // and knows every value, after a uiConfirm, to ?action=marketing-import. Superuser only: adAllowed's default, and the
   // worker checks for itself.
@@ -31366,9 +31375,37 @@
   const CIM_SMS = [['newSubscribed', 'New, subscribed'], ['newUnsubscribed', 'New, already opted out'],
     ['nowUnsubscribed', 'Already in the Hub, now opted out'], ['unchanged', 'Already in the Hub, no change'],
     ['skippedNoConsent', 'Not imported: no text-message consent'], ['skippedBadPhone', "Not imported: the phone number can't be used"]];
+  // Loyalzoo's export: its whole header row (how the file is recognised; it has no store column, so the store is picked
+  // on the page), and the ten columns sent, each → its row field. The other ten never leave this tab.
+  const CIM_LZ_HEADER = ['Customer ID', 'First name', 'Last name', 'Email', 'Phone', 'Address', 'Birthday', 'Comment', 'Last purchase',
+    'Points', 'Credit balance', 'Barcode', 'Consent', 'Channel', 'Last check-in', 'Status', 'Member since', 'Lifetime points',
+    'Total amount spent', 'Visits'];
+  const CIM_LZ_COLS = [['Customer ID', 'id'], ['First name', 'firstName'], ['Last name', 'lastName'], ['Email', 'email'], ['Phone', 'phone'],
+    ['Consent', 'consent'], ['Member since', 'memberSince'], ['Last purchase', 'lastPurchase'], ['Visits', 'visits'], ['Status', 'status']];
+  // The worker's Loyalzoo counts (worker.js LZ_EMAIL_COUNTS, LZ_SMS_COUNTS, and rows), in plain words.
+  const CIM_LZ_WITHDRAWN = ['withdrawn', 'Withdrawn: Loyalzoo had subscribed them, and no store says yes now'];
+  const CIM_LZ_OLDER = ['olderExport', 'Left as they are: a newer Loyalzoo file already set this store\'s details'];
+  const CIM_LZ_EMAIL = [['newSubscribed', 'New, subscribed'], CIM_LZ_WITHDRAWN,
+    ['updated', 'Already in the Hub from Loyalzoo, store details updated'], ['unchanged', 'Already in the Hub from Loyalzoo, no change'],
+    ['kept', 'Kept as they are: from another source, unsubscribed or suppressed, or opted in elsewhere too (store details recorded where there is room)'],
+    CIM_LZ_OLDER, ['skippedNoConsent', 'Not imported: no consent, and not in the Hub'], ['skippedNoEmail', 'Not imported: no email address'],
+    ['skippedBadEmail', "Not imported: the email address isn't valid"]];
+  const CIM_LZ_SMS = [['newSubscribed', 'New, subscribed'], CIM_LZ_WITHDRAWN,
+    ['updated', 'Already in the Hub from Loyalzoo, store details updated'], ['unchanged', 'Already in the Hub from Loyalzoo, no change'],
+    ['kept', 'Kept as they are: from another source, or unsubscribed (store details recorded where there is room)'],
+    CIM_LZ_OLDER, ['skippedNoConsent', 'Not imported: no consent, and not in the Hub'], ['skippedNoPhone', 'Not imported: no phone number'],
+    ['skippedBadPhone', "Not imported: the phone number can't be used"]];
+  const CIM_LZ_ROWS = [['mergedDuplicates', 'Merged into another row with the same phone number or email address'],
+    ['skippedNoConsentDate', 'Not imported: said yes, but with no Member since date to prove it'],
+    ['skippedNoContact', 'Not imported at all: no usable phone number or email address']];
+  // A Loyalzoo file's name often says its store ("Colisuem_2026-12-16.csv"): the store it names, or ''. Matched
+  // loosely (case, spaces), and the common misspelling of Coliseum too.
+  const CIM_LZ_NAMES = [[/colis(?:eu|ue)m/i, 'BL1'], [/dupont/i, 'BL4'], [/battle[\s_-]*creek/i, 'BL14'], [/indy/i, 'BL16']];
+  const cimStoreFromName = name => (CIM_LZ_NAMES.find(([re]) => re.test(String(name || ''))) || [, ''])[1];
   const CIM_NO_ANSWER = "No answer from the Hub's server. Check the connection and try again.";
-  // pick: reading a file, or why it was refused. file: the file read. dry / imp: the last dry run and import of it.
-  const cimState = { pick: null, file: null, dry: null, imp: null, busy: false, msg: '', tone: '', now: null, nowErr: '', nowBusy: false };
+  // pick: reading a file, or why it was refused. file: the file read (and its source). store: the store picked for a
+  // Loyalzoo file ('' until one is). dry / imp: the last dry run and import of it.
+  const cimState = { pick: null, file: null, store: '', dry: null, imp: null, busy: false, msg: '', tone: '', now: null, nowErr: '', nowBusy: false };
   const cimEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const cimNum = n => (Number(n) || 0).toLocaleString('en-US');
   const cimPlural = (n, one, many) => `${cimNum(n)} ${n === 1 ? one : many}`;
@@ -31396,33 +31433,45 @@
     if (f !== '' || row.length) end();
     return true;
   }
-  // The file → { rows } (each the sixteen fields, trimmed strings, blank = ""), or { error } in plain words. A data
-  // row with more or fewer cells than the header is refused by its line number alone: its values may be shifted
-  // into the wrong columns, and they are never echoed.
+  // The file → { source, rows } (each row the source's fields, trimmed strings, blank = ""), or { error } in plain
+  // words. The header row says which export it is: every one of Klaviyo's sixteen columns, or Loyalzoo's whole header
+  // (both, or neither, is refused: a Klaviyo file must never go in as Loyalzoo, nor the reverse). A data row with more or
+  // fewer cells than the header is refused by its line number alone: its values may be shifted into the wrong columns,
+  // and they are never echoed.
   function cimReadRows(text) {
-    let at = null, missing = [], width = 0;
+    let at = null, missing = [], width = 0, source = null;
     const rows = [], uneven = [];
     const whole = cimParseCsv(text, (cells, line) => {
       if (!at) {
         const head = cells.map(h => h.trim());
         width = cells.length;
-        missing = CIM_COLS.filter(([col]) => !head.includes(col)).map(([col]) => col);
-        at = CIM_COLS.map(([col, key]) => [key, head.indexOf(col)]);
+        const kMiss = CIM_COLS.map(([col]) => col).filter(col => !head.includes(col));
+        const lMiss = CIM_LZ_HEADER.filter(col => !head.includes(col));
+        source = !kMiss.length && !lMiss.length ? 'both' : !kMiss.length ? 'klaviyo' : !lMiss.length ? 'loyalzoo'
+          // Neither: name what is missing from the one it is closer to, or say it is neither.
+          : CIM_COLS.length - kMiss.length > 1 && CIM_COLS.length - kMiss.length >= CIM_LZ_HEADER.length - lMiss.length ? 'klaviyo-missing'
+          : CIM_LZ_HEADER.length - lMiss.length > 1 ? 'loyalzoo-missing' : 'neither';
+        missing = source === 'klaviyo-missing' ? kMiss : source === 'loyalzoo-missing' ? lMiss : [];
+        at = (source === 'loyalzoo' ? CIM_LZ_COLS : CIM_COLS).map(([col, key]) => [key, head.indexOf(col)]);
         return;
       }
-      if (missing.length) return;
+      if (source !== 'klaviyo' && source !== 'loyalzoo') return;
       if (cells.length !== width) { uneven.push(line); return; }
       const r = {};
       for (const [key, x] of at) r[key] = String(cells[x] == null ? '' : cells[x]).trim();
       rows.push(r);
     });
     if (!at) return { error: 'That file is empty.' };
-    if (missing.length) return { error: `That file is missing ${missing.length === 1 ? 'a column' : `${missing.length} columns`} the import needs: ${missing.join(', ')}. Export the profiles from Klaviyo again with all fields. Nothing was read.` };
+    const cols = n => (n === 1 ? 'a column' : `${n} columns`);
+    if (source === 'klaviyo-missing') return { error: `That file is missing ${cols(missing.length)} the import needs: ${missing.join(', ')}. Export the profiles from Klaviyo again with all fields. Nothing was read.` };
+    if (source === 'loyalzoo-missing') return { error: `That file is missing ${cols(missing.length)} a Loyalzoo customer export has: ${missing.join(', ')}. Export the store's customers from Loyalzoo again. Nothing was read.` };
+    if (source === 'both') return { error: "That file's header row has both Klaviyo's and Loyalzoo's columns, so it can't be told which it is. Nothing was read." };
+    if (source === 'neither') return { error: "That file isn't a Klaviyo profiles export or a Loyalzoo customer export: its header row matches neither. Nothing was read." };
     if (!whole) return { error: 'That file ends inside a quoted field, so it is cut short or is not a CSV. Nothing was read.' };
     if (uneven.length) return { error: `Line ${uneven[0]} of the file doesn't have the same number of cells as the header row (a stray comma or quote?)`
       + (uneven.length > 1 ? `, and nor ${uneven.length === 2 ? 'does 1 other line' : `do ${uneven.length - 1} other lines`}` : '')
       + ", so its columns can't be matched. Nothing was read." };
-    return { rows };
+    return { source, rows };
   }
   // §4a's phone formats → E.164, or '' for one the worker skips as a bad phone. A +1 number must be a real North
   // American one (+1, then [2-9]XX[2-9]XXXXXX); 10 digits, 11 starting with 1 and (999)999-9999 become +1… only if
@@ -31459,20 +31508,48 @@
   }
   // A phone's: a text consent word the worker doesn't know 3 > opted out 2 > subscribed 1 > none 0.
   const cimSmsRank = r => !CIM_SMS_WORDS.includes(r.smsConsent) ? 3 : r.smsConsent === 'UNSUBSCRIBED' ? 2 : r.smsConsent === 'SUBSCRIBED' ? 1 : 0;
+  // A Loyalzoo row's rank among the rows sharing its phone or its email: a value the worker doesn't know 3 (so that row
+  // is the one sent, and refused), a "no" 2 (the more restrictive: a "no" is never outvoted by a "yes"), a "yes" with its
+  // Member since 1, a "yes" without one 0 (the worker can't use it, so it never hides one it can).
+  const CIM_LZ_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+  // A time in that format that is a real one (no month 13, no Feb 30): only those can be the file's asOf.
+  function cimLzReal(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(v);
+    if (!m) return false;
+    const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
+    return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3] && +m[4] < 24 && +m[5] < 60 && +m[6] < 60;
+  }
+  function cimLzRank(r) {
+    if ((r.consent !== 'true' && r.consent !== 'false') || (r.lastPurchase !== '' && !CIM_LZ_TIME.test(r.lastPurchase))
+      || !/^\d{0,9}$/.test(r.visits) || !['', 'new', 'active', 'vip', 'slipping_away'].includes(r.status)) return 3;
+    return r.consent === 'false' ? 2 : CIM_LZ_TIME.test(r.memberSince) ? 1 : 0;
+  }
+  // Each source: what the file is called, its columns, its two sides for the merge, and the worker's count sections.
+  const CIM_SOURCES = {
+    klaviyo: { name: 'Klaviyo export', cols: CIM_COLS, emailSide: CIM_EMAIL_SIDE, smsSide: CIM_SMS_SIDE, emailRank: cimEmailRank,
+      smsRank: cimSmsRank, smsUnknown: r => cimSmsRank(r) === 3,
+      sections: [['Email', CIM_EMAIL, 'email'], ['Text messages', CIM_SMS, 'sms']] },
+    // One consent covers both channels, so a row's two sides are just its email and its phone.
+    loyalzoo: { name: 'Loyalzoo export', cols: CIM_LZ_COLS, emailSide: ['email'], smsSide: ['phone'], emailRank: cimLzRank,
+      smsRank: cimLzRank, smsUnknown: () => false, store: true, markDup: true,
+      sections: [['Email', CIM_LZ_EMAIL, 'email'], ['Text messages', CIM_LZ_SMS, 'sms'], ['Rows', CIM_LZ_ROWS, 'rows']] },
+  };
   // Duplicates (§4a): every lowercased email is sent once, with the email side of its highest-ranked row, and every
   // phone number (as E.164) once, with the text-message side of its highest-ranked row; a tie keeps the earlier row.
   // A row that loses its phone is sent without it (phone and text fields blank). A row that loses its email is
   // dropped, unless its text side still has to go (it won its phone, or holds a text word the worker doesn't know):
-  // then it is sent as its own row, email fields blank, under its own Klaviyo ID and name, so the text record traces
-  // to the profile whose consent it is. Every row keeps exactly the sixteen fields.
+  // then it is sent as its own row, email fields blank, under its own ID and name, so the text record traces to the
+  // profile whose consent it is. Every row keeps exactly its source's fields. Loyalzoo merges the same way, across the
+  // whole file, so a "no" in chunk 2 can't withdraw what chunk 1's "yes" for the same phone just added; but every row is
+  // sent, with `dup` naming the side merged away (blanked), so the worker counts it as merged, not as "no phone".
   // Returns the rows to send, in file order, and how many emails and phones were merged away.
-  function cimMerge(rows) {
+  function cimMerge(rows, src) {
     const ek = r => r.email.toLowerCase(), pk = r => cimPhone(r.phone);
     const bestE = new Map(), bestP = new Map();
     rows.forEach((r, i) => {
       const e = ek(r), p = pk(r);
-      if (e && (!bestE.has(e) || cimEmailRank(r) > cimEmailRank(rows[bestE.get(e)]))) bestE.set(e, i);
-      if (p && (!bestP.has(p) || cimSmsRank(r) > cimSmsRank(rows[bestP.get(p)]))) bestP.set(p, i);
+      if (e && (!bestE.has(e) || src.emailRank(r) > src.emailRank(rows[bestE.get(e)]))) bestE.set(e, i);
+      if (p && (!bestP.has(p) || src.smsRank(r) > src.smsRank(rows[bestP.get(p)]))) bestP.set(p, i);
     });
     const blank = (r, side) => { const o = { ...r }; side.forEach(k => { o[k] = ''; }); return o; };
     const out = [];
@@ -31482,11 +31559,19 @@
       const keepE = !e || bestE.get(e) === i, keepP = !p || bestP.get(p) === i;
       if (!keepE) emails++;
       if (!keepP) phones++;
-      if (keepE) out.push(keepP ? { ...r } : blank(r, CIM_SMS_SIDE));
-      else if (p ? keepP : cimSmsRank(r) === 3) out.push(blank(r, CIM_EMAIL_SIDE));
+      if (src.markDup) {
+        const o = { ...r, dup: keepE && keepP ? '' : keepE ? 'phone' : keepP ? 'email' : 'both' };
+        out.push(blank(blank(o, keepE ? [] : src.emailSide), keepP ? [] : src.smsSide));
+        return;
+      }
+      if (keepE) out.push(keepP ? { ...r } : blank(r, src.smsSide));
+      else if (p ? keepP : src.smsUnknown(r)) out.push(blank(r, src.emailSide));
     });
     return { rows: out, emails, phones };
   }
+  const cimSrc = () => CIM_SOURCES[(cimState.file && cimState.file.source) || 'klaviyo'];
+  // The picked store's label as the picker shows it ("BL1 – Coliseum"), or the code.
+  const cimStoreLabel = code => { const o = [...el('cim-store').options].find(x => x.value === code); return o ? o.textContent : code; };
   async function cimSha256(buf) {
     const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
     return Array.from(h, b => b.toString(16).padStart(2, '0')).join('');
@@ -31494,7 +31579,8 @@
 
   async function cimPick(input) {
     const file = input.files && input.files[0];
-    Object.assign(cimState, { file: null, dry: null, imp: null, msg: '', tone: '', pick: file ? { busy: true } : null });
+    // A new file clears the store too: each Loyalzoo file is one store's, so the store is picked for it, never carried over.
+    Object.assign(cimState, { file: null, store: '', dry: null, imp: null, msg: '', tone: '', pick: file ? { busy: true } : null });
     cimRender();
     if (!file) return;
     try {
@@ -31503,11 +31589,28 @@
       // ignoreBOM: the decoder leaves a BOM in, so the one place that strips it is cimParseCsv.
       const got = cimReadRows(new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf));
       if (got.error) { cimState.pick = { error: got.error }; cimRender(); return; }
-      const m = cimMerge(got.rows);
-      cimState.file = { name: file.name, sha, read: got.rows.length, rows: m.rows, emails: m.emails, phones: m.phones };
+      // A Loyalzoo file's asOf: its latest Last purchase (store-local, as written), sent with every chunk so the worker
+      // never lets an older export overwrite a newer one's facts.
+      // 🛑 A Last purchase later than tomorrow (Eastern) is a typo, never the file's date: it is dropped from its row, so
+      // one bad date can't make this file look newer than every real export after it (review, 2026-12-16).
+      let future = 0;
+      if (got.source === 'loyalzoo') {
+        const cap = new Date(Date.now() + 864e5).toLocaleString('sv-SE', { timeZone: 'America/New_York', hour12: false });
+        for (const r of got.rows) if (cimLzReal(r.lastPurchase) && r.lastPurchase > cap) { r.lastPurchase = ''; future++; }
+      }
+      const asOf = got.source === 'loyalzoo' ? got.rows.map(r => r.lastPurchase).filter(cimLzReal).sort().pop() || '' : '';
+      if (got.source === 'loyalzoo' && !asOf) {
+        cimState.pick = { error: "That Loyalzoo file has no Last purchase dates, so it can't be told whether it is newer than the last one imported. Nothing was read." };
+        cimRender(); return;
+      }
+      const m = cimMerge(got.rows, CIM_SOURCES[got.source]);
+      const named = got.source === 'loyalzoo' ? cimStoreFromName(file.name) : '';
+      cimState.file = { name: file.name, source: got.source, sha, asOf, future, named, read: got.rows.length, rows: m.rows, emails: m.emails, phones: m.phones };
+      // The store the name says, if the picker offers it; never one from the last file.
+      if (named && [...el('cim-store').options].some(o => o.value === named)) cimState.store = named;
       cimState.pick = null;
     } catch (_) {
-      cimState.pick = { error: "That file couldn't be read. Pick it again, or export it from Klaviyo again." };
+      cimState.pick = { error: "That file couldn't be read. Pick it again, or export it again." };
     }
     cimRender();
   }
@@ -31521,6 +31624,9 @@
     if (code === 'NOT_CONFIGURED') return "The server is missing the key that signs each contact's unsubscribe link, so nothing can be imported.";
     if (code === 'UNKNOWN_VALUES') return "The server refused it: the file has values the import doesn't know (listed below). Nothing in that chunk was written.";
     if (code === 'TOO_MANY_ROWS') return 'The server refused a chunk of more than 500 rows.';
+    if (code === 'STORE_REQUIRED') return 'The server refused it: a Loyalzoo file needs the store it is from. Pick the store, then try again.';
+    if (code === 'OLDER_EXPORT') return `This file is older than the last one imported for ${cimStoreLabel(j.store)}: its latest purchase is ${cimWhen(j.asOf)}, and that one's is ${cimWhen(j.latest)}. Nothing was written. Export the store's customers again and import the new file.`;
+    if (code === 'FILE_FOR_ANOTHER_STORE') return `This file was already imported for ${cimStoreLabel(j.store)}. A Loyalzoo file is one store's customers: pick ${cimStoreLabel(j.store)}, or choose this store's own file. Nothing was written.`;
     if (status === 405) return 'The server refused how the request was sent.';
     if (status === 400) return 'The server refused the request as malformed.';
     if (status === 403) return "Your account isn't allowed to do this.";
@@ -31552,12 +31658,12 @@
 
   // Dry run ('dry') or Import ('imp'): every chunk, one at a time and in order; stops at the first that fails.
   async function cimRun(kind) {
-    const f = cimState.file;
-    if (!f || cimState.busy || !f.rows.length || (kind === 'imp' && !cimCanImport())) return;
+    const f = cimState.file, src = cimSrc(), store = cimState.store;
+    if (!f || cimState.busy || !f.rows.length || (src.store && !store) || (kind === 'imp' && !cimCanImport())) return;
     const chunks = [];
     for (let i = 0; i < f.rows.length; i += CIM_CHUNK) chunks.push(f.rows.slice(i, i + CIM_CHUNK));
-    const run = { sha: f.sha, count: chunks.length, done: 0, running: true, complete: false, failedAt: null,
-      email: cimZeros(CIM_EMAIL), sms: cimZeros(CIM_SMS), unknown: new Map() };
+    const run = { sha: f.sha, store, count: chunks.length, done: 0, running: true, complete: false, failedAt: null, unknown: new Map() };
+    src.sections.forEach(([, list, key]) => { run[key] = cimZeros(list); });
     const dry = cimState.dry;
     if (kind === 'dry') Object.assign(cimState, { dry: run, imp: null }); else cimState.imp = run;
     Object.assign(cimState, { busy: true, msg: '', tone: '' });
@@ -31565,14 +31671,13 @@
     const action = kind === 'dry' ? 'marketing-import-preview' : 'marketing-import';
     try {
       for (let i = 0; i < chunks.length; i++) {
-        const body = { source: 'klaviyo', fileSha256: f.sha, chunkIndex: i, chunkCount: chunks.length, rows: chunks[i] };
-        if (kind === 'imp' && i === 0) body.totals = { email: { ...dry.email }, sms: { ...dry.sms } };
+        const body = { source: f.source, ...(src.store ? { store, asOf: f.asOf } : {}), fileSha256: f.sha, chunkIndex: i, chunkCount: chunks.length, rows: chunks[i] };
+        if (kind === 'imp' && i === 0) body.totals = Object.fromEntries(src.sections.map(([, , key]) => [key, { ...dry[key] }]));
         let j;
         try { j = await cimCall(action, body); }
         catch (e) { run.failedAt = i; cimAddUnknown(run.unknown, e.unknown); throw e; }
-        if (j.chunkIndex !== i || !j.email || !j.sms) { run.failedAt = i; throw new Error("The server's answer wasn't for the chunk that was sent."); }
-        CIM_EMAIL.forEach(([k]) => { run.email[k] += Number(j.email[k]) || 0; });
-        CIM_SMS.forEach(([k]) => { run.sms[k] += Number(j.sms[k]) || 0; });
+        if (j.chunkIndex !== i || src.sections.some(([, , key]) => !j[key])) { run.failedAt = i; throw new Error("The server's answer wasn't for the chunk that was sent."); }
+        src.sections.forEach(([, list, key]) => list.forEach(([k]) => { run[key][k] += Number(j[key][k]) || 0; }));
         if (Array.isArray(j.unknown)) cimAddUnknown(run.unknown, j.unknown);
         run.done = i + 1;
         cimRender();
@@ -31599,15 +31704,39 @@
   }
   function cimCanImport() {
     const f = cimState.file, d = cimState.dry;
-    // An import the server refused for unknown values (422) needs a new dry run too.
-    return !!f && !!d && d.sha === f.sha && d.complete && !d.unknown.size && !(cimState.imp && cimState.imp.unknown.size) && !cimState.busy;
+    // An import the server refused for unknown values (422) needs a new dry run too; so does another store.
+    return !!f && !!d && d.sha === f.sha && d.store === cimState.store && d.complete && !d.unknown.size
+      && !(cimState.imp && cimState.imp.unknown.size) && !cimState.busy;
+  }
+  // Dry run, after a word if a Loyalzoo file's name says another store than the one picked (one file, one store).
+  async function cimDryRun() {
+    const f = cimState.file;
+    if (f && f.named && cimState.store && f.named !== cimState.store) {
+      const ok = await uiConfirm(`The file's name says ${cimStoreLabel(f.named)}, but ${cimStoreLabel(cimState.store)} is picked. A Loyalzoo file is one store's `
+        + `customers, and once imported it can't be imported for another store. Run the dry run for ${cimStoreLabel(cimState.store)} anyway?`,
+        { title: 'Another store?', okText: 'Dry run anyway', defaultCancel: true });
+      if (!ok) return;
+    }
+    cimRun('dry');
   }
   async function cimImport() {
-    const f = cimState.file, d = cimState.dry;
+    const f = cimState.file, d = cimState.dry, src = cimSrc();
     if (!cimCanImport()) return;
     const lines = (list, side) => list.map(([k, label]) => `  ${label}: ${cimNum(d[side][k])}`).join('\n');
-    const ok = await uiConfirm(`Import ${cimPlural(f.rows.length, 'row', 'rows')} from ${f.name} into the Hub. The dry run counted:\n\nEmail\n${lines(CIM_EMAIL, 'email')}`
-      + `\n\nText messages\n${lines(CIM_SMS, 'sms')}\n\nNothing is deleted and no opt-out is undone. If it stops part way, running Import again is safe.`,
+    // Loyalzoo's counts are one line a section: uiConfirm doesn't scroll, and its nineteen labels would push Import off a
+    // phone's screen. The totals table above has every one.
+    const sum = (side, keys) => keys.reduce((a, k) => a + (Number(d[side][k]) || 0), 0);
+    const brief = side => `${cimNum(d[side].newSubscribed)} new, ${cimNum(d[side].withdrawn)} withdrawn, `
+      + `${cimNum(d[side].updated)} store details updated, ${cimNum(d[side].kept)} kept as they are, ${cimNum(d[side].olderExport)} left for a newer file, `
+      + `${cimNum(sum(side, CIM_SOURCES.loyalzoo.sections.find(x => x[2] === side)[1].map(([k]) => k).filter(k => /^skipped/.test(k))))} not imported`;
+    const counted = src.store
+      ? `\n\nEmail: ${brief('email')}.\n\nText messages: ${brief('sms')}.\n\nRows: ${cimNum(d.rows.mergedDuplicates)} merged duplicates, `
+        + `${cimNum(d.rows.skippedNoConsentDate)} yes without a Member since, ${cimNum(d.rows.skippedNoContact)} with no usable phone or email.`
+      : src.sections.map(([title, list, key]) => `\n\n${title}\n${lines(list, key)}`).join('');
+    const where = src.store ? ` for ${cimStoreLabel(d.store)}` : '';
+    const after = src.store ? 'Nothing is deleted, and no one who is unsubscribed is subscribed again.' : 'Nothing is deleted and no opt-out is undone.';
+    const ok = await uiConfirm(`Import ${cimPlural(f.rows.length, 'row', 'rows')} from ${f.name} into the Hub${where}. The dry run counted:${counted}`
+      + `\n\n${after} If it stops part way, running Import again is safe.`,
       { title: 'Import these contacts?', okText: 'Import', defaultCancel: true });
     if (ok) cimRun('imp');
   }
@@ -31644,23 +31773,33 @@
       <p class="cim-line">Email by where it came from: ${src.length ? src.map(([k, n]) => `<b>${cimEsc(k)}</b> ${cimEsc(cimNum(n))}`).join(' · ') : 'none yet'}</p>
       ${imports.length ? `<div class="ad-tbl-wrap" style="border-top:1px solid var(--ad-hair)"><table class="ad-tbl cim-tbl">
         <thead><tr><th class="cim-l">Imported file</th><th class="cim-l">From</th><th class="cim-l">Started by</th><th class="cim-l">Started</th><th class="cim-l">Finished</th></tr></thead>
-        <tbody>${imports.map(x => `<tr><td class="cim-l cim-nw">${cimEsc(x.file)}</td><td class="cim-l">${cimEsc(x.source)}</td><td class="cim-l cim-wrap">${cimEsc(x.startedBy)}</td>`
+        <tbody>${imports.map(x => `<tr><td class="cim-l cim-nw">${cimEsc(x.file)}</td><td class="cim-l">${cimEsc(x.source)}${x.store ? ` · ${cimEsc(x.store)}` : ''}</td><td class="cim-l cim-wrap">${cimEsc(x.startedBy)}</td>`
           + `<td class="cim-l cim-nw">${cimEsc(cimWhen(x.startedAt))}</td><td class="cim-l cim-nw">${cimEsc(x.finishedAt ? cimWhen(x.finishedAt) : 'Not finished')}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="cim-line">No file has been imported yet.</p>'}`;
   }
   function cimRender() {
     if (!el('cim-pane')) return;
     const { pick, file: f, dry, imp, busy } = cimState;
-    // The file.
+    const src = cimSrc();
+    // The file, and which export it is (from its header row).
     const info = el('cim-file-info');
     info.className = 'ad-note' + (pick && pick.error ? ' err' : '');
     info.textContent = pick ? (pick.busy ? 'Reading the file…' : pick.error)
-      : !f ? 'Pick the profiles CSV exported from Klaviyo. It is read here and never stored.'
-      : `${f.name}: ${cimPlural(f.read, 'row', 'rows')} read. `
+      : !f ? "Pick Klaviyo's profiles export or a store's Loyalzoo customer export (.csv). It is read here and never stored."
+      : `${src.name} · ${f.name}: ${cimPlural(f.read, 'row', 'rows')} read. `
         + (f.emails || f.phones ? `Merged ${cimPlural(f.emails, 'email', 'emails')} and ${cimPlural(f.phones, 'phone number', 'phone numbers')} that appeared more than once, each keeping its most restrictive status. ` : 'No duplicates. ')
-        + `${cimPlural(f.rows.length, 'row', 'rows')} to send, in ${cimPlural(Math.ceil(f.rows.length / CIM_CHUNK), 'chunk', 'chunks')}. File ${f.sha.slice(0, 12)}.`;
+        + `${cimPlural(f.rows.length, 'row', 'rows')} to send, in ${cimPlural(Math.ceil(f.rows.length / CIM_CHUNK), 'chunk', 'chunks')}. File ${f.sha.slice(0, 12)}.`
+        // The file's date (its latest Last purchase): what "newer than the last import" is judged by, so it is shown.
+        + (f.asOf ? ` Latest purchase in it: ${f.asOf.slice(0, 16)} Eastern.` : '')
+        + (f.future ? ` ${cimPlural(f.future, 'Last purchase date', 'Last purchase dates')} in the future ignored.` : '')
+        + (src.store && !cimState.store ? ' Pick the store it is from to turn on Dry run.' : '');
+    // A Loyalzoo file's store: required before a dry run, and part of what the dry run is for.
+    const needStore = !!f && !!src.store;
+    el('cim-store-field').hidden = !needStore;
+    el('cim-store').value = cimState.store;
+    el('cim-store').disabled = busy;
     el('cim-file').disabled = busy;
-    el('cim-dry').disabled = busy || !f || !f.rows.length;
+    el('cim-dry').disabled = busy || !f || !f.rows.length || (needStore && !cimState.store);
     el('cim-import').disabled = !cimCanImport();
     // Progress of the run under way, or the last one.
     const run = imp || dry, prog = el('cim-progress');
@@ -31681,10 +31820,10 @@
     if (!dry) return;
     const part = r => r.complete ? `all ${cimPlural(r.count, 'chunk', 'chunks')}` : r.running ? `${cimNum(r.done)} of ${cimPlural(r.count, 'chunk', 'chunks')} so far`
       : `stopped after ${cimNum(r.done)} of ${cimPlural(r.count, 'chunk', 'chunks')}, so these totals are partial`;
-    el('cim-totals-status').innerHTML = `Dry run of <b>${cimEsc(f ? f.name : '')}</b>: ${cimEsc(part(dry))}. It wrote nothing.`
+    el('cim-totals-status').innerHTML = `Dry run of <b>${cimEsc(f ? f.name : '')}</b>${dry.store ? ` for <b>${cimEsc(cimStoreLabel(dry.store))}</b>` : ''}: ${cimEsc(part(dry))}. It wrote nothing.`
       + (imp ? ` Imported: ${cimEsc(part(imp))}.` : '');
     const unknown = [...dry.unknown.values(), ...(imp ? imp.unknown.values() : [])];
-    const colName = field => (CIM_COLS.find(([, k]) => k === field) || [field])[0];
+    const colName = field => (src.cols.find(([, k]) => k === field) || [field])[0];
     el('cim-unknown').innerHTML = !unknown.length ? '' : `<div class="cim-bad" role="alert">
         <p><b>Import is off.</b> These values aren't ones the import knows, so the server would refuse them. Nothing was written. Correct them in the file, then run the dry run again.${unknown.some(u => u.value === '') ? ' (blank) is an empty cell where the import needs a value, such as the time a subscriber gave consent.' : ''}</p>
         <div class="ad-tbl-wrap"><table class="ad-tbl cim-tbl"><thead><tr><th class="cim-l">Column</th><th class="cim-l">Value</th><th class="cim-n">Rows</th></tr></thead>
@@ -31697,13 +31836,22 @@
         return `<tr data-k="${side}.${k}"><td class="cim-l">${cimEsc(label)}</td>${cimCell(d)}${i}</tr>`;
       }).join('');
     el('cim-totals').innerHTML = `<table class="ad-tbl cim-tbl"><thead><tr><th class="cim-l">What happens</th><th class="cim-n">Dry run</th>${imp ? '<th class="cim-n">Imported</th>' : ''}</tr></thead>`
-      + `<tbody>${rowsOf('Email', CIM_EMAIL, 'email')}${rowsOf('Text messages', CIM_SMS, 'sms')}</tbody></table>`;
+      + `<tbody>${src.sections.map(([title, list, key]) => rowsOf(title, list, key)).join('')}</tbody></table>`;
   }
   function cimOpen() { cimRender(); cimLoadNow(); }
   (() => {
     if (!el('cim-pane')) return;
     el('cim-file').addEventListener('change', e => cimPick(e.target));
-    el('cim-dry').addEventListener('click', () => cimRun('dry'));
+    // The open stores the other admin pickers offer (adStoreOptions, closed ones left out: a closed store has no Loyalzoo
+    // export to import), after a blank: a Loyalzoo file's store is always picked.
+    el('cim-store').innerHTML = '<option value="">Choose the store…</option>' + adStoreOptions(false, { openOnly: true });
+    // Another store means another dry run: the last one counted against the store it was for.
+    el('cim-store').addEventListener('change', e => {
+      if (cimState.busy) return;
+      Object.assign(cimState, { store: e.target.value, dry: null, imp: null, msg: '', tone: '' });
+      cimRender();
+    });
+    el('cim-dry').addEventListener('click', cimDryRun);
     el('cim-import').addEventListener('click', cimImport);
     el('cim-now-refresh').addEventListener('click', cimLoadNow);
   })();
