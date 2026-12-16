@@ -584,6 +584,27 @@ await section('Q plans', async () => {
   ok(/idx_marketing_signups_key/.test(plan), `Q   the inbox count uses idx_marketing_signups_key (${plan})`);
 });
 
+// ── W: which form a signup came from (Brian, 2026-12-15: "so I can see if the popup is working") ─────────────
+// The site's first-visit box sends form: "box"; the /deals page sends nothing (or "page"). The version names the form,
+// is kept on the request and copied to the contact on confirm; anything else is refused before a row or an email.
+await section('W which form', async () => {
+  at('2026-12-24T12:00:00Z');
+  for (const [over, want, why] of [[{}, 'deals-2026-12-15', 'no form (the /deals page as it was)'], [{ form: 'page' }, 'deals-2026-12-15', 'form "page"'],
+    [{ form: 'box' }, 'deals-box-2026-12-15', 'form "box" (the first-visit box)']]) {
+    const r = await post('request', Rq(over));
+    eq([r.status, r.text, signup(mail.at(-1).to[0])?.form_version], [200, '{"ok":true}', want], `W   ${why}: 200, form_version ${want}`);
+  }
+  const { token } = await requestFor('boxer@example.com', { form: 'box' });
+  await post('confirm', C(token, true));
+  eq(JSON.parse(contact('boxer@example.com')?.source_detail || 'null')?.form, 'deals-box-2026-12-15', 'W   a box signup\'s contact keeps form deals-box-… in source_detail');
+  const before = [mail.length, db.prepare('SELECT COUNT(*) n FROM marketing_signups').get().n];
+  for (const [form, why] of [['popup', 'an unknown form'], ['BOX', 'the right name in capitals'], ['', 'an empty string'], [1, 'a number'], [null, 'null'], [{}, 'an object']]) {
+    const r = await post('request', Rq({ form }));
+    eq([r.status, r.body], [400, { ok: false, code: 'INVALID', field: 'form' }], `W 🛑 refuses ${why} as the form: 400 INVALID field form`);
+  }
+  eq([mail.length, db.prepare('SELECT COUNT(*) n FROM marketing_signups').get().n], before, 'W   none of them wrote a row or sent anything');
+});
+
 // ── L: no raw address in any answer or log line ──────────────────────────────
 await section('L privacy', async () => {
   const leaks = [];

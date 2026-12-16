@@ -1,3 +1,23 @@
+# Deals signups: tell the pop-up box apart from /deals (2026-12-15) — PRs open
+
+**Ask (Brian):** "Add a way for the Hub to tell popup signups apart from /deals signups so I can see if the popup is
+working". Two repos: the Hub (records the form, counts on Website › Analytics) and bargainlane-site (the box says so).
+
+- [x] Hub: `POST /public/v1/signup/request` takes an optional `form` ("box" | "page"), stored as form_version
+      deals-box-2026-12-15 / deals-2026-12-15 and copied to the contact's source_detail on confirm; anything else 400
+      field form. No migration (form_version already exists).
+- [x] Hub: `?action=site-analytics` returns `signups` {box, page, askedPartial}: asked / confirmed / welcomed, as people
+      (distinct inboxes), Eastern ranges; a D1 failure never fails the page (null, kept 60 s). KV key v2 → v3.
+- [x] Hub page: Website › Analytics "Deals email signups" panel under Visits by day; definitions under the table (phones
+      have no tooltips). CACHE v368. MCP get_website_analytics description says signups.
+- [x] Site: the box posts form=box; the worker forwards form: "box" only for exactly that; a 400 naming no field (a Hub
+      from before) is asked once more without it, so either deploy order loses no signup; a redrawn /deals keeps it.
+- [x] Fresh-eyes review: no blocking bug; fixed deploy order (retry), people-not-requests, the redraw, phone-visible
+      definitions, the note's date, a time-zone boundary test.
+- [x] Hub: test-marketing-signup 254/0 (9 fail on main), test-site-analytics 136/0 (6 fail on main), browser-site-analytics
+      121/0 both themes, npm test 33,422 assertions all passed. Site: npm test 289/0, browser-popup 136/136, browser-signup 220/220.
+- [ ] Merge both; deploy the Hub worker FIRST (3 clean passes), then the site. Until then box signups count as Deals page.
+
 # Klaviyo replacement, Phase 2: website signup + confirm + welcome email (2026-12-15) — LIVE (#487, site #43); launch check owed
 
 **Ask (Brian):** "Yes, plan it" (Phase 2 after the Phase 1 import). Plan:

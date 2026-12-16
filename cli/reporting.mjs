@@ -1152,7 +1152,9 @@ export const QUERIES = [
     name: 'get_website_analytics', cli: 'website-analytics', title: "The website's visitors (Analytics)",
     description: "Website › Analytics: bargainlane.com's visitors from Cloudflare Web Analytics for a range: visits and page views "
       + 'in total, per day and per hour of day (Eastern), views of each store page and of Find your store, where visits came from, '
-      + 'views per page, phone / computer / tablet and operating system, and site speed (75th percentile). Read live, kept 10 minutes.',
+      + 'views per page, phone / computer / tablet and operating system, and site speed (75th percentile); plus the deals email '
+      + 'signups in the same range from the Hub\'s own records (signups.box = the first-visit pop-up box, signups.page = the /deals page; '
+      + 'asked, confirmed and welcomed = new on the list, counted as people; askedPartial true past 30 days). Read live, kept 10 minutes.',
     args: [opt('analyticsRange')],
     request: (a) => ({ action: 'site-analytics', range: a.analyticsRange }),
     shape: withoutOk,

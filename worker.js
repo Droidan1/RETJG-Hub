@@ -10829,13 +10829,42 @@ function siteAnalyticsView(acc, { today, days, directions = null }) {
 }
 
 // The answer for one range: from KV if it's there, else from Cloudflare (then kept 10 min, or 60 s if sampled).
+// The deals emails signups (migration-113) asked for in [sinceMs, now], split by the form they came from (the site's
+// first-visit box, or the /deals page and anything older), counted as PEOPLE (distinct inboxes: one inbox may get up to
+// 3 confirm emails a day): asked = a confirm email went; confirmed = they tapped Confirm; welcomed = the welcome email
+// went, i.e. this signup added them (new on the list, or back after an unsubscribe or a bounce). A welcome email that
+// failed (logged) is not counted, so welcomed can run a little under.
+// 🛑 Never confirmed requests are deleted after SIGNUP_PURGE_DAYS, so past that "asked" counts only the confirmed ones:
+// askedPartial says so. Counts only, nothing about who.
+async function saSignups(env, sinceMs, now, days) {
+  if (!env.DB) return null;
+  let rows;
+  try {
+    rows = (await env.DB.prepare(
+      `SELECT CASE WHEN form_version LIKE 'deals-box-%' THEN 'box' ELSE 'page' END AS form,
+              COUNT(DISTINCT email_key) AS asked,
+              COUNT(DISTINCT CASE WHEN confirmed_at IS NOT NULL THEN email_key END) AS confirmed,
+              COUNT(DISTINCT CASE WHEN welcome_email_id IS NOT NULL THEN email_key END) AS welcomed
+         FROM marketing_signups WHERE created_at >= ? AND created_at <= ? GROUP BY 1`
+    ).bind(new Date(sinceMs).toISOString(), new Date(now).toISOString()).all()).results || [];
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return null;
+    throw e;
+  }
+  const zero = () => ({ asked: 0, confirmed: 0, welcomed: 0 });
+  const out = { box: zero(), page: zero(), askedPartial: days > SIGNUP_PURGE_DAYS };
+  for (const r of rows) out[r.form] = { asked: Number(r.asked) || 0, confirmed: Number(r.confirmed) || 0, welcomed: Number(r.welcomed) || 0 };
+  return out;
+}
+
 async function siteAnalyticsAnswer(env, url) {
   const range = url.searchParams.get('range') || '7d';
   if (!Object.hasOwn(SITE_ANALYTICS_RANGES, range)) return { status: 400, body: { ok: false, error: 'BAD_RANGE', message: 'range must be today, 7d, 30d or 90d' } };
   const token = typeof env.CF_ANALYTICS_TOKEN === 'string' ? env.CF_ANALYTICS_TOKEN.trim() : '', site = String(env.SITE_ANALYTICS_SITE_TAG || '').trim();
   if (!token || !site) return { status: 503, body: { ok: false, error: 'NOT_CONFIGURED', message: 'Website analytics is not set up yet.' } };
-  // v2 (2026-12-07): the answer carries Directions taps; a v1 copy would show "—" for up to 10 minutes after the deploy.
-  const key = `site-analytics:v2:${range}`, kv = env.SALES_SNAPSHOTS;
+  // v2 (2026-12-07): the answer carries Directions taps; v3 (2026-12-15) the deals signups. An older copy would show
+  // neither for up to 10 minutes after the deploy.
+  const key = `site-analytics:v3:${range}`, kv = env.SALES_SNAPSHOTS;
   if (kv) { try { const hit = await kv.get(key, 'json'); if (hit && hit.ok) return { status: 200, body: { ...hit, cached: true } }; } catch (_) { /* a cache miss */ } }
   const now = Date.now(), today = saEt(now).day, days = SITE_ANALYTICS_RANGES[range];
   const sinceMs = saEtMidnight(saDayAdd(today, 1 - days));
@@ -10869,9 +10898,14 @@ async function siteAnalyticsAnswer(env, url) {
     return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
   }
   const directions = await tapsP;
+  // The deals signups in the same window, by form (D1, no Cloudflare): like the taps, failing never fails the page.
+  const signups = await saSignups(env, sinceMs, now, days).catch(e => {
+    console.error(JSON.stringify({ site_analytics_signups_error: String(e && e.message || e).slice(0, 300), range }));
+    return null;
+  });
   const body = { ok: true, range, since: new Date(sinceMs).toISOString(), until: new Date(now).toISOString(), generatedAt: new Date(now).toISOString(),
-    ...siteAnalyticsView(saMerge(accs), { today, days, directions }) };
-  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || !directions ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
+    ...siteAnalyticsView(saMerge(accs), { today, days, directions }), signups };
+  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || !directions || !signups ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
   return { status: 200, body: { ...body, cached: false } };
 }
 
@@ -13099,6 +13133,11 @@ const SIGNUP_ADDR_PER_DAY = 10;                  // signups one connection may s
 const SIGNUP_CONSENT_TEXT = "Get Bargain Lane deals. New bin previews, store events and sales in your inbox, about once a week. "
   + "We'll email you a link to confirm. You're added only after you tap it, and every email has a one-tap unsubscribe.";
 const SIGNUP_FORM_VERSION = "deals-2026-12-15";
+// Which form a signup came from (Brian, 2026-12-15: "so I can see if the popup is working"): the site's first-visit
+// sign-up box sends form: "box", the /deals page sends nothing (or "page"). Same words, so the same consent; the version
+// names the form. Website › Analytics counts them apart by the "deals-box-" prefix, so a later box version still counts.
+const SIGNUP_BOX_FORM_VERSION = "deals-box-2026-12-15";
+const SIGNUP_FORMS = { page: SIGNUP_FORM_VERSION, box: SIGNUP_BOX_FORM_VERSION };
 // The postal address every marketing email carries (plan §3.4).
 const BL_POSTAL_ADDRESS = "820 North Coliseum Boulevard, Fort Wayne, IN 46815";
 const SIGNUP_DAY_NAMES = { fri: "Friday", sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
@@ -13197,8 +13236,12 @@ async function servePublicSignupPost(request, env, url, ctx) {
 }
 
 async function signupRequest(env, request, b, send, nowMs, nowIso, origin) {
-  const bad = siteOnlyKeys(b, ["email", "store", "siteOrigin"]);
+  const bad = siteOnlyKeys(b, ["email", "store", "siteOrigin", "form"]);
   if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
+  if (b.form !== undefined && !(typeof b.form === "string" && Object.hasOwn(SIGNUP_FORMS, b.form))) {
+    return send(400, { ok: false, code: "INVALID", field: "form" });
+  }
+  const formVersion = SIGNUP_FORMS[b.form || "page"];
   const email = ticketCleanEmail(b.email);
   if (!email) return send(400, { ok: false, code: "INVALID", field: "email" });
   if (b.store !== undefined && b.store !== "" && !(typeof b.store === "string" && ALL_STORES.includes(b.store))) {
@@ -13217,7 +13260,7 @@ async function signupRequest(env, request, b, send, nowMs, nowIso, origin) {
      WHERE (SELECT COUNT(*) FROM marketing_signups WHERE addr_hash = ? AND created_at >= ?) < ?
        AND (SELECT COUNT(*) FROM marketing_signups WHERE email_key = ? AND created_at > ?) < ?
        AND NOT EXISTS (SELECT 1 FROM marketing_signups WHERE email_key = ? AND created_at > ?)`
-  ).bind(email, emailKey, b.store || null, SIGNUP_CONSENT_TEXT, SIGNUP_FORM_VERSION, tokenHash, addrHash, nowIso,
+  ).bind(email, emailKey, b.store || null, SIGNUP_CONSENT_TEXT, formVersion, tokenHash, addrHash, nowIso,
     new Date(nowMs + SIGNUP_CONFIRM_MS).toISOString(),
     addrHash, dayStart, SIGNUP_ADDR_PER_DAY,
     emailKey, new Date(nowMs - 864e5).toISOString(), SIGNUP_INBOX_PER_DAY,

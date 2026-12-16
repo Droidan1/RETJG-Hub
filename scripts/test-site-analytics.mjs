@@ -2,6 +2,7 @@
 // from Cloudflare Web Analytics through the GraphQL Analytics API. Drives the real worker.fetch with a pinned clock; the
 // only fake is Cloudflare, which here adds up a fixed list of page loads for whatever window it is asked about (so the
 // weekly split, the Eastern days and the sums are checked against the same events the "API" holds).
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, applyMigrationAlters, ctx, req, blockNetwork, kvNamespace } from './lib/worker-harness.mjs';
@@ -18,6 +19,8 @@ blockNetwork();
 const worker = await loadWorker(repo);
 const { db, env } = makeEnv(repo);
 applyMigrationAlters(db, repo);
+// The deals signups (migration-113's table): the page counts them by form beside the visits (2026-12-15).
+db.exec(fs.readFileSync(path.join(repo, 'migration-113.sql'), 'utf8'));
 const TOKEN = 'cf-analytics-test-token-0123456789', SITE = 'site-tag-abc123';
 env.CF_ANALYTICS_TOKEN = TOKEN;
 env.SITE_ANALYTICS_SITE_TAG = SITE;
@@ -319,6 +322,47 @@ await section('Directions taps, from the site\'s Analytics Engine points', async
   finally { console.error = realError; }
   ok(logged.some(l => /site_analytics_directions_error/.test(l) && /Unknown function toDateTimeX/.test(l)), `and the log says why, from the answer's text (${JSON.stringify(logged)})`);
   ok(!(await call({ range: 'today' })).text.includes(TOKEN), 'the token never reaches the page');
+});
+
+// Deals email signups (Brian, 2026-12-15: "so I can see if the popup is working"): from the Hub's own marketing_signups,
+// split by form_version (the site's first-visit box is "deals-box-…"), beside the visits. Counts only.
+await section('deals email signups, by form', async () => {
+  const ins = db.prepare(`INSERT INTO marketing_signups (email, email_key, store, consent_text, form_version, token_hash, created_at, expires_at, confirmed_at, welcome_email_id)
+    VALUES (?, ?, NULL, 'words', ?, ?, ?, ?, ?, ?)`);
+  let n = 0;
+  const add = (form, created, confirmed, welcomed, inbox) => { n++; const e = inbox || `s${n}@example.com`; ins.run(e, e, form, `h${n}`, created, created, confirmed, welcomed); };
+  add('deals-box-2026-12-15', '2026-12-07T15:00:00.000Z', '2026-12-07T15:02:00.000Z', 'msg-a', 'twice@example.com');   // today: a box signup, new on the list
+  add('deals-box-2026-12-15', '2026-12-07T06:00:00.000Z', null, null, 'twice@example.com');       // the same inbox asked earlier today: one person
+  add('deals-2026-12-15', '2026-12-07T04:30:00.000Z', '2026-12-07T04:40:00.000Z', 'msg-e');       // 11:30 PM Eastern on the 6th: yesterday, not today
+  add('deals-box-2026-12-15', '2026-12-06T15:00:00.000Z', null, null);                            // asked, never confirmed
+  add('deals-box-2027-02-01', '2026-12-05T15:00:00.000Z', null, null);                            // a later box version: still the box
+  add('deals-2026-12-15', '2026-12-05T16:00:00.000Z', '2026-12-05T16:10:00.000Z', null);          // /deals, already on the list
+  add('deals-2026-12-15', '2026-11-20T16:00:00.000Z', '2026-11-20T16:10:00.000Z', 'msg-b');       // in 30 days, not 7
+  add('deals-2026-12-15', '2026-10-01T16:00:00.000Z', '2026-10-01T16:10:00.000Z', 'msg-c');       // in 90 days only
+  add('deals-2026-12-15', '2026-09-01T16:00:00.000Z', '2026-09-01T16:10:00.000Z', 'msg-d');       // before the 90 days
+  const S = (box, page, askedPartial = false) => ({ box: { asked: box[0], confirmed: box[1], welcomed: box[2] }, page: { asked: page[0], confirmed: page[1], welcomed: page[2] }, askedPartial });
+  for (const [range, want] of [['today', S([1, 1, 1], [0, 0, 0])], ['7d', S([3, 1, 1], [2, 2, 1])], ['30d', S([3, 1, 1], [3, 3, 2])], ['90d', S([3, 1, 1], [4, 4, 3], true)]]) {
+    fresh();
+    const r = await call({ range });
+    eq([r.status, r.body.signups], [200, want], `${range}: asked, confirmed and new on the list, as people (one inbox asking twice is one), Eastern days, box against page${range === '90d' ? '; past 30 days "asked" is partial' : ''}`);
+  }
+  ok(!/s\d+@example\.com|h\d/.test((await call({ range: '90d' })).text), 'counts only: no address or token hash reaches the page');
+  // The signups failing: the page still answers, signups unknown (null, never zeros), and kept a minute.
+  fresh();   // before the copy below: it shares this cache
+  const realDb = env.DB, logged = [], realError = console.error;
+  const broken = { ...env, DB: new Proxy(realDb, { get: (t, k) => k === 'prepare' ? (sql => /FROM marketing_signups/.test(sql) ? { bind: () => ({ all: async () => { throw new Error('D1 down'); } }) } : t.prepare(sql)) : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }) };
+  console.error = (...a) => logged.push(a.join(' '));
+  let r;
+  try { r = await call({ range: '7d', e: broken }); } finally { console.error = realError; }
+  eq([r.status, r.body.signups, r.body.totals.views > 0], [200, null, true], 'the signups failing: 200, signups null, the visits as usual');
+  ok(logged.some(l => /site_analytics_signups_error/.test(l) && /D1 down/.test(l)), 'and the log says why');
+  r = await call({ range: '7d' });
+  eq([r.body.cached, r.body.signups], [true, null], 'kept only as long as a sampled answer');
+  NOW += 61e3;
+  r = await call({ range: '7d' });
+  eq([r.body.cached, r.body.signups && r.body.signups.box.asked], [false, 3], 'after a minute: read again');
+  NOW -= 61e3;
+  db.prepare("DELETE FROM marketing_signups").run();
 });
 
 await section('Cloudflare failing', async () => {

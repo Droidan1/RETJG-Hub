@@ -68,6 +68,8 @@ function answer(range, extra = {}) {
     os: [{ name: 'iPhone / iPad', views: Math.round(views * 0.54) }, { name: 'Android', views: Math.round(views * 0.26) }, { name: 'Windows', views: Math.round(views * 0.09) },
       { name: 'Mac', views: Math.round(views * 0.07) }, { name: 'Other', views: views - Math.round(views * 0.54) - Math.round(views * 0.26) - Math.round(views * 0.09) - Math.round(views * 0.07) }],
     vitals: { samples: views - 20, lcpMs: 940, inpMs: 64, cls: 0 },
+    // Deals email signups (2026-12-15): the first-visit box against the /deals page.
+    signups: { box: { asked: 1400, confirmed: 9, welcomed: 7 }, page: { asked: 5, confirmed: 3, welcomed: 2 }, askedPartial: range === '90d' },
     ...extra,
   };
 }
@@ -182,6 +184,11 @@ for (const dark of [true, false]) {
       const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
         return { head: [...p.querySelectorAll('th')].map(x => x.textContent), taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
       eq([sp.head.slice(-1)[0], sp.taps, sp.note], ['Directions', ['7', '3', '0', '2'], '12 Directions taps · 97 views of Find your store'], `[${t}] Directions taps per store, and their total`);
+      // Deals email signups (2026-12-15): right under the visits, the box first, its three numbers each.
+      const su = await page.evaluate(() => { const ps = [...document.querySelectorAll('#wa-root .wa-panel')], p = ps.find(x => x.querySelector('h2').textContent === 'Deals email signups');
+        return p && { at: ps.indexOf(p), head: [...p.querySelectorAll('th')].map(x => x.textContent), rows: [...p.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent)), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
+      eq(su, { at: 1, head: ['Where', 'Asked', 'Confirmed', 'New on the list'], rows: [['Pop-up box', '1,400', '9', '7'], ['Deals page', '5', '3', '2']], note: 'Where people signed up' },
+        `[${t}] deals email signups: under Visits by day, the pop-up box against the Deals page`);
       eq(tables['How people found the site'].slice(-1), ['Other (2 sites)'], `[${t}] sources, the small ones as Other`);
       eq(tables['Top pages'].slice(-1), ['Other addresses and bots'], `[${t}] top pages, then other addresses`);
       eq(await page.evaluate(() => [...document.querySelectorAll('#wa-root .wa-chip')].map(c => c.textContent.trim())), ['Good', 'Good', 'Good'], `[${t}] site speed: three Good chips, each with a word`);
@@ -253,6 +260,13 @@ await section('3 states', async () => {
   const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
     return { taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
   eq([sp.taps, sp.note], [['—', '—', '—', '—'], '97 views of Find your store'], 'taps that could not be read: a dash, never 0, and no total');
+  // Signups past 30 days: the note says "Asked" is partial. Signups that could not be read: no panel, never zeros.
+  await page.click('#wa-root button[data-wa-range="90d"]'); await settle(page);
+  check(/deleted after 30 days/.test(await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Deals email signups'); return p ? p.querySelector('.wa-bar .wa-dim').textContent : ''; })),
+    '90 days: the signups note says never-confirmed requests are deleted after 30 days');
+  await page.evaluate(() => { window.__answers['today'] = { ...window.__answers['today'], signups: null }; });
+  await page.click('#wa-root button[data-wa-range="today"]'); await settle(page);
+  check(await page.evaluate(() => ![...document.querySelectorAll('#wa-root .wa-panel h2')].some(h => h.textContent === 'Deals email signups')), 'signups that could not be read: no panel, never zeros');
   // A store with taps but no views yet (just after midnight, its page opened before): the card never names it (review).
   await page.evaluate(() => { window.__answers['7d'] = { ...window.__answers['7d'], stores: [{ slug: 'dupont', name: 'Dupont', views: 0, visits: 0, directions: 2 }],
     directions: { total: 2, stores: { dupont: 2 } } }; });

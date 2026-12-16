@@ -80,6 +80,9 @@ Dispatched in `servePublicSite` beside `/public/v1/tickets/`, with the same guar
 ### 3.4 Contract between the site and the Hub (both sides build to this)
 All bodies JSON, header `X-Site-Key: SITE_TICKETS_KEY`, `X-Client-IP` on request. Unknown body keys → 400.
 - `POST /public/v1/signup/request` body `{ email, store, siteOrigin }`. `store` = a Hub store code (`BL4`…) or `""`.
+  Optional `form`: `"box"` (the site's first-visit sign-up box, added 2026-12-15) or `"page"` (the default, /deals).
+  It sets the request's `form_version` (`deals-box-2026-12-15` or `deals-2026-12-15`), which Website › Analytics counts apart;
+  any other value is 400 `INVALID` field `form`. The Hub must accept it before the site sends it.
   - 200 `{ ok: true }` for every acceptable email, whatever the list state (new, pending, subscribed, opted out,
     or throttled per inbox: then nothing is sent, the answer is the same).
   - 400 `{ ok: false, code: "INVALID", field: "email" | "store" }`.
