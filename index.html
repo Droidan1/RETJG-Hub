@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v367';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v368';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -24104,6 +24104,16 @@
       `<div class="wa-col${x.day === today ? ' part' : ''}" title="${waEsc(`${waDay(x.day)}: ${waN(x.visits)} visits, ${waN(x.views)} page views${x.day === today ? ' (so far)' : ''}`)}">${many ? '' : `<b>${waN(x.visits)}</b>`}<i style="height:${(x.visits / maxDay * (many ? 100 : 82)).toFixed(1)}%"></i></div>`).join('')}</div>`
       + `<div class="wa-axis">${days.map((x, i) => `<span>${(days.length - 1 - i) % every ? '' : waAxis(x.day, many)}</span>`).join('')}</div>`;
     const byDay = panel('Visits by day', 'Striped: today so far', cols);
+    // Deals emails signups (Brian, 2026-12-15: "so I can see if the popup is working"): the site's first-visit box against
+    // the /deals page, from the Hub's own records (worker.js saSignups). Absent when they couldn't be read.
+    const su = d.signups;
+    const suRow = (label, x) => `<tr><td>${label}</td><td>${waN(x.asked)}</td><td>${waN(x.confirmed)}</td><td>${waN(x.welcomed)}</td></tr>`;
+    const signupPanel = su ? panel('Deals email signups', su.askedPartial
+      ? 'Requests never confirmed are deleted after 30 days, so “Asked” only counts confirmed ones before that'
+      : 'Where people signed up', table(['Where', '<span title="A confirm email went to them">Asked</span>', '<span title="They tapped Confirm in that email">Confirmed</span>',
+        '<span title="Added by this signup (new, or back after unsubscribing): the welcome email went">New on the list</span>'],
+      [suRow('Pop-up box', su.box), suRow('Deals page', su.page)])
+      + '<p class="wa-dim wa-note">People, not emails. Asked: got the confirm email. Confirmed: tapped Confirm in it. New on the list: added by this signup (new, or back after unsubscribing), counted by the welcome email that went.</p>', 'wa-gap') : '';
     // Store pages and sources.
     const stores = d.stores || [], maxStore = stores.length ? stores[0].views : 0;
     // + Directions taps (2026-12-07): each store's taps on its page's Directions button; "—" when they couldn't be read.
@@ -24140,8 +24150,8 @@
       vital('Responds to a tap', v.inpMs == null ? '—' : `${Math.round(v.inpMs)} ms`, grade(v.inpMs, 200, 500), 'Good is under 200 ms'),
       vital('Content jumping while loading', v.cls == null ? '—' : Number(v.cls).toFixed(2), grade(v.cls, 0.1, 0.25), 'Good is under 0.10'),
     ].join('')}</div>`, 'wa-gap') : '';
-    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out. Directions taps are counted since December 2026, when counting began; Firefox and some ad blockers don\'t send them.</p>';
-    return kpis + byDay + `<div class="wa-two">${storePanel}${srcPanel}</div><div class="wa-two">${pagePanel}${devPanel}</div>` + hourPanel + speed + note;
+    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out. Directions taps are counted since December 2026, when counting began; Firefox and some ad blockers don\'t send them. Deals email signups come from the Hub\'s own records; pop-up box signups made before the Hub began counting them apart (December 2026) are under Deals page.</p>';
+    return kpis + byDay + signupPanel + `<div class="wa-two">${storePanel}${srcPanel}</div><div class="wa-two">${pagePanel}${devPanel}</div>` + hourPanel + speed + note;
   }
 
   function initHomeSlides() {
