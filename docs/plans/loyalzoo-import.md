@@ -15,6 +15,8 @@ No figures from the exports go in this file: the repo is public. The exports liv
   - Last purchase, Points, Credit balance, Barcode
   - **Consent** (true/false), **Channel** (sms / email / push, the program's messaging channel)
   - Last check-in, Status (new / active / vip / slipping_away), Member since, Lifetime points, Total amount spent, Visits
+- **Times** (Member since, Last purchase, Last check-in) carry no zone. They follow store hours, so they are store-local:
+  Eastern for every store so far.
 - **Phones** are 10 digits with no country code. A few are 9 or 11 digits; those that aren't a valid US number are skipped
   and counted.
 - **One customer can belong to several stores.** Each store's Loyalzoo has its own Customer ID for them.
@@ -71,12 +73,15 @@ No figures from the exports go in this file: the repo is public. The exports liv
    - Each store's dry run, then Brian's confirm, then the import.
    - D1 counts must equal the dry run, and a second dry run must show 0 changes.
 
-## 6. Decisions (defaults proposed; Brian to confirm)
+## 6. Decisions (Brian confirmed all five, 2026-12-16)
 
 1. **What "Consent = true" covers:** marketing texts to the member's phone and marketing emails to their email,
    recorded with Loyalzoo's exact sign-up wording.
-   - 🛑 **Needed from Brian before the import:** that wording, e.g. a photo of the Clover sign-up screen or Loyalzoo's
-     consent setting. Without it, a consent record can't say what was agreed to.
+   - **The wording** (Brian, 2026-12-16: Loyalzoo's registration screen, as shown in its help article
+     https://help.loyalzoo.com/en/articles/4933096): an **unticked** checkbox, "I agree to receive promotional sms/email
+     communication". So it is an opt-in, and it covers both texts and email. This is the `consent_text`.
+   - Phase 4 note: the wording carries no message frequency, "msg & data rates" or STOP line. Texting will need its own
+     compliance step (e.g. a first text that says how to stop) before any marketing text goes out.
 2. **Consent = false:**
    - It never subscribes anyone.
    - It unsubscribes only what Loyalzoo itself subscribed.
