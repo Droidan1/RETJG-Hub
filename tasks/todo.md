@@ -1,3 +1,28 @@
+# Branded deals emails: logo, Buddy, brand colours (2026-12-16) — BUILT on claude/email-branding, uncommitted
+
+**Ask (Brian):** "Why isn't there any images like our logo or mascot and our colors in the email?" Two repos: the site
+(bargainlane-site, branch `email-brand-images`) makes the PNGs; the Hub's campaign and welcome emails use them.
+
+- [x] Site: scripts/make-email-images.mjs → public/brand/email-logo-v1.png (400×160 on a cream tile),
+      email-buddy-waving-v1.png (320×470), email-buddy-thumbs-up-v1.png (320×484); `_headers` /brand/email-* a year,
+      immutable; test/worker.test.js
+- [x] Hub: brandMail (cream page, green header + logo → bargainlane.com, white card with a navy edge, navy text and
+      buttons, cream footer with reason, unsubscribe, address, Facebook, Instagram; color-scheme light only) for campaigns
+      and the welcome email; the confirm and ticket emails stay plain (ticketMail)
+- [x] Image allowlist: the Hub's /public/v1/email-img/ OR exactly https://bargainlane.com/brand/email-*-v<n>.png
+- [x] Page: Add Buddy (waving / thumbs up); preview loads bargainlane.com (no CSP on the Hub page); cache v371
+- [x] Tests: test-marketing-campaigns, test-marketing-signup, browser-deals-emails; each new check fails on main
+- [x] Screenshots of a campaign and the welcome at 600 and 375 px; contrast measured; plan §14 deploy order
+- Deploy order: the site's PNGs live FIRST, then the Hub worker (else every email shows a broken logo)
+- [ ] Brian: site deploy (PNGs + `_headers`), check the logo URL answers 200 image/png, then `wrangler deploy` the
+      worker, then merge the page; a test campaign to himself read in Gmail (and Outlook if he has one)
+
+**Review (2026-12-16):** both repos uncommitted. Site `npm test` 291/291 (3 new/changed tests fail without the PNGs and
+the rule). Hub: test-marketing-campaigns BR 47 checks, test-marketing-signup S4 brand 9 checks, all 56 fail on main's
+worker.js; browser-deals-emails section 13 (13 checks) all fail on main's index.html; full check 528/0; shell cache
+v371. Rendered at 600 and 375 px with the real PNGs: the campaign email is 4.0 KB of HTML, the welcome 4.0 KB.
+Left alone: ticketMail's `pre` and `img` kinds are now unused (the deals emails left it); kept until Brian says delete.
+
 # Klaviyo Phase 3a, the server half: deals email campaigns (2026-12-16) — BUILT on claude/klaviyo-campaigns, uncommitted
 
 **Ask (Brian):** "Go with the eight Phase 3 defaults." Plan: [docs/plans/klaviyo-phase-3-campaigns.md](../docs/plans/klaviyo-phase-3-campaigns.md)

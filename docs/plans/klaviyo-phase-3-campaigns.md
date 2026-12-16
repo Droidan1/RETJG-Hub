@@ -57,7 +57,22 @@ List-Unsubscribe headers, and Phase 2 already builds both.
 **Tags carry ids.** Each email is tagged `campaign=<uid>` and `send=<contact id>`. Tags take only ASCII letters,
 digits, `_` and `-`, so no address goes in a tag.
 
-## 3. A separate Resend team for marketing (Phase 2 decision 7)
+## 3. One Resend team (Brian, 2026-12-16: "just keep what we have today as I already pay the $35")
+
+Superseded below: the separate team (Phase 2 decision 7) was weighed and declined. Resend support confirmed a second
+team would be allowed; Brian chose to keep the current team, its paid plan and `news.bargainlane.com` where they are.
+- **What that means:** campaign mail shares the team's bounce/complaint standing, suppression list, 10-requests-a-second
+  limit and monthly quota with the Hub's login codes, summaries and ticket emails. The warm-up and the auto-pause at
+  half of Resend's limits are the guard.
+- **Quota:** weekly sends to the whole list plus the Hub's own mail can pass the plan's monthly quota. Turn on
+  pay-as-you-go overage with a cap, or a quota 429 pauses the campaign (and would also refuse login codes until the
+  month turns).
+- **Key:** `RESEND_MARKETING_API_KEY` is a second key in the SAME team, a sending-access key restricted to
+  `news.bargainlane.com`, so it can be revoked on its own and can never send as retjghub.com.
+- **Webhook:** created in the same team, so it sees every email the team sends. It only acts on campaign and signup
+  mail it can match (by Resend id or tags); anything else suppresses nobody.
+
+### The original reasoning (kept for the record)
 
 **Why:** Resend counts bounce and spam rates per team, and its acceptable-use limits are **4% bounces, 0.08%
 complaints**. An account over them can be paused without warning. Suppressions and the 10/s limit are per team too.
@@ -272,22 +287,18 @@ marketing team.
 
 ## 10. Deploy order (rule 6) and what Brian does
 
-1. **Resend:** ask support (§3), create the marketing team (Pro 100k, overage on with a cap), and create a key.
-2. **Hub worker:** signup mail prefers `RESEND_MARKETING_API_KEY`. Inert until it is set.
-3. **Domain move:**
-   - Delete `news.bargainlane.com` from the old team and add it to the new one.
-   - Put the new records in Cloudflare as DNS only. Claude in Chrome can do this on your OK, as in Phase 2.
-   - Once it shows Verified: `wrangler secret put RESEND_MARKETING_API_KEY`.
-   - Run a Phase 2 signup test.
-4. **migration-114.** Staging, then prod.
-5. **Hub worker:** the sender, webhook and actions. They answer `NOT_MIGRATED` / `NOT_CONFIGURED` until ready.
-6. **Webhook**, only once the worker is deployed and migration-114 has run (until then the route answers 503 and
-   Resend's retries pile up): create it in the new team (events: bounced, complained, suppressed, delivered), then
-   `wrangler secret put RESEND_WEBHOOK_SECRET`.
-7. **The page** (merge = live).
-8. **The engagement import** on prod. Back up first, dry run, then your confirm.
-9. **Postmaster Tools:** register `news.bargainlane.com` (a TXT record).
-10. **The warm-up email:** test, Send, then the daily checks.
+1. **Hub worker** (done 2026-12-16, ce14adca): the sender, webhook and actions; signup mail prefers
+   `RESEND_MARKETING_API_KEY`. Everything answers `NOT_MIGRATED` / `NOT_CONFIGURED` until ready.
+2. **migration-114** (done 2026-12-16, staging and prod, verified).
+3. **Resend, the current team:** turn on overage with a cap (§3); create a sending-access key restricted to
+   `news.bargainlane.com`; `wrangler secret put RESEND_MARKETING_API_KEY`. No domain move, no DNS change.
+4. **Webhook** in the same team (events: bounced, complained, suppressed, delivered), URL
+   `https://api.retjghub.com/public/v1/resend/webhook`, then `wrangler secret put RESEND_WEBHOOK_SECRET`.
+5. **The page** (merge = live).
+6. **The engagement imports** on prod: the Klaviyo engagement file, then Fill from Loyalzoo purchases. Dry run first.
+7. **Postmaster Tools:** register `news.bargainlane.com` (a TXT record).
+8. **Checks:** a Phase 2 signup test; a test campaign email to Brian read in Gmail (C11); a portrait photo upload.
+9. **The warm-up email:** test, Send, then the daily checks.
 
 ## 11. Cancelling Klaviyo (after the warm-up finishes clean and one weekly email has gone)
 
@@ -313,7 +324,7 @@ marketing team.
 1. **Sending path:** the Hub sends through Resend's batch API with our own unsubscribe (about $35/mo).
    - Alternative: Resend Broadcasts. It costs $180–250/mo and copies the list into Resend, with unsubscribes synced
      back.
-2. **Marketing team:** a new paid Resend team now. `news.bargainlane.com` and the signup emails move to it (§3).
+2. **Marketing team:** ~~a new paid Resend team~~ — declined 2026-12-16: one team, the current paid plan, a domain-restricted second key (§3).
    This turns Phase 2 decision 7 into a cost and a short signup outage.
 3. **Warm-up:** a two-week "deals are back" email, ramped engaged-first. Weekly deals emails start after it.
    - Alternative: weekly deals from week one, sent only to the part of the list already reached.
@@ -399,6 +410,26 @@ Where §4–§8 left room, and the review's decisions. The page half (§6's comp
   `SIGNUP_FROM`, `TICKETS_SIGNING_KEY`, `RESEND_WEBHOOK_SECRET`, `MEDIA`) and `warmedUp` (WARMUP_FIRST's own test);
   `marketing-campaign-get`'s `audienceNow` adds `window` ({from, to} Eastern, or null) and `firstSendAt` (when the first
   emails can go, from its scheduled time or now; null once started).
+- **Branding (2026-12-16, Brian: "Why isn't there any images like our logo or mascot and our colors in the email?"):**
+  - Campaigns and the signup welcome use `brandMail`: a cream (#fffbef) page, a brand-green (#3bb54a) header band with
+    the logo PNG (200 px, alt "Bargain Lane", linking to https://bargainlane.com), a white card (max 600 px, 2 px navy
+    #13304f edge), navy text and bold Arial/Helvetica headlines, navy buttons as the site's `.btn`, small print in the
+    site's dim #3d5875, and a cream footer with the reason line, the unsubscribe link, the postal address, Facebook and
+    Instagram. `color-scheme` / `supported-color-schemes` light only. Tables and inline styles only; pictures by URL.
+    The plain-text part starts "The Bargain Lane". The confirm and ticket emails stay plain (`ticketMail`).
+  - Contrast, measured: navy on white 13.43, navy on cream 12.98, dim on white 7.37, dim on cream 7.12, white on navy
+    13.43, the logo's alt text (images off) navy on green 5.05.
+  - Image blocks: the Hub's `/public/v1/email-img/` OR exactly `https://bargainlane.com/brand/email-<name>-v<n>.png`
+    (`CAMPAIGN_BRAND_IMG`: https, that host, no query, ≤ 200 characters). The website's art isn't in R2, so Save skips
+    the R2 check for it. The page's **Add Buddy** (waving, thumbs up) inserts one, 160 × 235 / 160 × 242.
+  - The PNGs are the website's (bargainlane-site `scripts/make-email-images.mjs`): `email-logo-v1.png` 400 × 160 (on a
+    cream tile, so a darkened email still shows it), `email-buddy-waving-v1.png` 320 × 470, `email-buddy-thumbs-up-v1.png`
+    320 × 484. Versioned and never overwritten (a change is -v2, and the worker's URL with it); `_headers` caches
+    `/brand/email-*` a year, immutable.
+  - 🛑 **Deploy order: the site's PNGs live first, then the Hub worker.** A worker that names them before they are served
+    sends every email (and every welcome) with a broken logo. Check `https://bargainlane.com/brand/email-logo-v1.png`
+    answers 200 `image/png` with `max-age=31536000, immutable` before deploying the worker; the page (merge) after the
+    worker, as its Add Buddy saves are refused by the old worker.
 - **Not built:** an MCP tool. CLAUDE.md's Website work rule covers the website's `handleSite*Action` handlers; email
   campaigns aren't website content, and Contact import has none either. `reached` reads send rows, so after the 180-day
   purge an old campaign no longer counts as reached.

@@ -12142,6 +12142,56 @@ function ticketMail(paras, text) {
     }).join("") + `</body></html>`;
   return { html, text };
 }
+// ── The deals emails' branded template (2026-12-16): campaigns (campaignEmail) and the signup welcome only. The confirm
+// and ticket emails stay plain (ticketMail above): they are transactional. ──
+// Cream page, the brand-green header band with the logo (→ bargainlane.com), a white card with a navy edge, navy text in
+// Arial/Helvetica (Gmail drops web fonts), navy buttons as the site's .btn, small print in the site's dim colour, and a
+// cream footer: the reason line, the unsubscribe link, the postal address, Facebook and Instagram.
+// 🛑 Tables and inline styles only, nothing Gmail or Outlook drop: no <style> the look depends on, no web font, no SVG, no
+// embedded picture. The pictures are PNGs on bargainlane.com (bargainlane-site's scripts/make-email-images.mjs), linked
+// by URL, so the site's PNGs must be live before a worker that names them (plan §14).
+// Every text/background pair, measured (WCAG): navy on white 13.43, navy on cream 12.98, dim on white 7.37, dim on cream
+// 7.12, white on navy (button) 13.43, and the logo's alt text with images off, bold navy on green, 5.05.
+// `light only`: a mail app that honours color-scheme leaves the colours alone; one that recolours anyway still has the
+// logo on its own cream tile.
+const BRAND_SITE = TICKET_SITE_DEFAULT;
+const BRAND_LOGO = `${BRAND_SITE}/brand/email-logo-v1.png`;   // 400 × 160, shown at 200 × 80
+const BRAND_FACEBOOK = "https://www.facebook.com/TheBargainLane";
+const BRAND_INSTAGRAM = "https://www.instagram.com/shop_bargainlane";
+const BRAND_COLORS = { cream: "#fffbef", green: "#3bb54a", navy: "#13304f", dim: "#3d5875", white: "#ffffff" };
+// ticketMail's kinds (pre, img, link, big, small with an optional href, text), drawn in the brand; `foot` is { reason,
+// unsubLink, postal }; `text` the plain-text part, which starts with the name.
+function brandMail(paras, foot, text) {
+  const e = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const { cream, green, navy, dim, white } = BRAND_COLORS, font = "font-family:Arial,Helvetica,sans-serif";
+  const pre = paras.filter(p => p.pre).map(p => `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${cream}">${e(p.pre)}</div>`).join("");
+  const body = paras.filter(p => !p.pre).map(p => {
+    if (p.img) return `<p style="margin:0 0 16px;text-align:center"><img src="${e(p.img)}" alt="${e(p.alt)}"${p.width ? ` width="${Number(p.width)}"` : ""} style="display:inline-block;max-width:100%;height:auto;border:0;color:${navy};font-size:14px"></p>`;
+    if (p.link) {
+      return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px"><tr><td bgcolor="${navy}" style="background:${navy};border-radius:14px">`
+        + `<a href="${e(p.link)}" style="display:inline-block;padding:12px 22px;border:2px solid ${navy};border-radius:14px;background:${navy};color:${white};${font};font-size:16px;line-height:20px;font-weight:bold;text-decoration:none">${e(p.label)}</a></td></tr></table>`;
+    }
+    if (p.big) return `<h1 style="margin:0 0 16px;${font};font-size:28px;line-height:1.2;font-weight:bold;color:${navy}">${e(p.big)}</h1>`;
+    if (p.small) return `<p style="margin:0 0 16px;font-size:13px;line-height:1.5;color:${dim}">${e(p.small)}${p.href ? ` <a href="${e(p.href)}" style="color:${dim};text-decoration:underline">${e(p.hrefLabel)}</a>` : ""}</p>`;
+    return `<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:${navy}">${e(p.text)}</p>`;
+  }).join("");
+  const link = (href, label) => `<a href="${e(href)}" style="color:${navy};font-weight:bold;text-decoration:underline">${label}</a>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+    + `<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>Bargain Lane</title></head>`
+    + `<body bgcolor="${cream}" style="margin:0;padding:0;background:${cream};color:${navy};${font};font-size:16px;line-height:1.5">${pre}`
+    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${cream}" style="background:${cream}"><tr><td align="center" style="padding:16px 10px">`
+    + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="${white}" style="width:100%;max-width:600px;background:${white};border:2px solid ${navy};border-radius:16px;border-collapse:separate">`
+    + `<tr><td align="center" bgcolor="${green}" style="background:${green};padding:20px 16px;border-radius:14px 14px 0 0;border-bottom:2px solid ${navy}">`
+    + `<a href="${BRAND_SITE}" style="color:${navy};text-decoration:none"><img src="${BRAND_LOGO}" width="200" height="80" alt="Bargain Lane" `
+    + `style="display:block;width:200px;max-width:100%;height:auto;border:0;color:${navy};${font};font-size:22px;font-weight:bold"></a></td></tr>`
+    + `<tr><td style="padding:24px 18px 8px;background:${white};border-radius:0 0 14px 14px;color:${navy};${font};font-size:16px;line-height:1.5">${body}</td></tr></table>`
+    + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px"><tr>`
+    + `<td align="center" style="padding:20px 18px 8px;color:${dim};${font};font-size:13px;line-height:1.5">`
+    + `<p style="margin:0 0 12px">${link(BRAND_FACEBOOK, "Facebook")} &nbsp;·&nbsp; ${link(BRAND_INSTAGRAM, "Instagram")}</p>`
+    + `<p style="margin:0 0 12px;color:${dim}">${e(foot.reason)} ${link(foot.unsubLink, "Unsubscribe")}</p>`
+    + `<p style="margin:0;color:${dim}">${e(foot.postal)}</p></td></tr></table></td></tr></table></body></html>`;
+  return { html, text: `The Bargain Lane\n\n${text}` };
+}
 // 🛑 No name in it: this email goes to whatever address was typed, before anyone has shown it is theirs.
 function ticketHoldEmail(v, link) {
   const day = ticketDayLong(v.date), until = ticketTimeAt(v.holdUntil, v.timezone);
@@ -13564,13 +13614,12 @@ function signupWelcomeEmail(origin, unsubLink, storeName, ladder) {
   paras.push({ small: "More about the bins:", href: `${origin}/bargain-bins`, hrefLabel: "How the bins work" },
     { link: `${origin}/stores`, label: "Find your store" },
     { small: "Free loyalty rewards:", href: `${origin}/rewards`, hrefLabel: "Bargain Lane Rewards" },
-    { text: "Bargain Lane" },
-    { small: why, href: unsubLink, hrefLabel: "Unsubscribe" },
-    { small: postal });
+    { text: "Bargain Lane" });
   const text = `${thanks}\n\n${bins}\n${prices ? `${prices}\n` : ""}How the bins work: ${origin}/bargain-bins\n\n`
     + `Find your store: ${origin}/stores\nBargain Lane Rewards: ${origin}/rewards\n\nBargain Lane\n\n`
     + `${why} Unsubscribe: ${unsubLink}\n${postal}\n`;
-  return { subject, ...ticketMail(paras, text) };
+  // The branded template (brandMail): its footer carries the reason, the unsubscribe link and the address.
+  return { subject, ...brandMail(paras, { reason: why, unsubLink, postal }, text) };
 }
 
 // ── POST /public/v1/signup/<route> (inside servePublicSite, beside the ticket routes, with the same guards) ──
@@ -13781,6 +13830,11 @@ const CAMPAIGN_WEBHOOK_KEEP_DAYS = 30;
 const CAMPAIGN_REASON = "You're getting this because you joined Bargain Lane's deals emails in a store or on our website.";
 // The images' stable public path: /public/v1/email-img/<uuid>.<jpg|png>, R2 key email-img/<uuid>.<ext>. Never expires.
 const CAMPAIGN_IMG_PATH = /^\/public\/v1\/email-img\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(jpg|png)$/;
+// The website's own email pictures (2026-12-16: the logo and Buddy, bargainlane-site's scripts/make-email-images.mjs).
+// 🛑 Exactly https://bargainlane.com/brand/email-<name>-v<n>.png: https only, that host only, no query, no other path. The
+// site never overwrites one (a changed picture is the next version), so a sent email's picture never changes.
+const CAMPAIGN_BRAND_IMG = /^https:\/\/bargainlane\.com\/brand\/email-[a-z0-9]+(?:-[a-z0-9]+)*-v[0-9]{1,6}\.png$/;
+const campaignBrandImage = (src) => typeof src === "string" && src.length <= 200 && CAMPAIGN_BRAND_IMG.test(src);
 const CAMPAIGN_BLOCK_KEYS = { headline: ["type", "text"], text: ["type", "text"], small: ["type", "text"],
   button: ["type", "label", "url"], image: ["type", "src", "alt", "width", "height"] };
 const CAMPAIGN_OUTCOME_RANK = { delivered: 1, suppressed: 2, bounced: 3, complained: 4 };
@@ -13879,7 +13933,9 @@ function campaignBlocks(v, env) {
       if (!url) return { error: `${at}: a button's url must be an https:// address` };
       out.push({ type: "button", label, url });
     } else {
-      if (!campaignImageKey(env, x.src)) return { error: `${at}: an image's src must be one uploaded here (${apiOrigin(env)}/public/v1/email-img/…)` };
+      if (!campaignImageKey(env, x.src) && !campaignBrandImage(x.src)) {
+        return { error: `${at}: an image's src must be one uploaded here (${apiOrigin(env)}/public/v1/email-img/…) or the website's email art (${TICKET_SITE_DEFAULT}/brand/email-…-v<n>.png)` };
+      }
       const alt = campaignText(x.alt, 200, false);
       if (!alt) return { error: `${at}: an image needs alt text, 1 to 200 characters (what it shows, for images-off readers)` };
       const dim = (n) => n === undefined || n === null || (Number.isInteger(n) && n >= 1 && n <= 10000);
@@ -13912,8 +13968,8 @@ function campaignFirstSend(startMs, window) {
 }
 const campaignHash = (subject, preheader, blocks) => sha256Hex(JSON.stringify({ subject, preheader: preheader || "", blocks }));
 
-// The email for one address: ticketMail's escaping and style, then the footer every one carries (C3): the reason
-// line, the contact's own unsubscribe link and the postal address. Plain text from the same blocks.
+// The email for one address: the branded template (brandMail), whose footer every one carries (C3): the reason line,
+// the contact's own unsubscribe link and the postal address. Plain text from the same blocks.
 function campaignEmail(c, blocks, unsubLink) {
   const paras = [], lines = [];
   if (c.preheader) paras.push({ pre: c.preheader });
@@ -13925,8 +13981,7 @@ function campaignEmail(c, blocks, unsubLink) {
     else if (b.type === "image") { paras.push({ img: b.src, alt: b.alt, width: b.width ? Math.min(b.width, 560) : null }); lines.push(b.alt); }
   }
   const postal = `Bargain Lane, ${BL_POSTAL_ADDRESS}`;
-  paras.push({ small: CAMPAIGN_REASON, href: unsubLink, hrefLabel: "Unsubscribe" }, { small: postal });
-  return ticketMail(paras, `${lines.join("\n\n")}\n\n${CAMPAIGN_REASON} Unsubscribe: ${unsubLink}\n${postal}\n`);
+  return brandMail(paras, { reason: CAMPAIGN_REASON, unsubLink, postal }, `${lines.join("\n\n")}\n\n${CAMPAIGN_REASON} Unsubscribe: ${unsubLink}\n${postal}\n`);
 }
 // Every unsubscribe link is the canonical site's (as Phase 2's), and every token is 43 characters, so an email's size
 // never depends on who it is for: the placeholder below measures exactly.
@@ -14813,7 +14868,7 @@ async function handleMarketingCampaignAction(request, env, url, currentUser, cor
     const bl = campaignBlocks(b.blocks, env);
     if (bl.error) return send(400, { error: bl.error, field: "blocks" });
     for (const x of bl.value) {
-      if (x.type !== "image") continue;
+      if (x.type !== "image" || campaignBrandImage(x.src)) continue;   // the website's art isn't in R2
       const head = env.MEDIA ? await env.MEDIA.head(campaignImageKey(env, x.src)).catch(() => null) : null;
       if (!head) return send(400, { error: "An image in this email isn't stored here: upload it again.", code: "IMAGE_MISSING", field: "blocks" });
     }

@@ -30,6 +30,8 @@
 //  11. Every theme: painted contrast ≥ 4.5:1, no console errors, nothing wider than a phone, no native dialogs
 //  12. Warm-up first (409 WARMUP_FIRST): until a warm-up email has finished, an email to everyone can't be set to go
 //      without the warm-up, the page says why beside the box, and the server's refusal is said in plain words
+//  13. Add Buddy (2026-12-16): waving or thumbs up adds an image block with the website's Buddy PNG, its alt text and
+//      size, nothing uploaded, even with no image storage; Save sends it; the preview frame loads it from bargainlane.com
 let chromium;
 try {
   ({ chromium } = await import('playwright-core'));
@@ -98,6 +100,8 @@ function pageMocks({ who, theme, seed }) {
   } catch (e) {}
   const API = 'https://api.retjghub.com/';
   const IMG = /^https:\/\/api\.retjghub\.com\/public\/v1\/email-img\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/;
+  // worker.js CAMPAIGN_BRAND_IMG: the website's own email PNGs (the logo, Buddy), exactly this shape.
+  const BRAND_IMG = /^https:\/\/bargainlane\.com\/brand\/email-[a-z0-9]+(?:-[a-z0-9]+)*-v[0-9]{1,6}\.png$/;
   const ZERO = () => ({ audience: 0, queued: 0, sending: 0, sent: 0, skipped: 0, failed: 0, cancelled: 0, delivered: 0, bounced: 0, complained: 0, suppressed: 0, unsubscribed7d: 0 });
   const M = window.__dle = {
     calls: [], refused: [], delay: 8, fail: null, messages: [],
@@ -124,7 +128,8 @@ function pageMocks({ who, theme, seed }) {
     ramp: !!c.ramp, status: c.status, pausedReason: c.pausedReason || null, contentHash: c.contentHash, tested: !!c.testHash && c.testHash === c.contentHash,
     scheduledFor: c.scheduledFor, startedAt: c.startedAt, finishedAt: c.finishedAt, createdAt: c.createdAt, updatedAt: c.updatedAt, stats: { ...c.stats } });
   const e = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  // worker.js campaignEmail through ticketMail, in its shape: the blocks, then the reason line, unsubscribe and address.
+  // A stand-in for worker.js campaignEmail (the page shows whatever html the server sends; the real template, brandMail, is
+  // pinned by test-marketing-campaigns.mjs): the blocks, then the reason line, unsubscribe and address.
   M.render = c => M.html || (`<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#14110a;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5">`
     + (c.preheader ? `<div style="display:none">${e(c.preheader)}</div>` : '')
     + c.blocks.map(b => b.type === 'headline' ? `<p style="margin:0 0 16px;font-size:28px;font-weight:bold">${e(b.text)}</p>`
@@ -167,7 +172,9 @@ function pageMocks({ who, theme, seed }) {
       else if (x.type === 'text' || x.type === 'small') { const max = x.type === 'text' ? 4000 : 1000, t = text(x.text, max, true); if (!t) return { error: `${a}: ${x.type} is 1 to ${max} characters of plain text` }; out.push({ type: x.type, text: t }); }
       else if (x.type === 'button') { const l = text(x.label, 60), u = url(x.url); if (!l) return { error: `${a}: a button's label is 1 to 60 characters` }; if (!u) return { error: `${a}: a button's url must be an https:// address` }; out.push({ type: 'button', label: l, url: u }); }
       else {
-        if (!IMG.test(x.src || '')) return { error: `${a}: an image's src must be one uploaded here (https://api.retjghub.com/public/v1/email-img/…)` };
+        if (!IMG.test(x.src || '') && !(String(x.src).length <= 200 && BRAND_IMG.test(x.src || ''))) {
+          return { error: `${a}: an image's src must be one uploaded here (https://api.retjghub.com/public/v1/email-img/…) or the website's email art (https://bargainlane.com/brand/email-…-v<n>.png)` };
+        }
         const alt = text(x.alt, 200);
         if (!alt) return { error: `${a}: an image needs alt text, 1 to 200 characters (what it shows, for images-off readers)` };
         const dim = n => n === undefined || n === null || (Number.isInteger(n) && n >= 1 && n <= 10000);
@@ -1152,6 +1159,68 @@ await section('12. warm-up first', async () => {
   await page.click('#dle-save');
   await waitMsg(page, /still new to inboxes/);
   check(/^Not saved\. news\.bargainlane\.com is still new to inboxes/.test(await msg(page)), `WARMUP_FIRST on a save, in plain words (${await msg(page)})`);
+});
+
+// ── 13. Add Buddy ───────────────────────────────────────────────────────
+// Each step tolerates a missing control (clickIf, the .catch()es), so on a page without it every check below reports
+// its own failure instead of the first one stopping the section (DLE_INDEX=<main's index.html> DLE_ONLY=13).
+await section('13. add buddy', async () => {
+  const BUDDY = {
+    waving: { type: 'image', src: 'https://bargainlane.com/brand/email-buddy-waving-v1.png', alt: 'Buddy, the Bargain Lane mascot, waving', width: 160, height: 235 },
+    'thumbs-up': { type: 'image', src: 'https://bargainlane.com/brand/email-buddy-thumbs-up-v1.png', alt: 'Buddy, the Bargain Lane mascot, giving a thumbs up', width: 160, height: 242 },
+  };
+  const W = '#dle-ed [data-dle-act="buddy"][data-v="waving"]', T = '#dle-ed [data-dle-act="buddy"][data-v="thumbs-up"]';
+  const clickIf = async (pg, sel) => { const n = await pg.$(sel); if (n) await n.click(); return !!n; };
+  // The website, for its email PNGs only: the real file when the site repo sits beside this one, else a 1×1 PNG.
+  const site = path.resolve(repo, '../bargainlane-site-signup/public/brand');
+  const { page, errs, consoleErrs } = await open({ who: SU, dsf: 1 });
+  const fetched = [];
+  await page.route(/^https:\/\/bargainlane\.com\/brand\/email-[a-z0-9-]+\.png$/, r => {
+    const f = path.join(site, new URL(r.request().url()).pathname.split('/').pop());
+    fetched.push(r.request().url());
+    return r.fulfill({ status: 200, contentType: 'image/png', body: fs.existsSync(f) ? fs.readFileSync(f) : PNG });
+  });
+  await openTool(page);
+  await openId(page, 6);
+  const btns = await page.$$eval('#dle-ed [data-dle-act="buddy"]', bs => bs.map(b => [b.dataset.v, b.textContent.trim(), b.getAttribute('aria-label'), b.disabled]));
+  eq(btns, [['waving', '+ Waving', 'Add Buddy waving', false], ['thumbs-up', '+ Thumbs up', 'Add Buddy thumbs up', false]], 'an Add Buddy control: waving or thumbs up');
+  eq(await page.$eval('#dle-buddy-l', n => n.textContent.trim()).catch(() => null), 'Add Buddy', '…labelled Add Buddy');
+  const n0 = (await calls(page, 'marketing-campaign-image')).length;
+  const added = await clickIf(page, W);
+  eq(await blockTypes(page), ['headline', 'text', 'button', 'small', 'image'], '+ Waving adds an image block');
+  const kW = await page.$eval('#dle-ed .dle-blk:nth-child(5)', n => n.dataset.k).catch(() => '');
+  eq([await page.$eval(`#dle-ed .dle-blk[data-k="${kW}"] img.dle-thumb`, n => n.getAttribute('src')).catch(() => null),
+    await page.$eval(`#dle-ed [data-dle-bf="alt"][data-k="${kW}"]`, n => n.value).catch(() => null)], [BUDDY.waving.src, BUDDY.waving.alt], '…with the website\'s Buddy PNG and its alt text filled in');
+  check(added && await page.evaluate(k => document.activeElement && document.activeElement.dataset.dleBf === 'alt' && document.activeElement.dataset.k === k, kW), '…the alt text focused, to change');
+  await clickIf(page, T);
+  eq((await blockTypes(page)).length, 6, '+ Thumbs up adds another');
+  check(added && (await calls(page, 'marketing-campaign-image')).length === n0, '🔑 nothing is uploaded: Buddy is the website\'s picture');
+  await page.$eval('#dle-save', n => n.click());   // (a click on a disabled Save does nothing, instead of waiting for it)
+  await waitMsg(page, /^Saved\./).catch(() => null);
+  eq(((await lastSave(page)) || { blocks: [] }).blocks.slice(4), [BUDDY.waving, BUDDY['thumbs-up']], '🔑 Save sends each as an image block: the PNG\'s URL, the alt text, 160 wide and its height');
+  // The preview frame loads Buddy from bargainlane.com (the Hub page has no CSP or img-src limit to stop it).
+  const fr = page.frames().find(x => x !== page.mainFrame() && /about:srcdoc/.test(x.url()));
+  await (fr ? fr.waitForFunction(() => [...document.images].length === 2 && [...document.images].every(i => i.complete), null, { timeout: 5000 }).catch(() => null) : null);
+  const imgs = fr ? await fr.evaluate(() => [...document.images].map(i => [i.getAttribute('src'), i.naturalWidth > 0])).catch(() => null) : null;
+  eq(imgs, [[BUDDY.waving.src, true], [BUDDY['thumbs-up'].src, true]], '🔑 the preview frame shows both, loaded from https://bargainlane.com');
+  check(fetched.includes(BUDDY.waving.src) && !errs.length && !consoleErrs.length, `…fetched from there (${fetched.length}), with no page or console errors (${[...errs, ...consoleErrs].slice(0, 2).join(' | ')})`);
+  // No image storage on the server: + Image is off, Buddy still works (nothing to upload).
+  const { page: p2 } = await open({ who: SU, configured: { images: false } });
+  await openTool(p2);
+  await openId(p2, 6);
+  check(await isDisabled(p2, '#dle-ed [data-dle-act="add"][data-t="image"]') && !(await isDisabled(p2, W).catch(() => true)), 'with no MEDIA, + Image is off but Add Buddy is not');
+  await clickIf(p2, W);
+  await p2.$eval('#dle-save', n => n.click());
+  await waitMsg(p2, /^Saved\./).catch(() => null);
+  eq(((await lastSave(p2)) || { blocks: [] }).blocks.at(-1), BUDDY.waving, '…and Buddy saves');
+  // A phone: the control is there and fits.
+  const { page: p3 } = await open({ who: SU, phone: true });
+  await openTool(p3);
+  await openId(p3, 6);
+  const rights = await p3.$$eval('#dle-ed [data-dle-act="buddy"]', bs => bs.map(b => b.getBoundingClientRect().right));
+  const vw = await p3.evaluate(() => innerWidth);
+  check(rights.length === 2 && rights.every(r => r <= vw + 0.5) && await p3.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    `on a phone the Add Buddy buttons are there and fit the screen (${rights.map(Math.round).join(', ')})`);
 });
 
 await b.close();
