@@ -1,3 +1,30 @@
+# Klaviyo Phase 3a, the server half: deals email campaigns (2026-12-16) — BUILT on claude/klaviyo-campaigns, uncommitted
+
+**Ask (Brian):** "Go with the eight Phase 3 defaults." Plan: [docs/plans/klaviyo-phase-3-campaigns.md](../docs/plans/klaviyo-phase-3-campaigns.md)
+(§13 decisions; §14 the choices made while building). This half is the worker; the compose page comes next.
+
+- [x] migration-114: marketing_campaigns (+ resumed_at), marketing_campaign_sends, resend_webhook_events, last_engaged_at
+- [x] Keys: resendSend takes an optional key; campaign mail on RESEND_MARKETING_API_KEY only; signup mail prefers it.
+      SIGNUP_FROM "The Bargain Lane <deals@news.bargainlane.com>" (prod + staging)
+- [x] 12 actions (superuser, session, bl), the image path /public/v1/email-img/, the sender on the minute cron, the
+      Svix webhook, the purge on 55 3 + 30 10, the Loyalzoo backfill, last_engaged_at kept by the Loyalzoo import, the
+      engagement file as Contact import source "engagement"
+- [x] Tests: scripts/test-marketing-campaigns.mjs (new), test-business-gate (+36), test-marketing-signup (+5); npm test
+- [x] Fresh-eyes review fixed (plan §14): SEND_ERRORS counted in D1 (batch ≥5 and >80%, campaign ≥20 and >50%);
+      re-check + new key -r<n> after a clear refusal, same key only after an unclear answer; the warm-up's daily window,
+      days that sent, one cap for every campaign, auto-pause at 2 h; 409 WARMUP_FIRST; the sender's lease; JPEG
+      EXIF/XMP/IPTC stripped; the unsubscribe-token check; §10 webhook after the worker and migration
+- [x] Second review fixed: an unclear batch keeps its key and payload whatever the replay's answer (only 2xx or 409
+      invalid_idempotent_request end it); send_key on the rows; every claim/re-check/in-flight mark checks the lease in
+      the same statement; alerts after the lease is let go; resendSend times out at 15 s; WARMUP_FIRST lifted only by a
+      ramp to all; images re-encoded upright by IMAGES (≤ 1200 px), else EXIF-rotated photos refused (415 ROTATED)
+- [x] Final-review follow-ups: stalled-batch alert (unclear > 1 h, once per batch); resendSend waits out a 409
+      concurrent and returns {ok:false, unclear:true} when unresolved (signup confirm keeps its row); PNG metadata
+      chunks stripped; spec §9 launch check (portrait photo) and §14 (a replay skips the re-check by design)
+- [ ] Review, PR, merge. Deploy order (§10): the worker is safe first (NOT_MIGRATED / NOT_CONFIGURED until ready)
+- [ ] Brian: Resend marketing team + key, domain move, webhook + RESEND_WEBHOOK_SECRET, migration-114 (staging, prod)
+- [ ] The compose page (Admin › Bargain Lane › Deals emails) + scripts/browser-deals-emails.mjs (C12)
+
 # Loyalzoo customers into the Hub (2026-12-16) — BUILT on claude/loyalzoo-import, uncommitted, for review
 
 **Ask (Brian):** upload the four stores' Loyalzoo (Clover loyalty) exports to the Hub, and make it repeatable "like we

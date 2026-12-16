@@ -61,7 +61,8 @@ globalThis.fetch = async (url, opts = {}) => {
     || Object.values(body.headers).some(v => typeof v !== 'string'))) return refuse('headers must be an object of strings');
   if (mode === 'refuse') return refuse('The address was refused');
   if (mode === 'down') return new Response(JSON.stringify({ message: 'down' }), { status: 500 });
-  mail.push({ ...body, key: h['Idempotency-Key'] });
+  if (mode === 'concurrent') return new Response(JSON.stringify({ name: 'concurrent_idempotent_requests', message: 'Same idempotency key used while original request is still in progress' }), { status: 409 });
+  mail.push({ ...body, key: h['Idempotency-Key'], auth: h.Authorization });
   return new Response(JSON.stringify({ id: 'msg-' + mail.length }), { status: 200 });
 };
 const worker = await loadWorker(repo);
@@ -79,7 +80,8 @@ const iso = () => new Date(NOW).toISOString();
 
 const KEY = 'site-key-for-tests-0123456789abcdef';
 const SIGNING = 'hub-only-signing-key-for-tests';
-const FROM = 'Bargain Lane <deals@news.example.com>';
+// Phase 3 decision 7: "The Bargain Lane", the name subscribers saw on Klaviyo's emails (section R pins wrangler.toml's).
+const FROM = 'The Bargain Lane <deals@news.example.com>';
 const read = (f) => fs.readFileSync(path.join(repo, f), 'utf8');
 const M107 = read('migration-107.sql'), M108 = read('migration-108.sql'), M112 = read('migration-112.sql');
 const M113 = fs.existsSync(path.join(repo, 'migration-113.sql')) ? read('migration-113.sql') : '';
@@ -492,7 +494,18 @@ await section('E email', async () => {
   const down = await post('request', Rq({ email: 'outage@example.com' }));
   mode = 'ok';
   const keys = attempts.slice(tries).map(a => a.key);
-  eq([down.body?.code, keys.length, new Set(keys).size, signup('outage@example.com')], ['EMAIL_FAILED', 3, 1, undefined], 'E   an outage: three tries with ONE Idempotency-Key, then 502 and no row');
+  eq([down.body?.code, keys.length, new Set(keys).size, !!signup('outage@example.com')], ['EMAIL_FAILED', 3, 1, true],
+    'E 🛑 an outage (5xx: it may have gone): three tries with ONE Idempotency-Key, then 502, and the row KEPT so its link works if it did');
+  ok(logs.some(l => l.includes(`"signup_confirm_email_unclear":${signup('outage@example.com').id}`)), 'E   logged as unclear, by row id');
+  // 409 concurrent_idempotent_requests (our own earlier try still running): waited out under the same key; never resolved,
+  // it is unclear too, never a plain failure.
+  const t2 = attempts.length;
+  mode = 'concurrent';
+  const cc = await post('request', Rq({ email: 'inflight@example.com' }));
+  mode = 'ok';
+  const k2 = attempts.slice(t2).map(a => a.key);
+  eq([cc.status, cc.body?.code, k2.length, new Set(k2).size, !!signup('inflight@example.com')], [502, 'EMAIL_FAILED', 3, 1, true],
+    'E 🛑 409 concurrent three times: one key, 502 to the site, the row kept');
   // The welcome fails: they are on the list anyway; the failure is logged by id.
   const { token } = await requestFor('nowelcome@example.com');
   mode = 'refuse';
@@ -603,6 +616,32 @@ await section('W which form', async () => {
     eq([r.status, r.body], [400, { ok: false, code: 'INVALID', field: 'form' }], `W 🛑 refuses ${why} as the form: 400 INVALID field form`);
   }
   eq([mail.length, db.prepare('SELECT COUNT(*) n FROM marketing_signups').get().n], before, 'W   none of them wrote a row or sent anything');
+});
+
+// ── RT: which Resend team sends them (Klaviyo Phase 3 §3), and the sender's name (decision 7) ─────────────────
+// The signup emails move to the marketing team with news.bargainlane.com: they prefer RESEND_MARKETING_API_KEY and fall
+// back to RESEND_API_KEY, so they keep working before the move and switch the moment the key is set.
+await section('RT Resend team', async () => {
+  at('2026-12-25T12:00:00Z');
+  const { db: rdb, env: renv } = setup();
+  const n0 = mail.length;
+  const { token } = await requestFor('team.before@example.com', {}, { e: renv });
+  eq(mail.slice(n0).map(m => m.auth), ['Bearer re_test'], 'RT  no marketing key yet: the confirm email goes on RESEND_API_KEY, as before');
+  renv.RESEND_MARKETING_API_KEY = 're_marketing_team';
+  await post('confirm', C(token, true), { e: renv });
+  const w = welcomeTo('team.before@example.com');
+  eq(w.map(m => m.auth), ['Bearer re_marketing_team'], 'RT 🔑 with RESEND_MARKETING_API_KEY set: the welcome email goes on the marketing team\'s key');
+  const n1 = mail.length;
+  await requestFor('team.after@example.com', {}, { e: renv });
+  eq(mail.slice(n1).map(m => m.auth), ['Bearer re_marketing_team'], 'RT 🔑 …and so does the confirm email');
+  eq(rdb.prepare("SELECT COUNT(*) n FROM marketing_contacts WHERE email = 'team.before@example.com'").get().n, 1, 'RT  (the confirm still adds the contact)');
+  // wrangler.toml: the sender, in production and on staging.
+  const toml = read('wrangler.toml');
+  const staging = toml.search(/^\[env\.staging\.vars\]/m);
+  const prodFrom = (/^SIGNUP_FROM = "(.*)"$/m.exec(toml.slice(0, staging)) || [])[1];
+  const stagingFrom = (/^SIGNUP_FROM = "(.*)"$/m.exec(toml.slice(staging).split(/\n\[(?!env\.staging\.vars)/)[0]) || [])[1];
+  eq([prodFrom, stagingFrom], ['The Bargain Lane <deals@news.bargainlane.com>', 'The Bargain Lane <deals@news.bargainlane.com>'],
+    'RT 🔑 SIGNUP_FROM is "The Bargain Lane <deals@news.bargainlane.com>" in [vars] and [env.staging.vars] (decision 7)');
 });
 
 // ── L: no raw address in any answer or log line ──────────────────────────────

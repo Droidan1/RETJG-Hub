@@ -819,6 +819,18 @@ lightbox's reasoning, reversed). Focus starts on Close and stays inside, Escape 
 Preview. It sits at z-70, under uiConfirm. On a phone the email scrolls inside the frame, and the page never scrolls
 sideways.
 
+**Compose + preview variant (Admin › Deals emails, `#dle-pane`, superusers only, 2026-12-16)**: the §4.8 list of
+campaigns (sticky first column, a status badge per state, `—` for counts not sent yet, a legend), then the open one: an
+editor panel and, beside it from 1280px (stacked below that), a Preview panel. The editor is fields, then **blocks** as
+`panelHi` cards, each with Up / Down / Remove (36px) and its own boxes; `+ Headline`, `+ Text`… add one. Typing repaints
+only the buttons, the warnings and the bar's badges, never the boxes; the panel is rebuilt only when blocks are added,
+moved or removed, and focus follows the block. Everything goes through one `<fieldset>` that is disabled while a call is
+out. Send stays off (with one `inkDim` line saying why) until the server says the saved content was tested; the
+question before it states the count. The preview is inline, not a dialog: the server's html in `<iframe sandbox="">`
+via `srcdoc`, fixed white; a Light / Dark switch shows **Dark** by inverting the frame and turning images back
+(`filter:invert(1) hue-rotate(180deg)`), labelled as an approximation. 🔑 Browser checks measure that frame at
+deviceScaleFactor 1: at 2, Playwright's emulation lays a sandboxed srcdoc frame out at HALF its width.
+
 **Token literals for `<style>` blocks**
 
 

@@ -5846,6 +5846,10 @@ const ACTION_BUSINESS = new Map([
   ["ticket-door", "bl"], ["ticket-lookup", "bl"], ["ticket-admit", "bl"], ["ticket-release", "bl"], ["ticket-unrelease", "bl"],
   // Klaviyo contact import (migration-112, docs/plans/klaviyo-replacement.md). Superuser-only inside handleMarketingImportAction.
   ["marketing-import-preview", "bl"], ["marketing-import", "bl"], ["marketing-contacts-summary", "bl"],
+  // Deals email campaigns, Klaviyo Phase 3a (migration-114). Superuser-only inside handleMarketingCampaignAction.
+  ["marketing-campaigns", "bl"], ["marketing-campaign-get", "bl"], ["marketing-campaign-stats", "bl"], ["marketing-campaign-save", "bl"],
+  ["marketing-campaign-delete", "bl"], ["marketing-campaign-image", "bl"], ["marketing-campaign-test", "bl"], ["marketing-campaign-send", "bl"],
+  ["marketing-campaign-pause", "bl"], ["marketing-campaign-resume", "bl"], ["marketing-campaign-cancel", "bl"], ["marketing-engagement-backfill", "bl"],
   ["afternoon-briefing", "bl"],
   ["associate-save", "bl"],
   ["associate-reveal-pin", "bl"],
@@ -9504,9 +9508,13 @@ async function servePublicSite(request, env, url, ctx) {
   if (url.pathname.startsWith("/public/v1/tickets/")) return await servePublicTicketPost(request, env, url, ctx);
   // Deals emails, Klaviyo Phase 2: the site's server asks for a signup and confirms it here (POST, with the same key).
   if (url.pathname.startsWith("/public/v1/signup/")) return await servePublicSignupPost(request, env, url, ctx);
+  // Deals emails, Klaviyo Phase 3a: Resend's signed delivery results (Svix), and the emails' images.
+  if (url.pathname === "/public/v1/resend/webhook") return await serveResendWebhook(request, env);
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD", "Access-Control-Allow-Origin": "*" } });
   }
+  const emailImg = url.pathname.match(CAMPAIGN_IMG_PATH);
+  if (emailImg) return await serveEmailImage(request, env, emailImg);
   if (!env.DB) return notFound();
   try {
     // Slice 4b: the home page's hero slides and their approval-checked images (migration-096).
@@ -12119,10 +12127,14 @@ function ticketAddressLine(v) {
   const a = v.address;
   return a ? [a.street, [a.city, a.state].filter(Boolean).join(", "), a.zip].filter(Boolean).join(" ") : "";
 }
+// Two kinds only the deals emails use (Klaviyo Phase 3 §6): `pre`, the preheader (the inbox's preview line, hidden in the
+// body), and `img` (+ alt, optional width), an image from the Hub's own stable path. The other kinds are unchanged.
 function ticketMail(paras, text) {
   const e = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#14110a;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5">`
     + paras.map(p => {
+      if (p.pre) return `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#ffffff">${e(p.pre)}</div>`;
+      if (p.img) return `<p style="margin:0 0 16px"><img src="${e(p.img)}" alt="${e(p.alt)}"${p.width ? ` width="${Number(p.width)}"` : ""} style="display:block;max-width:100%;height:auto;border:0"></p>`;
       if (p.link) return `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;padding:12px 20px;background:#166534;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold">${e(p.label)}</a></p>`;
       if (p.big) return `<p style="margin:0 0 16px;font-size:28px;font-weight:bold">${e(p.big)}</p>`;
       if (p.small) return `<p style="margin:0 0 16px;font-size:13px;color:#4b4536">${e(p.small)}${p.href ? ` <a href="${e(p.href)}" style="color:#4b4536">${e(p.hrefLabel)}</a>` : ""}</p>`;
@@ -12294,6 +12306,9 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
   const sent = await ticketSendMail(env, email, mail, `ticket-hold-${o.id}`);
   if (!sent.ok) {
     // Undelivered, so nobody can confirm it: give the spots straight back, and let the same form try again.
+    // An UNCLEAR send (resendSend's unclear: it may have gone) is treated the same on purpose: keeping the hold would
+    // lock the person out (ALREADY_RESERVED) until it expires; giving it back costs at most a dead link in that email,
+    // and the retry sends a new one.
     await env.DB.batch([
       env.DB.prepare("DELETE FROM ticket_email_keys WHERE order_id = ?").bind(o.id),
       env.DB.prepare("DELETE FROM ticket_orders WHERE id = ? AND status = 'held' AND hold_email_id IS NULL").bind(o.id),
@@ -13040,6 +13055,8 @@ function lzClassify(rows, asOf) {
   return { emails: [...emails.values()], phones: [...phones.values()], email, sms, rows: counts, unknown: [...unknown.values()] };
 }
 
+// The latest Last purchase across a contact's stores: what Loyalzoo says of their last_engaged_at (Klaviyo Phase 3 §8).
+const lzLatest = (stores) => Object.values(stores).map(e => e.lastPurchase).filter(Boolean).sort().pop() || null;
 // The stores map with this file's entry for `store`, or null when the row already holds a NEWER file's entry for it.
 function lzMerge(beforeMap, store, entry) {
   const before = lzStores(beforeMap);
@@ -13073,7 +13090,8 @@ function lzPlanEmail(x, it, store, nowIso, elsewhere) {
   if (!x) {
     if (!it.entry.consent) return { outcome: "skippedNoConsent" };
     const stores = lzStores({ [store]: it.entry });
-    return { outcome: "newSubscribed", insert: { store: lzHome(stores), consentedAt: it.entry.memberSince, detail: JSON.stringify({ loyalzoo: stores }) } };
+    return { outcome: "newSubscribed", insert: { store: lzHome(stores), consentedAt: it.entry.memberSince, detail: JSON.stringify({ loyalzoo: stores }),
+      lastEngaged: lzLatest(stores) } };
   }
   // A spam complaint is never touched, not even to record the store.
   if (x.suppressed_reason === "SPAM_COMPLAINT") return { outcome: "kept" };
@@ -13086,13 +13104,14 @@ function lzPlanEmail(x, it, store, nowIso, elsewhere) {
   const lz = x.source === "loyalzoo";
   const home = lz ? lzHome(stores) : x.store;     // the home store follows the latest purchase on Loyalzoo's own rows only
   const write = JSON.stringify(stores) === JSON.stringify(before) && home === x.store ? null
-    : { kind: "data", store: home, detail: JSON.stringify({ ...d, loyalzoo: stores }) };
+    : { kind: "data", store: home, detail: JSON.stringify({ ...d, loyalzoo: stores }), lastEngaged: lzLatest(stores) };
   // Another source's row, or one unsubscribed or suppressed (Loyalzoo's own withdrawal included): kept as it is.
   if (!lz || x.unsubscribed_at != null || x.suppressed_reason != null) return { outcome: "kept", update: write };
   if (!Object.values(stores).some(e => e.consent)) {
     if (elsewhere) return { outcome: "kept", update: write };
     // loyalzooWithdrawnAt records why the row is unsubscribed (an email row has no method column).
-    return { outcome: "withdrawn", update: { kind: "withdraw", store: home, detail: JSON.stringify({ ...d, loyalzoo: stores, loyalzooWithdrawnAt: nowIso }) } };
+    return { outcome: "withdrawn", update: { kind: "withdraw", store: home, detail: JSON.stringify({ ...d, loyalzoo: stores, loyalzooWithdrawnAt: nowIso }),
+      lastEngaged: lzLatest(stores) } };
   }
   return { outcome: lzFacts(stores) === lzFacts(before) && home === x.store ? "unchanged" : "updated", update: write };
 }
@@ -13187,6 +13206,11 @@ async function lzImportChunk(env, b, rows, fileSha, totals, isImport, currentUse
 
   // The import: every write in one batch (one transaction), each statement a handful of bound parameters.
   const stmts = [], at = new Map();
+  // Klaviyo Phase 3 §8: every email row this import writes keeps last_engaged_at at its latest Last purchase, only ever
+  // moved later. Only once migration-114 has added the column; before it, the writes are exactly as they were.
+  const engaged = await contactsHaveEngaged(env);
+  const eng = (v) => (engaged ? [v, v, v] : []);
+  const engSet = engaged ? ", last_engaged_at = CASE WHEN ? IS NOT NULL AND (last_engaged_at IS NULL OR last_engaged_at < ?) THEN ? ELSE last_engaged_at END" : "";
   if (b.chunkIndex === 0) {
     // 🔑 The audit row is keyed on the file AND the store ("<sha256>:<store>" in file_sha256, which is UNIQUE), and its
     // counts_json holds { asOf, totals }: the asOf the next file for this store is held to, once this one finishes.
@@ -13200,19 +13224,19 @@ async function lzImportChunk(env, b, rows, fileSha, totals, isImport, currentUse
     if (p.insert) {
       const hash = await sha256Hex(await ticketUnsubToken(env, it.email));
       st = env.DB.prepare(
-        `INSERT INTO marketing_contacts (email, name, source, store, consent_text, consented_at, unsubscribe_token_hash, source_detail, updated_at)
-         VALUES (?, ?, 'loyalzoo', ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`
-      ).bind(it.email, it.name, p.insert.store, LZ_CONSENT_TEXT, p.insert.consentedAt, hash, p.insert.detail, nowIso);
+        `INSERT INTO marketing_contacts (email, name, source, store, consent_text, consented_at, unsubscribe_token_hash, source_detail, updated_at${engaged ? ", last_engaged_at" : ""})
+         VALUES (?, ?, 'loyalzoo', ?, ?, ?, ?, ?, ?${engaged ? ", ?" : ""}) ON CONFLICT (email) DO NOTHING`
+      ).bind(it.email, it.name, p.insert.store, LZ_CONSENT_TEXT, p.insert.consentedAt, hash, p.insert.detail, nowIso, ...(engaged ? [p.insert.lastEngaged] : []));
     } else if (p.update) {
       const u = p.update;
       // The WHERE is the row as read: a row changed since (or already written by a replay) is left alone.
       const guard = `email = ? AND source = ? AND store IS ? AND unsubscribed_at IS ? AND suppressed_reason IS ? AND source_detail IS ?`;
       const was = [it.email, x.source, x.store, x.unsubscribed_at, x.suppressed_reason, x.source_detail];
       st = u.kind === "withdraw"
-        ? env.DB.prepare(`UPDATE marketing_contacts SET unsubscribed_at = ?, store = ?, source_detail = ?, updated_at = ? WHERE ${guard}`)
-          .bind(nowIso, u.store, u.detail, nowIso, ...was)
-        : env.DB.prepare(`UPDATE marketing_contacts SET store = ?, source_detail = ?, updated_at = ? WHERE ${guard}`)
-          .bind(u.store, u.detail, nowIso, ...was);
+        ? env.DB.prepare(`UPDATE marketing_contacts SET unsubscribed_at = ?, store = ?, source_detail = ?, updated_at = ?${engSet} WHERE ${guard}`)
+          .bind(nowIso, u.store, u.detail, nowIso, ...eng(u.lastEngaged), ...was)
+        : env.DB.prepare(`UPDATE marketing_contacts SET store = ?, source_detail = ?, updated_at = ?${engSet} WHERE ${guard}`)
+          .bind(u.store, u.detail, nowIso, ...eng(u.lastEngaged), ...was);
     }
     if (st) { at.set(p, stmts.length); stmts.push(st); }
   }
@@ -13300,13 +13324,14 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
   if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
   const extra = siteOnlyKeys(b, ["source", "store", "asOf", "fileSha256", "chunkIndex", "chunkCount", "rows", "totals"]);
   if (extra) return send(400, { error: extra });
-  if (b.source !== "klaviyo" && b.source !== "loyalzoo") return send(400, { error: "source must be \"klaviyo\" or \"loyalzoo\"" });
+  // "engagement" (Klaviyo Phase 3 §8): the engagement file, rows { email, lastEngaged }, moving last_engaged_at only later.
+  if (b.source !== "klaviyo" && b.source !== "loyalzoo" && b.source !== "engagement") return send(400, { error: "source must be \"klaviyo\", \"loyalzoo\" or \"engagement\"" });
   // A Loyalzoo export is one store's customers and names no store, so the page sends the one picked; Klaviyo's has none.
   if (b.source === "loyalzoo" && !ALL_STORES.includes(b.store)) {
     return send(400, { error: `store must be one of ${ALL_STORES.join(", ")}: the store this Loyalzoo file came from`, code: "STORE_REQUIRED" });
   }
-  if (b.source === "klaviyo" && (b.store !== undefined || b.asOf !== undefined)) return send(400, { error: "store and asOf go only with a Loyalzoo file" });
-  const FIELDS = b.source === "loyalzoo" ? LZ_IMPORT_FIELDS : MKT_IMPORT_FIELDS;
+  if (b.source !== "loyalzoo" && (b.store !== undefined || b.asOf !== undefined)) return send(400, { error: "store and asOf go only with a Loyalzoo file" });
+  const FIELDS = b.source === "loyalzoo" ? LZ_IMPORT_FIELDS : b.source === "engagement" ? ENG_IMPORT_FIELDS : MKT_IMPORT_FIELDS;
   if (typeof b.fileSha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(b.fileSha256)) return send(400, { error: "fileSha256 must be 64 hex characters" });
   const fileSha = b.fileSha256.toLowerCase();
   if (!Number.isInteger(b.chunkCount) || b.chunkCount < 1 || !Number.isInteger(b.chunkIndex) || b.chunkIndex < 0 || b.chunkIndex >= b.chunkCount) {
@@ -13334,6 +13359,7 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
     return send(400, { error: "totals goes only on the import's first chunk" });
   }
   if (b.source === "loyalzoo") return lzImportChunk(env, b, rows, fileSha, isImport && b.chunkIndex === 0 ? b.totals : null, isImport, currentUser, send);
+  if (b.source === "engagement") return engImportChunk(env, b, rows, fileSha, isImport, currentUser, send);
 
   const nowIso = new Date(Date.now()).toISOString();
   const c = mktClassify(rows, nowIso);
@@ -13480,6 +13506,11 @@ const SIGNUP_FORMS = { page: SIGNUP_FORM_VERSION, box: SIGNUP_BOX_FORM_VERSION }
 const BL_POSTAL_ADDRESS = "820 North Coliseum Boulevard, Fort Wayne, IN 46815";
 const SIGNUP_DAY_NAMES = { fri: "Friday", sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
 
+// Which Resend team sends the signup emails (Klaviyo Phase 3 §3): the marketing team once its key is set, since
+// news.bargainlane.com moves there; until then the Hub's own team, where the domain is today. Only these two emails fall
+// back: campaign mail uses the marketing key alone, and the Hub's other mail stays on RESEND_API_KEY.
+const signupResendKey = (env) => env.RESEND_MARKETING_API_KEY || env.RESEND_API_KEY;
+
 // migration-113's table, and migration-112's columns (the re-subscribe rule writes them).
 // 🛑 No .catch: a D1 error must reach the caller's 503 UNAVAILABLE, not read as "not migrated".
 async function signupHasTables(env) {
@@ -13613,7 +13644,13 @@ async function signupRequest(env, request, b, send, nowMs, nowIso, origin) {
   // 🔑 Keyed by the token's hash, not the row id: staging and production share one Resend account and both number
   // their rows from 1, so `signup-confirm-1` would be the same key in both.
   const sent = await resendSend(env, { from: env.SIGNUP_FROM, to: [email], reply_to: TICKET_REPLY_TO,
-    subject: mail.subject, html: mail.html, text: mail.text }, `signup-confirm-${tokenHash.slice(0, 16)}`);
+    subject: mail.subject, html: mail.html, text: mail.text }, `signup-confirm-${tokenHash.slice(0, 16)}`, { apiKey: signupResendKey(env) });
+  if (!sent.ok && sent.unclear) {
+    // 🛑 Maybe sent (a timeout, a 5xx, a key still in flight): the row stays, so its link works if the email did go (it
+    // expires in 48 h like any other). The site is answered as for a failure; asking again meets the inbox's limits.
+    console.log(JSON.stringify({ signup_confirm_email_unclear: row.id, status: sent.status || null }));
+    return send(502, { ok: false, code: "EMAIL_FAILED" });
+  }
   if (!sent.ok) {
     // Undelivered, so nobody can confirm it: the row goes, and counts against neither the inbox nor the connection.
     await env.DB.prepare("DELETE FROM marketing_signups WHERE id = ? AND confirmed_at IS NULL").bind(row.id).run();
@@ -13677,9 +13714,10 @@ async function signupConfirm(env, b, send, nowIso, origin, ctx) {
       const mail = signupWelcomeEmail(origin, unsubLink, (site && site.profile && site.profile.displayName) || "your store", ladder);
       const sent = await resendSend(env, { from: env.SIGNUP_FROM, to: [row.email], reply_to: TICKET_REPLY_TO,
         subject: mail.subject, html: mail.html, text: mail.text,
-        headers: { "List-Unsubscribe": `<${unsubLink}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }, `signup-welcome-${row.token_hash.slice(0, 16)}`);   // not the row id: as the confirm email's key
+        headers: { "List-Unsubscribe": `<${unsubLink}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }, `signup-welcome-${row.token_hash.slice(0, 16)}`,   // not the row id: as the confirm email's key
+        { apiKey: signupResendKey(env) });
       if (sent.ok) await env.DB.prepare("UPDATE marketing_signups SET welcome_email_id = ? WHERE id = ?").bind(sent.id || "sent", row.id).run();
-      else console.log(JSON.stringify({ signup_welcome_failed: row.id, status: sent.status || null }));
+      else console.log(JSON.stringify({ [sent.unclear ? "signup_welcome_unclear" : "signup_welcome_failed"]: row.id, status: sent.status || null }));
     })().catch(e => console.log(JSON.stringify({ signup_welcome_failed: row.id, error: String((e && e.message) || e).slice(0, 200) })));
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job); else await job;
   }
@@ -13703,6 +13741,1312 @@ async function purgeMarketingSignups(env, nowMs) {
     if (/no such table/i.test(String(e && e.message))) return { skipped: "not migrated" };
     throw e;
   }
+}
+
+// ── Klaviyo replacement, Phase 3a: deals email campaigns (migration-114, docs/plans/klaviyo-phase-3-campaigns.md) ──
+// A superuser composes a deals email from blocks (§6), sends a test of the CURRENT content to their own Hub address, then
+// sends or schedules it. The every-minute cron (processCampaigns) snapshots the audience into marketing_campaign_sends,
+// one row per contact, and drains it through Resend's batch API with the marketing team's key alone
+// (RESEND_MARKETING_API_KEY, §3): 100 emails a call, at most 10 calls a tick, 110 ms apart, under the warm-up's daily
+// caps (§8). Resend's signed webhook (POST /public/v1/resend/webhook) records results and suppresses bounces and
+// complaints (§7).
+// 🛑 Never twice (C2): a row is claimed once (a guarded UPDATE … RETURNING), a claimed batch never changes, and every
+// retry of it sends the same payload under the same Idempotency-Key, camp-<uid>-<batch_no>, which Resend collapses.
+// 🛑 Staging never mails the list (C10): with APP_ORIGIN set, only @resend.dev and MARKETING_TEST_ALLOWLIST addresses go.
+// 🛑 No address in any answer or log line: ids and counts only. Resend's error messages can quote an address, so only
+// its status and error name are ever kept.
+const CAMPAIGN_ACTIONS = ["marketing-campaigns", "marketing-campaign-get", "marketing-campaign-stats", "marketing-campaign-save",
+  "marketing-campaign-delete", "marketing-campaign-image", "marketing-campaign-test", "marketing-campaign-send",
+  "marketing-campaign-pause", "marketing-campaign-resume", "marketing-campaign-cancel", "marketing-engagement-backfill"];
+const CAMPAIGN_READS = new Set(["marketing-campaigns", "marketing-campaign-get", "marketing-campaign-stats"]);
+const CAMPAIGN_MAX_HTML = 90 * 1024;            // Gmail clips at 102 KB (C3)
+const CAMPAIGN_BATCH = 100;                     // Resend's batch limit
+const CAMPAIGN_CALLS_PER_TICK = 10;             // 1,000 emails a minute at most
+// At least 110 ms apart AND at most 9 calls in any second (C8; the team's limit is 10): 110 ms would still fit 10 calls
+// in 990 ms, so 115 (a second then holds at most 1 + floor(1000 / 115) = 9).
+const CAMPAIGN_CALL_GAP_MS = 115;
+const CAMPAIGN_STUCK_MS = 20 * 3600 * 1000;     // a batch still unsent this long is failed, not retried: its key expires at 24 h
+const CAMPAIGN_JUDGE_AFTER_MS = 2 * 3600 * 1000; // the auto-pause judges sends at least this old (their bounces have come)
+const CAMPAIGN_STALL_ALERT_MS = 3600 * 1000;     // an unclear batch still unresolved this long: the superusers are told
+const CAMPAIGN_LEASE_MS = 2 * 60 * 1000;         // the sender's lease: one tick sends at a time
+const CAMPAIGN_FETCH_TIMEOUT_MS = 15000;         // well inside the lease, which is renewed before every call
+// The warm-up's daily window, Eastern: from the campaign's start time of day, kept between 09:00 and 17:00, until 20:00.
+const CAMPAIGN_WINDOW_EARLIEST = "09:00", CAMPAIGN_WINDOW_LATEST_START = "17:00", CAMPAIGN_WINDOW_END = "20:00";
+const CAMPAIGN_RAMP = [150, 300, 500, 800, 1200, 1600, 2000];   // Resend's new-domain schedule, then ×1.5 a day (§8)
+const CAMPAIGN_TESTS_PER_HOUR = 5;
+const CAMPAIGN_IMG_MAX = 1024 * 1024;
+const CAMPAIGN_SCHEDULE_MAX_DAYS = 60;
+const CAMPAIGN_PURGE_DAYS = 180;                // send rows, after the campaign ends; totals_json keeps the counts
+const CAMPAIGN_WEBHOOK_KEEP_DAYS = 30;
+const CAMPAIGN_REASON = "You're getting this because you joined Bargain Lane's deals emails in a store or on our website.";
+// The images' stable public path: /public/v1/email-img/<uuid>.<jpg|png>, R2 key email-img/<uuid>.<ext>. Never expires.
+const CAMPAIGN_IMG_PATH = /^\/public\/v1\/email-img\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(jpg|png)$/;
+const CAMPAIGN_BLOCK_KEYS = { headline: ["type", "text"], text: ["type", "text"], small: ["type", "text"],
+  button: ["type", "label", "url"], image: ["type", "src", "alt", "width", "height"] };
+const CAMPAIGN_OUTCOME_RANK = { delivered: 1, suppressed: 2, bounced: 3, complained: 4 };
+const CAMPAIGN_SENDER_ALERT_KEY = "campaign-sender:alerted";
+const campaignSleep = (ms) => new Promise(r => setTimeout(r, ms));
+const CAMPAIGN_ET_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+const campaignEtDate = (ms) => CAMPAIGN_ET_DATE.format(new Date(ms));
+
+// migration-114's four tables and its column, and migration-112's suppression column.
+// 🛑 No .catch: a D1 error must surface as an error, not read as "not migrated".
+async function campaignHasTables(env) {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM pragma_table_info('marketing_campaigns')) AS c,
+            (SELECT COUNT(*) FROM pragma_table_info('marketing_campaign_sends')) AS s,
+            (SELECT COUNT(*) FROM pragma_table_info('resend_webhook_events')) AS w,
+            (SELECT COUNT(*) FROM pragma_table_info('marketing_sender_lease')) AS l,
+            (SELECT COUNT(*) FROM pragma_table_info('marketing_contacts') WHERE name IN ('last_engaged_at', 'suppressed_reason')) AS m`
+  ).first();
+  return !!(r && r.c > 0 && r.s > 0 && r.w > 0 && r.l > 0 && r.m === 2);
+}
+async function contactsHaveEngaged(env) {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('marketing_contacts') WHERE name = 'last_engaged_at'").first();
+  return !!(r && r.n > 0);
+}
+// 🛑 Campaign mail needs the marketing team's key, and nothing else will do (§3): until it is set nothing sends.
+const campaignConfigured = (env) => !!(env.RESEND_MARKETING_API_KEY && env.SIGNUP_FROM && env.TICKETS_SIGNING_KEY);
+// Staging's own inboxes (C10): a secret, as addresses don't belong in this public repo. Comma, space or newline separated.
+function campaignAllowlist(env) {
+  return [...new Set(String(env.MARKETING_TEST_ALLOWLIST || "").split(/[\s,;]+/).map(ticketCleanEmail).filter(Boolean))];
+}
+// The daily cap on warm-up day `day` (0 = the day it started, Eastern): Resend's schedule, then ×1.5 a day, rounded.
+function campaignRampCap(day) {
+  if (day < CAMPAIGN_RAMP.length) return CAMPAIGN_RAMP[Math.max(0, day)];
+  let cap = CAMPAIGN_RAMP[CAMPAIGN_RAMP.length - 1];
+  for (let d = CAMPAIGN_RAMP.length; d <= day; d++) cap = Math.round(cap * 1.5);
+  return cap;
+}
+// "HH:MM" Eastern (hour 24 → 00, as etHourSlot does).
+const CAMPAIGN_ET_HM = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function campaignEtHm(ms) {
+  const p = {};
+  for (const x of CAMPAIGN_ET_HM.formatToParts(new Date(ms))) p[x.type] = x.value;
+  return `${String(Number(p.hour) % 24).padStart(2, "0")}:${p.minute}`;
+}
+function campaignWindow(c) {
+  const s = c.started_at ? campaignEtHm(Date.parse(c.started_at)) : CAMPAIGN_WINDOW_EARLIEST;
+  return { from: s < CAMPAIGN_WINDOW_EARLIEST ? CAMPAIGN_WINDOW_EARLIEST : s > CAMPAIGN_WINDOW_LATEST_START ? CAMPAIGN_WINDOW_LATEST_START : s, to: CAMPAIGN_WINDOW_END };
+}
+// The warm-up day a ramp campaign is on today: days it sent nothing (paused, say) don't count (campaignClaim moves it).
+const campaignRampDayOf = (c, todayEt) => (!c.ramp_date ? 0 : c.ramp_date === todayEt ? c.ramp_day : c.ramp_day + 1);
+
+// ── The content: validated, normalized blocks (§6) ──
+// One line of text (single) or a paragraph (lines kept). No hidden or control characters: they go into an email.
+function campaignText(v, max, multiline) {
+  if (typeof v !== "string") return null;
+  const s = multiline
+    ? v.replace(/\r\n?/g, "\n").split("\n").map(x => x.replace(/[ \t]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim()
+    : v.replace(/\s+/g, " ").trim();
+  if (!s || s.length > max || TICKET_HIDDEN.test(multiline ? s.replace(/\n/g, "") : s)) return null;
+  return s;
+}
+function campaignUrl(v) {
+  if (typeof v !== "string" || v.length > 500 || /[\s"'<>\\]/.test(v)) return null;
+  let u;
+  try { u = new URL(v); } catch (_) { return null; }
+  return u.protocol === "https:" && u.hostname.includes(".") && !u.username && !u.password ? v : null;
+}
+// The R2 key behind an image block's src, or null.
+function campaignImageKey(env, src) {
+  const base = apiOrigin(env);
+  if (typeof src !== "string" || !src.startsWith(`${base}/public/v1/`)) return null;
+  const m = CAMPAIGN_IMG_PATH.exec(src.slice(base.length));
+  return m ? `email-img/${m[1]}.${m[2]}` : null;
+}
+function campaignBlocks(v, env) {
+  if (!Array.isArray(v) || !v.length || v.length > 40) return { error: "blocks must be a list of 1 to 40 blocks" };
+  const out = [];
+  for (let i = 0; i < v.length; i++) {
+    const x = v[i], at = `blocks[${i}]`;
+    if (!x || typeof x !== "object" || Array.isArray(x) || !Object.hasOwn(CAMPAIGN_BLOCK_KEYS, x.type)) {
+      return { error: `${at}: type must be headline, text, button, small or image` };
+    }
+    const extra = siteOnlyKeys(x, CAMPAIGN_BLOCK_KEYS[x.type]);
+    if (extra) return { error: `${at}: ${extra}` };
+    if (x.type === "headline") {
+      const text = campaignText(x.text, 200, false);
+      if (!text) return { error: `${at}: a headline is 1 to 200 characters of plain text` };
+      out.push({ type: "headline", text });
+    } else if (x.type === "text" || x.type === "small") {
+      const max = x.type === "text" ? 4000 : 1000, text = campaignText(x.text, max, true);
+      if (!text) return { error: `${at}: ${x.type} is 1 to ${max} characters of plain text` };
+      out.push({ type: x.type, text });
+    } else if (x.type === "button") {
+      const label = campaignText(x.label, 60, false), url = campaignUrl(x.url);
+      if (!label) return { error: `${at}: a button's label is 1 to 60 characters` };
+      if (!url) return { error: `${at}: a button's url must be an https:// address` };
+      out.push({ type: "button", label, url });
+    } else {
+      if (!campaignImageKey(env, x.src)) return { error: `${at}: an image's src must be one uploaded here (${apiOrigin(env)}/public/v1/email-img/…)` };
+      const alt = campaignText(x.alt, 200, false);
+      if (!alt) return { error: `${at}: an image needs alt text, 1 to 200 characters (what it shows, for images-off readers)` };
+      const dim = (n) => n === undefined || n === null || (Number.isInteger(n) && n >= 1 && n <= 10000);
+      if (!dim(x.width) || !dim(x.height)) return { error: `${at}: width and height are whole numbers of pixels` };
+      out.push({ type: "image", src: x.src, alt, width: x.width ?? null, height: x.height ?? null });
+    }
+  }
+  return { value: out };
+}
+// 🛑 No full-list blast from a cold domain: until a warm-up (ramp) campaign has finished, a campaign to everyone must
+// itself ramp. "reached" without the ramp stays allowed (those people have had mail from this domain).
+const CAMPAIGN_WARMUP_FIRST = "news.bargainlane.com is still new to inboxes: an email to everyone has to use the warm-up "
+  + "(daily caps) until a warm-up email has finished. Turn on the warm-up, or send only to people already reached.";
+// Only a finished warm-up to everyone lifts it: a ramp to "reached" (maybe nobody at all) warmed nothing up.
+async function campaignWarmedUp(env) {
+  return !!(await env.DB.prepare("SELECT 1 AS y FROM marketing_campaigns WHERE status = 'sent' AND ramp = 1 AND audience = 'all' LIMIT 1").first());
+}
+async function campaignNeedsWarmup(env, ramp, audience) {
+  if (ramp || audience !== "all") return false;
+  return !(await campaignWarmedUp(env));
+}
+// When a campaign's first email can go: its start, moved into the warm-up's daily window when one applies (the next
+// opening that day, or the next day's).
+function campaignFirstSend(startMs, window) {
+  if (!window) return new Date(startMs).toISOString();
+  const day = campaignEtDate(startMs), hm = campaignEtHm(startMs);
+  if (hm >= window.from && hm < window.to) return new Date(startMs).toISOString();
+  const at = etWallClockToUtc(`${hm < window.from ? day : addDaysYmd(day, 1)}T${window.from}`, "America/New_York");
+  return at ? at.toISOString() : null;
+}
+const campaignHash = (subject, preheader, blocks) => sha256Hex(JSON.stringify({ subject, preheader: preheader || "", blocks }));
+
+// The email for one address: ticketMail's escaping and style, then the footer every one carries (C3): the reason
+// line, the contact's own unsubscribe link and the postal address. Plain text from the same blocks.
+function campaignEmail(c, blocks, unsubLink) {
+  const paras = [], lines = [];
+  if (c.preheader) paras.push({ pre: c.preheader });
+  for (const b of blocks) {
+    if (b.type === "headline") { paras.push({ big: b.text }); lines.push(b.text); }
+    else if (b.type === "text") { for (const t of b.text.split(/\n+/)) paras.push({ text: t }); lines.push(b.text); }
+    else if (b.type === "small") { for (const t of b.text.split(/\n+/)) paras.push({ small: t }); lines.push(b.text); }
+    else if (b.type === "button") { paras.push({ link: b.url, label: b.label }); lines.push(`${b.label}: ${b.url}`); }
+    else if (b.type === "image") { paras.push({ img: b.src, alt: b.alt, width: b.width ? Math.min(b.width, 560) : null }); lines.push(b.alt); }
+  }
+  const postal = `Bargain Lane, ${BL_POSTAL_ADDRESS}`;
+  paras.push({ small: CAMPAIGN_REASON, href: unsubLink, hrefLabel: "Unsubscribe" }, { small: postal });
+  return ticketMail(paras, `${lines.join("\n\n")}\n\n${CAMPAIGN_REASON} Unsubscribe: ${unsubLink}\n${postal}\n`);
+}
+// Every unsubscribe link is the canonical site's (as Phase 2's), and every token is 43 characters, so an email's size
+// never depends on who it is for: the placeholder below measures exactly.
+const CAMPAIGN_UNSUB_SAMPLE = `${TICKET_SITE_DEFAULT}/unsubscribe/${"x".repeat(43)}`;
+const campaignBytes = (html) => new TextEncoder().encode(html).length;
+async function campaignPayload(env, c, blocks, email, sendTag) {
+  const unsub = `${TICKET_SITE_DEFAULT}/unsubscribe/${await ticketUnsubToken(env, email)}`;
+  const mail = campaignEmail(c, blocks, unsub);
+  return { from: env.SIGNUP_FROM, to: [email], reply_to: TICKET_REPLY_TO, subject: c.subject, html: mail.html, text: mail.text,
+    headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+    tags: [{ name: "campaign", value: c.uid }, { name: "send", value: String(sendTag) }] };
+}
+
+// ── Counts ──
+const CAMPAIGN_ZERO = () => ({ audience: 0, queued: 0, sending: 0, sent: 0, skipped: 0, failed: 0, cancelled: 0,
+  delivered: 0, bounced: 0, complained: 0, suppressed: 0, unsubscribed7d: 0 });
+// Live from the send rows; after the purge, the totals frozen just before it.
+async function campaignStats(env, c) {
+  const { results } = await env.DB.prepare(
+    "SELECT status, outcome, COUNT(*) AS n FROM marketing_campaign_sends WHERE campaign_id = ? GROUP BY status, outcome").bind(c.id).all();
+  if (!(results || []).length) {
+    if (c.totals_json) { try { return { ...CAMPAIGN_ZERO(), ...JSON.parse(c.totals_json) }; } catch (_) { /* counted below as none */ } }
+    return CAMPAIGN_ZERO();
+  }
+  const s = CAMPAIGN_ZERO();
+  for (const x of results) {
+    s.audience += x.n;
+    if (Object.hasOwn(s, x.status)) s[x.status] += x.n;
+    if (x.outcome && Object.hasOwn(CAMPAIGN_OUTCOME_RANK, x.outcome)) s[x.outcome] += x.n;
+  }
+  // Unsubscribes in the 7 days after the start, among the people it went to (§6).
+  if (c.started_at) {
+    const u = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM marketing_campaign_sends s JOIN marketing_contacts m ON m.id = s.contact_id
+       WHERE s.campaign_id = ? AND s.status = 'sent' AND m.unsubscribed_at >= ? AND m.unsubscribed_at < ?`
+    ).bind(c.id, c.started_at, new Date(Date.parse(c.started_at) + 7 * 864e5).toISOString()).first();
+    s.unsubscribed7d = (u && u.n) || 0;
+  }
+  return s;
+}
+// Who would get it now: mailable, for "reached" also sent an earlier campaign, and on staging only the test inboxes.
+// For "reached", the caller binds the campaign's own id (its rows don't count as an earlier campaign).
+function campaignAudienceWhere(env, audience) {
+  let sql = "unsubscribed_at IS NULL AND suppressed_reason IS NULL";
+  if (audience === "reached") sql += " AND id IN (SELECT contact_id FROM marketing_campaign_sends WHERE status = 'sent' AND campaign_id <> ?)";
+  return { sql };
+}
+async function campaignAudienceCount(env, audience, campaignId) {
+  const w = campaignAudienceWhere(env, audience);
+  let sql = `SELECT COUNT(*) AS n FROM marketing_contacts WHERE ${w.sql}`;
+  const binds = audience === "reached" ? [campaignId] : [];
+  if (env.APP_ORIGIN) { sql += " AND (email LIKE '%@resend.dev' OR email IN (SELECT value FROM json_each(?)))"; binds.push(JSON.stringify(campaignAllowlist(env))); }
+  const r = await env.DB.prepare(sql).bind(...binds).first();
+  return (r && r.n) || 0;
+}
+// A ramp campaign's warm-up today: its day, the day's cap, every campaign's sends today (they all count against the cap),
+// its window and whether it is open now. Sends = rows claimed today (Eastern) that went or are going.
+async function campaignWarmup(env, c, nowMs) {
+  const todayEt = campaignEtDate(nowMs);
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM marketing_campaign_sends WHERE claimed_at >= ? AND status IN ('sending', 'sent', 'failed')"
+  ).bind(new Date(getStartOfDayET(todayEt)).toISOString()).first();
+  const day = campaignRampDayOf(c, todayEt), window = campaignWindow(c), hm = campaignEtHm(nowMs);
+  return { day, cap: campaignRampCap(day), sentAll: (r && r.n) || 0, window, open: hm >= window.from && hm < window.to };
+}
+// For the page: today's own sends, and for a ramp campaign its warm-up (sentAll is what counts against the cap).
+async function campaignToday(env, c, nowMs) {
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM marketing_campaign_sends WHERE campaign_id = ? AND status IN ('sending', 'sent', 'failed') AND claimed_at >= ?"
+  ).bind(c.id, new Date(getStartOfDayET(campaignEtDate(nowMs))).toISOString()).first();
+  const sent = (r && r.n) || 0;
+  if (!c.ramp) return { day: null, cap: null, sent, sentAll: null, window: null, open: null };
+  const w = await campaignWarmup(env, c, nowMs);
+  return { day: w.day, cap: w.cap, sent, sentAll: w.sentAll, window: w.window, open: w.open };
+}
+function campaignView(c, stats) {
+  let blocks = [];
+  try { blocks = JSON.parse(c.blocks_json); } catch (_) { /* shown as none */ }
+  return { id: c.id, name: c.name, subject: c.subject, preheader: c.preheader || "", blocks, audience: c.audience, ramp: !!c.ramp,
+    status: c.status, pausedReason: c.paused_reason || null, contentHash: c.content_hash,
+    tested: !!c.test_sent_hash && c.test_sent_hash === c.content_hash,
+    scheduledFor: c.scheduled_for || null, startedAt: c.started_at || null, finishedAt: c.finished_at || null,
+    createdAt: c.created_at, updatedAt: c.updated_at, stats };
+}
+
+// ── Alerts: an email and a push to every active superuser, from the Hub's own team (RESEND_API_KEY) ──
+const CAMPAIGN_ALERT_TITLE = { sent: "sent", stuck: "emails stuck", conflict: "a batch was refused", token: "unsubscribe links don't match",
+  stalled: "waiting on Resend",
+  AUTO_BOUNCES: "paused for bounces", AUTO_COMPLAINTS: "paused for complaints", QUOTA: "paused: Resend quota",
+  RESEND_REFUSED: "paused: Resend refused it", SEND_ERRORS: "paused: send errors" };
+async function campaignAlert(env, c, kind, line, nowIso) {
+  try {
+    const subject = `${env.APP_ORIGIN ? "[staging] " : ""}Deals email "${c.name}": ${CAMPAIGN_ALERT_TITLE[kind] || kind}`;
+    const { results } = await env.DB.prepare(
+      "SELECT id, email FROM users WHERE role = 'superuser' AND status = 'active' AND email IS NOT NULL AND email != ''").all();
+    let sent = 0;
+    for (const u of results || []) {
+      const r = await resendSend(env, { from: "RETJG HUB <noreply@retjghub.com>", to: [u.email], subject,
+        html: `<p style="font-family:sans-serif;font-size:15px;color:#111827">${backroomHtmlEsc(line)}</p>`, text: line },
+      `camp-alert-${c.uid}-${kind}-${u.id}-${nowIso.slice(0, 16)}`);
+      await logEmailAttempt(env, { userId: u.id, eventType: "campaign-alert", result: r });
+      if (r && r.ok) sent++;
+    }
+    await pushSuperusers(env, { title: subject.slice(0, 80), body: line.slice(0, 160), tag: `campaign-${c.uid}-${kind}`, url: "/" }).catch(() => null);
+    console.log(JSON.stringify({ campaign_alert: { id: c.id, kind, emailed: sent } }));
+  } catch (e) {
+    console.error(JSON.stringify({ campaign_alert_failed: { id: c.id, kind, error: String((e && e.message) || e).slice(0, 200) } }));
+  }
+}
+// Inside the sender every alert waits in budget.alerts until the tick has let go of its lease: an alert email that
+// hangs must never hold the lease (and with it the only right to send) past its expiry.
+async function campaignPause(env, c, reason, line, nowIso, budget) {
+  const r = await env.DB.prepare("UPDATE marketing_campaigns SET status = 'paused', paused_reason = ?, updated_at = ? WHERE id = ? AND status = 'sending'")
+    .bind(reason, nowIso, c.id).run();
+  if (r.meta.changes) budget.alerts.push([c, reason, line]);
+}
+
+// ── The sender (§5): the every-minute cron ──
+// One Resend call, once: no retry here. Answers { status, name } and never the message, which can quote an address.
+async function campaignResendPost(apiKey, path, body, idempotencyKey) {
+  try {
+    const res = await fetch(`https://api.resend.com${path}`, {
+      method: "POST", body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(CAMPAIGN_FETCH_TIMEOUT_MS) : undefined,
+    });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, name: data && typeof data.name === "string" ? data.name.slice(0, 60) : null, data };
+  } catch (_) {
+    return { status: 0, name: "network", data: null };
+  }
+}
+// What Resend's answer means for the emails in it:
+//   ok        taken.
+//   unclear   a timeout, a dropped connection, a 5xx, or another request with this key still running: Resend may have
+//             taken it, so the next try is the SAME payload under the SAME key, and Resend collapses a repeat.
+//   rate      a rate 429: refused, nothing taken. Next minute, re-checked, under a new key.
+//   quota     a quota 429 (or 403): refused. Pause.
+//   conflict  409 invalid_idempotent_request: this key already carried another payload. Fail, never re-key (either
+//             could mail twice).
+//   invalid   400/422: refused whole (one bad address sinks a batch). Split into single sends.
+//   refused   401/403 and anything else: a key or domain problem. Pause.
+function campaignClass(res) {
+  if (res.status >= 200 && res.status < 300) return "ok";
+  if ((res.status === 429 || res.status === 403) && /quota/i.test(res.name || "")) return "quota";
+  if (res.status === 429) return "rate";
+  if (res.status >= 500 || res.status === 0 || (res.status === 409 && res.name === "concurrent_idempotent_requests")) return "unclear";
+  if (res.status === 409) return "conflict";
+  if (res.status === 400 || res.status === 422) return "invalid";
+  return "refused";
+}
+// Paced, and only while this tick still holds the sender's lease (renewed before every call).
+async function campaignCall(budget, fn) {
+  if (budget.calls > 0) await campaignSleep(CAMPAIGN_CALL_GAP_MS);
+  if (!(await budget.renew())) { budget.stop = true; return null; }
+  budget.calls++;
+  return fn();
+}
+
+// ── One sender at a time: a lease row, held for 2 minutes and renewed before every Resend call. ──
+// Overlapping ticks never both send, so the 9-a-second pace and the day's cap hold across ticks.
+async function campaignLeaseTake(env, holder, nowMs) {
+  const r = await env.DB.prepare(
+    `INSERT INTO marketing_sender_lease (id, holder, expires_at) VALUES (1, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at WHERE marketing_sender_lease.expires_at <= ?`
+  ).bind(holder, new Date(nowMs + CAMPAIGN_LEASE_MS).toISOString(), new Date(nowMs).toISOString()).run();
+  return r.meta.changes === 1;
+}
+async function campaignLeaseRenew(env, holder) {
+  const r = await env.DB.prepare("UPDATE marketing_sender_lease SET expires_at = ? WHERE id = 1 AND holder = ?")
+    .bind(new Date(Date.now() + CAMPAIGN_LEASE_MS).toISOString(), holder).run();
+  return r.meta.changes === 1;
+}
+
+const campaignSentStmt = (env, c, contactId, id, nowIso) => env.DB.prepare(
+  // A cancel while this batch was in flight doesn't change what happened: Resend took it, so it is "sent".
+  "UPDATE marketing_campaign_sends SET status = 'sent', sent_at = ?, resend_id = ?, error = NULL WHERE campaign_id = ? AND contact_id = ? AND status IN ('sending', 'cancelled')"
+).bind(nowIso, id || null, c.id, contactId);
+// One attempt's key: camp-<uid>-<batch> for a batch, camp-<uid>-<batch>-<contact> for one email of a split batch, and
+// -r<n> on the n-th re-send after a clear refusal (a new payload needs a new key).
+const campaignKey = (c, bn, cid, attempts) => `camp-${c.uid}-${bn}${cid != null ? `-${cid}` : ""}${attempts > 1 ? `-r${attempts - 1}` : ""}`;
+
+// Start a campaign whose time has come: the audience, snapshotted in one statement (§5.1), most recently engaged first.
+// 🔑 One batch: the status flips only with its rows, and only the tick whose UPDATE changed the row takes the snapshot.
+async function campaignStart(env, c, nowIso) {
+  const w = campaignAudienceWhere(env, c.audience);
+  const res = await env.DB.batch([
+    env.DB.prepare("UPDATE marketing_campaigns SET status = 'sending', started_at = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'")
+      .bind(nowIso, nowIso, c.id),
+    env.DB.prepare(
+      `INSERT INTO marketing_campaign_sends (campaign_id, contact_id, rank)
+       SELECT ?, id, ROW_NUMBER() OVER (ORDER BY last_engaged_at DESC NULLS LAST, consented_at DESC, id)
+       FROM marketing_contacts WHERE changes() = 1 AND ${w.sql}`
+    ).bind(c.id, ...(c.audience === "reached" ? [c.id] : [])),
+  ]);
+  return res[0].meta.changes === 1;
+}
+// Claim the next `n` queued rows as one batch (§5.3). The batch's number is its first rank, so no two batches share one;
+// the claim holds only if that rank is still the queue's head and the campaign is still sending (a Pause stops it). A
+// claimed batch starts "clear" (nothing taken yet), so it is re-checked just before it goes. A ramp campaign's first
+// claim on an Eastern day moves it to the next warm-up day: days it sent nothing (paused) don't count.
+async function campaignClaim(env, c, n, nowIso, todayEt, budget) {
+  const first = await env.DB.prepare("SELECT MIN(rank) AS r FROM marketing_campaign_sends WHERE campaign_id = ? AND status = 'queued'").bind(c.id).first();
+  if (!first || first.r == null) return null;
+  const bn = first.r;
+  const stmts = [env.DB.prepare(
+    `UPDATE marketing_campaign_sends SET status = 'sending', batch_no = ?, claimed_at = ?, attempt = 'clear', attempts = 0, single = 0, send_key = NULL, attempted_at = NULL, error = NULL
+     WHERE campaign_id = ? AND status = 'queued'
+       AND rank IN (SELECT rank FROM marketing_campaign_sends WHERE campaign_id = ? AND status = 'queued' ORDER BY rank LIMIT ?)
+       AND (SELECT MIN(rank) FROM marketing_campaign_sends WHERE campaign_id = ? AND status = 'queued') = ?
+       AND EXISTS (SELECT 1 FROM marketing_campaigns WHERE id = ? AND status = 'sending')
+       ${CAMPAIGN_HELD}
+     RETURNING contact_id`
+  ).bind(bn, nowIso, c.id, c.id, n, c.id, bn, c.id, ...campaignHeld(budget))];
+  if (c.ramp) {
+    // changes() is the claim just before it, as in signupConfirm: only a claim that took rows moves the day.
+    stmts.push(env.DB.prepare(
+      `UPDATE marketing_campaigns SET ramp_day = CASE WHEN ramp_date IS NULL THEN 0 ELSE ramp_day + 1 END, ramp_date = ?
+       WHERE id = ? AND changes() > 0 AND (ramp_date IS NULL OR ramp_date <> ?)`
+    ).bind(todayEt, c.id, todayEt));
+  }
+  const res = await env.DB.batch(stmts);
+  return { batchNo: bn, claimed: (res[0].results || []).length };
+}
+// The lease, as a condition on a write: the write lands only while this tick still holds it.
+const CAMPAIGN_HELD = "AND EXISTS (SELECT 1 FROM marketing_sender_lease WHERE id = 1 AND holder = ? AND expires_at > ?)";
+const campaignHeld = (budget) => [budget.holder, new Date(Date.now()).toISOString()];
+// Just before a "clear" attempt (a fresh claim, or a re-send after a clear refusal: nothing was ever taken): everyone no
+// longer mailable is skipped (C1), on staging everyone not a test inbox (C10), and anyone whose unsubscribe link wouldn't
+// work here (its token doesn't hash to the contact's stored hash: a changed signing key, say). Then, in ONE statement
+// with the lease check, the attempt is marked in flight ("unclear") and its key stored on the rows: from then on a retry
+// sends this exact payload under this key, read from the rows. Only rows still "clear" are touched, so rows another tick
+// has in flight are never re-checked. → the rows to send, or null when the lease is gone (send nothing).
+async function campaignPrepare(env, c, where, binds, key, nowIso, budget, r) {
+  const w = `${where} AND attempt = 'clear'`, held = campaignHeld(budget);
+  const stmts = [env.DB.prepare(
+    `UPDATE marketing_campaign_sends SET status = 'skipped', error = 'not mailable' WHERE ${w}
+       AND NOT EXISTS (SELECT 1 FROM marketing_contacts m WHERE m.id = marketing_campaign_sends.contact_id AND m.unsubscribed_at IS NULL AND m.suppressed_reason IS NULL)
+       ${CAMPAIGN_HELD}`
+  ).bind(...binds, ...held)];
+  if (env.APP_ORIGIN) {
+    stmts.push(env.DB.prepare(
+      `UPDATE marketing_campaign_sends SET status = 'skipped', error = 'staging guard' WHERE ${w}
+         AND NOT EXISTS (SELECT 1 FROM marketing_contacts m WHERE m.id = marketing_campaign_sends.contact_id
+                           AND (m.email LIKE '%@resend.dev' OR m.email IN (SELECT value FROM json_each(?))))
+         ${CAMPAIGN_HELD}`
+    ).bind(...binds, JSON.stringify(campaignAllowlist(env)), ...held));
+  }
+  stmts.push(env.DB.prepare(
+    `SELECT s.contact_id, m.unsubscribe_token_hash AS hash, m.email FROM marketing_campaign_sends s JOIN marketing_contacts m ON m.id = s.contact_id
+     WHERE s.${w} ORDER BY s.rank`).bind(...binds));
+  const res = await env.DB.batch(stmts);
+  for (let i = 0; i < res.length - 1; i++) r.skipped += res[i].meta.changes || 0;
+  const rows = res[res.length - 1].results || [];
+  const bad = [];
+  for (const x of rows) if ((await sha256Hex(await ticketUnsubToken(env, x.email))) !== x.hash) bad.push(x.contact_id);
+  if (bad.length) {
+    const told = await env.DB.prepare("SELECT 1 AS y FROM marketing_campaign_sends WHERE campaign_id = ? AND error = 'token' LIMIT 1").bind(c.id).first();
+    const t = await env.DB.prepare(
+      `UPDATE marketing_campaign_sends SET status = 'skipped', error = 'token' WHERE campaign_id = ? AND status = 'sending' AND attempt = 'clear'
+         AND contact_id IN (SELECT value FROM json_each(?)) ${CAMPAIGN_HELD}`
+    ).bind(c.id, JSON.stringify(bad), ...campaignHeld(budget)).run();
+    r.skipped += t.meta.changes;
+    if (!told && t.meta.changes) {
+      budget.alerts.push([c, "token", `Some contacts of "${c.name}" have an unsubscribe link that wouldn't work (their stored token doesn't match the signing key), so they were skipped. Check TICKETS_SIGNING_KEY.`]);
+    }
+  }
+  const good = rows.filter(x => !bad.includes(x.contact_id));
+  if (!good.length) return [];
+  const m = await env.DB.prepare(
+    `UPDATE marketing_campaign_sends SET attempt = 'unclear', attempts = attempts + 1, send_key = ?, attempted_at = ? WHERE ${w} ${CAMPAIGN_HELD}`
+  ).bind(key, nowIso, ...binds, ...campaignHeld(budget)).run();
+  if (m.meta.changes !== good.length) { budget.stop = true; return null; }
+  return good.map(x => ({ contact_id: x.contact_id, email: x.email }));
+}
+// SEND_ERRORS (counted in D1, not per call): one batch's single sends refused for at least 5 rows and over 80%, or the
+// campaign at least 20 failed rows and over half of all it has tried. One bad address is not that; this is.
+async function campaignErrorCheck(env, c, bn, nowIso, budget) {
+  const b = bn == null ? { f: 0, s: 0 } : await env.DB.prepare(
+    "SELECT COALESCE(SUM(status = 'failed'), 0) AS f, COALESCE(SUM(status = 'sent'), 0) AS s FROM marketing_campaign_sends WHERE campaign_id = ? AND batch_no = ? AND single = 1"
+  ).bind(c.id, bn).first();
+  const a = await env.DB.prepare(
+    "SELECT COALESCE(SUM(status = 'failed'), 0) AS f, COALESCE(SUM(status = 'sent'), 0) AS s FROM marketing_campaign_sends WHERE campaign_id = ? AND status IN ('sent', 'failed')"
+  ).bind(c.id).first();
+  const batchBad = b.f >= 5 && b.f / (b.f + b.s) > 0.8, allBad = a.f >= 20 && a.f / (a.f + a.s) > 0.5;
+  if (!batchBad && !allBad) return "ok";
+  await campaignPause(env, c, "SEND_ERRORS", batchBad
+    ? `Resend refused ${b.f} of ${b.f + b.s} emails of one batch of "${c.name}", each sent alone, so it is paused. Check the sender and the content, then Resume.`
+    : `${a.f} of the ${a.f + a.s} emails "${c.name}" has tried failed, so it is paused. Check the sender and the content, then Resume.`, nowIso, budget);
+  return "paused";
+}
+// One attempt at one piece of work: a whole batch, or (cid set) one email of a split batch. → "ok" | "stop" | "paused".
+async function campaignWork(env, c, bn, cid, blocks, budget, nowIso, r) {
+  if (budget.stop || budget.calls >= CAMPAIGN_CALLS_PER_TICK) return "stop";
+  const single = cid != null;
+  const where = single ? "campaign_id = ? AND contact_id = ? AND status = 'sending'" : "campaign_id = ? AND batch_no = ? AND status = 'sending'";
+  const binds = single ? [c.id, cid] : [c.id, bn];
+  const head = await env.DB.prepare(`SELECT attempt, attempts, send_key, attempted_at FROM marketing_campaign_sends WHERE ${where} ORDER BY rank LIMIT 1`).bind(...binds).first();
+  if (!head) return "ok";
+  // 🛑 A replay: this exact payload may already be with Resend. Exactly the rows that went, under the key stored on
+  // them when they went (never derived), and no re-check: a changed payload under a new key could mail twice.
+  const replay = head.attempt === "unclear";
+  let rows, key;
+  if (replay) {
+    key = head.send_key;
+    if (!key) { console.error(JSON.stringify({ campaign_no_key: { id: c.id, batch: bn } })); return "ok"; }   // the 20-hour rule ends it
+    const { results } = await env.DB.prepare(
+      `SELECT s.contact_id, m.email FROM marketing_campaign_sends s JOIN marketing_contacts m ON m.id = s.contact_id WHERE s.${where} ORDER BY s.rank`
+    ).bind(...binds).all();
+    rows = results || [];
+  } else {
+    key = campaignKey(c, bn, cid, head.attempts + 1);
+    rows = await campaignPrepare(env, c, where, binds, key, nowIso, budget, r);
+    if (rows === null) return "stop";   // the lease is gone: another tick sends from here, and this one sent nothing
+  }
+  if (!rows.length) return "ok";
+  const payloads = [];
+  for (const x of rows) payloads.push(await campaignPayload(env, c, blocks, x.email, x.contact_id));
+  const apiKey = env.RESEND_MARKETING_API_KEY;
+  const res = await campaignCall(budget, () => campaignResendPost(apiKey, single ? "/emails" : "/emails/batch", single ? payloads[0] : payloads, key));
+  if (!res) return "stop";   // the lease was lost: another tick sends from here
+  const k = campaignClass(res);
+  const what = `${res.status || "no answer"}${res.name ? ` ${res.name}` : ""}`;
+  if (k === "ok") {
+    // Resend answers the ids in the request's order.
+    const ids = single ? [res.data] : res.data && Array.isArray(res.data.data) ? res.data.data : [];
+    await env.DB.batch(rows.map((x, i) => campaignSentStmt(env, c, x.contact_id, ids[i] && typeof ids[i].id === "string" ? ids[i].id : null, nowIso)));
+    r.sent += rows.length;
+    return "ok";
+  }
+  if (k === "conflict") {
+    // This key already carried another payload: never retried, never re-keyed (either could mail twice). Those rows fail.
+    await env.DB.prepare(`UPDATE marketing_campaign_sends SET status = 'failed', error = ? WHERE ${where}`).bind(what, ...binds).run();
+    r.failed += rows.length;
+    budget.alerts.push([c, "conflict", `Resend refused one batch of "${c.name}" (${what}); its ${rows.length} emails were marked failed, not retried.`]);
+    return campaignErrorCheck(env, c, bn, nowIso, budget);
+  }
+  const pause = (why) => campaignPause(env, c, why, why === "QUOTA"
+    ? `Resend's sending quota is used up (${what}), so "${c.name}" is paused. Raise the quota or wait for it to reset, then Resume.`
+    : `Resend refused "${c.name}" (${what}), so it is paused. Check the marketing key and the domain, then Resume.`, nowIso, budget);
+  if (replay || k === "unclear") {
+    // Unclear stays unclear: only a 2xx or a 409 invalid_idempotent_request ends it. Whatever else Resend answers to a
+    // replay (a rate or quota 429, a 401/403, a 422, a 5xx, no answer), the same rows go again under the same key, and
+    // the 20-hour rule fails a batch that never resolves.
+    // Still unresolved an hour after it went: the superusers are told, once per batch (its rows then read "stalled:").
+    // Sending stays held behind it; the 20-hour rule ends it if nothing else does.
+    let mark = `retry: ${what}`;
+    if (replay && head.attempted_at && Date.now() - Date.parse(head.attempted_at) > CAMPAIGN_STALL_ALERT_MS) {
+      const told = await env.DB.prepare("SELECT 1 AS y FROM marketing_campaign_sends WHERE campaign_id = ? AND batch_no = ? AND error LIKE 'stalled:%' LIMIT 1").bind(c.id, bn).first();
+      mark = `stalled: ${what}`;
+      if (!told) budget.alerts.push([c, "stalled", `Campaign ${c.id}, batch ${bn}: a batch has been waiting on Resend for over an hour; sending is held.`]);
+    }
+    await env.DB.prepare(`UPDATE marketing_campaign_sends SET error = ? WHERE ${where}`).bind(mark, ...binds).run();
+    r.retry = what;
+    if (k === "invalid") return "ok";   // this payload is refused as it stands; the rest of the campaign goes on
+    budget.stop = true;
+    if (k === "quota" || k === "refused") { await pause(k === "quota" ? "QUOTA" : "RESEND_REFUSED"); return "paused"; }
+    return "stop";
+  }
+  if (k === "rate" || k === "quota" || k === "refused") {
+    // A first try under this key, refused: nothing was taken. The next try is re-checked and goes under a new key.
+    await env.DB.prepare(`UPDATE marketing_campaign_sends SET attempt = 'clear', error = ? WHERE ${where}`).bind(`retry: ${what}`, ...binds).run();
+    r.retry = what; budget.stop = true;
+    if (k === "rate") return "stop";
+    await pause(k === "quota" ? "QUOTA" : "RESEND_REFUSED");
+    return "paused";
+  }
+  if (!single && rows.length > 1) {
+    // 422 (one bad address can't sink 99): from here each email of this batch goes alone, each under its own key, now
+    // and on any later tick. Nothing was taken, so each is re-checked first.
+    await env.DB.prepare(`UPDATE marketing_campaign_sends SET single = 1, attempt = 'clear', attempts = 0, send_key = NULL, attempted_at = NULL, error = NULL WHERE ${where}`).bind(...binds).run();
+    r.split = (r.split || 0) + 1;
+    return campaignRunBatch(env, c, bn, blocks, budget, nowIso, r);
+  }
+  // One email refused alone: it fails.
+  await env.DB.prepare(`UPDATE marketing_campaign_sends SET status = 'failed', error = ? WHERE ${where}`).bind(what, ...binds).run();
+  r.failed += rows.length;
+  return campaignErrorCheck(env, c, bn, nowIso, budget);
+}
+// A claimed batch's pending rows: the batch as one call, or, once split, its emails one at a time.
+async function campaignRunBatch(env, c, bn, blocks, budget, nowIso, r) {
+  const { results } = await env.DB.prepare(
+    "SELECT contact_id, single FROM marketing_campaign_sends WHERE campaign_id = ? AND batch_no = ? AND status = 'sending' ORDER BY rank"
+  ).bind(c.id, bn).all();
+  const rows = results || [];
+  if (!rows.length) return "ok";
+  if (!rows[0].single) return campaignWork(env, c, bn, null, blocks, budget, nowIso, r);
+  for (const x of rows) {
+    const out = await campaignWork(env, c, bn, x.contact_id, blocks, budget, nowIso, r);
+    if (out !== "ok") return out;
+  }
+  return "ok";
+}
+
+// One tick of one sending campaign: the 20-hour rule, the auto-pause (§8), the batches waiting for a retry, new batches up
+// to the day's cap, and the finish.
+async function campaignTick(env, c, nowMs, budget) {
+  const nowIso = new Date(nowMs).toISOString();
+  const r = { id: c.id, sent: 0, skipped: 0, failed: 0 };
+  const stuck = await env.DB.prepare(
+    "UPDATE marketing_campaign_sends SET status = 'failed', error = 'stuck sending 20 hours' WHERE campaign_id = ? AND status = 'sending' AND claimed_at < ?"
+  ).bind(c.id, new Date(nowMs - CAMPAIGN_STUCK_MS).toISOString()).run();
+  if (stuck.meta.changes) {
+    r.stuck = stuck.meta.changes;
+    budget.alerts.push([c, "stuck", `${stuck.meta.changes} emails of "${c.name}" were still unsent 20 hours after they were claimed, close to Resend's 24-hour retry window, so they were marked failed and will not be retried.`]);
+    if ((await campaignErrorCheck(env, c, null, nowIso, budget)) === "paused") return { ...r, paused: "SEND_ERRORS" };
+  }
+  // Auto-pause: on sends at least 2 hours old (their bounces and complaints have mostly arrived), and only those after
+  // the last Resume, so a person's choice to resume isn't undone by the same bounces. Half Resend's limits.
+  const aged = new Date(nowMs - CAMPAIGN_JUDGE_AFTER_MS).toISOString(), since = c.resumed_at || "";
+  const a = await env.DB.prepare(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(outcome = 'bounced'), 0) AS bounced, COALESCE(SUM(outcome = 'complained'), 0) AS complained
+     FROM marketing_campaign_sends WHERE campaign_id = ? AND status = 'sent' AND sent_at <= ? AND sent_at > ?`
+  ).bind(c.id, aged, since).first();
+  const n = (a && a.n) || 0;
+  const why = !n ? null : a.complained >= 3 && a.complained / n > 0.0005 ? "AUTO_COMPLAINTS" : a.bounced >= 10 && a.bounced / n > 0.02 ? "AUTO_BOUNCES" : null;
+  if (why) {
+    const pct = (x) => `${(100 * x / n).toFixed(2)}%`;
+    await campaignPause(env, c, why, why === "AUTO_COMPLAINTS"
+      ? `"${c.name}" paused itself: ${a.complained} spam complaints (${pct(a.complained)}) on ${n} emails sent over 2 hours ago, past the 0.05% limit. Look before you Resume.`
+      : `"${c.name}" paused itself: ${a.bounced} hard bounces (${pct(a.bounced)}) on ${n} emails sent over 2 hours ago, past the 2% limit. Look before you Resume.`, nowIso, budget);
+    return { ...r, paused: why };
+  }
+  if (!budget.stop && !budget.closed) {
+    const blocks = JSON.parse(c.blocks_json);
+    // Batches claimed earlier and not yet sent.
+    const { results: pend } = await env.DB.prepare(
+      "SELECT DISTINCT batch_no FROM marketing_campaign_sends WHERE campaign_id = ? AND status = 'sending' ORDER BY batch_no"
+    ).bind(c.id).all();
+    for (const p of pend || []) {
+      r.retried = (r.retried || 0) + 1;
+      if ((await campaignRunBatch(env, c, p.batch_no, blocks, budget, nowIso, r)) !== "ok") return r;
+    }
+    const todayEt = campaignEtDate(nowMs);
+    for (let round = 0; round < 25 && !budget.stop && budget.calls < CAMPAIGN_CALLS_PER_TICK; round++) {
+      if (budget.left <= 0) { r.capped = true; break; }
+      const cl = await campaignClaim(env, c, Math.min(CAMPAIGN_BATCH, budget.left), nowIso, todayEt, budget);
+      if (!cl) break;   // the queue is empty
+      budget.left -= cl.claimed;
+      if (!cl.claimed) continue;
+      if ((await campaignRunBatch(env, c, cl.batchNo, blocks, budget, nowIso, r)) !== "ok") return r;
+    }
+  }
+  // Finished: nothing queued, nothing waiting to go.
+  const rest = await env.DB.prepare("SELECT COUNT(*) AS n FROM marketing_campaign_sends WHERE campaign_id = ? AND status IN ('queued', 'sending')").bind(c.id).first();
+  if (!rest || !rest.n) {
+    const totals = await campaignStats(env, c);
+    const f = await env.DB.prepare(
+      "UPDATE marketing_campaigns SET status = 'sent', finished_at = ?, totals_json = ?, updated_at = ? WHERE id = ? AND status = 'sending'"
+    ).bind(nowIso, JSON.stringify(totals), nowIso, c.id).run();
+    if (f.meta.changes) {
+      r.finished = true;
+      budget.alerts.push([c, "sent", `"${c.name}" has finished: ${totals.sent} sent, ${totals.skipped} skipped, ${totals.failed} failed (so far ${totals.delivered} delivered, ${totals.bounced} bounced, ${totals.complained} complaints).`]);
+    }
+  }
+  return r;
+}
+async function processCampaigns(env, nowMs) {
+  if (!env.DB) return { skipped: "not configured" };
+  if (!(await campaignHasTables(env))) return { skipped: "not migrated" };
+  if (!campaignConfigured(env)) return { skipped: "not configured" };
+  const holder = randomHex(8);
+  if (!(await campaignLeaseTake(env, holder, nowMs))) return { skipped: "another tick is sending" };
+  const nowIso = new Date(nowMs).toISOString();
+  const budget = { calls: 0, stop: false, closed: false, left: Infinity, holder, alerts: [], renew: () => campaignLeaseRenew(env, holder) };
+  let out;
+  try {
+    const { results: due } = await env.DB.prepare(
+      "SELECT id, audience FROM marketing_campaigns WHERE status = 'scheduled' AND scheduled_for <= ? ORDER BY scheduled_for, id").bind(nowIso).all();
+    let started = 0;
+    for (const c of due || []) if (await campaignStart(env, c, nowIso)) started++;
+    const { results: live } = await env.DB.prepare("SELECT * FROM marketing_campaigns WHERE status = 'sending' ORDER BY started_at, id").all();
+    if (!started && !(live || []).length) {
+      out = { idle: true };
+    } else {
+      // While a warm-up (ramp) campaign is sending, every campaign keeps to its daily window and shares its daily cap:
+      // the cap counts the day's sends of ALL campaigns (§8).
+      const warm = (live || []).find(c => c.ramp);
+      if (warm) {
+        const w = await campaignWarmup(env, warm, nowMs);
+        budget.closed = !w.open;
+        budget.left = w.cap - w.sentAll;
+      }
+      const campaigns = [];
+      for (const c of live || []) campaigns.push(await campaignTick(env, c, nowMs, budget));
+      // A tick that only found the day's cap reached, or the window shut, is quiet: during a warm-up, most minutes.
+      out = !started && !budget.calls && !budget.alerts.length && campaigns.every(r => !r.finished && !r.paused && !r.stuck && !r.skipped && !r.failed)
+        ? { idle: true } : { started, calls: budget.calls, campaigns };
+    }
+  } finally {
+    await env.DB.prepare("DELETE FROM marketing_sender_lease WHERE id = 1 AND holder = ?").bind(holder).run().catch(() => null);
+  }
+  // The alerts, only now the lease is let go: however long an email takes, the next tick can send.
+  for (const [c, kind, line] of budget.alerts) await campaignAlert(env, c, kind, line, nowIso);
+  return out;
+}
+// A throw alerts the superusers at most once an hour: this runs 1,440 times a day (the backroom jobs' pattern).
+async function campaignSenderThrew(env, e) {
+  try {
+    if (env.SALES_SNAPSHOTS) {
+      if (await env.SALES_SNAPSHOTS.get(CAMPAIGN_SENDER_ALERT_KEY)) { console.error("campaign-sender threw (alerted within the hour):", (e && e.message) || e); return null; }
+      await env.SALES_SNAPSHOTS.put(CAMPAIGN_SENDER_ALERT_KEY, new Date().toISOString(), { expirationTtl: 3600 });
+    }
+  } catch (_) { /* the alert below still goes */ }
+  return superviseCronJob(env, "campaign-sender", Promise.reject(e));
+}
+
+// Nightly (both the 55 3 and the 30 10 run, as staging has only the latter; repeat-safe): a campaign's send rows 180 days
+// after it ended, its counts frozen into totals_json first in the same batch; and webhook ids after 30 days.
+async function purgeCampaignData(env, nowMs) {
+  if (!env.DB) return { skipped: "not configured" };
+  if (!(await campaignHasTables(env))) return { skipped: "not migrated" };
+  const before = new Date(nowMs - CAMPAIGN_PURGE_DAYS * 864e5).toISOString();
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM marketing_campaigns WHERE status IN ('sent', 'cancelled') AND finished_at < ?
+       AND EXISTS (SELECT 1 FROM marketing_campaign_sends s WHERE s.campaign_id = marketing_campaigns.id)`
+  ).bind(before).all();
+  let rows = 0;
+  for (const c of results || []) {
+    const totals = await campaignStats(env, c);
+    const res = await env.DB.batch([
+      env.DB.prepare("UPDATE marketing_campaigns SET totals_json = ? WHERE id = ?").bind(JSON.stringify(totals), c.id),
+      env.DB.prepare("DELETE FROM marketing_campaign_sends WHERE campaign_id = ?").bind(c.id),
+    ]);
+    rows += res[1].meta.changes;
+  }
+  const w = await env.DB.prepare("DELETE FROM resend_webhook_events WHERE received_at < ?")
+    .bind(new Date(nowMs - CAMPAIGN_WEBHOOK_KEEP_DAYS * 864e5).toISOString()).run();
+  return { campaignsPurged: (results || []).length, sendRowsPurged: rows, webhookRowsPurged: w.meta.changes, before };
+}
+
+// ── The webhook (§7): POST /public/v1/resend/webhook, from Resend (Svix-signed). Above every auth gate. ──
+// Svix: HMAC-SHA256 over `${svix-id}.${svix-timestamp}.${raw body}`, keyed by the base64 after "whsec_", compared in
+// constant time with each "v1,<base64>" in svix-signature; a timestamp more than 5 minutes off is refused.
+async function svixVerify(secret, id, ts, body, header, nowMs) {
+  if (!id || !ts || !header || !/^\d{1,12}$/.test(ts) || Math.abs(nowMs / 1000 - Number(ts)) > 300) return false;
+  let keyBytes;
+  try { keyBytes = Uint8Array.from(atob(String(secret).replace(/^whsec_/, "")), ch => ch.charCodeAt(0)); } catch (_) { return false; }
+  if (!keyBytes.length) return false;
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${ts}.${body}`)));
+  const expected = btoa(String.fromCharCode(...mac));
+  let good = false;
+  for (const part of String(header).split(" ")) {
+    const i = part.indexOf(",");
+    if (i > 0 && part.slice(0, i) === "v1" && timingSafeEqualStr(part.slice(i + 1), expected)) good = true;
+  }
+  return good;
+}
+async function serveResendWebhook(request, env) {
+  const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: H });
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+  if (!env.RESEND_WEBHOOK_SECRET) return send(503, { ok: false, code: "NOT_CONFIGURED" });
+  if (!env.DB) return send(503, { ok: false, code: "UNAVAILABLE" });
+  if (Number(request.headers.get("Content-Length")) > 256 * 1024) return send(413, { ok: false, code: "TOO_LARGE" });
+  const raw = await request.text();
+  if (raw.length > 256 * 1024) return send(413, { ok: false, code: "TOO_LARGE" });
+  const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+  const svixId = request.headers.get("svix-id");
+  if (!(await svixVerify(env.RESEND_WEBHOOK_SECRET, svixId, request.headers.get("svix-timestamp"), raw, request.headers.get("svix-signature"), nowMs))) {
+    return send(401, { ok: false, code: "BAD_SIGNATURE" });
+  }
+  let ev;
+  try { ev = JSON.parse(raw); } catch (_) { return send(400, { ok: false, code: "INVALID" }); }
+  if (!ev || typeof ev !== "object" || Array.isArray(ev)) return send(400, { ok: false, code: "INVALID" });
+  const type = typeof ev.type === "string" ? ev.type.slice(0, 60) : "";
+  try {
+    if (!(await campaignHasTables(env))) return send(503, { ok: false, code: "NOT_MIGRATED" });
+    // Resend retries with the same id: only the delivery whose insert lands acts.
+    const ins = await env.DB.prepare("INSERT INTO resend_webhook_events (svix_id, type, received_at) VALUES (?, ?, ?) ON CONFLICT (svix_id) DO NOTHING")
+      .bind(String(svixId).slice(0, 200), type, nowIso).run();
+    if (!ins.meta.changes) return send(200, { ok: true, duplicate: true });
+    let out;
+    try { out = await resendWebhookApply(env, type, ev.data && typeof ev.data === "object" ? ev.data : {}, nowIso); }
+    catch (e) {
+      // Not handled after all: forget the id, so Resend's retry is handled.
+      await env.DB.prepare("DELETE FROM resend_webhook_events WHERE svix_id = ?").bind(String(svixId).slice(0, 200)).run().catch(() => null);
+      throw e;
+    }
+    // Kinds only, and only what suppresses or matched nothing: a "delivered" for every email would be one line each.
+    if (out.suppressed || out.matched === false || type === "email.bounced" || type === "email.complained") console.log(JSON.stringify({ resend_webhook: { type, ...out } }));
+    return send(200, { ok: true });
+  } catch (e) {
+    console.error(JSON.stringify({ resend_webhook_error: String((e && e.message) || e).slice(0, 200), type }));
+    return send(500, { ok: false, code: "UNAVAILABLE" });
+  }
+}
+// One event's effect. 🛑 It only ever suppresses (sets suppressed_reason); it never subscribes or un-suppresses anyone.
+async function resendWebhookApply(env, type, d, nowIso) {
+  let outcome = null, reason = null;
+  if (type === "email.delivered") outcome = "delivered";
+  else if (type === "email.suppressed") outcome = "suppressed";
+  else if (type === "email.complained") { outcome = "complained"; reason = "SPAM_COMPLAINT"; }
+  else if (type === "email.bounced") {
+    // Only a permanent bounce suppresses; a temporary one is the mail server having a bad day.
+    if (String((d.bounce && d.bounce.type) || "").toLowerCase() !== "permanent") return { ignored: "not permanent" };
+    outcome = "bounced"; reason = "HARD_BOUNCE";
+  } else return { ignored: "type" };
+  const emailId = typeof d.email_id === "string" && d.email_id ? d.email_id.slice(0, 100) : null;
+  // A campaign email: by Resend's id, or by its tags if the id wasn't recorded yet (the webhook beat the write).
+  let row = emailId ? await env.DB.prepare("SELECT campaign_id, contact_id FROM marketing_campaign_sends WHERE resend_id = ? LIMIT 1").bind(emailId).first() : null;
+  const tags = d.tags && typeof d.tags === "object" && !Array.isArray(d.tags) ? d.tags : {};
+  if (!row && typeof tags.campaign === "string" && /^\d{1,12}$/.test(String(tags.send || ""))) {
+    row = await env.DB.prepare(
+      "SELECT s.campaign_id, s.contact_id FROM marketing_campaign_sends s JOIN marketing_campaigns c ON c.id = s.campaign_id WHERE c.uid = ? AND s.contact_id = ?"
+    ).bind(tags.campaign, Number(tags.send)).first();
+  }
+  const stmts = [];
+  let match = null;
+  if (row) {
+    match = "campaign";
+    stmts.push(env.DB.prepare(
+      `UPDATE marketing_campaign_sends SET outcome = ? WHERE campaign_id = ? AND contact_id = ?
+         AND (CASE outcome WHEN 'delivered' THEN 1 WHEN 'suppressed' THEN 2 WHEN 'bounced' THEN 3 WHEN 'complained' THEN 4 ELSE 0 END) < ?`
+    ).bind(outcome, row.campaign_id, row.contact_id, CAMPAIGN_OUTCOME_RANK[outcome]));
+  }
+  // The contact to suppress: the campaign row's, or, for a signup email (confirm or welcome, matched by its Resend id),
+  // the address it went to.
+  let where = null, bind = null;
+  if (reason && row) { where = "id = ?"; bind = row.contact_id; }
+  else if (reason && emailId) {
+    const sig = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('marketing_signups')").first();
+    const s = sig && sig.n > 0
+      ? await env.DB.prepare("SELECT email FROM marketing_signups WHERE confirm_email_id = ? OR welcome_email_id = ? LIMIT 1").bind(emailId, emailId).first()
+      : null;
+    const to = s ? (ticketCleanEmail(Array.isArray(d.to) ? d.to[0] : d.to) || s.email) : null;
+    if (to) { match = "signup"; where = "email = ?"; bind = to; }
+  }
+  if (where && reason === "HARD_BOUNCE") {
+    stmts.push(env.DB.prepare(`UPDATE marketing_contacts SET suppressed_reason = 'HARD_BOUNCE', suppressed_at = ?, updated_at = ? WHERE ${where} AND suppressed_reason IS NULL`)
+      .bind(nowIso, nowIso, bind));
+  } else if (where && reason === "SPAM_COMPLAINT") {
+    // A complaint outranks any other reason (Phase 2 decision 3: no form ever undoes it).
+    stmts.push(env.DB.prepare(`UPDATE marketing_contacts SET suppressed_reason = 'SPAM_COMPLAINT', suppressed_at = ?, updated_at = ? WHERE ${where} AND suppressed_reason IS NOT 'SPAM_COMPLAINT'`)
+      .bind(nowIso, nowIso, bind));
+  }
+  if (!stmts.length) return { matched: false };
+  const res = await env.DB.batch(stmts);
+  return { matched: match, suppressed: !!(where && res[res.length - 1].meta.changes) };
+}
+
+// ── The email images: GET /public/v1/email-img/<uuid>.<jpg|png> (inside servePublicSite) ──
+// Only what the upload stored, at a type from the extension (never from the upload), cached for a year: an email in
+// someone's inbox points here for good.
+async function serveEmailImage(request, env, m) {
+  const notFound = () => new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
+  if (!env.MEDIA) return notFound();
+  const key = `email-img/${m[1]}.${m[2]}`;
+  const obj = await (request.method === "HEAD" ? env.MEDIA.head(key) : env.MEDIA.get(key)).catch(() => null);
+  if (!obj) return notFound();
+  const headers = { "Content-Type": m[2] === "png" ? "image/png" : "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Access-Control-Allow-Origin": "*" };
+  if (obj.size != null) headers["Content-Length"] = String(obj.size);
+  return new Response(request.method === "HEAD" ? null : obj.body, { headers });
+}
+// JPEG or PNG by its first bytes (no WebP or HEIC: Outlook and older clients), and its pixel size when the header says.
+function emailImageKind(b) {
+  if (b.length > 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return "jpg";
+  if (b.length > 24 && [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].every((x, i) => b[i] === x)) return "png";
+  return null;
+}
+// A JPEG without its metadata: the APP1 (EXIF, with GPS, and XMP) and APP13 (Photoshop/IPTC) segments are dropped, the
+// rest kept byte for byte. An email image goes to every inbox on the list, so where a phone took it must not go with it.
+// null for a file whose segments don't add up (refused, never stored with its metadata).
+function emailImageStrip(b) {
+  const keep = [b.subarray(0, 2)];
+  let i = 2;
+  while (i < b.length) {
+    if (b[i] !== 0xFF) return null;
+    const mk = b[i + 1];
+    if (mk === 0xFF) { i++; continue; }                                   // fill byte
+    if (mk === 0xDA || mk === 0xD9) { keep.push(b.subarray(i)); break; }  // the scan (image data) or the end: the rest as is
+    if (mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { keep.push(b.subarray(i, i + 2)); i += 2; continue; }
+    if (i + 4 > b.length) return null;
+    const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
+    if (end > b.length || end < i + 4) return null;
+    if (mk !== 0xE1 && mk !== 0xED) keep.push(b.subarray(i, end));
+    i = end;
+  }
+  const out = new Uint8Array(keep.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of keep) { out.set(x, at); at += x.length; }
+  return out;
+}
+// A PNG with only the chunks it needs to be drawn: the critical ones and those that change how it looks. Everything else
+// goes, the text (tEXt, zTXt, iTXt: an author, XMP with GPS), eXIf and tIME among them, and anything after IEND. Kept
+// chunks are copied byte for byte, their CRCs with them. null for a file whose chunks don't add up.
+const PNG_KEEP = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "pHYs"]);
+function pngStrip(b) {
+  const keep = [b.subarray(0, 8)];
+  let i = 8, ended = false;
+  while (!ended && i + 12 <= b.length) {
+    const len = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]), end = i + 12 + len;
+    if (end > b.length) return null;
+    if (PNG_KEEP.has(type)) keep.push(b.subarray(i, end));
+    ended = type === "IEND";
+    i = end;
+  }
+  if (!ended) return null;
+  const out = new Uint8Array(keep.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of keep) { out.set(x, at); at += x.length; }
+  return out;
+}
+// The EXIF Orientation tag (0x0112) of a JPEG's APP1 "Exif" segment, 1 (upright) when there is none.
+function jpegOrientation(b) {
+  let i = 2;
+  while (i + 4 <= b.length && b[i] === 0xFF) {
+    const mk = b[i + 1];
+    if (mk === 0xFF) { i++; continue; }
+    if (mk === 0xDA || mk === 0xD9) break;
+    if (mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { i += 2; continue; }
+    const start = i + 4, end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
+    if (end > b.length) break;
+    if (mk === 0xE1 && end - start > 14 && String.fromCharCode(...b.subarray(start, start + 6)) === "Exif\0\0") {
+      const t = start + 6, le = b[t] === 0x49 && b[t + 1] === 0x49;
+      if (!le && !(b[t] === 0x4D && b[t + 1] === 0x4D)) return 1;
+      const u16 = (o) => (le ? b[o] | (b[o + 1] << 8) : (b[o] << 8) | b[o + 1]);
+      const u32 = (o) => (le ? (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0 : ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0);
+      const ifd = t + u32(t + 4);
+      if (ifd + 2 > end) return 1;
+      for (let k = 0, n = u16(ifd); k < n; k++) {
+        const e = ifd + 2 + k * 12;
+        if (e + 12 > end) break;
+        if (u16(e) === 0x0112) return u16(e + 8);
+      }
+      return 1;
+    }
+    i = end;
+  }
+  return 1;
+}
+// The image through the Images binding: turned upright by its EXIF orientation, at most 1200 px wide, JPEG stays JPEG and
+// PNG stays PNG. Images keeps only the EXIF copyright tag of a JPEG; stripping APP1/APP13 after it leaves none. null with
+// no binding or when it can't (a file it can't read, the month's free transformations used up): the caller falls back.
+const EMAIL_IMG_MAX_WIDTH = 1200;
+async function emailImageReencode(env, raw, kind) {
+  if (!env.IMAGES || typeof env.IMAGES.input !== "function") return null;
+  try {
+    const out = await env.IMAGES.input(new Response(raw).body).transform({ width: EMAIL_IMG_MAX_WIDTH, fit: "scale-down" })
+      .output({ format: kind === "png" ? "image/png" : "image/jpeg", quality: 85 });
+    const buf = new Uint8Array(await out.response().arrayBuffer());
+    if (emailImageKind(buf) !== kind) return null;
+    return kind === "jpg" ? emailImageStrip(buf) : pngStrip(buf);
+  } catch (e) {
+    console.error(JSON.stringify({ email_img_reencode_failed: String((e && e.message) || e).slice(0, 200) }));
+    return null;
+  }
+}
+function emailImageSize(b, kind) {
+  if (kind === "png") return { width: ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, height: ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0 };
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xFF) { i++; continue; }
+    const mk = b[i + 1];
+    if (mk === 0xFF) { i++; continue; }
+    if (mk === 0x01 || (mk >= 0xD0 && mk <= 0xD8)) { i += 2; continue; }
+    if (mk >= 0xC0 && mk <= 0xCF && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC) return { height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8] };
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return { width: null, height: null };
+}
+
+// ── The actions: superusers only, session only, Bargain Lane (ACTION_BUSINESS) ──
+async function handleMarketingCampaignAction(request, env, url, currentUser, corsJson) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that secret is public.
+  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  if (currentUser.role !== "superuser") return send(403, { error: "Forbidden", code: "SUPERUSER_ONLY" });
+  const isRead = CAMPAIGN_READS.has(action);
+  if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
+  if (!env.DB) return send(503, { error: "Database unavailable" });
+  if (!(await mktHasTables(env)) || !(await campaignHasTables(env))) {
+    return send(503, { error: "Deals emails aren't set up on the server yet: migration-114 has not run.", code: "NOT_MIGRATED" });
+  }
+  const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+  const notConfigured = () => send(503, { code: "NOT_CONFIGURED",
+    error: "Sending isn't set up yet: it needs RESEND_MARKETING_API_KEY (the marketing team's key), SIGNUP_FROM and TICKETS_SIGNING_KEY." });
+  const load = async (id) => (Number.isInteger(id) && id > 0
+    ? env.DB.prepare("SELECT * FROM marketing_campaigns WHERE id = ?").bind(id).first() : null);
+  // missing: the secrets, vars and bindings not set, by name, so the page can say which.
+  const missing = [["RESEND_MARKETING_API_KEY", env.RESEND_MARKETING_API_KEY], ["SIGNUP_FROM", env.SIGNUP_FROM], ["TICKETS_SIGNING_KEY", env.TICKETS_SIGNING_KEY],
+    ["RESEND_WEBHOOK_SECRET", env.RESEND_WEBHOOK_SECRET], ["MEDIA", env.MEDIA]].filter(([, v]) => !v).map(([k]) => k);
+  const configured = { send: campaignConfigured(env), webhook: !!env.RESEND_WEBHOOK_SECRET, images: !!env.MEDIA, stagingGuard: !!env.APP_ORIGIN, missing };
+
+  if (isRead) {
+    if (action === "marketing-campaigns") {
+      const { results } = await env.DB.prepare("SELECT * FROM marketing_campaigns ORDER BY id DESC LIMIT 50").all();
+      const campaigns = [];
+      for (const c of results || []) {
+        const { blocks, preheader, ...rest } = campaignView(c, await campaignStats(env, c));
+        campaigns.push(rest);
+      }
+      // warmedUp: exactly WARMUP_FIRST's test (a finished ramp campaign to everyone), so the page needn't guess.
+      return send(200, { ok: true, configured, warmedUp: await campaignWarmedUp(env), campaigns });
+    }
+    const c = await load(Number(url.searchParams.get("id")));
+    if (!c) return send(404, { error: "No such campaign", code: "NOT_FOUND" });
+    const stats = await campaignStats(env, c);
+    const today = c.status === "sending" || c.status === "paused" ? await campaignToday(env, c, nowMs) : null;
+    if (action === "marketing-campaign-stats") {
+      return send(200, { ok: true, id: c.id, status: c.status, pausedReason: c.paused_reason || null, startedAt: c.started_at || null, finishedAt: c.finished_at || null, stats, today });
+    }
+    // The exact email a contact would get (C12), here for the signed-in person's own address, as the test sends it.
+    const blocks = JSON.parse(c.blocks_json);
+    const own = ticketCleanEmail(currentUser.email);
+    const unsub = env.TICKETS_SIGNING_KEY && own ? `${TICKET_SITE_DEFAULT}/unsubscribe/${await ticketUnsubToken(env, own)}` : CAMPAIGN_UNSUB_SAMPLE;
+    const mail = campaignEmail(c, blocks, unsub);
+    const count = await campaignAudienceCount(env, c.audience, c.id);
+    // The daily window it will keep to: its own once it ramps (from its start's time of day), or, without the ramp, a
+    // warm-up campaign's while one is sending (the sender holds every campaign to it). Not started yet: when the first
+    // emails can go, from its scheduled time, or from now for a draft (Send now).
+    const started = !!c.started_at;
+    const startMs = c.scheduled_for && !started ? Math.max(Date.parse(c.scheduled_for), nowMs) : nowMs;
+    let window = null;
+    if (c.ramp) window = campaignWindow(started ? c : { started_at: new Date(startMs).toISOString() });
+    else {
+      const warm = await env.DB.prepare("SELECT * FROM marketing_campaigns WHERE status = 'sending' AND ramp = 1 AND id <> ? ORDER BY started_at, id LIMIT 1").bind(c.id).first();
+      if (warm) window = campaignWindow(warm);
+    }
+    return send(200, { ok: true, configured, warmedUp: await campaignWarmedUp(env), campaign: campaignView(c, stats), today,
+      preview: { subject: c.subject, html: mail.html, text: mail.text, bytes: campaignBytes(mail.html), maxBytes: CAMPAIGN_MAX_HTML },
+      // What the Send confirm states (C4): how many would get it now, how many go on its first day, and when.
+      audienceNow: { count, firstDay: c.ramp ? Math.min(count, campaignRampCap(0)) : count, window,
+        firstSendAt: started ? null : campaignFirstSend(startMs, window) } });
+  }
+
+  if (action === "marketing-campaign-image") {
+    if (!env.MEDIA) return send(503, { error: "Image storage isn't configured", code: "NOT_CONFIGURED" });
+    if (Number(request.headers.get("Content-Length")) > CAMPAIGN_IMG_MAX + 64 * 1024) return send(413, { error: "An image is at most 1 MB", code: "TOO_LARGE" });
+    let form;
+    try { form = await request.formData(); } catch (_) { return send(400, { error: "Send the image as multipart/form-data, field \"image\"" }); }
+    const file = form.get("image");
+    if (!file || typeof file.arrayBuffer !== "function") return send(400, { error: "No image: send it in the field \"image\"" });
+    const raw = new Uint8Array(await file.arrayBuffer());
+    if (raw.length > CAMPAIGN_IMG_MAX) return send(413, { error: "An image is at most 1 MB", code: "TOO_LARGE" });
+    const kind = emailImageKind(raw);
+    if (!kind) return send(415, { error: "JPEG or PNG only (no WebP or HEIC: Outlook and older mail apps can't show them)", code: "UNSUPPORTED_TYPE" });
+    // Re-encoded by Images when bound (upright, no metadata, ≤ 1200 px wide). Without it: a JPEG's metadata stripped, and a
+    // photo that relies on its EXIF rotation refused, as stripping the tag would show it sideways or upside down.
+    let bytes = await emailImageReencode(env, raw, kind);
+    if (!bytes && kind === "jpg") {
+      if (jpegOrientation(raw) !== 1) {
+        return send(415, { code: "ROTATED", error: "This photo is turned by its camera data, which email can't use, so it would show sideways or upside down. Rotate it in a photo app and save it again, or upload it as a PNG." });
+      }
+      bytes = emailImageStrip(raw);
+      if (!bytes) return send(415, { error: "This JPEG can't be read. Save it again from a photo editor and upload that.", code: "UNSUPPORTED_TYPE" });
+    }
+    if (!bytes && kind === "png") {
+      bytes = pngStrip(raw);
+      if (!bytes) return send(415, { error: "This PNG can't be read. Save it again from a photo editor and upload that.", code: "UNSUPPORTED_TYPE" });
+    }
+    const uuid = crypto.randomUUID(), contentType = kind === "png" ? "image/png" : "image/jpeg";
+    await env.MEDIA.put(`email-img/${uuid}.${kind}`, bytes, { httpMetadata: { contentType, cacheControl: "public, max-age=31536000, immutable" } });
+    const size = emailImageSize(bytes, kind);
+    return send(200, { ok: true, url: `${apiOrigin(env)}/public/v1/email-img/${uuid}.${kind}`, contentType, bytes: bytes.length, ...size });
+  }
+
+  let b;
+  try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+
+  if (action === "marketing-engagement-backfill") {
+    const extra = siteOnlyKeys(b, ["apply"]);
+    if (extra) return send(400, { error: extra });
+    if (typeof b.apply !== "boolean") return send(400, { error: "apply must be true (write) or false (the dry run)" });
+    return send(200, { ok: true, ...(await engagementBackfill(env, b.apply, nowIso)) });
+  }
+
+  if (action === "marketing-campaign-save") {
+    const extra = siteOnlyKeys(b, ["id", "name", "subject", "preheader", "blocks", "audience", "ramp"]);
+    if (extra) return send(400, { error: extra });
+    const name = campaignText(b.name, 100, false), subject = campaignText(b.subject, 150, false);
+    if (!name) return send(400, { error: "name is 1 to 100 characters", field: "name" });
+    if (!subject) return send(400, { error: "subject is 1 to 150 characters", field: "subject" });
+    const preheader = b.preheader === undefined || b.preheader === "" ? "" : campaignText(b.preheader, 150, false);
+    if (preheader === null) return send(400, { error: "preheader is up to 150 characters", field: "preheader" });
+    if (b.audience !== "all" && b.audience !== "reached") return send(400, { error: "audience is \"all\" or \"reached\"", field: "audience" });
+    if (typeof b.ramp !== "boolean") return send(400, { error: "ramp is true (the warm-up's daily caps) or false", field: "ramp" });
+    if (await campaignNeedsWarmup(env, b.ramp, b.audience)) return send(409, { error: CAMPAIGN_WARMUP_FIRST, code: "WARMUP_FIRST", field: "ramp" });
+    const bl = campaignBlocks(b.blocks, env);
+    if (bl.error) return send(400, { error: bl.error, field: "blocks" });
+    for (const x of bl.value) {
+      if (x.type !== "image") continue;
+      const head = env.MEDIA ? await env.MEDIA.head(campaignImageKey(env, x.src)).catch(() => null) : null;
+      if (!head) return send(400, { error: "An image in this email isn't stored here: upload it again.", code: "IMAGE_MISSING", field: "blocks" });
+    }
+    const bytes = campaignBytes(campaignEmail({ preheader }, bl.value, CAMPAIGN_UNSUB_SAMPLE).html);
+    if (bytes > CAMPAIGN_MAX_HTML) return send(400, { error: `The email is ${Math.ceil(bytes / 1024)} KB; the most is 90 KB (Gmail clips past 102 KB)`, code: "TOO_LARGE", bytes });
+    const hash = await campaignHash(subject, preheader, bl.value);
+    let id = b.id;
+    if (id === undefined || id === null) {
+      const ins = await env.DB.prepare(
+        `INSERT INTO marketing_campaigns (uid, name, subject, preheader, blocks_json, content_hash, audience, ramp, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(ticketB64url(crypto.getRandomValues(new Uint8Array(16))), name, subject, preheader || null, JSON.stringify(bl.value), hash,
+        b.audience, b.ramp ? 1 : 0, currentUser.id || null, nowIso, nowIso).run();
+      id = ins.meta.last_row_id;
+    } else {
+      const c = await load(id);
+      if (!c) return send(404, { error: "No such campaign", code: "NOT_FOUND" });
+      // test_sent_hash stays: it no longer matches a changed content_hash, so Send waits for a new test (C4).
+      const up = await env.DB.prepare(
+        `UPDATE marketing_campaigns SET name = ?, subject = ?, preheader = ?, blocks_json = ?, content_hash = ?, audience = ?, ramp = ?, updated_at = ?
+         WHERE id = ? AND status = 'draft'`
+      ).bind(name, subject, preheader || null, JSON.stringify(bl.value), hash, b.audience, b.ramp ? 1 : 0, nowIso, id).run();
+      if (!up.meta.changes) return send(409, { error: `Only a draft can be edited; this one is ${c.status}.`, code: "NOT_DRAFT", status: c.status });
+    }
+    const c = await load(id);
+    return send(200, { ok: true, campaign: campaignView(c, CAMPAIGN_ZERO()), bytes, maxBytes: CAMPAIGN_MAX_HTML });
+  }
+
+  const extra = siteOnlyKeys(b, action === "marketing-campaign-send" ? ["id", "contentHash", "scheduledFor"] : ["id"]);
+  if (extra) return send(400, { error: extra });
+  const c = await load(b.id);
+  if (!c) return send(404, { error: "No such campaign", code: "NOT_FOUND" });
+  const conflict = (want) => send(409, { error: `This campaign is ${c.status}; that needs it ${want}.`, code: "WRONG_STATUS", status: c.status });
+
+  if (action === "marketing-campaign-delete") {
+    const r = await env.DB.prepare("DELETE FROM marketing_campaigns WHERE id = ? AND status = 'draft'").bind(c.id).run();
+    return r.meta.changes ? send(200, { ok: true, deleted: c.id }) : conflict("a draft");
+  }
+
+  if (action === "marketing-campaign-test") {
+    if (!campaignConfigured(env)) return notConfigured();
+    if (c.status !== "draft") return conflict("a draft");
+    // 🛑 Only ever the signed-in person's own Hub address, never a contact (C4).
+    const to = ticketCleanEmail(currentUser.email);
+    if (!to) return send(400, { error: "Your Hub account has no email address to send the test to", code: "NO_ADDRESS" });
+    const blocks = JSON.parse(c.blocks_json);
+    const p = await campaignPayload(env, c, blocks, to, "test");
+    if (campaignBytes(p.html) > CAMPAIGN_MAX_HTML) return send(400, { error: "The email is over 90 KB", code: "TOO_LARGE" });
+    // At most 5 an hour per person: a row in notification_log reserves each one, so two clicks at once can't both slip
+    // under the cap.
+    const logId = randomHex(16), hourAgo = new Date(nowMs - 3600e3).toISOString();
+    const held = await env.DB.prepare(
+      `INSERT INTO notification_log (id, user_id, type, event_type, status, created_at)
+       SELECT ?, ?, 'email', 'campaign-test', 'sending', ?
+       WHERE (SELECT COUNT(*) FROM notification_log WHERE user_id = ? AND event_type = 'campaign-test' AND created_at > ?) < ?`
+    ).bind(logId, currentUser.id, nowIso, currentUser.id, hourAgo, CAMPAIGN_TESTS_PER_HOUR).run();
+    if (!held.meta.changes) return send(429, { error: `At most ${CAMPAIGN_TESTS_PER_HOUR} tests an hour. Try again later.`, code: "TEST_LIMIT" });
+    const sent = await resendSend(env, { ...p, subject: `[TEST] ${c.subject}` }, `camp-test-${c.uid}-${logId}`, { apiKey: env.RESEND_MARKETING_API_KEY });
+    await env.DB.prepare("UPDATE notification_log SET status = ?, error = ?, provider_message_id = ? WHERE id = ?")
+      .bind(sent.ok ? "sent" : sent.unclear ? "unclear" : "failed", sent.ok ? null : `Resend ${sent.status || "no answer"}`, sent.id || null, logId).run();
+    if (!sent.ok) return send(502, { error: `Resend didn't take the test (${sent.status || "no answer"})`, code: "EMAIL_FAILED" });
+    // The content this test showed: a save in between changed content_hash, and then this marks nothing.
+    await env.DB.prepare("UPDATE marketing_campaigns SET test_sent_hash = ?, updated_at = ? WHERE id = ? AND content_hash = ?")
+      .bind(c.content_hash, nowIso, c.id, c.content_hash).run();
+    return send(200, { ok: true, tested: true, contentHash: c.content_hash });
+  }
+
+  if (action === "marketing-campaign-send") {
+    if (!campaignConfigured(env)) return notConfigured();
+    if (c.status !== "draft") return conflict("a draft");
+    if (b.contentHash !== c.content_hash) return send(409, { error: "This campaign changed since you opened it. Reload it.", code: "STALE" });
+    if (c.test_sent_hash !== c.content_hash) return send(409, { error: "Send yourself a test of this exact content first.", code: "NOT_TESTED" });
+    if (await campaignNeedsWarmup(env, !!c.ramp, c.audience)) return send(409, { error: CAMPAIGN_WARMUP_FIRST, code: "WARMUP_FIRST" });
+    let at = nowMs;
+    if (b.scheduledFor !== undefined && b.scheduledFor !== null) {
+      const t = typeof b.scheduledFor === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(b.scheduledFor) ? Date.parse(b.scheduledFor) : NaN;
+      if (!Number.isFinite(t)) return send(400, { error: "scheduledFor is a UTC time, YYYY-MM-DDTHH:MM:SSZ", field: "scheduledFor" });
+      if (t > nowMs + CAMPAIGN_SCHEDULE_MAX_DAYS * 864e5) return send(400, { error: `scheduledFor is at most ${CAMPAIGN_SCHEDULE_MAX_DAYS} days ahead`, field: "scheduledFor" });
+      at = Math.max(t, nowMs);
+    }
+    const when = new Date(at).toISOString();
+    // The cron takes it from here within a minute of `when`: the audience is snapshotted then (C1).
+    const r = await env.DB.prepare(
+      `UPDATE marketing_campaigns SET status = 'scheduled', scheduled_for = ?, sent_by = ?, updated_at = ?
+       WHERE id = ? AND status = 'draft' AND content_hash = ? AND test_sent_hash = content_hash`
+    ).bind(when, currentUser.id || null, nowIso, c.id, b.contentHash).run();
+    if (!r.meta.changes) return send(409, { error: "This campaign changed since you opened it. Reload it.", code: "STALE" });
+    const count = await campaignAudienceCount(env, c.audience, c.id);
+    return send(200, { ok: true, id: c.id, status: "scheduled", scheduledFor: when,
+      audienceNow: { count, firstDay: c.ramp ? Math.min(count, campaignRampCap(0)) : count } });
+  }
+
+  if (action === "marketing-campaign-pause") {
+    const r = await env.DB.prepare("UPDATE marketing_campaigns SET status = 'paused', paused_reason = 'MANUAL', updated_at = ? WHERE id = ? AND status = 'sending'")
+      .bind(nowIso, c.id).run();
+    return r.meta.changes ? send(200, { ok: true, id: c.id, status: "paused" }) : conflict("sending");
+  }
+  if (action === "marketing-campaign-resume") {
+    // A person's choice (C7). The auto-pause then counts only sends after this moment.
+    const r = await env.DB.prepare(
+      "UPDATE marketing_campaigns SET status = 'sending', paused_reason = NULL, resumed_at = ?, updated_at = ? WHERE id = ? AND status = 'paused'"
+    ).bind(nowIso, nowIso, c.id).run();
+    return r.meta.changes ? send(200, { ok: true, id: c.id, status: "sending" }) : conflict("paused");
+  }
+  if (action === "marketing-campaign-cancel") {
+    // Scheduled, not started: back to a draft (its content and test kept), to edit or schedule again.
+    if (c.status === "scheduled") {
+      const r = await env.DB.prepare("UPDATE marketing_campaigns SET status = 'draft', scheduled_for = NULL, updated_at = ? WHERE id = ? AND status = 'scheduled'")
+        .bind(nowIso, c.id).run();
+      return r.meta.changes ? send(200, { ok: true, id: c.id, status: "draft" }) : conflict("scheduled, sending or paused");
+    }
+    if (c.status !== "sending" && c.status !== "paused") return conflict("scheduled, sending or paused");
+    // Started: everything not yet sent stops for good. A batch already with Resend still lands as "sent".
+    const res = await env.DB.batch([
+      env.DB.prepare("UPDATE marketing_campaigns SET status = 'cancelled', finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('sending', 'paused')")
+        .bind(nowIso, nowIso, c.id),
+      // Only if THIS call cancelled it (changes() is the UPDATE before it, as in signupConfirm).
+      env.DB.prepare("UPDATE marketing_campaign_sends SET status = 'cancelled' WHERE changes() = 1 AND campaign_id = ? AND status IN ('queued', 'sending')")
+        .bind(c.id),
+    ]);
+    if (!res[0].meta.changes) return conflict("scheduled, sending or paused");
+    const after = await load(c.id);
+    const totals = await campaignStats(env, after);
+    await env.DB.prepare("UPDATE marketing_campaigns SET totals_json = ? WHERE id = ?").bind(JSON.stringify(totals), c.id).run();
+    return send(200, { ok: true, id: c.id, status: "cancelled", stats: totals });
+  }
+  return send(404, { error: "Unknown action" });
+}
+
+// ── Engagement (§8): last_engaged_at, the warm-up's order. Only ever moved later; never touches consent. ──
+// Loyalzoo, once: the latest Last purchase across a contact's stores (source_detail.loyalzoo, UTC ISO as stored).
+// 🔑 Each CASE runs its JSON reads only on text that is JSON: a WHERE's AND has no fixed order, and json_each on a
+// Klaviyo or bin-ticket row's plain text would throw.
+const LZ_LATEST_SQL = `CASE WHEN json_valid(source_detail) THEN CASE WHEN json_type(source_detail, '$.loyalzoo') = 'object'
+  THEN (SELECT MAX(json_extract(value, '$.lastPurchase')) FROM json_each(marketing_contacts.source_detail, '$.loyalzoo')) END END`;
+const LZ_HAS_SQL = `CASE WHEN json_valid(source_detail) THEN json_type(source_detail, '$.loyalzoo') = 'object' ELSE 0 END`;
+async function engagementBackfill(env, apply, nowIso) {
+  const count = async () => env.DB.prepare(
+    `SELECT COUNT(*) AS withLoyalzoo, COALESCE(SUM(lp IS NULL), 0) AS noPurchase,
+            COALESCE(SUM(lp IS NOT NULL AND (last_engaged_at IS NULL OR last_engaged_at < lp)), 0) AS wouldMove,
+            COALESCE(SUM(lp IS NOT NULL AND last_engaged_at >= lp), 0) AS alreadyLater
+     FROM (SELECT last_engaged_at, ${LZ_LATEST_SQL} AS lp FROM marketing_contacts WHERE ${LZ_HAS_SQL})`
+  ).first();
+  const before = await count();
+  const counts = { withLoyalzoo: before.withLoyalzoo, wouldMove: before.wouldMove, alreadyLater: before.alreadyLater, noPurchase: before.noPurchase };
+  if (!apply) return { dryRun: true, counts };
+  const r = await env.DB.prepare(
+    `UPDATE marketing_contacts SET last_engaged_at = ${LZ_LATEST_SQL}, updated_at = ?
+     WHERE (${LZ_LATEST_SQL}) IS NOT NULL AND (last_engaged_at IS NULL OR last_engaged_at < (${LZ_LATEST_SQL}))`
+  ).bind(nowIso).run();
+  console.log(JSON.stringify({ engagement_backfill: { updated: r.meta.changes, ...counts } }));   // counts only
+  return { dryRun: false, counts, updated: r.meta.changes };
+}
+// The engagement file (Klaviyo's Last Open / Last Click, made locally from the private export): rows { email, lastEngaged },
+// lastEngaged ISO 8601 UTC or "". Through Contact import as source "engagement": the same chunks, dry run, audit row.
+const ENG_IMPORT_FIELDS = ["email", "lastEngaged"];
+const ENG_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
+const ENG_COUNTS = ["updated", "unchanged", "notFound", "skippedNoDate", "skippedNoEmail", "skippedBadEmail", "mergedDuplicates"];
+function engTime(v, nowMs) {
+  if (v === "") return null;
+  const m = ENG_TIME_RE.exec(v);
+  if (!m) return undefined;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d || h > 23 || mi > 59 || s > 59) return undefined;
+  const t = Date.parse(v);
+  return t > nowMs + 864e5 ? undefined : new Date(t).toISOString();
+}
+// 🛑 `unknown` never shows an address: a value is shown only if it has a date's shape and is no address in the chunk.
+function engClassify(rows, nowMs) {
+  const priv = new Set(rows.map(r => r.email.toLowerCase()).filter(Boolean));
+  const shown = (v) => (/^\d{4}-\d{2}-\d{2}[ T][0-9:.]{5,15}(?: ?[A-Z]{1,5}| ?[+-]\d{2}:?\d{2})?$/.test(v) && !priv.has(v.toLowerCase()) ? v : "(not shown: not a date)");
+  const counts = Object.fromEntries(ENG_COUNTS.map(k => [k, 0]));
+  const byEmail = new Map(), unknown = new Map();
+  for (const r of rows) {
+    const at = engTime(r.lastEngaged, nowMs);
+    if (at === undefined) {
+      const value = Date.parse(r.lastEngaged) > nowMs + 864e5 && ENG_TIME_RE.test(r.lastEngaged) ? "(not shown: in the future)" : shown(r.lastEngaged);
+      const k = JSON.stringify(["lastEngaged", value]);
+      const u = unknown.get(k) || { field: "lastEngaged", value, count: 0 };
+      u.count++; unknown.set(k, u);
+      continue;
+    }
+    if (r.email === "") { counts.skippedNoEmail++; continue; }
+    const email = ticketCleanEmail(r.email);
+    if (!email) { counts.skippedBadEmail++; continue; }
+    if (at === null) { counts.skippedNoDate++; continue; }
+    const cur = byEmail.get(email);
+    if (cur) { counts.mergedDuplicates++; if (at > cur) byEmail.set(email, at); } else byEmail.set(email, at);
+  }
+  return { entries: [...byEmail.entries()].map(([email, at]) => ({ email, at })), counts, unknown: [...unknown.values()] };
+}
+async function engImportChunk(env, b, rows, fileSha, isImport, currentUser, send) {
+  if (!(await contactsHaveEngaged(env))) {
+    return send(503, { error: "The engagement file needs migration-114 (last_engaged_at), which has not run.", code: "NOT_MIGRATED" });
+  }
+  const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+  const c = engClassify(rows, nowMs);
+  if (isImport && c.unknown.length) {
+    return send(422, { ok: false, code: "UNKNOWN_VALUES", error: "This chunk has values the import doesn't know. Nothing was written.",
+      chunkIndex: b.chunkIndex, unknown: c.unknown });
+  }
+  const had = new Map();
+  if (c.entries.length) {
+    const { results } = await env.DB.prepare("SELECT email, last_engaged_at FROM marketing_contacts WHERE email IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(c.entries.map(e => e.email))).all();
+    for (const x of results || []) had.set(x.email, x.last_engaged_at);
+  }
+  const counts = { ...c.counts };
+  const outcome = (e, moved) => (!had.has(e.email) ? "notFound" : moved ? "updated" : "unchanged");
+  if (!isImport) {
+    for (const e of c.entries) { const was = had.get(e.email); counts[outcome(e, had.has(e.email) && (was == null || was < e.at))]++; }
+    return send(200, { ok: true, chunkIndex: b.chunkIndex, counts, unknown: c.unknown });
+  }
+  const stmts = [];
+  if (b.chunkIndex === 0) {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO marketing_imports (file_sha256, source, counts_json, started_by, started_at) VALUES (?, 'engagement', ?, ?, ?)
+       ON CONFLICT (file_sha256) DO NOTHING`
+    ).bind(fileSha, JSON.stringify(b.totals), currentUser.email, nowIso));
+  }
+  const at = stmts.length;
+  for (const e of c.entries) {
+    stmts.push(env.DB.prepare(
+      "UPDATE marketing_contacts SET last_engaged_at = ?, updated_at = ? WHERE email = ? AND (last_engaged_at IS NULL OR last_engaged_at < ?)"
+    ).bind(e.at, nowIso, e.email, e.at));
+  }
+  if (b.chunkIndex === b.chunkCount - 1) {
+    stmts.push(env.DB.prepare("UPDATE marketing_imports SET finished_at = ? WHERE file_sha256 = ? AND finished_at IS NULL").bind(nowIso, fileSha));
+  }
+  const res = stmts.length ? await env.DB.batch(stmts) : [];
+  c.entries.forEach((e, i) => { counts[outcome(e, res[at + i].meta.changes > 0)]++; });
+  return send(200, { ok: true, chunkIndex: b.chunkIndex, counts, unknown: [] });
 }
 
 // "bytes=a-b" against an object of `size` bytes → { offset, length }, null for no
@@ -23117,40 +24461,58 @@ function sessionCookie(id, maxAge, env) {
 // retry on either, no record of what Resend said, and 17 days later nobody
 // could tell whether the mail failed or he simply never opened it.
 const RESEND_MAX_ATTEMPTS = 3;
-async function resendSend(env, payload, idempotencyKey) {
-  if (!env.RESEND_API_KEY) {
-    return { ok: false, skipped: true, attempts: 0, error: 'RESEND_API_KEY is not configured' };
+const RESEND_TIMEOUT_MS = 15000;
+const RESEND_CONCURRENT_WAIT_MS = 1500;
+// opts.apiKey (Klaviyo Phase 3 §3): another Resend team's key, the marketing team's. 🛑 When the option is PRESENT it is
+// the only key, even when it is empty: campaign mail passes RESEND_MARKETING_API_KEY and must never fall back to the
+// Hub's own team. A caller that wants a fallback says so itself (signupResendKey).
+async function resendSend(env, payload, idempotencyKey, opts) {
+  const own = !!opts && Object.hasOwn(opts, 'apiKey');
+  const apiKey = own ? opts.apiKey : env.RESEND_API_KEY;
+  if (!apiKey) {
+    return { ok: false, skipped: true, attempts: 0, error: own ? 'The Resend key for this mail is not configured' : 'RESEND_API_KEY is not configured' };
   }
   let last = null;
   for (let attempt = 1; attempt <= RESEND_MAX_ATTEMPTS; attempt++) {
+    let wait = 300 * Math.pow(2, attempt - 1);   // 300ms, 600ms
     try {
       const headers = {
-        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       };
       // 🔑 The SAME key across retries — that is the entire point. A send that
       // times out after Resend accepted it would otherwise be delivered twice
       // by the retry; with this, Resend collapses the duplicate.
       if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+      // 🔑 Never longer than RESEND_TIMEOUT_MS: a hung connection used to hold its caller (and a cron's lease) open. A
+      // timeout throws, lands in the catch below as a network failure, and is retried under the same key.
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST', headers, body: JSON.stringify(payload),
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(RESEND_TIMEOUT_MS) : undefined,
       });
       if (res.ok) {
         const body = await res.json().catch(() => ({}));
         return { ok: true, status: res.status, id: body.id || null, attempts: attempt };
       }
       const text = await res.text().catch(() => '');
-      last = { ok: false, status: res.status, attempts: attempt, error: `${res.status} ${text.slice(0, 160)}` };
+      let name = null;
+      try { name = JSON.parse(text).name || null; } catch (_) { /* not JSON */ }
+      // 409 concurrent_idempotent_requests: another request under this key is still running (our own earlier try,
+      // past its timeout). Not a refusal: wait a little longer, then ask again under the same key.
+      const concurrent = res.status === 409 && name === 'concurrent_idempotent_requests';
+      // unclear: the mail may have gone (a 5xx, or that 409). Callers must not act as if it surely didn't.
+      last = { ok: false, status: res.status, attempts: attempt, error: `${res.status} ${text.slice(0, 160)}`, ...(concurrent || res.status >= 500 ? { unclear: true } : {}) };
       // 🛑 Retry only what can change. A 4xx other than 429 is a permanent
       // answer — a malformed body, a refused address, a suppressed recipient —
       // and re-sending spends attempts to be told the same thing three times.
-      if (res.status !== 429 && res.status < 500) return last;
+      if (concurrent) wait = RESEND_CONCURRENT_WAIT_MS;
+      else if (res.status !== 429 && res.status < 500) return last;
     } catch (e) {
-      // Network/DNS failure. Genuinely transient, so this one does retry.
-      last = { ok: false, status: 0, attempts: attempt, error: String(e && e.message).slice(0, 160) };
+      // Network/DNS failure, or our own timeout: it may have reached Resend, so unclear. This one does retry.
+      last = { ok: false, status: 0, attempts: attempt, error: String(e && e.message).slice(0, 160), unclear: true };
     }
     if (attempt < RESEND_MAX_ATTEMPTS) {
-      await new Promise(r => setTimeout(r, 300 * Math.pow(2, attempt - 1)));   // 300ms, 600ms
+      await new Promise(r => setTimeout(r, wait));
     }
   }
   return last;
@@ -23174,15 +24536,17 @@ async function resendSend(env, payload, idempotencyKey) {
 // `result` null means no send was attempted at all (opted out) → 'skipped'.
 async function logEmailAttempt(env, { userId, type = 'email', eventType, result, at }) {
   if (!env.DB || !userId) return;
+  // 'unclear': Resend didn't say, and the mail may have gone (resendSend's unclear).
   const status = !result ? 'skipped'
     : result.skipped ? 'skipped'
     : result.ok ? 'sent'
+    : result.unclear ? 'unclear'
     : 'failed';
   await env.DB.prepare(
     "INSERT INTO notification_log (id, user_id, type, event_type, status, error, provider_message_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   ).bind(
     randomHex(16), userId, type, eventType, status,
-    status === 'failed' ? String(result.error || '').slice(0, 200)
+    status === 'failed' || status === 'unclear' ? String(result.error || '').slice(0, 200)
       : (result && result.skipped ? String(result.error || '').slice(0, 200) : null),
     (result && result.id) || null,
     at || new Date().toISOString()
@@ -27539,6 +28903,17 @@ export default {
     if (url.searchParams.get("action") === "marketing-import-preview" || url.searchParams.get("action") === "marketing-import"
       || url.searchParams.get("action") === "marketing-contacts-summary") {
       return handleMarketingImportAction(request, env, url, currentUser, corsJson);
+    }
+    // ── Deals email campaigns, Klaviyo Phase 3a (migration-114, docs/plans/klaviyo-phase-3-campaigns.md) ──
+    // Session only and superuser only: handleMarketingCampaignAction refuses the X-Snapshot-Secret bypass.
+    // Spelled out, like the blocks above, so test-business-gate's completeness scan sees each one.
+    if (url.searchParams.get("action") === "marketing-campaigns" || url.searchParams.get("action") === "marketing-campaign-get"
+      || url.searchParams.get("action") === "marketing-campaign-stats" || url.searchParams.get("action") === "marketing-campaign-save"
+      || url.searchParams.get("action") === "marketing-campaign-delete" || url.searchParams.get("action") === "marketing-campaign-image"
+      || url.searchParams.get("action") === "marketing-campaign-test" || url.searchParams.get("action") === "marketing-campaign-send"
+      || url.searchParams.get("action") === "marketing-campaign-pause" || url.searchParams.get("action") === "marketing-campaign-resume"
+      || url.searchParams.get("action") === "marketing-campaign-cancel" || url.searchParams.get("action") === "marketing-engagement-backfill") {
+      return handleMarketingCampaignAction(request, env, url, currentUser, corsJson);
     }
     // Bin tickets T3, the door: each route checks its page level here (staff and associates reach it by page grant).
     if (url.searchParams.get("action") === "ticket-door") {
@@ -41771,7 +43146,12 @@ export default {
       // Backroom count reminders (Phase 3): the same shape, its own waitUntil and its own hourly alert.
       ctx.waitUntil(processBackroomReminders(env, Date.now())
         .then(r => (r && !r.skipped ? superviseCronJob(env, "backroom-reminders", r) : r), e => backroomRemindersThrew(env, e)));
-      // Its own waitUntil, like the two above: a retail lookup that throws must not take
+      // Deals email campaigns (Klaviyo Phase 3a): the sender. Its own waitUntil; supervised only when it did something,
+      // and a throw alerts at most once an hour, like the backroom jobs above. Runs on staging too, where it mails only
+      // @resend.dev and MARKETING_TEST_ALLOWLIST addresses (C10).
+      ctx.waitUntil(processCampaigns(env, Date.now())
+        .then(r => (r && !r.idle && !r.skipped ? superviseCronJob(env, "campaign-sender", r) : r), e => campaignSenderThrew(env, e)));
+      // Its own waitUntil, like those above: a retail lookup that throws must not take
       // the sale scheduler down with it.
       ctx.waitUntil(retailDrainQueue(env)
         .then(r => { if (!r.idle && !r.skipped) console.log("retail-drain:", JSON.stringify(r)); })
@@ -41808,6 +43188,9 @@ export default {
       // Deals signups (Klaviyo Phase 2): on this cron too, because staging runs it (staging has no 55 3). Repeat-safe, so
       // production running it here and at 55 3 changes nothing the second time.
       ctx.waitUntil(superviseCronJob(env, "signup-purge", purgeMarketingSignups(env, Date.now())));
+      // Deals email send rows 180 days after a campaign ends, webhook ids after 30 (Klaviyo Phase 3a). The same: here
+      // because staging runs this cron, and repeat-safe.
+      ctx.waitUntil(superviseCronJob(env, "campaign-purge", purgeCampaignData(env, Date.now())));
       return;
     }
 
@@ -41824,6 +43207,7 @@ export default {
     ctx.waitUntil(superviseCronJob(env, "backroom-photo-retention", purgeBackroomPhotos(env, Date.now())));
     // Deals signups never confirmed, after 30 days (Klaviyo Phase 2). Its own waitUntil, like the one above.
     ctx.waitUntil(superviseCronJob(env, "signup-purge", purgeMarketingSignups(env, Date.now())));
+    ctx.waitUntil(superviseCronJob(env, "campaign-purge", purgeCampaignData(env, Date.now())));
     const { dateStr: todayStr, startOfDay } = getETToday();
 
     const results = {};

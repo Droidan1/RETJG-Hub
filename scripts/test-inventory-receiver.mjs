@@ -533,7 +533,9 @@ function seedTruck(db, { store = 'BL1', bol = '7679', count = 40, closed = null 
 // ── 21. Every action is registered in both gate tables ─────────────────────
 {
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
-  const biz = src.slice(src.indexOf('const ACTION_BUSINESS'), src.indexOf('const ACTION_BUSINESS') + 6000);
+  // To the Map's own end, not a fixed length: a fixed 6,000 characters stopped short when other entries were added.
+  const bizAt = src.indexOf('const ACTION_BUSINESS');
+  const biz = src.slice(bizAt, src.indexOf('\n]);', bizAt));
   const routed = [...new Set([...src.matchAll(/=== "(truck-[\w-]+)"/g)].map(m => m[1]))];
   ok(routed.length >= 11, `found the truck routes (${routed.length})`);
   for (const a of routed) {

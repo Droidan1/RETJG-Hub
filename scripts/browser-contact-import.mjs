@@ -38,6 +38,15 @@
 //  L5. Every theme: painted contrast ≥ 4.5:1 for the store picker and the Loyalzoo totals; no console errors
 //  L6. The review (2026-12-16): the store a file's name says is picked for it, and Dry run asks first when another
 //      is; closed stores aren't offered; the file's asOf; OLDER_EXPORT and FILE_FOR_ANOTHER_STORE in plain words
+//  Engagement (2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §8): last-engaged dates for the deals emails' warm-up
+//  E1. A header of exactly "Email,Last engaged" is an "Engagement file" (no Store picker, no merge); any other two-column
+//      header is refused
+//  E2. Its dry run and import send { email, lastEngaged } rows as source "engagement", totals { counts } on chunk 0 only;
+//      the totals in plain words; the question says it only moves dates later
+//  E3. A date the worker doesn't know is listed under its column and keeps Import off; NOT_MIGRATED in plain words
+//  F1. Fill from Loyalzoo purchases: a dry run ({ apply: false }) first, then a uiConfirm with its counts, then the write
+//      ({ apply: true }); Cancel writes nothing; nothing to fill asks nothing; refusals in plain words
+//  E4. Every theme: painted contrast ≥ 4.5:1 for the engagement totals and the fill, nothing wider than a phone
 let chromium;
 try {
   ({ chromium } = await import('playwright-core'));
@@ -115,10 +124,16 @@ function pageMocks({ who, theme }) {
   const LZ_EMAIL_KEYS = ['newSubscribed', 'withdrawn', 'updated', 'unchanged', 'kept', 'olderExport', 'skippedNoConsent', 'skippedNoEmail', 'skippedBadEmail'];
   const LZ_SMS_KEYS = ['newSubscribed', 'withdrawn', 'updated', 'unchanged', 'kept', 'olderExport', 'skippedNoConsent', 'skippedNoPhone', 'skippedBadPhone'];
   const LZ_STORES = ['BL1', 'BL2', 'BL4', 'BL8', 'BL14', 'BL16'];   // worker.js ALL_STORES
+  // The engagement file's shapes (worker.js ENG_IMPORT_FIELDS, ENG_COUNTS, engClassify): ISO 8601 UTC dates or blank; any
+  // other value is unknown, shown only if it has a date's shape. M.engKnown: emails the fake Hub has, with their date.
+  const ENG_KEYS = ['email', 'lastEngaged'];
+  const ENG_COUNTS = ['updated', 'unchanged', 'notFound', 'skippedNoDate', 'skippedNoEmail', 'skippedBadEmail', 'mergedDuplicates'];
   const M = window.__cim = {
     calls: [], refused: [], inflight: 0, maxInflight: 0, delay: 8,
     fail: null,            // (action, body) → { status, body } | 'network' | null
     lzKnown: new Set(),    // Loyalzoo: emails and E.164 phones the fake Hub already has
+    engKnown: new Map(),   // engagement: email → the last-engaged date the fake Hub has ('' for none)
+    fill: { withLoyalzoo: 300, wouldMove: 120, alreadyLater: 150, noPurchase: 30 },   // the backfill's counts
     db: { sub: 120, unsub: 14, supp: 3, smsSub: 0, smsUnsub: 0, bySource: { ticket: 137 }, imports: [] },
   };
   // A per-chunk classification simple enough to sum by hand: every count the worker can send, most of them 0.
@@ -188,6 +203,24 @@ function pageMocks({ who, theme }) {
     }
     return { email, sms, rows: counts, unknown: [...unknown.values()] };
   }
+  function engClassify(rows) {
+    const counts = Object.fromEntries(ENG_COUNTS.map(k => [k, 0])), seen = new Map(), unknown = new Map();
+    for (const r of rows) {
+      const ok = r.lastEngaged === '' || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(r.lastEngaged);
+      if (!ok) {
+        const value = /^\d{4}-\d{2}-\d{2}[ T][0-9:.]{5,15}/.test(r.lastEngaged) ? r.lastEngaged : '(not shown: not a date)';
+        const k = value; unknown.set(k, { field: 'lastEngaged', value, count: ((unknown.get(k) || {}).count || 0) + 1 });
+        continue;
+      }
+      if (r.email === '') { counts.skippedNoEmail++; continue; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) { counts.skippedBadEmail++; continue; }
+      if (r.lastEngaged === '') { counts.skippedNoDate++; continue; }
+      const e = r.email.toLowerCase();
+      if (seen.has(e)) { counts.mergedDuplicates++; if (r.lastEngaged > seen.get(e)) seen.set(e, r.lastEngaged); } else seen.set(e, r.lastEngaged);
+    }
+    for (const [e, at] of seen) counts[!M.engKnown.has(e) ? 'notFound' : (M.engKnown.get(e) || '') < at ? 'updated' : 'unchanged']++;
+    return { counts, unknown: [...unknown.values()], seen };
+  }
   const J = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { 'content-type': 'application/json' } });
   const API = 'https://api.retjghub.com/';
   const real = window.fetch;
@@ -207,6 +240,18 @@ function pageMocks({ who, theme }) {
       return J({ ok: true, email: { subscribed: d.sub, unsubscribed: d.unsub, suppressed: d.supp, bySource: { ...d.bySource } },
         sms: { subscribed: d.smsSub, unsubscribed: d.smsUnsub }, imports: d.imports.map(x => ({ ...x })) });
     }
+    if (action === 'marketing-engagement-backfill') {
+      await new Promise(r => setTimeout(r, M.delay));
+      const f = M.fail && M.fail(action, body);
+      if (f === 'network') throw new TypeError('Failed to fetch');
+      if (f) return J(f.body, f.status);
+      // worker.js: POST, { apply } and nothing else, a boolean.
+      if (method !== 'POST' || !body || Object.keys(body).join() !== 'apply' || typeof body.apply !== 'boolean') { M.refused.push('backfill: bad request'); return J({ error: 'apply must be true (write) or false (the dry run)' }, 400); }
+      const counts = { ...M.fill };
+      if (!body.apply) return J({ ok: true, dryRun: true, counts });
+      M.fill = { ...M.fill, alreadyLater: M.fill.alreadyLater + M.fill.wouldMove, wouldMove: 0 };
+      return J({ ok: true, dryRun: false, counts, updated: counts.wouldMove });
+    }
     if (action === 'marketing-import-preview' || action === 'marketing-import') {
       M.inflight++; M.maxInflight = Math.max(M.maxInflight, M.inflight);
       await new Promise(r => setTimeout(r, M.delay));
@@ -219,7 +264,7 @@ function pageMocks({ who, theme }) {
       const refuse = (error, code) => { M.refused.push(error); return J(code ? { error, code } : { error }, 400); };
       const extra = Object.keys(body || {}).filter(k => !['source', 'store', 'asOf', 'fileSha256', 'chunkIndex', 'chunkCount', 'rows', 'totals'].includes(k));
       if (extra.length) return refuse(`unknown keys: ${extra.join(', ')}`);
-      if (body.source !== 'klaviyo' && body.source !== 'loyalzoo') return refuse('source must be "klaviyo" or "loyalzoo"');
+      if (body.source !== 'klaviyo' && body.source !== 'loyalzoo' && body.source !== 'engagement') return refuse('source must be "klaviyo", "loyalzoo" or "engagement"');
       const lz = body.source === 'loyalzoo';
       if (lz && !LZ_STORES.includes(body.store)) return refuse('store must be one of the Hub\'s stores', 'STORE_REQUIRED');
       if (!lz && (body.store !== undefined || body.asOf !== undefined)) return refuse('store and asOf go only with a Loyalzoo file');
@@ -233,7 +278,8 @@ function pageMocks({ who, theme }) {
       if (!Number.isInteger(body.chunkCount) || body.chunkCount < 1 || !Number.isInteger(body.chunkIndex) || body.chunkIndex < 0 || body.chunkIndex >= body.chunkCount) return refuse('bad chunkIndex/chunkCount');
       if (!Array.isArray(body.rows)) return refuse('rows must be a list');
       if (body.rows.length > 500) return refuse('At most 500 rows a chunk', 'TOO_MANY_ROWS');
-      const KEYS = lz ? LZ_ROW_KEYS : ROW_KEYS;
+      const eng = body.source === 'engagement';
+      const KEYS = lz ? LZ_ROW_KEYS : eng ? ENG_KEYS : ROW_KEYS;
       const badRow = body.rows.findIndex(r => !r || typeof r !== 'object' || Object.keys(r).length !== KEYS.length
         || !KEYS.every(k => typeof r[k] === 'string'));
       if (badRow >= 0) return refuse(`rows[${badRow}]: exactly the ${KEYS.length} fields, every one text`);
@@ -241,6 +287,20 @@ function pageMocks({ who, theme }) {
         if (!body.totals || typeof body.totals !== 'object' || Array.isArray(body.totals)) return refuse("totals (the dry run's totals) is required on the import's first chunk");
         if (JSON.stringify(body.totals).length > 8192) return refuse('totals is too large');
       } else if (body.totals !== undefined) return refuse("totals goes only on the import's first chunk");
+      if (eng) {
+        // worker.js engImportChunk: { counts } per chunk; the import refuses a chunk with an unknown value (422).
+        if (M.engNotMigrated) return J({ error: 'The engagement file needs migration-114 (last_engaged_at), which has not run.', code: 'NOT_MIGRATED' }, 503);
+        const c = engClassify(body.rows);
+        if (action === 'marketing-import') {
+          if (c.unknown.length) return J({ ok: false, code: 'UNKNOWN_VALUES', error: "This chunk has values the import doesn't know. Nothing was written.", chunkIndex: body.chunkIndex, unknown: c.unknown }, 422);
+          for (const [e, at] of c.seen) if (M.engKnown.has(e) && (M.engKnown.get(e) || '') < at) M.engKnown.set(e, at);
+          const d = M.db, key = body.fileSha256.slice(0, 12);
+          if (body.chunkIndex === 0 && !d.imports.some(x => x.file === key)) d.imports.unshift({ file: key, source: 'engagement', startedBy: 'owner@example.com', startedAt: '2026-12-16T20:04:00.000Z', finishedAt: null });
+          if (body.chunkIndex === body.chunkCount - 1) d.imports.find(x => x.file === key).finishedAt = '2026-12-16T20:05:00.000Z';
+          return J({ ok: true, chunkIndex: body.chunkIndex, counts: c.counts, unknown: [] });
+        }
+        return J({ ok: true, chunkIndex: body.chunkIndex, counts: c.counts, unknown: c.unknown });
+      }
       if (lz) {
         const c = lzClassify(body.rows);
         if (action === 'marketing-import') {
@@ -275,7 +335,9 @@ function pageMocks({ who, theme }) {
 
 const b = await chromium.launch({ executablePath: CHROME });
 const live = new Set();
+// CIM_ONLY=<prefix> runs only the sections whose name starts with it (e.g. CIM_ONLY=E).
 async function section(name, fn) {
+  if (process.env.CIM_ONLY && !name.startsWith(process.env.CIM_ONLY)) return;
   try { await fn(); }
   catch (e) { check(false, `${name}: stopped — ${String((e && e.message) || e).split('\n')[0]}`); }
   finally { for (const c of live) { try { await c.close(); } catch (e) {} } live.clear(); }
@@ -887,7 +949,7 @@ await section('L1. detection', async () => {
   check(await page.$eval('#cim-store-field', n => n.hidden) && !(await isDisabled(page, '#cim-dry')), '…with no Store picker, and Dry run on as before');
   // Refused headers: nothing is read, nothing is sent.
   const refusals = [
-    ['neither.csv', 'Name,Phone number,Notes\r\nPat,3175550001,hi\r\n', /isn't a Klaviyo profiles export or a Loyalzoo customer export: its header row matches neither\. Nothing was read\./],
+    ['neither.csv', 'Name,Phone number,Notes\r\nPat,3175550001,hi\r\n', /isn't a Klaviyo profiles export, a Loyalzoo customer export or an engagement file \(exactly two columns: Email, Last engaged\): its header row matches none of them\. Nothing was read\./],
     ['short.csv', lzCsv([lzRow()], LZ_HEAD.filter(h => h !== 'Consent')), /missing a column a Loyalzoo customer export has: Consent\. Export the store's customers from Loyalzoo again\. Nothing was read\./],
     ['both.csv', [...COLS, ...LZ_HEAD.filter(h => !COLS.includes(h))].join(',') + '\r\n', /has both Klaviyo's and Loyalzoo's columns/],
     ['klaviyo-short.csv', csvOf(BIG.slice(0, 2), COLS.filter(c => c !== 'Email Suppressions')), /missing a column the import needs: Email Suppressions\. Export the profiles from Klaviyo again/],
@@ -1124,6 +1186,204 @@ for (const [theme, phone] of [['light', false], ['dark', false], ['oled', false]
     await page.waitForFunction(() => /loyalzoo · BL14/.test(document.getElementById('cim-now').textContent), null, { timeout: 3000 });
     await contrast(page, '#cim-now tbody td', 'summary: imports list (store)', tag);
     await shot(page, `contact-import-loyalzoo-${theme}${phone ? '-phone' : ''}`);
+    if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${tag}] nothing is wider than the phone`);
+    check(!errs.length, `[${tag}] no page errors (${errs.slice(0, 2).join(' | ')})`);
+    check(!consoleErrs.length, `[${tag}] no console errors (${consoleErrs.slice(0, 2).join(' | ')})`);
+  });
+}
+
+// ═════ Engagement ═════════════════════════════════════════════════════
+// The engagement file: exactly "Email,Last engaged", dates ISO 8601 UTC. Every address is made up (example.com).
+const ENG_HEAD = 'Email,Last engaged';
+const engCsv = (rows, head = ENG_HEAD) => [head, ...rows.map(([e, d]) => `${field(e)},${field(d)}`)].join('\r\n') + '\r\n';
+// 1,001 rows (3 chunks): every 50th has no email, every 97th (from 5) a bad one, every 10th (from 3) no date; row 2 repeats
+// row 1's address (merged in its chunk); a third are in the fake Hub, half of those with a later date already.
+const ENG_ROWS = Array.from({ length: 1001 }, (_, i) => [
+  i % 50 === 0 ? '' : i % 97 === 5 ? 'not-an-email' : i === 2 ? 'eng1@example.com' : `eng${i}@example.com`,
+  i % 50 !== 0 && i % 97 !== 5 && i % 10 === 3 ? '' : `2026-05-${String(1 + (i % 28)).padStart(2, '0')}T12:00:00Z`]);
+const ENG_KNOWN = ENG_ROWS.map(([e], i) => [e, i]).filter(([e, i]) => /^eng/.test(e) && i % 3 === 0).map(([e, i]) => [e, i % 2 ? '' : '2026-12-01T00:00:00.000Z']);
+const ENG_CSV = Buffer.from(engCsv(ENG_ROWS), 'utf8');
+// What the fake (worker.js engClassify, per 500-row chunk) counts for them.
+const ENG_EXPECT = (() => {
+  const known = new Map(ENG_KNOWN), t = { updated: 0, unchanged: 0, notFound: 0, skippedNoDate: 0, skippedNoEmail: 0, skippedBadEmail: 0, mergedDuplicates: 0 };
+  for (let c = 0; c < ENG_ROWS.length; c += 500) {
+    const seen = new Map();
+    for (const [e, d] of ENG_ROWS.slice(c, c + 500)) {
+      if (e === '') { t.skippedNoEmail++; continue; }
+      if (!/@/.test(e)) { t.skippedBadEmail++; continue; }
+      if (d === '') { t.skippedNoDate++; continue; }
+      if (seen.has(e)) { t.mergedDuplicates++; if (d > seen.get(e)) seen.set(e, d); } else seen.set(e, d);
+    }
+    for (const [e, d] of seen) t[!known.has(e) ? 'notFound' : (known.get(e) || '') < d ? 'updated' : 'unchanged']++;
+  }
+  return t;
+})();
+const ENG_LABELS = [['updated', "Moved later: the file's date is later than the Hub's"], ['unchanged', 'Left as they are: the Hub already has this date or a later one'],
+  ['notFound', 'Not in the Hub: no contact has this email address'], ['skippedNoDate', 'Not imported: no Last engaged date'],
+  ['skippedNoEmail', 'Not imported: no email address'], ['skippedBadEmail', "Not imported: the email address isn't valid"],
+  ['mergedDuplicates', 'Merged into another row with the same email address (the later date kept)']];
+const engKnow = page => page.evaluate(k => { k.forEach(([e, d]) => window.__cim.engKnown.set(e, d)); }, ENG_KNOWN);
+
+// ── E1. Recognised by its header, exactly ──────────────────────────────
+await section('E1. engagement detection', async () => {
+  const { page, errs } = await open({ who: SU });
+  await openTool(page);
+  const small = Buffer.from('﻿' + engCsv([['pat@example.com', '2026-05-01T14:03:00Z'], ['kim@example.com', ''], ['', '2026-04-01T09:00:00Z']]), 'utf8');
+  await pick(page, 'engagement.csv', small);
+  await waitInfo(page, /rows? read/);
+  const t = await text(page, '#cim-file-info');
+  check(new RegExp(`^Engagement file · engagement\\.csv: 3 rows read\\. 3 rows to send, in 1 chunk\\. File ${sha(small).slice(0, 12)}\\.$`).test(t), `🔑 "Email,Last engaged" is an Engagement file (${t})`);
+  check(!/Merged|duplicates/.test(t), '…with no merge talk: the worker merges an address repeated in a chunk');
+  check(await page.$eval('#cim-store-field', n => n.hidden) && !(await isDisabled(page, '#cim-dry')) && await isDisabled(page, '#cim-import'), '…no Store picker, Dry run on, Import off');
+  for (const [name, head] of [['extra.csv', 'Email,Last engaged,Notes'], ['order.csv', 'Last engaged,Email'], ['case.csv', 'Email,Last Engaged']]) {
+    await pick(page, name, `${head}\r\npat@example.com,2026-05-01T14:03:00Z${head.split(',').length > 2 ? ',x' : ''}\r\n`);
+    await waitInfo(page, /Nothing was read/);
+    const r = await text(page, '#cim-file-info');
+    check(/an engagement file \(exactly two columns: Email, Last engaged\): its header row matches none of them\. Nothing was read\./.test(r) && await isDisabled(page, '#cim-dry'), `🔑 "${head}" is not one (${r})`);
+  }
+  check(!(await calls(page, 'marketing-import-preview')).length, '…and nothing is sent');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+
+// ── E2. Dry run, then import ───────────────────────────────────────────
+await section('E2. engagement dry run and import', async () => {
+  const { page, dialogs } = await open({ who: SU });
+  await engKnow(page);
+  await openTool(page);
+  await pick(page, 'engagement.csv', ENG_CSV);
+  await waitInfo(page, /1,001 rows read/);
+  check(/1,001 rows to send, in 3 chunks/.test(await text(page, '#cim-file-info')), 'a 1,001-row file goes in 3 chunks');
+  await dryRun(page);
+  const pv = await calls(page, 'marketing-import-preview');
+  eq(pv.map(c => [c.body.chunkIndex, c.body.chunkCount, c.body.rows.length]), [[0, 3, 500], [1, 3, 500], [2, 3, 1]], '🔑 the dry run sends 500/500/1, one at a time, in order');
+  eq(Object.keys(pv[0].body).sort(), ['chunkCount', 'chunkIndex', 'fileSha256', 'rows', 'source'], '…source, fingerprint, chunk and rows: no store, no asOf, no totals');
+  check(pv.every(c => c.body.source === 'engagement' && c.body.fileSha256 === sha(ENG_CSV)), '…as source "engagement", with the file\'s SHA-256');
+  eq(pv[0].body.rows.slice(0, 4), ENG_ROWS.slice(0, 4).map(([email, lastEngaged]) => ({ email, lastEngaged })), '🔑 each row is { email, lastEngaged }, as written');
+  const got = await totals(page);
+  eq(ENG_LABELS.map(([k]) => (got[`counts.${k}`] || [])[0]), ENG_LABELS.map(([k]) => n(ENG_EXPECT[k])), '🔑 the totals are every chunk\'s counts summed');
+  eq(await page.$$eval('#cim-totals tr[data-k] td.cim-l', ts => ts.map(x => x.textContent)), ENG_LABELS.map(([, l]) => l), '…each in plain words');
+  eq(await page.$$eval('#cim-totals tr.cim-sec th', ts => ts.map(x => x.textContent)), ['Last engaged dates'], '…under one heading');
+  check(!(await isDisabled(page, '#cim-import')), '…and Import turns on');
+  await page.click('#cim-import');
+  await page.waitForSelector(UIC, { timeout: 3000 });
+  const q = await text(page, UIC);
+  check(/Import these dates\?/.test(q) && /Import 1,001 rows from engagement\.csv into the Hub\. The dry run counted:/.test(q), `uiConfirm asks first (${q.slice(0, 80)})`);
+  check(new RegExp(`Moved later: the file's date is later than the Hub's: ${n(ENG_EXPECT.updated)}`).test(q), '…stating the counts');
+  check(/It only ever moves a contact's last-engaged date later\. It adds no one, and never changes who is subscribed\./.test(q), "…and that it only moves dates later");
+  await page.click(`${UIC} button[data-act="cancel"]`);
+  await page.waitForTimeout(80);
+  check(!(await calls(page, 'marketing-import')).length, 'Cancel imports nothing');
+  await importNow(page);
+  const im = await calls(page, 'marketing-import');
+  eq(im.map(c => c.body.chunkIndex), [0, 1, 2], 'Import sends the same three chunks');
+  eq(im[0].body.totals, { counts: ENG_EXPECT }, '🔑 …the dry run\'s totals as { counts } on chunk 0');
+  check(im.slice(1).every(c => c.body.totals === undefined), '…and on no other');
+  check(im.every((c, i) => JSON.stringify(c.body.rows) === JSON.stringify(pv[i].body.rows)), '…with the same rows');
+  check(/Import finished: 3 chunks/.test(await text(page, '#cim-msg')), `…and finishes (${await text(page, '#cim-msg')})`);
+  await page.waitForFunction(() => /engagement/.test(document.getElementById('cim-now').textContent), null, { timeout: 3000 });
+  check(true, 'In the Hub now lists the engagement import');
+  check(dialogs.length === 0, `no native dialogs (${dialogs.join(', ')})`);
+  eq(await page.evaluate(() => window.__cim.refused), [], 'the fake worker refused nothing');
+});
+
+// ── E3. A date it doesn't know; the database not ready ─────────────────
+await section('E3. engagement refusals', async () => {
+  const { page } = await open({ who: SU });
+  await openTool(page);
+  await pick(page, 'dates.csv', engCsv([['a@example.com', '2026-05-01 14:03:00'], ['b@example.com', 'yesterday'], ['c@example.com', '2026-05-01 14:03:00'], ['d@example.com', '2026-05-02T10:00:00Z']]));
+  await waitInfo(page, /4 rows read/);
+  await dryRun(page);
+  eq(await page.$$eval('#cim-unknown tbody tr', rs => rs.map(r => [...r.children].map(td => td.textContent))),
+    [['Last engaged', '2026-05-01 14:03:00', '2'], ['Last engaged', '(not shown: not a date)', '1']], '🔑 a date the worker doesn\'t know is listed under its column, counted');
+  check(await isDisabled(page, '#cim-import'), '…and Import stays off');
+  await page.evaluate(() => { window.__cim.engNotMigrated = true; });
+  await pick(page, 'ok.csv', engCsv([['a@example.com', '2026-05-01T14:03:00Z']]));
+  await waitInfo(page, /1 row read/);
+  await dryRun(page);
+  const m = await text(page, '#cim-msg');
+  check(/The dry run stopped at chunk 1 of 1: The Hub's database doesn't have last-engaged dates yet \(migration-114 hasn't been run\), so nothing can be checked or written\./.test(m), `NOT_MIGRATED for the engagement file, in plain words (${m})`);
+});
+
+// ── F1. Fill from Loyalzoo purchases ───────────────────────────────────
+await section('F1. fill from Loyalzoo', async () => {
+  const { page, dialogs } = await open({ who: SU });
+  await openTool(page);
+  const fills = () => calls(page, 'marketing-engagement-backfill');
+  check(!(await fills()).length, 'opening the tool asks nothing about Loyalzoo');
+  check(/^Saves changes$/.test((await text(page, '#cim-fill + .ad-tag'))), 'Fill from Loyalzoo purchases says it saves changes');
+  await page.click('#cim-fill');
+  await page.waitForSelector(UIC, { timeout: 3000 });
+  eq((await fills()).map(c => [c.method, c.body]), [['POST', { apply: false }]], '🔑 it counts first: { apply: false }');
+  const q = await text(page, UIC);
+  check(/Fill last-engaged dates\?/.test(q) && /Set the last-engaged date of 120 contacts to their latest Loyalzoo purchase\?/.test(q), `🔑 then asks in the Hub's own dialog, with the count (${q.slice(0, 90)})`);
+  check(/Of the 300 contacts with Loyalzoo details, 150 already have that date or a later one and 30 have no purchase date: they are left as they are\./.test(q)
+    && /It only moves dates later, and never changes who is subscribed\./.test(q) && /Fill 120/.test(q), '…stating every count, and what it never does');
+  eq(await page.$$eval('#cim-fill-out tr[data-k] td.cim-n', ts => ts.map(x => x.textContent)), ['300', '120', '150', '30'], '…with the dry run\'s counts on the page behind it');
+  await page.click(`${UIC} button[data-act="cancel"]`);
+  await page.waitForTimeout(80);
+  check((await fills()).length === 1 && /^Nothing was written\.$/.test(await text(page, '#cim-fill-out .cim-line')), 'Cancel writes nothing, and says so');
+  await page.click('#cim-fill');
+  await page.waitForSelector(UIC, { timeout: 3000 });
+  await page.click(`${UIC} button[data-act="ok"]`);
+  await page.waitForFunction(() => /Filled/.test(document.getElementById('cim-fill-out').textContent), null, { timeout: 3000 });
+  eq((await fills()).map(c => c.body), [{ apply: false }, { apply: false }, { apply: true }], '🔑 OK writes: { apply: true }, after its own dry run');
+  check(/^Filled: 120 last-engaged dates moved later\.$/.test(await text(page, '#cim-fill-out .cim-line')), `…and says what moved (${await text(page, '#cim-fill-out .cim-line')})`);
+  eq(await page.$eval('#cim-fill-out tr[data-k="wouldMove"]', r => [...r.querySelectorAll('td.cim-n')].map(x => [x.textContent, x.classList.contains('cim-diff')])), [['120', false], ['120', false]],
+    '…beside the dry run\'s count, the same, so not amber');
+  // Nothing left to fill: nothing asked.
+  await page.click('#cim-fill');
+  await page.waitForFunction(() => /Nothing to fill/.test(document.getElementById('cim-fill-out').textContent), null, { timeout: 3000 });
+  check(!(await page.$(UIC)) && (await fills()).length === 4 && (await fills())[3].body.apply === false, '🔑 with nothing to fill, it asks nothing and writes nothing');
+  // Refusals.
+  for (const [f, re] of [[{ status: 503, body: { error: "Deals emails aren't set up on the server yet: migration-114 has not run.", code: 'NOT_MIGRATED' } }, /^The Hub's database doesn't have last-engaged dates yet \(migration-114 hasn't been run\)/],
+    [{ status: 403, body: { error: 'Forbidden', code: 'SESSION_ONLY' } }, /^You aren't signed in to the Hub/], ['network', /^No answer from the Hub's server/]]) {
+    await page.evaluate(f => { window.__cim.fail = a => (a === 'marketing-engagement-backfill' ? f : null); }, f);
+    await page.click('#cim-fill');
+    await page.waitForFunction(() => document.querySelector('#cim-fill-out .cim-line.err') && !document.getElementById('cim-fill').disabled, null, { timeout: 3000 });
+    const m = await text(page, '#cim-fill-out .cim-line');
+    check(re.test(m) && !/\{|undefined/.test(m), `${f.body ? f.body.code : f}: ${m}`);
+  }
+  check(dialogs.length === 0, `no native dialogs (${dialogs.join(', ')})`);
+  eq(await page.evaluate(() => window.__cim.refused), [], 'the fake worker refused nothing');
+});
+
+// ── E4. Every theme: the engagement totals and the fill ────────────────
+for (const [theme, phone] of [['light', false], ['dark', false], ['oled', false], ['light', true], ['dark', true]]) {
+  const tag = 'engagement ' + theme + (phone ? ', phone' : '');
+  await section(`E4. ${tag}`, async () => {
+    const { page, errs, consoleErrs } = await open({ who: SU, theme, phone });
+    await engKnow(page);
+    await openTool(page);
+    await pick(page, 'engagement.csv', ENG_CSV);
+    await waitInfo(page, /1,001 rows read/);
+    await contrast(page, '#cim-file-info', 'file: engagement line', tag);
+    await dryRun(page);
+    await importNow(page);
+    await contrast(page, '#cim-totals thead th', 'totals: header', tag);
+    await contrast(page, '#cim-totals tr.cim-sec th', 'totals: section', tag);
+    await contrast(page, '#cim-totals td.cim-l', 'totals: labels', tag);
+    await contrast(page, '#cim-totals td.cim-n:not(.cim-zero):not(.cim-diff)', 'totals: counts', tag);
+    await contrast(page, '#cim-fill-panel .ad-ptitle', 'fill: title', tag);
+    await contrast(page, '#cim-fill-panel .ad-note', 'fill: note', tag);
+    await contrast(page, '#cim-fill', 'fill: button', tag);
+    await contrast(page, '#cim-fill + .ad-tag', 'fill: tag', tag);
+    await page.click('#cim-fill');
+    await page.waitForSelector(UIC, { timeout: 3000 });
+    await page.click(`${UIC} button[data-act="cancel"]`);
+    await page.waitForTimeout(80);
+    await contrast(page, '#cim-fill-out thead th', 'fill: header', tag);
+    await contrast(page, '#cim-fill-out td.cim-l', 'fill: labels', tag);
+    await contrast(page, '#cim-fill-out td.cim-n', 'fill: counts', tag);
+    await contrast(page, '#cim-fill-out .cim-line', 'fill: nothing written', tag);
+    await page.click('#cim-fill');
+    await page.click(`${UIC} button[data-act="ok"]`);
+    await page.waitForFunction(() => /Filled/.test(document.getElementById('cim-fill-out').textContent), null, { timeout: 3000 });
+    await contrast(page, '#cim-fill-out .cim-line.ok', 'fill: filled (ok)', tag);
+    await page.evaluate(() => { window.__cim.fail = a => (a === 'marketing-engagement-backfill' ? { status: 503, body: { code: 'NOT_MIGRATED' } } : null); });
+    await page.click('#cim-fill');
+    await page.waitForFunction(() => document.querySelector('#cim-fill-out .cim-line.err'), null, { timeout: 3000 });
+    await contrast(page, '#cim-fill-out .cim-line.err', 'fill: refused (err)', tag);
+    await shot(page, `contact-import-engagement-${theme}${phone ? '-phone' : ''}`);
     if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `[${tag}] nothing is wider than the phone`);
     check(!errs.length, `[${tag}] no page errors (${errs.slice(0, 2).join(' | ')})`);
     check(!consoleErrs.length, `[${tag}] no console errors (${consoleErrs.slice(0, 2).join(' | ')})`);

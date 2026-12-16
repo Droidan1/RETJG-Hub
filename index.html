@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v369';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v370';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -9974,6 +9974,81 @@
         #cim-pane .cim-fill{height:100%;border-radius:999px;background:rgb(var(--accent-green));transition:width .28s cubic-bezier(.4,0,.2,1)}
         #cim-pane #cim-msg.err, #cim-pane #cim-file-info.err{color:var(--ad-bad)}
         #cim-pane #cim-msg.ok{color:var(--ad-brand)}
+        #cim-pane #cim-fill-out .ad-tbl-wrap{border:1px solid var(--ad-hair);border-radius:10px}
+        #cim-pane #cim-fill-out .cim-line{border-top:0;padding:8px 0 0}
+        #cim-pane #cim-fill-out .cim-line.err{color:var(--ad-bad)}
+        #cim-pane #cim-fill-out .cim-line.ok{color:var(--ad-brand)}
+        /* Admin › Deals emails (2026-12-16). Every colour is an --ad-* token, which this page sets for both themes (§4.8
+           trap 3). The list is §4.8's panel + bar + table + legend: alignment on each cell (dle-l / dle-n), a sticky first
+           column with an opaque ground (trap 2), a count in ink, a zero in inkDim, "—" for not sent yet. The preview frame
+           is fixed white in every theme: the email is judged as a mail app shows it (the Backroom preview's rule). */
+        #dle-pane .dle-status{margin:0;padding:10px 18px;font-size:13px;line-height:1.5;color:var(--ad-dim);border-bottom:1px solid var(--ad-hair)}
+        #dle-pane .dle-status b{color:var(--ad-ink);font-weight:600}
+        #dle-pane .dle-status.err{color:var(--ad-bad)}
+        #dle-pane .dle-status:empty{display:none}
+        #dle-pane .dle-tbl th.dle-l, #dle-pane .dle-tbl td.dle-l{text-align:left}
+        #dle-pane .dle-tbl th.dle-n, #dle-pane .dle-tbl td.dle-n{text-align:right}
+        #dle-pane .dle-tbl tbody td{height:42px;padding:6px 12px;border-bottom:1px solid var(--ad-hair);color:var(--ad-ink);font-size:13px;background:var(--ad-panel);vertical-align:middle}
+        #dle-pane .dle-tbl tbody tr:last-child td{border-bottom:0}
+        #dle-pane .dle-tbl td.dle-n{white-space:nowrap}
+        #dle-pane .dle-tbl td.dle-zero{color:var(--ad-dim)}
+        #dle-pane .dle-tbl th:first-child, #dle-pane .dle-tbl td:first-child{position:sticky;left:0;z-index:1;min-width:150px;max-width:260px;overflow-wrap:anywhere}
+        #dle-pane .dle-tbl tbody tr.dle-on td{background:linear-gradient(var(--ad-activeBg),var(--ad-activeBg)),var(--ad-panel)}
+        #dle-pane .dle-open{display:block;min-height:30px;padding:0;border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:var(--ad-ink);text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--ad-border);text-underline-offset:3px}
+        #dle-pane .dle-open:hover{text-decoration-color:currentColor}
+        #dle-pane .dle-sub{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--ad-dim);line-height:1.4}
+        #dle-pane .dle-empty{margin:0;padding:18px;font-size:13px;color:var(--ad-dim)}
+        #dle-pane .dle-badge{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid var(--ad-border);color:var(--ad-ink)}
+        #dle-pane .dle-st-draft{color:var(--ad-dim);border-color:var(--ad-border)}
+        #dle-pane .dle-st-scheduled{color:var(--ad-blue);border-color:var(--ad-blueB);background:var(--ad-blueBg)}
+        #dle-pane .dle-st-sending{color:var(--ad-brand);border-color:var(--ad-brandB);background:var(--ad-activeBg)}
+        #dle-pane .dle-st-paused{color:var(--ad-warn);border-color:var(--ad-warnB);background:var(--ad-warnBg)}
+        #dle-pane .dle-st-sent{color:var(--ad-ink);border-color:var(--ad-border)}
+        #dle-pane .dle-st-cancelled{color:var(--ad-dim);border-color:var(--ad-hair)}
+        #dle-pane .dle-legend{padding:10px 18px 12px;border-top:1px solid var(--ad-hair);background:var(--ad-panelHi);font-size:12px;line-height:1.5;color:var(--ad-dim);display:flex;flex-wrap:wrap;gap:6px 16px}
+        #dle-pane .dle-sw{display:inline-block;min-width:24px;padding:0 6px;text-align:center;font-weight:500;color:var(--ad-dim)}
+        #dle-pane #dle-setup{display:flex;flex-direction:column;gap:8px}
+        #dle-pane #dle-setup:empty{display:none}
+        #dle-pane .dle-note{border:1px solid var(--ad-hair);background:var(--ad-panel);border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5;color:var(--ad-ink)}
+        #dle-pane .dle-note b{font-weight:600}
+        #dle-pane fieldset.ad-body{border:0;margin:0;min-width:0}
+        #dle-pane .dle-hint{font-size:12px;line-height:1.4;color:var(--ad-dim)}
+        #dle-pane .dle-sec{font-size:14px;font-weight:600;color:var(--ad-ink);margin-top:4px}
+        #dle-pane .dle-in{width:100%}
+        #dle-pane .dle-ta{width:100%;min-height:92px;border-radius:8px;border:1px solid var(--ad-border);background:var(--ad-input);color:var(--ad-ink);padding:8px 10px;font:inherit;font-size:14px;line-height:1.5;resize:vertical}
+        #dle-pane .dle-ta:focus{outline:none;box-shadow:0 0 0 1px rgb(var(--accent-green))}
+        #dle-pane .dle-in[aria-invalid="true"], #dle-pane .dle-ta[aria-invalid="true"]{border-color:var(--ad-bad)}
+        #dle-pane .dle-check{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:var(--ad-ink);cursor:pointer}
+        #dle-pane .dle-check input{width:18px;height:18px;margin-top:2px;flex:none;accent-color:rgb(var(--accent-green))}
+        #dle-pane .dle-blocks{display:flex;flex-direction:column;gap:10px}
+        #dle-pane .dle-blk{border:1px solid var(--ad-hair);border-radius:10px;background:var(--ad-panelHi);padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+        #dle-pane .dle-blk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        #dle-pane .dle-kind{font-size:13px;font-weight:600;color:var(--ad-ink)}
+        #dle-pane .dle-blk-acts{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+        #dle-pane .dle-img{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+        #dle-pane .dle-img .ad-field{flex:1 1 220px}
+        #dle-pane .dle-thumb{width:120px;height:90px;flex:none;border-radius:8px;border:1px solid var(--ad-hair);background:var(--ad-track);object-fit:contain;color:var(--ad-dim);font-size:12px}
+        #dle-pane .dle-adds{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+        #dle-pane .dle-acts{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--ad-hair)}
+        #dle-pane .dle-acts .ad-in[type="datetime-local"]{min-width:200px}
+        #dle-pane .dle-msg{margin:0;padding:0 18px 16px;color:var(--ad-ink)}
+        #dle-pane .dle-msg:empty{display:none}
+        #dle-pane #dle-ramp-why:empty{display:none}
+        #dle-pane #dle-ramp-why{margin-top:-6px}
+        #dle-pane .dle-msg.err, #dle-pane .ad-note.err{color:var(--ad-bad)}
+        #dle-pane .dle-msg.ok{color:var(--ad-brand)}
+        #dle-pane .dle-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+        #dle-pane .dle-tile{border-radius:8px;border:1px solid var(--ad-hair);background:var(--ad-track);padding:9px 10px;min-width:0}
+        #dle-pane .dle-tile-l{font-size:11px;font-weight:500;color:var(--ad-dim)}
+        #dle-pane .dle-tile-v{margin-top:2px;font-size:16px;font-weight:600;color:var(--ad-ink);font-variant-numeric:tabular-nums}
+        #dle-pane .dle-pvf{display:block;width:100%;height:620px;border:0;background:#ffffff}
+        #dle-pane .dle-pvf.dle-dark{filter:invert(1) hue-rotate(180deg)}
+        #dle-pane .dle-work{display:flex;flex-direction:column;gap:16px;min-width:0}
+        @media (max-width:1023.98px){ #dle-pane .dle-pvf{height:520px} }
+        @media (min-width:1280px){
+          #dle-pane .dle-work{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+          #dle-pane #dle-pv-panel{position:sticky;top:96px}
+        }
         #page-admin-settings .ad-off{display:none !important}
         /* Admin's own sidebar: #sidebar.ad-mode swaps the business's items for #ad-side. */
         /* Report a problem too (2026-12-07): Admin is where its reports are read, and its own list needs the height. */
@@ -10060,6 +10135,8 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 15h8M8 11h5"/></svg><span>Shelf stickers</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="contact-import" data-kw="contact import klaviyo email subscribers sms text messages opt-out unsubscribe suppressed csv marketing contacts">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 7v7M16 11l3 3 3-3"/></svg><span>Contact import</span><span class="ad-chev">›</span></button>
+            <button type="button" class="ad-item" data-tool="deals-emails" data-kw="deals emails campaign newsletter weekly email send schedule test warm-up resend klaviyo marketing">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span>Deals emails</span><span class="ad-chev">›</span></button>
           </div>
           <div id="ad-biz-groups"></div>
           <div class="ad-nomatch" id="ad-nomatch" hidden></div>
@@ -10721,14 +10798,14 @@
           <div class="ad-tool" data-tool="contact-import" id="cim-pane" hidden>
             <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
             <div><span class="ad-scope">Bargain Lane · deals emails and texts</span><h2 class="ad-h2">Contact import</h2>
-              <p class="ad-lede">Brings contacts into the Hub from Klaviyo's profiles export or a store's Loyalzoo customer export: who gets the deals emails and texts, and every opt-out. The file is read on this computer and only the columns the import needs are sent. A dry run shows what would change and writes nothing.</p></div>
+              <p class="ad-lede">Brings contacts into the Hub from Klaviyo's profiles export or a store's Loyalzoo customer export: who gets the deals emails and texts, and every opt-out. An engagement file (two columns, Email and Last engaged, made from Klaviyo's Last Open and Last Click) sets when each contact last engaged, which orders the deals emails' warm-up. The file is read on this computer and only the columns the import needs are sent. A dry run shows what would change and writes nothing.</p></div>
             <div class="ad-panel">
               <div class="ad-bar"><span class="ad-ptitle">In the Hub now</span>
                 <div class="ad-right"><span class="ad-act"><button type="button" class="ad-btn ad-small" id="cim-now-refresh">Refresh</button><span class="ad-tag ad-ro">Read-only</span></span></div></div>
               <div id="cim-now"></div>
             </div>
             <div class="ad-panel"><div class="ad-body">
-              <label class="ad-field"><span>Klaviyo or Loyalzoo export (.csv)</span>
+              <label class="ad-field"><span>Klaviyo export, Loyalzoo export or engagement file (.csv)</span>
                 <input id="cim-file" type="file" accept=".csv,text/csv" class="block w-full text-sm text-opl-ink dark:text-op-ink file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-[#3BB54A]/10 file:text-[#3BB54A] hover:file:bg-[#3BB54A]/20"></label>
               <p id="cim-file-info" class="ad-note" role="status"></p>
               <!-- A Loyalzoo file has no store column: each is one store's customers, so the store is picked here. -->
@@ -10752,6 +10829,61 @@
                 <span><span class="cim-sw">12</span> a count</span>
                 <span><span class="cim-sw cim-diff">12</span> the import changed a different number than the dry run counted: expected when Import is run again after it stopped, otherwise compare with In the Hub now</span>
                 <span><span class="cim-sw cim-badsw">Value</span> a value the import doesn't know: Import stays off until the file has none</span>
+              </div>
+            </div>
+            <!-- Last engaged from Loyalzoo (Phase 3 §8): ?action=marketing-engagement-backfill, a dry run ({ apply: false }),
+                 then, after a uiConfirm stating its counts, the write ({ apply: true }). #cim-fill-out is cimRenderFill's alone. -->
+            <div class="ad-panel" id="cim-fill-panel">
+              <div class="ad-bar"><span class="ad-ptitle">Last engaged, from Loyalzoo purchases</span></div>
+              <div class="ad-body">
+                <p class="ad-note">Sets each contact's last-engaged date to their latest Loyalzoo purchase, where that is later than the date the Hub has. The deals emails' warm-up goes to the most recently engaged first. It never changes who is subscribed. It counts first, and writes only after you say so.</p>
+                <div class="ad-row"><span class="ad-act"><button type="button" id="cim-fill" class="ad-btn">Fill from Loyalzoo purchases</button><span class="ad-tag ad-save">Saves changes</span></span></div>
+                <div id="cim-fill-out"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══ Bargain Lane › Deals emails (superuser, 2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) ═══
+               The list (?action=marketing-campaigns), the editor and preview of one (marketing-campaign-get), and its
+               sends. Each render target holds only what its render writes (§4.8 trap 7): #dle-setup dleRenderSetup,
+               #dle-list-status and #dle-list dleRenderList, #dle-ed dleRenderEditor, #dle-pv-note dleRenderState. The
+               preview frame is static: sandbox="" (present and EMPTY), its html set through the srcdoc property. -->
+          <div class="ad-tool" data-tool="deals-emails" id="dle-pane" hidden>
+            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
+            <div><span class="ad-scope">Bargain Lane · deals emails</span><h2 class="ad-h2">Deals emails</h2>
+              <p class="ad-lede">Write a deals email from blocks, see exactly what will be sent, send yourself a test, then send it to the list or schedule it. Send stays off until a test of the current version has gone out. Bounces and complaints take people off the list by themselves, and every email has its own one-tap unsubscribe.</p></div>
+            <div id="dle-setup"></div>
+            <div class="ad-panel" id="dle-list-panel">
+              <div class="ad-bar"><span class="ad-ptitle">Emails</span>
+                <div class="ad-right">
+                  <span class="ad-act"><button type="button" class="ad-btn ad-small" data-dle-act="refresh">Refresh</button><span class="ad-tag ad-ro">Read-only</span></span>
+                  <button type="button" class="ad-btn ad-small ad-primary" id="dle-new" data-dle-act="new" disabled>New email</button>
+                </div></div>
+              <div class="dle-status" id="dle-list-status" role="status"></div>
+              <div class="ad-tbl-wrap" id="dle-list"></div>
+              <div class="dle-legend">
+                <span><span class="dle-badge dle-st-draft">Draft</span> being written</span>
+                <span><span class="dle-badge dle-st-scheduled">Scheduled</span> goes at its time; Cancel makes it a draft again</span>
+                <span><span class="dle-badge dle-st-sending">Sending</span> going out now (the counts refresh)</span>
+                <span><span class="dle-badge dle-st-paused">Paused</span> stopped until someone resumes it</span>
+                <span><span class="dle-badge dle-st-sent">Sent</span> everyone has it</span>
+                <span><span class="dle-badge dle-st-cancelled">Cancelled</span> stopped for good</span>
+                <span><span class="dle-sw">—</span> not sent yet, so nothing to count</span>
+                <span>Unsubscribed (7 days): people it went to who unsubscribed in the 7 days after it started</span>
+              </div>
+            </div>
+            <div class="dle-work" id="dle-work" hidden>
+              <div class="ad-panel" id="dle-ed-panel">
+                <div class="ad-bar"><span class="ad-ptitle" id="dle-ed-title"></span><div class="ad-right" id="dle-ed-badge"></div></div>
+                <fieldset class="ad-body" id="dle-ed"></fieldset>
+                <p class="ad-note dle-msg" id="dle-msg" role="status" aria-live="polite"></p>
+              </div>
+              <div class="ad-panel" id="dle-pv-panel">
+                <div class="ad-bar"><span class="ad-ptitle">Preview</span>
+                  <div class="ad-seg" id="dle-pv-seg" role="group" aria-label="Preview in">
+                    <button type="button" data-dle-act="pv" data-v="light" aria-pressed="true">Light</button><button type="button" data-dle-act="pv" data-v="dark" aria-pressed="false">Dark</button></div></div>
+                <p class="dle-status" id="dle-pv-note"></p>
+                <iframe class="dle-pvf" id="dle-pvf" sandbox="" title="The email, as it is sent" referrerpolicy="no-referrer" hidden></iframe>
               </div>
             </div>
           </div>
@@ -30901,6 +31033,7 @@
     if (tool === 'mos-pallets' && adShown !== 'mos-pallets') mpLoad();
     if (tool === 'truck-emails' && adShown !== 'truck-emails') treLoad();
     if (tool === 'contact-import' && adShown !== 'contact-import') cimOpen();
+    if (tool === 'deals-emails' && adShown !== 'deals-emails') dleOpen();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -31400,6 +31533,18 @@
     ['skippedNoContact', 'Not imported at all: no usable phone number or email address']];
   // A Loyalzoo file's name often says its store ("Colisuem_2026-12-16.csv"): the store it names, or ''. Matched
   // loosely (case, spaces), and the common misspelling of Coliseum too.
+  // The engagement file (docs/plans/klaviyo-phase-3-campaigns.md §8): exactly these two columns, made on a computer from
+  // Klaviyo's private All-profiles export (its Last Open / Last Click). Recognised by its whole header row, in this order;
+  // each row is sent as { email, lastEngaged }, the date as written: the worker takes ISO 8601 UTC ("2026-05-01T14:03:00Z")
+  // and lists anything else as a value it doesn't know, never echoing an address. Rows go as they are: the worker merges a
+  // repeated address within a chunk, and only ever moves a date later, so a repeat in another chunk changes nothing.
+  const CIM_ENG_HEADER = ['Email', 'Last engaged'];
+  const CIM_ENG_COLS = [['Email', 'email'], ['Last engaged', 'lastEngaged']];
+  // The worker's counts for it (worker.js ENG_COUNTS), in plain words.
+  const CIM_ENG = [['updated', "Moved later: the file's date is later than the Hub's"], ['unchanged', 'Left as they are: the Hub already has this date or a later one'],
+    ['notFound', 'Not in the Hub: no contact has this email address'], ['skippedNoDate', 'Not imported: no Last engaged date'],
+    ['skippedNoEmail', 'Not imported: no email address'], ['skippedBadEmail', "Not imported: the email address isn't valid"],
+    ['mergedDuplicates', 'Merged into another row with the same email address (the later date kept)']];
   const CIM_LZ_NAMES = [[/colis(?:eu|ue)m/i, 'BL1'], [/dupont/i, 'BL4'], [/battle[\s_-]*creek/i, 'BL14'], [/indy/i, 'BL16']];
   const cimStoreFromName = name => (CIM_LZ_NAMES.find(([re]) => re.test(String(name || ''))) || [, ''])[1];
   const CIM_NO_ANSWER = "No answer from the Hub's server. Check the connection and try again.";
@@ -31447,15 +31592,16 @@
         width = cells.length;
         const kMiss = CIM_COLS.map(([col]) => col).filter(col => !head.includes(col));
         const lMiss = CIM_LZ_HEADER.filter(col => !head.includes(col));
-        source = !kMiss.length && !lMiss.length ? 'both' : !kMiss.length ? 'klaviyo' : !lMiss.length ? 'loyalzoo'
+        const eng = head.length === CIM_ENG_HEADER.length && CIM_ENG_HEADER.every((col, i) => head[i] === col);
+        source = eng ? 'engagement' : !kMiss.length && !lMiss.length ? 'both' : !kMiss.length ? 'klaviyo' : !lMiss.length ? 'loyalzoo'
           // Neither: name what is missing from the one it is closer to, or say it is neither.
           : CIM_COLS.length - kMiss.length > 1 && CIM_COLS.length - kMiss.length >= CIM_LZ_HEADER.length - lMiss.length ? 'klaviyo-missing'
           : CIM_LZ_HEADER.length - lMiss.length > 1 ? 'loyalzoo-missing' : 'neither';
         missing = source === 'klaviyo-missing' ? kMiss : source === 'loyalzoo-missing' ? lMiss : [];
-        at = (source === 'loyalzoo' ? CIM_LZ_COLS : CIM_COLS).map(([col, key]) => [key, head.indexOf(col)]);
+        at = (source === 'loyalzoo' ? CIM_LZ_COLS : source === 'engagement' ? CIM_ENG_COLS : CIM_COLS).map(([col, key]) => [key, head.indexOf(col)]);
         return;
       }
-      if (source !== 'klaviyo' && source !== 'loyalzoo') return;
+      if (source !== 'klaviyo' && source !== 'loyalzoo' && source !== 'engagement') return;
       if (cells.length !== width) { uneven.push(line); return; }
       const r = {};
       for (const [key, x] of at) r[key] = String(cells[x] == null ? '' : cells[x]).trim();
@@ -31466,7 +31612,7 @@
     if (source === 'klaviyo-missing') return { error: `That file is missing ${cols(missing.length)} the import needs: ${missing.join(', ')}. Export the profiles from Klaviyo again with all fields. Nothing was read.` };
     if (source === 'loyalzoo-missing') return { error: `That file is missing ${cols(missing.length)} a Loyalzoo customer export has: ${missing.join(', ')}. Export the store's customers from Loyalzoo again. Nothing was read.` };
     if (source === 'both') return { error: "That file's header row has both Klaviyo's and Loyalzoo's columns, so it can't be told which it is. Nothing was read." };
-    if (source === 'neither') return { error: "That file isn't a Klaviyo profiles export or a Loyalzoo customer export: its header row matches neither. Nothing was read." };
+    if (source === 'neither') return { error: "That file isn't a Klaviyo profiles export, a Loyalzoo customer export or an engagement file (exactly two columns: Email, Last engaged): its header row matches none of them. Nothing was read." };
     if (!whole) return { error: 'That file ends inside a quoted field, so it is cut short or is not a CSV. Nothing was read.' };
     if (uneven.length) return { error: `Line ${uneven[0]} of the file doesn't have the same number of cells as the header row (a stray comma or quote?)`
       + (uneven.length > 1 ? `, and nor ${uneven.length === 2 ? 'does 1 other line' : `do ${uneven.length - 1} other lines`}` : '')
@@ -31533,6 +31679,8 @@
     loyalzoo: { name: 'Loyalzoo export', cols: CIM_LZ_COLS, emailSide: ['email'], smsSide: ['phone'], emailRank: cimLzRank,
       smsRank: cimLzRank, smsUnknown: () => false, store: true, markDup: true,
       sections: [['Email', CIM_LZ_EMAIL, 'email'], ['Text messages', CIM_LZ_SMS, 'sms'], ['Rows', CIM_LZ_ROWS, 'rows']] },
+    // One count object, `counts`; no merge here (see CIM_ENG_HEADER).
+    engagement: { name: 'Engagement file', cols: CIM_ENG_COLS, noMerge: true, sections: [['Last engaged dates', CIM_ENG, 'counts']] },
   };
   // Duplicates (§4a): every lowercased email is sent once, with the email side of its highest-ranked row, and every
   // phone number (as E.164) once, with the text-message side of its highest-ranked row; a tie keeps the earlier row.
@@ -31603,7 +31751,7 @@
         cimState.pick = { error: "That Loyalzoo file has no Last purchase dates, so it can't be told whether it is newer than the last one imported. Nothing was read." };
         cimRender(); return;
       }
-      const m = cimMerge(got.rows, CIM_SOURCES[got.source]);
+      const m = CIM_SOURCES[got.source].noMerge ? { rows: got.rows, emails: 0, phones: 0 } : cimMerge(got.rows, CIM_SOURCES[got.source]);
       const named = got.source === 'loyalzoo' ? cimStoreFromName(file.name) : '';
       cimState.file = { name: file.name, source: got.source, sha, asOf, future, named, read: got.rows.length, rows: m.rows, emails: m.emails, phones: m.phones };
       // The store the name says, if the picker offers it; never one from the last file.
@@ -31616,8 +31764,10 @@
   }
 
   // An answer that isn't { ok: true } → a sentence. The worker's codes (§4a), else the status.
-  function cimErr(status, j) {
+  // ctx: 'engagement' for the engagement file and the Loyalzoo fill, which need migration-114's last_engaged_at.
+  function cimErr(status, j, ctx) {
     const code = (j && (j.code || (/^[A-Z][A-Z_]+$/.test(j.error || '') ? j.error : ''))) || '';
+    if (code === 'NOT_MIGRATED' && ctx === 'engagement') return "The Hub's database doesn't have last-engaged dates yet (migration-114 hasn't been run), so nothing can be checked or written.";
     if (code === 'SESSION_ONLY') return "You aren't signed in to the Hub (the import only runs for someone signed in). Sign in again, then retry.";
     if (code === 'SUPERUSER_ONLY') return 'Only a superuser can import contacts.';
     if (code === 'NOT_MIGRATED') return "The Hub's database isn't set up for contacts yet (its migration hasn't been run), so nothing can be checked or imported.";
@@ -31635,7 +31785,7 @@
   }
   // GET (no body) or POST to the worker, as the other admin tools do (session cookie). Throws an Error in plain words,
   // carrying the worker's `unknown` list when it refused one.
-  async function cimCall(action, body) {
+  async function cimCall(action, body, ctx) {
     let r;
     try {
       r = await fetch(`${WORKER_BASE}?action=${action}`, body === undefined ? { credentials: 'include' }
@@ -31643,7 +31793,7 @@
     } catch (_) { throw new Error(CIM_NO_ANSWER); }
     const j = await r.json().catch(() => null);
     if (!r.ok || !j || j.ok !== true) {
-      const e = new Error(cimErr(r.status, j));
+      const e = new Error(cimErr(r.status, j, ctx));
       e.unknown = j && Array.isArray(j.unknown) ? j.unknown : null;
       throw e;
     }
@@ -31674,7 +31824,7 @@
         const body = { source: f.source, ...(src.store ? { store, asOf: f.asOf } : {}), fileSha256: f.sha, chunkIndex: i, chunkCount: chunks.length, rows: chunks[i] };
         if (kind === 'imp' && i === 0) body.totals = Object.fromEntries(src.sections.map(([, , key]) => [key, { ...dry[key] }]));
         let j;
-        try { j = await cimCall(action, body); }
+        try { j = await cimCall(action, body, f.source); }
         catch (e) { run.failedAt = i; cimAddUnknown(run.unknown, e.unknown); throw e; }
         if (j.chunkIndex !== i || src.sections.some(([, , key]) => !j[key])) { run.failedAt = i; throw new Error("The server's answer wasn't for the chunk that was sent."); }
         src.sections.forEach(([, list, key]) => list.forEach(([k]) => { run[key][k] += Number(j[key][k]) || 0; }));
@@ -31734,10 +31884,12 @@
         + `${cimNum(d.rows.skippedNoConsentDate)} yes without a Member since, ${cimNum(d.rows.skippedNoContact)} with no usable phone or email.`
       : src.sections.map(([title, list, key]) => `\n\n${title}\n${lines(list, key)}`).join('');
     const where = src.store ? ` for ${cimStoreLabel(d.store)}` : '';
-    const after = src.store ? 'Nothing is deleted, and no one who is unsubscribed is subscribed again.' : 'Nothing is deleted and no opt-out is undone.';
+    const after = src.store ? 'Nothing is deleted, and no one who is unsubscribed is subscribed again.'
+      : src.noMerge ? "It only ever moves a contact's last-engaged date later. It adds no one, and never changes who is subscribed."
+      : 'Nothing is deleted and no opt-out is undone.';
     const ok = await uiConfirm(`Import ${cimPlural(f.rows.length, 'row', 'rows')} from ${f.name} into the Hub${where}. The dry run counted:${counted}`
       + `\n\n${after} If it stops part way, running Import again is safe.`,
-      { title: 'Import these contacts?', okText: 'Import', defaultCancel: true });
+      { title: src.noMerge ? 'Import these dates?' : 'Import these contacts?', okText: 'Import', defaultCancel: true });
     if (ok) cimRun('imp');
   }
 
@@ -31785,9 +31937,9 @@
     const info = el('cim-file-info');
     info.className = 'ad-note' + (pick && pick.error ? ' err' : '');
     info.textContent = pick ? (pick.busy ? 'Reading the file…' : pick.error)
-      : !f ? "Pick Klaviyo's profiles export or a store's Loyalzoo customer export (.csv). It is read here and never stored."
+      : !f ? "Pick Klaviyo's profiles export, a store's Loyalzoo customer export or an engagement file (.csv). It is read here and never stored."
       : `${src.name} · ${f.name}: ${cimPlural(f.read, 'row', 'rows')} read. `
-        + (f.emails || f.phones ? `Merged ${cimPlural(f.emails, 'email', 'emails')} and ${cimPlural(f.phones, 'phone number', 'phone numbers')} that appeared more than once, each keeping its most restrictive status. ` : 'No duplicates. ')
+        + (src.noMerge ? '' : f.emails || f.phones ? `Merged ${cimPlural(f.emails, 'email', 'emails')} and ${cimPlural(f.phones, 'phone number', 'phone numbers')} that appeared more than once, each keeping its most restrictive status. ` : 'No duplicates. ')
         + `${cimPlural(f.rows.length, 'row', 'rows')} to send, in ${cimPlural(Math.ceil(f.rows.length / CIM_CHUNK), 'chunk', 'chunks')}. File ${f.sha.slice(0, 12)}.`
         // The file's date (its latest Last purchase): what "newer than the last import" is judged by, so it is shown.
         + (f.asOf ? ` Latest purchase in it: ${f.asOf.slice(0, 16)} Eastern.` : '')
@@ -31838,7 +31990,51 @@
     el('cim-totals').innerHTML = `<table class="ad-tbl cim-tbl"><thead><tr><th class="cim-l">What happens</th><th class="cim-n">Dry run</th>${imp ? '<th class="cim-n">Imported</th>' : ''}</tr></thead>`
       + `<tbody>${src.sections.map(([title, list, key]) => rowsOf(title, list, key)).join('')}</tbody></table>`;
   }
-  function cimOpen() { cimRender(); cimLoadNow(); }
+  // Last engaged from Loyalzoo purchases (Phase 3 §8, ?action=marketing-engagement-backfill): the dry run ({ apply: false }),
+  // then, only if any date would move, a uiConfirm stating its counts, then the write ({ apply: true }). Counts only.
+  const CIM_FILL = [['withLoyalzoo', 'Contacts with Loyalzoo details'], ['wouldMove', "Move later: their latest purchase is later than the Hub's date"],
+    ['alreadyLater', 'Left as they are: the Hub already has that date or a later one'], ['noPurchase', 'Left as they are: no purchase date']];
+  const cimFill = { busy: false, dry: null, done: null, msg: '', tone: '' };
+  async function cimFillRun() {
+    if (cimFill.busy) return;
+    Object.assign(cimFill, { busy: true, dry: null, done: null, msg: 'Counting… nothing is written yet.', tone: '' });
+    cimRenderFill();
+    try {
+      const d = await cimCall('marketing-engagement-backfill', { apply: false }, 'engagement');
+      const c = cimFill.dry = d.counts || {};
+      const n = Number(c.wouldMove) || 0;
+      if (!n) { Object.assign(cimFill, { msg: "Nothing to fill: no contact's latest Loyalzoo purchase is later than the date the Hub has. Nothing was written.", tone: 'ok' }); return; }
+      cimFill.msg = 'Counted. Nothing is written until you say so.';
+      cimRenderFill();
+      const ok = await uiConfirm(`Set the last-engaged date of ${cimPlural(n, 'contact', 'contacts')} to their latest Loyalzoo purchase?\n\n`
+        + `Of the ${cimPlural(c.withLoyalzoo, 'contact', 'contacts')} with Loyalzoo details, ${cimNum(c.alreadyLater)} already have that date or a later one `
+        + `and ${cimNum(c.noPurchase)} have no purchase date: they are left as they are.\n\nIt only moves dates later, and never changes who is subscribed.`,
+        { title: 'Fill last-engaged dates?', okText: `Fill ${cimNum(n)}`, defaultCancel: true });
+      if (!ok) { Object.assign(cimFill, { msg: 'Nothing was written.', tone: '' }); return; }
+      cimFill.msg = 'Filling…';
+      cimRenderFill();
+      const r = await cimCall('marketing-engagement-backfill', { apply: true }, 'engagement');
+      cimFill.done = { updated: Number(r.updated) || 0 };
+      Object.assign(cimFill, { msg: `Filled: ${cimPlural(cimFill.done.updated, 'last-engaged date', 'last-engaged dates')} moved later.`, tone: 'ok' });
+    } catch (e) {
+      Object.assign(cimFill, { msg: e.message, tone: 'err' });
+    } finally {
+      cimFill.busy = false;
+      cimRenderFill();
+    }
+  }
+  // The dry run's counts, and what the write moved beside "Move later" (amber where it isn't what the dry run counted).
+  function cimRenderFill() {
+    const out = el('cim-fill-out');
+    if (!out) return;
+    el('cim-fill').disabled = cimFill.busy;
+    const d = cimFill.dry, done = cimFill.done;
+    out.innerHTML = (!d ? '' : `<div class="ad-tbl-wrap"><table class="ad-tbl cim-tbl"><thead><tr><th class="cim-l">What happens</th><th class="cim-n">Dry run</th>`
+      + `${done ? '<th class="cim-n">Filled</th>' : ''}</tr></thead><tbody>${CIM_FILL.map(([k, label]) => `<tr data-k="${k}"><td class="cim-l">${cimEsc(label)}</td>${cimCell(d[k])}`
+        + `${!done ? '' : k === 'wouldMove' ? cimCell(done.updated, done.updated !== (Number(d[k]) || 0)) : '<td class="cim-n cim-zero">—</td>'}</tr>`).join('')}</tbody></table></div>`)
+      + (cimFill.msg ? `<p class="cim-line${cimFill.tone ? ' ' + cimFill.tone : ''}">${cimEsc(cimFill.msg)}</p>` : '');
+  }
+  function cimOpen() { cimRender(); cimRenderFill(); cimLoadNow(); }
   (() => {
     if (!el('cim-pane')) return;
     el('cim-file').addEventListener('change', e => cimPick(e.target));
@@ -31854,6 +32050,839 @@
     el('cim-dry').addEventListener('click', cimDryRun);
     el('cim-import').addEventListener('click', cimImport);
     el('cim-now-refresh').addEventListener('click', cimLoadNow);
+    el('cim-fill').addEventListener('click', cimFillRun);
+  })();
+
+  // ── Admin › Bargain Lane › Deals emails (superuser, 2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) ──
+  // Write a deals email from blocks, preview the server's own HTML (exactly what is sent), send a test to yourself, then
+  // send it to the list or schedule it, and pause, resume or cancel it while it sends. The worker decides everything that
+  // matters (who can be mailed, the warm-up, whether this content was tested: its `tested` compares hashes); this page
+  // shows its answers in plain words. Superuser only: adAllowed's default, and the worker checks for itself.
+  // 🛑 Send and Schedule stay off until a test of the CURRENT content has gone out and nothing is unsaved, and the question
+  //    before either states how many people get it and how many go today under the warm-up. uiConfirm, never confirm().
+  // 🛑 The preview is the server's HTML in <iframe sandbox="">: present and EMPTY, so it runs no script, and its opaque
+  //    origin can't reach this page (nor this page it). The html goes in through the srcdoc PROPERTY.
+  // 🛑 Everything painted goes through dleEsc, which is quote-safe: names, subjects and text are typed by people.
+  const DLE_POLL_MS = 15000;                    // the sender runs once a minute
+  const DLE_IMG_MAX = 1024 * 1024;              // worker.js CAMPAIGN_IMG_MAX
+  const DLE_KIND = { headline: 'Headline', text: 'Text', button: 'Button', image: 'Image', small: 'Small print' };
+  const DLE_ADD = ['headline', 'text', 'button', 'image', 'small'];
+  const DLE_STATUS = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', paused: 'Paused', sent: 'Sent', cancelled: 'Cancelled' };
+  // Why a campaign is paused (worker.js campaignPause, and the Pause button's MANUAL): for its page, and short for the list.
+  const DLE_REASON = {
+    MANUAL: ['Someone paused it.', 'by hand'],
+    AUTO_BOUNCES: ['It paused itself: too many hard bounces (at least 10, and over 2% of the emails sent more than a day ago). Look at what bounced before you resume it.', 'itself: bounces'],
+    AUTO_COMPLAINTS: ['It paused itself: too many spam complaints (at least 3, and over 0.05% of the emails sent more than a day ago). Look at why before you resume it.', 'itself: complaints'],
+    QUOTA: ["Resend's sending quota is used up. Raise the quota or wait for it to reset, then resume it.", 'Resend quota'],
+    RESEND_REFUSED: ['Resend refused to send it. Check the marketing key and the domain in Resend, then resume it.', 'Resend refused'],
+    SEND_ERRORS: ['Resend refused every email of one batch, even sent one at a time. Check the sender and the content, then resume it.', 'send errors'],
+  };
+  const dleReason = (r, short) => (DLE_REASON[r] || [`It is paused (${r || 'no reason given'}).`, String(r || '').toLowerCase()])[short ? 1 : 0];
+  // The list's counts (§6), in its order, and one email's tiles ('left' = still queued or going).
+  const DLE_COLS = [['sent', 'Sent'], ['delivered', 'Delivered'], ['bounced', 'Bounced'], ['complained', 'Complaints'], ['suppressed', 'Suppressed'],
+    ['skipped', 'Skipped'], ['unsubscribed7d', 'Unsubscribed (7 days)']];
+  const DLE_TILES = [['audience', 'Audience'], ['sent', 'Sent'], ['left', 'Still to go'], ['delivered', 'Delivered'], ['bounced', 'Bounced'],
+    ['complained', 'Complaints'], ['suppressed', 'Suppressed'], ['unsubscribed7d', 'Unsubscribed (7 days)'], ['skipped', 'Skipped'], ['failed', 'Failed'],
+    ['cancelled', 'Cancelled']];
+  const DLE_NO_ANSWER = "No answer from the Hub's server. Check the connection and try again.";
+  // What each setting the worker can lack is for (its configured.missing names them).
+  const DLE_MISSING = { RESEND_MARKETING_API_KEY: "the marketing team's Resend sending key", SIGNUP_FROM: 'the From address the emails go out from',
+    TICKETS_SIGNING_KEY: "the key that signs each email's unsubscribe link", RESEND_WEBHOOK_SECRET: "the bounce and complaint webhook's secret",
+    MEDIA: 'the image storage' };
+  const DLE_SEND_KEYS = ['RESEND_MARKETING_API_KEY', 'SIGNUP_FROM', 'TICKETS_SIGNING_KEY'];
+  // "A (what it is) and B (what it is)": those of `keys` the worker says are missing, or all of them if it didn't say.
+  function dleMissing(keys) {
+    const m = dleState.configured && Array.isArray(dleState.configured.missing) ? keys.filter(k => dleState.configured.missing.includes(k)) : [];
+    const list = (m.length ? m : keys).map(k => `${k} (${DLE_MISSING[k]})`);
+    return { named: !!m.length, words: list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] };
+  }
+  function dleSendSetup() {
+    const m = dleMissing(DLE_SEND_KEYS);
+    return m.named ? `Sending isn't set up on the server yet: the worker is missing ${m.words}.`
+      : `Sending isn't set up on the server yet: the worker needs ${m.words}, and at least one of them is missing.`;
+  }
+  // cur: the email open in the editor as the server has it ({ id: null } for a new one). draft: the editor's copy, each
+  // block with a page-only key `k`. base: what the draft started from, to tell "changed". seq / listSeq: the latest
+  // request of each kind, so an older answer that lands late is dropped.
+  const dleState = { loaded: false, loading: false, err: '', listMsg: '', listTone: '', listHtml: '', configured: null, list: [],
+    warmedUp: false, cur: null, draft: null, base: '', preview: null, audienceNow: null, today: null, pv: 'light', pvShown: null, when: '',
+    busy: '', msg: '', tone: '', showProblems: false, pollErr: '', seq: 0, listSeq: 0, nextK: 1 };
+  let dleTimer = null;
+  const dleEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const dleNum = n => (Number(n) || 0).toLocaleString('en-US');
+  const dlePlural = (n, one, many) => `${dleNum(n)} ${Number(n) === 1 ? one : many}`;
+  const dleKb = n => (Number(n) % 1024 ? `${(Number(n) / 1024).toFixed(1)} KB` : `${Number(n) / 1024} KB`);
+  const dleWhen = iso => {
+    const d = new Date(iso);
+    return iso && !isNaN(d) ? d.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  };
+  const dleShown = () => adShown === 'deals-emails' && !el('page-admin-settings').classList.contains('hidden');
+  // "HH:MM" Eastern now, as the worker compares it (campaignEtHm), and "17:00" → "5:00 PM".
+  const dleEtHm = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).map(x => [x.type, x.value])); return `${String(Number(p.hour) % 24).padStart(2, '0')}:${p.minute}`; };
+  const dleHm = hm => { const [h, m] = String(hm || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` : ''; };
+  // 🛑 The worker refuses an email to everyone without the warm-up until a warm-up email to everyone has finished
+  // (worker.js campaignNeedsWarmup, 409 WARMUP_FIRST): news.bargainlane.com is new to inboxes. It says which in `warmedUp`
+  // (marketing-campaigns and -get), and until then the page doesn't offer that combination; the worker still decides.
+  const dleWarmedUp = () => dleState.warmedUp === true;
+  const dleMustRamp = d => !!d && d.audience !== 'reached' && !dleWarmedUp();
+  const DLE_WARMUP_FIRST = 'news.bargainlane.com is still new to inboxes: an email to everyone has to use the warm-up (daily caps) until a warm-up email '
+    + 'has finished. Turn on the warm-up, or send only to people already reached.';
+  // Now (plus offMs) as an Eastern wall time, the datetime-local box's format.
+  function dleEtNow(offMs = 0) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(Date.now() + offMs)).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
+  }
+
+  // The worker's own tidying (worker.js campaignText), so "changed" compares what Save would store.
+  function dleNorm(v, multiline) {
+    const s = String(v == null ? '' : v);
+    return multiline ? s.replace(/\r\n?/g, '\n').split('\n').map(x => x.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+      : s.replace(/\s+/g, ' ').trim();
+  }
+  const dleInt = n => (Number.isInteger(n) ? n : null);
+  // An email, or the editor's draft of one → exactly what Save sends.
+  function dleOut(d) {
+    return { name: dleNorm(d.name), subject: dleNorm(d.subject), preheader: dleNorm(d.preheader), audience: d.audience === 'reached' ? 'reached' : 'all',
+      ramp: !!d.ramp, blocks: (d.blocks || []).map(b => (b.type === 'button' ? { type: 'button', label: dleNorm(b.label), url: String(b.url || '').trim() }
+        : b.type === 'image' ? { type: 'image', src: String(b.src || ''), alt: dleNorm(b.alt), width: dleInt(b.width), height: dleInt(b.height) }
+        : { type: b.type, text: dleNorm(b.text, b.type !== 'headline') })) };
+  }
+  function dleDraftOf(c) {
+    const o = dleOut(c);
+    o.blocks = o.blocks.map(b => ({ ...b, k: dleState.nextK++ }));
+    return o;
+  }
+  const dleDirty = () => !!dleState.draft && JSON.stringify(dleOut(dleState.draft)) !== dleState.base;
+  const dleBlockAt = k => (dleState.draft ? dleState.draft.blocks.findIndex(b => b.k === k) : -1);
+  function dleUrlOk(v) {
+    if (!v || v.length > 500 || /[\s"'<>\\]/.test(v)) return false;
+    try { const u = new URL(v); return u.protocol === 'https:' && u.hostname.includes('.') && !u.username && !u.password; } catch (_) { return false; }
+  }
+  // What Save would be refused for, by the worker's own limits (worker.js campaignBlocks), each with the field it marks.
+  function dleProblems(d) {
+    const o = dleOut(d), p = [];
+    const need = (v, max, f, k, empty, long) => { if (!v) p.push({ f, k, msg: empty }); else if (v.length > max) p.push({ f, k, msg: long }); };
+    need(o.name, 100, 'name', undefined, 'Give it a name.', 'The name is at most 100 characters.');
+    need(o.subject, 150, 'subject', undefined, 'Write a subject.', 'The subject is at most 150 characters.');
+    if (o.preheader.length > 150) p.push({ f: 'preheader', msg: 'The preheader is at most 150 characters.' });
+    if (!o.blocks.length) p.push({ msg: 'Add at least one block.' });
+    if (o.blocks.length > 40) p.push({ msg: 'An email has at most 40 blocks.' });
+    if (dleMustRamp(o) && !o.ramp) p.push({ f: 'ramp', msg: 'An email to everyone needs the warm-up until a warm-up email has finished: turn it on, or pick Only people an earlier email reached.' });
+    o.blocks.forEach((b, i) => {
+      const k = d.blocks[i].k, at = `Block ${i + 1} (${DLE_KIND[b.type].toLowerCase()})`;
+      if (b.type === 'button') {
+        need(b.label, 60, 'label', k, `${at} needs a label.`, `${at}: the label is at most 60 characters.`);
+        if (!dleUrlOk(b.url)) p.push({ f: 'url', k, msg: `${at} needs a link that starts with https://.` });
+      } else if (b.type === 'image') {
+        if (!b.src) p.push({ f: 'src', k, msg: `${at} has no picture yet: choose one, or remove the block.` });
+        need(b.alt, 200, 'alt', k, `${at} needs alt text: what it shows, for anyone whose mail app hides images.`, `${at}: the alt text is at most 200 characters.`);
+      } else {
+        const max = b.type === 'headline' ? 200 : b.type === 'text' ? 4000 : 1000;
+        need(b.text, max, 'text', k, `${at} is empty: write it, or remove the block.`, `${at} is at most ${dleNum(max)} characters.`);
+      }
+    });
+    return p;
+  }
+  // §6: an email that is only a picture is filtered and says nothing with images off, so it asks for a headline and text.
+  function dleWarnHtml(d) {
+    const has = t => d.blocks.some(b => b.type === t);
+    const miss = [!has('headline') && 'headline', !has('text') && 'text block'].filter(Boolean);
+    return !miss.length ? '' : `<div class="ad-warnbox" role="note"><b>No ${miss.join(' and no ')}.</b> An email that is only a picture is often `
+      + "filtered as spam, and says nothing to anyone whose mail app hides images. Add a headline and a text block.</div>";
+  }
+
+  // The worker's refusals (worker.js handleMarketingCampaignAction), in plain words.
+  function dleErrText(status, j, action) {
+    const code = (j && j.code) || '', st = j && (DLE_STATUS[j.status] || j.status);
+    if (code === 'SESSION_ONLY') return "You aren't signed in to the Hub. Sign in again, then retry.";
+    if (code === 'SUPERUSER_ONLY') return 'Only a superuser can work on deals emails.';
+    if (code === 'NOT_MIGRATED') return "Deals emails aren't set up on the server yet: its database step (migration-114) hasn't been run, so nothing can be saved or sent.";
+    if (code === 'NOT_CONFIGURED') return action === 'marketing-campaign-image' ? "Image upload isn't set up on the server: the worker is missing MEDIA (the image storage)." : dleSendSetup();
+    if (code === 'ROTATED') return (j && j.error) || "This photo is turned by its camera data, which email can't use, so it would show sideways or upside down. "
+      + 'Rotate it in a photo app and save it again, or upload it as a PNG.';
+    if (code === 'NOT_TESTED') return 'Send yourself a test of this exact version first: Send stays off until one has gone out.';
+    if (code === 'WARMUP_FIRST') return DLE_WARMUP_FIRST;
+    if (code === 'STALE') return 'This email changed since you opened it (it was saved or sent from somewhere else), so nothing was sent. It has been reloaded: check it, and send yourself a new test if it changed.';
+    if (code === 'WRONG_STATUS') return `This email is ${String(st || 'somewhere else').toLowerCase()} now, so that can't be done. It has been reloaded.`;
+    if (code === 'NOT_DRAFT') return `Only a draft can be changed, and this one is ${String(st || 'not one').toLowerCase()} now. It has been reloaded.`;
+    if (code === 'NOT_FOUND') return "That email isn't there any more: it may have been deleted.";
+    if (code === 'TEST_LIMIT') return "That's the most tests in an hour (5). Try again later.";
+    if (code === 'NO_ADDRESS') return 'Your Hub account has no email address to send the test to.';
+    if (code === 'EMAIL_FAILED') return `${String((j && j.error) || "Resend didn't take the test").replace(/\.$/, '')}. Nothing was marked tested: try again in a minute.`;
+    if (code === 'IMAGE_MISSING') return "An image in this email isn't stored on the server any more. Choose it again, then save.";
+    if (code === 'UNSUPPORTED_TYPE') return "Only JPEG or PNG images: Outlook and older mail apps can't show WebP or HEIC. Save it as a JPEG or PNG and choose it again.";
+    if (code === 'TOO_LARGE') return action === 'marketing-campaign-image' ? 'An image can be at most 1 MB. Save it smaller and choose it again.'
+      : `${String((j && j.error) || 'The email is too big').replace(/\.$/, '')}. Shorten it.`;
+    // A field the worker refused ("blocks[2]: a headline is …") → "Block 3: a headline is …".
+    if (status === 400 && j && j.error) return String(j.error).replace(/^blocks\[(\d+)\]: /, (_, i) => `Block ${Number(i) + 1}: `).replace(/^./, c => c.toUpperCase()).replace(/([^.!?])$/, '$1.');
+    if (status === 403) return "Your account isn't allowed to do this.";
+    if (status >= 200 && status < 300) return "The server's answer wasn't one the page understands.";
+    return `The server answered ${status}${j && j.error ? `: ${j.error}` : ''}.`;
+  }
+  // GET (no body), a JSON POST, or a multipart POST (form) to the worker, as the other admin tools call it (session
+  // cookie). Throws an Error in plain words, carrying the worker's code.
+  async function dleCall(action, { id, body, form } = {}) {
+    let r;
+    try {
+      r = await fetch(`${WORKER_BASE}?action=${action}${id != null ? `&id=${encodeURIComponent(id)}` : ''}`,
+        form ? { method: 'POST', credentials: 'include', body: form }
+          : body === undefined ? { credentials: 'include' }
+          : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (_) { const e = new Error(DLE_NO_ANSWER); e.code = 'NETWORK'; throw e; }
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || j.ok !== true) {
+      const e = new Error(dleErrText(r.status, j, action));
+      e.code = (j && j.code) || `HTTP_${r.status}`;
+      throw e;
+    }
+    return j;
+  }
+
+  // ── Rendering ──
+  // What the server isn't set up for, from the list's `configured`: each by the secret or binding it needs.
+  function dleRenderSetup() {
+    const box = el('dle-setup'), c = dleState.configured;
+    if (!box) return;
+    const out = [];
+    if (c && !c.send) {
+      const m = dleMissing(DLE_SEND_KEYS);
+      out.push(`<div class="ad-warnbox"><b>Sending isn't set up yet.</b> ${dleEsc(m.named ? `The worker is missing ${m.words}.` : `The worker needs ${m.words}, and at least one of them is missing.`)} `
+        + 'Drafts can be written, saved and previewed; Send test and Send stay off until then.</div>');
+    }
+    if (c && !c.webhook) out.push(`<div class="ad-warnbox"><b>Bounces and complaints aren't recorded yet.</b> The worker is missing ${dleEsc(dleMissing(['RESEND_WEBHOOK_SECRET']).words)}, `
+      + "so Resend's webhook can't reach the Hub: no one is taken off the list for bouncing or complaining, and the auto-pause can't see either.</div>");
+    if (c && !c.images) out.push(`<div class="ad-warnbox"><b>Image upload isn't set up.</b> The worker is missing ${dleEsc(dleMissing(['MEDIA']).words)}, so image blocks can't be added.</div>`);
+    if (c && c.stagingGuard) out.push('<div class="dle-note"><b>Staging.</b> Only @resend.dev addresses and the test allowlist get these emails, and every count here is of those alone.</div>');
+    box.innerHTML = out.join('');
+  }
+  const dleBadge = st => `<span class="dle-badge dle-st-${DLE_STATUS[st] ? st : 'draft'}">${dleEsc(DLE_STATUS[st] || st)}</span>`;
+  function dleStatusLine(c) {
+    if (c.status === 'draft') return c.tested ? 'Tested' : 'Not tested yet';
+    if (c.status === 'scheduled') return `for ${dleWhen(c.scheduledFor)}`;
+    if (c.status === 'sending') return `since ${dleWhen(c.startedAt)}${c.ramp ? ' · warm-up' : ''}`;
+    if (c.status === 'paused') return dleReason(c.pausedReason, true);
+    if (c.status === 'sent') return `finished ${dleWhen(c.finishedAt)}`;
+    return dleWhen(c.finishedAt);
+  }
+  // The list (§4.8). Rebuilt only when its markup changes: a refresh never replaces a row under a finger mid-tap.
+  function dleRenderList() {
+    const s = dleState, st = el('dle-list-status'), box = el('dle-list');
+    if (!st) return;
+    el('dle-new').disabled = !s.loaded || !!s.busy;
+    const sending = s.list.some(c => c.status === 'sending');
+    st.className = 'dle-status' + ((!s.loaded && s.err) || s.listTone === 'err' ? ' err' : '');
+    st.textContent = !s.loaded ? (s.loading ? 'Loading…' : s.err) : s.listMsg
+      || (s.list.length ? `${dlePlural(s.list.length, 'email', 'emails')}, newest first.${sending ? ' The counts refresh every 15 seconds while one is sending.' : ''}` : '');
+    let html;
+    if (!s.loaded) html = s.loading || !s.err ? '' : '<p class="dle-empty"><button type="button" class="ad-btn ad-small" data-dle-act="refresh">Try again</button></p>';
+    else if (!s.list.length) html = '<p class="dle-empty">No deals emails yet. New email starts a draft.</p>';
+    else {
+      const on = s.cur && s.cur.id;
+      html = `<table class="ad-tbl dle-tbl"><thead><tr><th class="dle-l">Email</th><th class="dle-l">Status</th>${DLE_COLS.map(([, l]) => `<th class="dle-n">${l}</th>`).join('')}</tr></thead><tbody>`
+        + s.list.map(c => {
+          const started = !['draft', 'scheduled'].includes(c.status), n = c.stats || {};
+          return `<tr data-id="${Number(c.id)}"${c.id === on ? ' class="dle-on"' : ''}><td class="dle-l"><button type="button" class="dle-open" data-dle-act="open" data-id="${Number(c.id)}">${dleEsc(c.name)}</button>`
+            + `<span class="dle-sub">${dleEsc(c.subject)}</span></td><td class="dle-l">${dleBadge(c.status)}<span class="dle-sub">${dleEsc(dleStatusLine(c))}</span></td>`
+            + DLE_COLS.map(([k]) => (!started ? '<td class="dle-n dle-zero">—</td>' : `<td class="dle-n${Number(n[k]) ? '' : ' dle-zero'}" data-c="${k}">${dleNum(n[k])}</td>`)).join('') + '</tr>';
+        }).join('') + '</tbody></table>';
+    }
+    if (html !== s.listHtml) { box.innerHTML = html; s.listHtml = html; }
+  }
+  function dleBlockHtml(b, i, n) {
+    const kind = DLE_KIND[b.type], k = b.k, name = `${kind.toLowerCase()} ${i + 1}`;
+    const inp = (f, label, max, extra = '') => `<label class="ad-field"><span>${label}</span><input type="${f === 'url' ? 'url' : 'text'}" class="ad-in dle-in" `
+      + `data-dle-bf="${f}" data-k="${k}" maxlength="${max}" value="${dleEsc(b[f])}" autocomplete="off"${extra}></label>`;
+    let body;
+    if (b.type === 'headline') body = inp('text', 'Headline', 200);
+    else if (b.type === 'text' || b.type === 'small') {
+      body = `<label class="ad-field"><span>${kind} (each line is its own paragraph)</span><textarea class="dle-ta" data-dle-bf="text" data-k="${k}" `
+        + `maxlength="${b.type === 'text' ? 4000 : 1000}" rows="${b.type === 'text' ? 4 : 2}">${dleEsc(b.text)}</textarea></label>`;
+    } else if (b.type === 'button') body = inp('label', 'Button label', 60) + inp('url', 'Link', 500, ' inputmode="url" placeholder="https://"');
+    else {
+      body = `<div class="dle-img">${b.src ? `<img class="dle-thumb" src="${dleEsc(b.src)}" alt="">` : ''}${inp('alt', 'Alt text: what it shows (needed)', 200)}`
+        + `<span class="ad-act"><button type="button" class="ad-btn" data-dle-act="pick" data-k="${k}">${b.src ? 'Replace image' : 'Choose image'}</button>`
+        + `<span class="dle-hint">JPEG or PNG, up to 1 MB</span></span><input type="file" accept="image/jpeg,image/png" hidden data-dle-file="${k}"></div>`;
+    }
+    return `<div class="dle-blk" data-k="${k}" data-type="${b.type}"><div class="dle-blk-head"><span class="dle-kind">${i + 1}. ${kind}</span><div class="dle-blk-acts">`
+      + `<button type="button" class="ad-btn" data-dle-act="up" data-k="${k}" aria-label="Move ${name} up"${i ? '' : ' disabled'}>Up</button>`
+      + `<button type="button" class="ad-btn" data-dle-act="down" data-k="${k}" aria-label="Move ${name} down"${i < n - 1 ? '' : ' disabled'}>Down</button>`
+      + `<button type="button" class="ad-btn ad-danger" data-dle-act="remove" data-k="${k}" aria-label="Remove ${name}">Remove</button></div></div>${body}</div>`;
+  }
+  // A draft: its fields and blocks, then what can be done with it. dleRenderState keeps the buttons, the warning, the size
+  // and the message in step as it is typed in; this runs only when the shape changes (open, a block added, moved, removed).
+  function dleDraftHtml() {
+    const d = dleState.draft, conf = dleState.configured || {};
+    const fld = (f, label, max, hint) => `<label class="ad-field"><span>${label}</span><input type="text" class="ad-in dle-in" data-dle-f="${f}" maxlength="${max}" `
+      + `value="${dleEsc(d[f])}" autocomplete="off">${hint ? `<span class="dle-hint">${hint}</span>` : ''}</label>`;
+    return fld('name', 'Name', 100, 'Only Hub users see it, in the list.') + fld('subject', 'Subject', 150, '')
+      + fld('preheader', 'Preheader (optional)', 150, 'The line a mail app shows after the subject.')
+      + `<div class="ad-field"><span id="dle-aud-l">Who gets it</span><div class="ad-seg" role="group" aria-labelledby="dle-aud-l">`
+      + [['all', 'Everyone who can be mailed'], ['reached', 'Only people an earlier email reached']]
+        .map(([v, l]) => `<button type="button" data-dle-act="aud" data-v="${v}" aria-pressed="${d.audience === v}">${l}</button>`).join('') + '</div></div>'
+      + `<label class="dle-check"><input type="checkbox" data-dle-f="ramp"${d.ramp ? ' checked' : ''} aria-describedby="dle-ramp-why"><span>Warm-up: cap how many go each day, the most recently `
+      + 'engaged first (150 on the first day, rising to 2,000 by the seventh, then half as many again each day)</span></label><p class="ad-note" id="dle-ramp-why"></p>'
+      + `<div class="dle-sec">Blocks</div><div class="dle-blocks">${d.blocks.map((b, i) => dleBlockHtml(b, i, d.blocks.length)).join('') || '<p class="dle-hint">No blocks yet: add one.</p>'}</div>`
+      + `<div class="dle-adds"><span class="dle-hint">Add</span>${DLE_ADD.map(t => `<button type="button" class="ad-btn" data-dle-act="add" data-t="${t}"`
+        + `${t === 'image' && conf.images === false ? ' disabled' : ''}>+ ${DLE_KIND[t]}</button>`).join('')}</div>`
+      + '<div id="dle-warn"></div><div class="dle-acts"><p class="ad-note" id="dle-size"></p>'
+      + '<div class="ad-row"><span class="ad-act"><button type="button" class="ad-btn ad-primary" id="dle-save" data-dle-act="save">Save</button><span class="ad-tag ad-save">Saves changes</span></span>'
+      + '<button type="button" class="ad-btn" id="dle-discard" data-dle-act="discard">Discard changes</button>'
+      + '<button type="button" class="ad-btn ad-danger" id="dle-delete" data-dle-act="delete">Delete draft</button></div>'
+      + '<div class="ad-row"><span class="ad-act"><button type="button" class="ad-btn" id="dle-test" data-dle-act="test">Send test to me</button><span class="ad-tag ad-save">Emails you</span></span></div>'
+      + '<div class="ad-row"><span class="ad-act"><button type="button" class="ad-btn" id="dle-send" data-dle-act="send">Send now</button><span class="ad-tag ad-hist">Emails customers</span></span></div>'
+      + `<div class="ad-row"><label class="ad-field"><span>Or send it at (Eastern)</span><input type="datetime-local" class="ad-in" id="dle-when" value="${dleEsc(dleState.when)}" min="${dleEtNow()}"></label>`
+      + '<span class="ad-act"><button type="button" class="ad-btn" id="dle-sched" data-dle-act="schedule">Schedule</button><span class="ad-tag ad-hist">Emails customers</span></span></div>'
+      + '<p class="ad-note" id="dle-why"></p></div>';
+  }
+  // Scheduled, sending, paused, sent or cancelled: no longer editable (the worker edits drafts only). Its counts, and
+  // what can still be done. (#dle-msg, under both, is outside #dle-ed: one element whatever is open.)
+  function dleLiveHtml() {
+    const c = dleState.cur, b = [];
+    if (c.status === 'sending') b.push('<span class="ad-act"><button type="button" class="ad-btn" id="dle-pause" data-dle-act="pause">Pause</button><span class="ad-tag ad-save">Saves changes</span></span>');
+    if (c.status === 'paused') b.push('<span class="ad-act"><button type="button" class="ad-btn ad-primary" id="dle-resume" data-dle-act="resume">Resume</button><span class="ad-tag ad-hist">Emails customers</span></span>');
+    if (['scheduled', 'sending', 'paused'].includes(c.status)) {
+      b.push(`<span class="ad-act"><button type="button" class="ad-btn ad-danger" id="dle-cancel" data-dle-act="cancel">${c.status === 'scheduled' ? 'Unschedule' : 'Cancel the rest'}</button>`
+        + '<span class="ad-tag ad-save">Saves changes</span></span>');
+    }
+    return `<div id="dle-live"></div>${b.length ? `<div class="ad-row">${b.join('')}</div>` : ''}`;
+  }
+  function dleRenderEditor() {
+    const work = el('dle-work'), c = dleState.cur;
+    if (!work) return;
+    work.hidden = !c;
+    if (!c) return;
+    el('dle-ed-title').textContent = c.id ? c.name : 'New email';
+    el('dle-ed').innerHTML = c.status === 'draft' ? dleDraftHtml() : dleLiveHtml();
+    dleRenderStats();
+    dleRenderState();
+  }
+  function dleRenderStats() {
+    const box = el('dle-live'), c = dleState.cur;
+    if (!box || !c) return;
+    const s = c.stats || {}, t = dleState.today;
+    const ramp = dleTodayLine(t, c.status === 'sending');
+    const f = dleFirstSend(dleState.audienceNow, Date.parse(c.scheduledFor) || Date.now());
+    const head = c.status === 'scheduled' ? `<div class="dle-note"><b>Scheduled for ${dleEsc(dleWhen(c.scheduledFor))} Eastern.</b> ${dleEsc([f.first, f.hours].filter(Boolean).join(' '))}`
+      + `${f.first || f.hours ? ' ' : ''}Who gets it is decided when it starts. Unschedule makes it a draft again, its test kept.</div>`
+      : c.status === 'sending' ? `<div class="dle-note"><b>Sending</b> since ${dleEsc(dleWhen(c.startedAt))}. The counts refresh every 15 seconds.${dleEsc(ramp)}</div>`
+      : c.status === 'paused' ? `<div class="ad-warnbox" role="alert"><b>Paused.</b> ${dleEsc(dleReason(c.pausedReason))}${dleEsc(ramp)}</div>`
+      : c.status === 'sent' ? `<div class="dle-note"><b>Sent.</b> It finished ${dleEsc(dleWhen(c.finishedAt))}. Deliveries, bounces and complaints are counted as Resend reports them.</div>`
+      : `<div class="dle-note"><b>Cancelled</b> ${dleEsc(dleWhen(c.finishedAt))}: nothing more of it goes out.</div>`;
+    const v = k => (k === 'left' ? (Number(s.queued) || 0) + (Number(s.sending) || 0) : s[k]);
+    const tiles = c.status === 'scheduled' ? '' : `<div class="dle-tiles">${DLE_TILES.filter(([k]) => k !== 'cancelled' || Number(s.cancelled))
+      .map(([k, l]) => `<div class="dle-tile" data-c="${k}"><div class="dle-tile-l">${l}</div><div class="dle-tile-v">${dleNum(v(k))}</div></div>`).join('')}</div>`;
+    box.innerHTML = head + tiles + (dleState.pollErr ? `<p class="ad-note err">Couldn't refresh the counts: ${dleEsc(dleState.pollErr)}</p>` : '');
+  }
+  // Today, from the worker's `today` (campaignToday): for a warm-up, every campaign's sends against the day's cap
+  // (sentAll) and the day's sending hours, Eastern, and while sending, when the next go if not now. Otherwise its own sends.
+  function dleTodayLine(t, sending) {
+    if (!t) return '';
+    if (t.cap == null) return t.sent != null ? ` Today: ${dleNum(t.sent)} sent.` : '';
+    const w = t.window || {}, hours = w.from && w.to ? `, sending between ${dleHm(w.from)} and ${dleHm(w.to)} Eastern` : '';
+    let line = ` Warm-up day ${dleNum(Number(t.day) + 1)}: today ${dleNum(t.sentAll)} of ${dleNum(t.cap)} (all campaigns)${hours}.`;
+    if (!sending || !w.from) return line;
+    if (Number(t.sentAll) >= Number(t.cap)) line += ` Today's cap is reached: the next sends tomorrow at ${dleHm(w.from)}.`;
+    else if (t.open === false) line += ` Outside those hours now: the next sends ${dleEtHm() < w.from ? 'today' : 'tomorrow'} at ${dleHm(w.from)}.`;
+    return line;
+  }
+  // Dark: the frame is inverted (roughly what a mail app that recolours emails does) and its images inverted back, as those
+  // apps leave pictures alone. Only the dark view adds this style; the light one is the server's html, byte for byte.
+  const dleDarkHtml = h => {
+    const css = '<style>img{filter:invert(1) hue-rotate(180deg)}</style>', i = String(h).search(/<body[\s>]/i);
+    return i < 0 ? css + h : h.slice(0, i) + css + h.slice(i);
+  };
+  function dleRenderPreview(dirty) {
+    const note = el('dle-pv-note'), frame = el('dle-pvf'), pv = dleState.preview, c = dleState.cur;
+    document.querySelectorAll('#dle-pv-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === dleState.pv)));
+    if (!pv) {
+      frame.hidden = true;
+      if (dleState.pvShown !== null) { frame.srcdoc = ''; dleState.pvShown = null; }
+      note.textContent = c && c.id ? "The preview couldn't load. Open the email again to retry."
+        : "The preview shows once the draft is saved: it is the server's own email, exactly as it is sent.";
+      return;
+    }
+    const dark = dleState.pv === 'dark', html = dark ? dleDarkHtml(pv.html) : pv.html;
+    if (dleState.pvShown !== html) { frame.srcdoc = html; dleState.pvShown = html; }
+    frame.hidden = false;
+    frame.classList.toggle('dle-dark', dark);
+    note.textContent = (dark ? 'Dark: roughly how a mail app that recolours emails in dark mode shows it, its images left alone. Only a real one can say for sure: send yourself a test.'
+      : 'Light: the email exactly as it is sent.') + (dirty ? ' It shows the saved version: save to see your changes.' : '');
+  }
+  // Everything that follows the draft as it is typed: never the inputs themselves (a box is never rebuilt under a finger).
+  function dleRenderState() {
+    const c = dleState.cur, fs = el('dle-ed');
+    if (!c || !fs) return;
+    fs.disabled = !!dleState.busy;
+    const msg = el('dle-msg');
+    if (msg) { msg.className = 'ad-note dle-msg' + (dleState.tone ? ' ' + dleState.tone : ''); msg.textContent = dleState.msg; }
+    const draft = c.status === 'draft', dirty = draft && dleDirty(), isNew = !c.id;
+    el('dle-ed-badge').innerHTML = isNew ? '<span class="dle-badge dle-st-draft">Not saved</span>'
+      : dleBadge(c.status) + (!draft ? '' : dirty ? ' <span class="dle-badge dle-st-paused">Unsaved changes</span>'
+        : c.tested ? ' <span class="dle-badge dle-st-sending">Tested</span>' : ' <span class="dle-badge dle-st-draft">Not tested</span>');
+    dleRenderPreview(dirty);
+    if (!draft || !el('dle-save')) return;
+    const d = dleState.draft, pv = dleState.preview, conf = dleState.configured || {};
+    const over = !!pv && pv.bytes > pv.maxBytes;
+    // After a Save the page refused, every field still wrong is marked (and unmarked as it is put right).
+    const probs = dleState.showProblems ? dleProblems(d) : [];
+    fs.querySelectorAll('[data-dle-f], [data-dle-bf]').forEach(n => {
+      const f = n.dataset.dleF || n.dataset.dleBf, k = n.dataset.k ? Number(n.dataset.k) : undefined;
+      if (probs.some(p => p.f === f && p.k === k)) n.setAttribute('aria-invalid', 'true'); else n.removeAttribute('aria-invalid');
+    });
+    el('dle-warn').innerHTML = dleWarnHtml(d);
+    // The warm-up while it is needed: on and locked for everyone; off (an older draft) is refused, and said.
+    const must = dleMustRamp(d), box = fs.querySelector('[data-dle-f="ramp"]'), why = el('dle-ramp-why');
+    box.checked = !!d.ramp;
+    box.disabled = must && !!d.ramp;
+    why.className = 'ad-note' + (must && !d.ramp ? ' err' : '');
+    why.textContent = !must ? '' : d.ramp ? 'Needed for now: news.bargainlane.com is still new to inboxes, so an email to everyone uses the warm-up until a warm-up '
+      + 'email has finished. To send without it, pick Only people an earlier email reached.'
+      : 'An email to everyone needs the warm-up until a warm-up email has finished: turn it on, or pick Only people an earlier email reached.';
+    const savedBreaks = dleMustRamp(c) && !c.ramp;
+    const size = el('dle-size');
+    size.className = 'ad-note' + (over ? ' err' : '');
+    size.textContent = !pv ? 'Size: shown once it is saved (the most is 90 KB).'
+      : `Size: ${dleKb(pv.bytes)} of the most ${dleKb(pv.maxBytes)}${dirty ? ', as saved' : ''}.${over ? ' Too big to send: Gmail cuts off longer emails. Shorten it.' : ''}`;
+    el('dle-save').disabled = !(isNew || dirty);
+    el('dle-discard').hidden = isNew || !dirty;
+    el('dle-delete').hidden = isNew;
+    el('dle-test').disabled = isNew || dirty || !conf.send;
+    // 🛑 C4: only the saved content, tested as it is now, under the size limit.
+    const canSend = !isNew && !dirty && !!c.tested && !!conf.send && !!pv && !over && !savedBreaks;
+    el('dle-send').disabled = !canSend;
+    el('dle-sched').disabled = !canSend;
+    el('dle-why').textContent = !conf.send ? "Send test and Send are off: sending isn't set up on the server yet (see the note at the top)."
+      : isNew ? 'Save it first: the test and the send use the saved email.'
+      : dirty ? 'You have unsaved changes. Save them, then send yourself a test of this version: Send waits for it.'
+      : over ? 'Send is off: the email is too big.'
+      : savedBreaks ? 'Send is off: an email to everyone needs the warm-up until a warm-up email has finished. Turn it on (or pick Only people an earlier email reached), then save.'
+      : !c.tested ? 'Send is off until a test of this exact version has gone out: Send test to me.'
+      : !pv ? 'Send is off until the preview loads.'
+      : 'A test of this exact version has gone out. Read it in your inbox, then Send now or Schedule.';
+  }
+  function dleSay(msg, tone) { dleState.msg = msg || ''; dleState.tone = tone || ''; dleRenderState(); }
+  function dleBusy(kind) { dleState.busy = kind || ''; dleRenderState(); dleRenderList(); }
+
+  // ── Loading ──
+  async function dleOpen() {
+    dleRenderSetup(); dleRenderList(); dleRenderEditor();
+    await dleLoadList();
+    const c = dleState.cur;
+    if (c && c.id && !dleDirty()) dleLoad(c.id);
+  }
+  async function dleLoadList(quiet) {
+    const seq = ++dleState.listSeq;
+    if (!quiet) { Object.assign(dleState, { loading: true, err: '' }); dleRenderList(); }
+    try {
+      const j = await dleCall('marketing-campaigns');
+      if (seq !== dleState.listSeq) return;
+      Object.assign(dleState, { configured: j.configured || {}, warmedUp: j.warmedUp === true, list: Array.isArray(j.campaigns) ? j.campaigns : [], loaded: true, err: '' });
+    } catch (e) {
+      if (seq !== dleState.listSeq) return;
+      if (quiet && dleState.loaded) Object.assign(dleState, { listMsg: `Couldn't refresh the list: ${e.message}`, listTone: 'err' });
+      else Object.assign(dleState, { loaded: false, err: e.message });
+    }
+    dleState.loading = false;
+    dleRenderSetup(); dleRenderList(); dleRenderState();
+    dlePollArm();
+  }
+  // One email as the server has it: its content, the server's preview, who would get it now, today's warm-up share.
+  function dleTake(j) {
+    const c = j.campaign;
+    Object.assign(dleState, { cur: c, draft: dleDraftOf(c), preview: j.preview || null, audienceNow: j.audienceNow || null, today: j.today || null,
+      showProblems: false, pollErr: '' });
+    dleState.base = JSON.stringify(dleOut(c));
+    if (j.configured) dleState.configured = j.configured;
+    if (typeof j.warmedUp === 'boolean') dleState.warmedUp = j.warmedUp;
+    const { blocks, preheader, ...row } = c;
+    const i = dleState.list.findIndex(x => x.id === c.id);
+    if (i >= 0) dleState.list[i] = row; else dleState.list.unshift(row);
+  }
+  async function dleLoad(id, say) {
+    const seq = ++dleState.seq;
+    try {
+      const j = await dleCall('marketing-campaign-get', { id });
+      if (seq !== dleState.seq) return false;
+      dleTake(j);
+      Object.assign(dleState, { msg: say ? say[0] : '', tone: say ? say[1] : '' });
+      if (dleState.listMsg === 'Opening…') dleState.listMsg = '';
+      dleRenderEditor(); dleRenderList(); dlePollArm();
+      return true;
+    } catch (e) {
+      if (seq !== dleState.seq) return false;
+      if (e.code === 'NOT_FOUND' || !(dleState.cur && dleState.cur.id === id)) {
+        if (e.code === 'NOT_FOUND' && dleState.cur && dleState.cur.id === id) Object.assign(dleState, { cur: null, draft: null, preview: null });
+        Object.assign(dleState, { listMsg: e.message, listTone: 'err' });
+        dleRenderEditor(); dleRenderList();
+        if (e.code === 'NOT_FOUND') dleLoadList(true);
+      } else dleSay(say ? `${say[0]} ${e.message}` : e.message, 'err');
+      return false;
+    }
+  }
+  // After a refusal that means the page is behind the server: read it again, `shown` (the reason) staying on screen.
+  async function dleAfterError(e, shown) {
+    const c = dleState.cur;
+    if (!c || !c.id) return;
+    if (e.code === 'NOT_FOUND') {
+      Object.assign(dleState, { cur: null, draft: null, preview: null, listMsg: e.message, listTone: 'err' });
+      dleRenderEditor(); dleLoadList(true);
+    } else if (e.code === 'WARMUP_FIRST') {
+      await dleLoadList(true);   // whether a warm-up email has finished, as the server now says
+    } else if (['STALE', 'NOT_TESTED', 'WRONG_STATUS', 'NOT_DRAFT'].includes(e.code)) {
+      await dleLoad(c.id, [shown || e.message, 'err']);
+      dleLoadList(true);
+    }
+  }
+  async function dleLeaveOk() {
+    const c = dleState.cur;
+    if (!c || c.status !== 'draft' || !dleDirty()) return true;
+    return uiConfirm(`Your changes to ${c.id ? `“${c.name}”` : 'the new email'} aren't saved. Leave them?`,
+      { title: 'Leave without saving?', okText: 'Leave them', cancelText: 'Stay', defaultCancel: true });
+  }
+  async function dleOpenId(id) {
+    if (dleState.cur && dleState.cur.id === id) { el('dle-ed-panel').scrollIntoView({ block: 'start' }); return; }
+    if (!(await dleLeaveOk())) return;
+    Object.assign(dleState, { listMsg: 'Opening…', listTone: '' });
+    dleRenderList();
+    if (await dleLoad(id)) el('dle-ed-panel').scrollIntoView({ block: 'start' });
+  }
+  async function dleNew() {
+    if (!(await dleLeaveOk())) return;
+    const c = { id: null, status: 'draft', name: '', subject: '', preheader: '', audience: 'all', ramp: !dleWarmedUp(), tested: false, contentHash: null, stats: null,
+      blocks: [{ type: 'headline', text: '' }, { type: 'text', text: '' }] };
+    Object.assign(dleState, { cur: c, draft: dleDraftOf(c), preview: null, audienceNow: null, today: null, msg: '', tone: '', listMsg: '', listTone: '', showProblems: false });
+    dleState.base = JSON.stringify(dleOut(dleState.draft));
+    dleState.seq++;   // an email still loading is no longer wanted
+    dleRenderEditor(); dleRenderList();
+    el('dle-ed-panel').scrollIntoView({ block: 'start' });
+    const n = el('dle-ed').querySelector('[data-dle-f="name"]');
+    if (n) n.focus();
+  }
+
+  // ── The draft's blocks ──
+  function dleAdd(t) {
+    const d = dleState.draft;
+    if (!d || !DLE_KIND[t]) return;
+    const b = t === 'button' ? { type: t, label: '', url: '' } : t === 'image' ? { type: t, src: '', alt: '', width: null, height: null } : { type: t, text: '' };
+    b.k = dleState.nextK++;
+    d.blocks.push(b);
+    dleRenderEditor();
+    const f = el('dle-ed').querySelector(`.dle-blk[data-k="${b.k}"] ${t === 'image' ? '[data-dle-act="pick"]' : '[data-dle-bf]'}`);
+    if (f) f.focus();
+  }
+  function dleMove(k, by) {
+    const d = dleState.draft, i = dleBlockAt(k), j = i + by;
+    if (i < 0 || j < 0 || j >= d.blocks.length) return;
+    [d.blocks[i], d.blocks[j]] = [d.blocks[j], d.blocks[i]];
+    dleRenderEditor();
+    const same = el('dle-ed').querySelector(`[data-dle-act="${by < 0 ? 'up' : 'down'}"][data-k="${k}"]`);
+    const other = el('dle-ed').querySelector(`[data-dle-act="${by < 0 ? 'down' : 'up'}"][data-k="${k}"]`);
+    (same && !same.disabled ? same : other).focus();
+  }
+  function dleRemove(k) {
+    const d = dleState.draft, i = dleBlockAt(k);
+    if (i < 0) return;
+    d.blocks.splice(i, 1);
+    dleRenderEditor();
+    const next = el('dle-ed').querySelectorAll('.dle-blk')[Math.min(i, d.blocks.length - 1)];
+    (next ? next.querySelector('[data-dle-act="remove"]') : el('dle-ed').querySelector('[data-dle-act="add"]')).focus();
+  }
+  // An image: JPEG or PNG, 1 MB at most, checked here first and by the worker again (by its bytes).
+  async function dleUpload(k, file) {
+    if (!file || dleState.busy) return;
+    if (file.type && !/^image\/(jpeg|png)$/.test(file.type)) { dleSay(dleErrText(415, { code: 'UNSUPPORTED_TYPE' }, 'marketing-campaign-image'), 'err'); return; }
+    if (file.size > DLE_IMG_MAX) { dleSay(`That image is ${(file.size / 1048576).toFixed(1)} MB, and the most is 1 MB. Save it smaller and choose it again.`, 'err'); return; }
+    const fd = new FormData();
+    fd.append('image', file, file.name || 'image');
+    dleBusy('upload');
+    dleSay('Uploading the image…', '');
+    try {
+      const j = await dleCall('marketing-campaign-image', { form: fd });
+      const i = dleBlockAt(k);
+      if (i >= 0) Object.assign(dleState.draft.blocks[i], { src: String(j.url || ''), width: dleInt(j.width), height: dleInt(j.height) });
+      dleState.busy = '';
+      Object.assign(dleState, { msg: `Image uploaded (${dleKb(j.bytes)}). ${i >= 0 && !dleNorm(dleState.draft.blocks[i].alt) ? 'Now write its alt text, then save' : 'Save'} to keep it in the email.`, tone: 'ok' });
+      dleRenderEditor(); dleRenderList();
+      const alt = el('dle-ed').querySelector(`[data-dle-bf="alt"][data-k="${k}"]`);
+      if (alt) alt.focus();
+    } catch (e) {
+      dleBusy('');
+      // 415 for a picture that says it is a JPEG: the worker couldn't read it (emailImageStrip), not a wrong type.
+      const jpeg = /^image\/jpeg$/.test(file.type) || /\.jpe?g$/i.test(file.name || '');
+      dleSay(e.code === 'UNSUPPORTED_TYPE' && jpeg ? "That JPEG can't be read: the file may be damaged, or saved in a way the server can't open. "
+        + 'Open it in a photo editor, save it again as a JPEG, and choose that.' : e.message, 'err');
+    }
+  }
+
+  // ── Save, test, send ──
+  async function dleSave() {
+    const c = dleState.cur, d = dleState.draft;
+    if (!c || c.status !== 'draft' || dleState.busy) return;
+    const probs = dleProblems(d);
+    if (probs.length) {
+      dleState.showProblems = true;
+      dleSay(`Not saved. ${probs.map(p => p.msg).join(' ')}`, 'err');
+      const p = probs[0], fs = el('dle-ed');
+      const n = (p.f && fs.querySelector(p.k !== undefined ? `[data-dle-bf="${p.f}"][data-k="${p.k}"]` : `[data-dle-f="${p.f}"]`))
+        || (p.k !== undefined && fs.querySelector(`[data-dle-act="pick"][data-k="${p.k}"]`));
+      if (n) n.focus();
+      return;
+    }
+    const wasTested = !!c.tested;
+    dleBusy('save');
+    dleSay('Saving…', '');
+    let saved;
+    try {
+      saved = await dleCall('marketing-campaign-save', { body: { ...(c.id ? { id: c.id } : {}), ...dleOut(d) } });
+    } catch (e) {
+      dleBusy('');
+      dleSay(`Not saved. ${e.message}`, 'err');
+      await dleAfterError(e, `Not saved. ${e.message}`);
+      return;
+    }
+    // Read it back: the preview and the counts as the server now has them.
+    let msg = 'Saved.', tone = 'ok';
+    dleState.seq++;
+    try {
+      const g = await dleCall('marketing-campaign-get', { id: saved.campaign.id });
+      dleTake(g);
+      if (!g.campaign.tested) msg += wasTested ? ' The content changed, so Send waits for a new test.' : ' Next: Send test to me.';
+    } catch (e) {
+      dleTake({ campaign: saved.campaign, preview: null });
+      msg += ` The preview couldn't load: ${e.message}`;
+      tone = 'err';
+    }
+    Object.assign(dleState, { busy: '', msg, tone });
+    dleRenderEditor();
+    dleLoadList(true);
+  }
+  async function dleDiscard() {
+    const c = dleState.cur;
+    if (!c || !c.id || dleState.busy) return;
+    if (!(await uiConfirm(`Throw away your changes to “${c.name}”? The saved version comes back.`, { title: 'Discard changes?', okText: 'Discard', defaultCancel: true }))) return;
+    Object.assign(dleState, { draft: dleDraftOf(c), showProblems: false, msg: '', tone: '' });
+    dleRenderEditor();
+  }
+  async function dleDelete() {
+    const c = dleState.cur;
+    if (!c || !c.id || c.status !== 'draft' || dleState.busy) return;
+    if (!(await uiConfirm(`Delete the draft “${c.name}”? There's no undo.`, { title: 'Delete this draft?', okText: 'Delete', danger: true, defaultCancel: true }))) return;
+    dleBusy('delete');
+    try {
+      await dleCall('marketing-campaign-delete', { body: { id: c.id } });
+      dleState.seq++;
+      Object.assign(dleState, { cur: null, draft: null, preview: null, busy: '', msg: '', tone: '', listMsg: `Deleted the draft “${c.name}”.`, listTone: '' });
+      dleState.list = dleState.list.filter(x => x.id !== c.id);
+      dleRenderEditor(); dleRenderList();
+      dleLoadList(true);
+    } catch (e) {
+      dleBusy('');
+      dleSay(e.message, 'err');
+      await dleAfterError(e);
+    }
+  }
+  async function dleTest() {
+    const c = dleState.cur;
+    if (!c || !c.id || dleState.busy || dleDirty()) return;
+    dleBusy('test');
+    dleSay('Sending the test…', '');
+    try {
+      const j = await dleCall('marketing-campaign-test', { body: { id: c.id } });
+      // The worker marks the content this test showed; a save in between would have changed the hash.
+      if (dleState.cur === c && j.contentHash === c.contentHash) {
+        c.tested = true;
+        const row = dleState.list.find(x => x.id === c.id);
+        if (row) row.tested = true;
+      }
+      dleState.busy = '';
+      dleSay(`Test sent to ${(currentUser && currentUser.email) || 'your Hub address'}, with [TEST] before the subject. Read it there, in light and dark if you can, then Send now or Schedule.`, 'ok');
+      dleRenderList();
+    } catch (e) {
+      dleBusy('');
+      dleSay(e.message, 'err');
+      await dleAfterError(e);
+    }
+  }
+  // When the first emails go, from the worker's audienceNow.firstSendAt (moved into its sending hours) for a start at
+  // `startMs`, and the hours themselves (audienceNow.window, Eastern), as sentences.
+  function dleFirstSend(a, startMs) {
+    const w = a && a.window, first = a && a.firstSendAt ? Date.parse(a.firstSendAt) : NaN;
+    const later = Number.isFinite(first) && first > startMs + 120e3;
+    return { later, first: later ? `Its first emails go ${dleWhen(a.firstSendAt)} Eastern, when its sending hours open.` : '',
+      hours: w && w.from && w.to ? `It sends only between ${dleHm(w.from)} and ${dleHm(w.to)} Eastern each day.` : '' };
+  }
+  // C4: the question states how many get it, when the first go and between which hours, and for a warm-up how many go on
+  // its first day. For a schedule, the hours of a warm-up are set from its start, which the server reads only once it is
+  // scheduled: the scheduled view then says when exactly.
+  function dleConfirmText(g, when) {
+    const c = g.campaign, a = g.audienceNow || { count: 0, firstDay: 0 }, conf = g.configured || dleState.configured || {};
+    const who = c.audience === 'reached' ? 'only people an earlier deals email reached' : 'everyone on the list who can be mailed';
+    let t = `“${c.subject}” goes to ${dlePlural(a.count, 'person', 'people')}: ${who}${conf.stagingGuard ? ' (on staging, only the test inboxes)' : ''}.`;
+    if (!when) {
+      const f = dleFirstSend(a, Date.now());
+      t += `\n\n${f.later ? f.first : 'Its first emails go within a minute.'}${f.hours ? ` ${f.hours}` : ''}`;
+    } else {
+      t += `\n\nIt starts ${dleWhen(when.toISOString())} Eastern. `
+        + (c.ramp ? "Its daily sending hours are set from that start, so its first emails go then or when those hours next open: once it's scheduled, this page says exactly when. "
+          : a.window && a.window.from ? `While the warm-up email is sending, it keeps to that email's hours, ${dleHm(a.window.from)} to ${dleHm(a.window.to)} Eastern. ` : '')
+        + 'That is the count now: who gets it is decided when it starts.';
+    }
+    t += c.ramp ? `\n\nWarm-up: at most ${dleNum(a.firstDay)} of them go on its first day of sending, the most recently engaged first, and more each day until `
+      + "everyone has it. The day's cap counts every deals email sent that day."
+      : '\n\nNo warm-up: it goes to all of them as fast as it can.';
+    if (!conf.webhook) t += "\n\nBounces and complaints aren't recorded yet (the worker is missing RESEND_WEBHOOK_SECRET, the bounce and complaint webhook's secret), so the auto-pause can't stop it.";
+    return t + '\n\nPause and Cancel stay here while it sends.';
+  }
+  async function dleSend(schedule) {
+    const c = dleState.cur;
+    if (!c || !c.id || dleState.busy || dleDirty() || !c.tested) return;
+    let when = null;
+    if (schedule) {
+      const box = el('dle-when'), d = etLocalToDate(box.value);
+      if (!d) { dleSay('Pick the day and the time to send it (Eastern), then Schedule.', 'err'); box.focus(); return; }
+      if (d.getTime() < Date.now() + 60e3) { dleSay('Pick a time that is still to come (Eastern). To send it now, use Send now.', 'err'); box.focus(); return; }
+      if (d.getTime() > Date.now() + 60 * 864e5) { dleSay('It can be scheduled at most 60 days ahead.', 'err'); box.focus(); return; }
+      when = d;
+    }
+    dleBusy('send');
+    dleSay('Checking who it goes to…', '');
+    // Fresh from the server: who would get it now, and whether this is still the content that was tested.
+    let g;
+    try { g = await dleCall('marketing-campaign-get', { id: c.id }); }
+    catch (e) { dleBusy(''); dleSay(e.message, 'err'); await dleAfterError(e); return; }
+    const code = g.campaign.status !== 'draft' ? 'WRONG_STATUS' : g.campaign.contentHash !== c.contentHash ? 'STALE' : !g.campaign.tested ? 'NOT_TESTED' : '';
+    if (code) {
+      dleState.seq++;
+      dleTake(g);
+      Object.assign(dleState, { busy: '', msg: `Nothing was sent. ${dleErrText(409, { code, status: g.campaign.status })}`, tone: 'err' });
+      dleRenderEditor(); dleRenderList();
+      return;
+    }
+    const a = g.audienceNow || { count: 0 };
+    const ok = await uiConfirm(dleConfirmText(g, when), { title: when ? 'Schedule this email?' : 'Send this email now?',
+      okText: when ? 'Schedule' : `Send to ${dlePlural(a.count, 'person', 'people')}`, defaultCancel: true });
+    if (!ok) { dleBusy(''); dleSay('Nothing was sent.', ''); return; }
+    dleSay(when ? 'Scheduling…' : 'Sending…', '');
+    try {
+      const j = await dleCall('marketing-campaign-send', { body: { id: c.id, contentHash: g.campaign.contentHash, ...(when ? { scheduledFor: when.toISOString() } : {}) } });
+      dleState.busy = '';
+      await dleLoad(c.id, [when ? `Scheduled for ${dleWhen(j.scheduledFor)} Eastern.` : 'Sending: it starts within a minute, and the counts refresh while it goes.', 'ok']);
+      dleLoadList(true);
+    } catch (e) {
+      dleBusy('');
+      dleSay(e.message, 'err');
+      await dleAfterError(e);
+    }
+  }
+  // Pause (no question: Resume undoes it), Resume (it sends again), Cancel (scheduled: back to a draft; started: for good).
+  async function dleLiveAct(act) {
+    const c = dleState.cur;
+    if (!c || !c.id || dleState.busy) return;
+    const s = c.stats || {}, left = (Number(s.queued) || 0) + (Number(s.sending) || 0);
+    if (act === 'resume') {
+      const ok = await uiConfirm(`${c.pausedReason && c.pausedReason !== 'MANUAL' ? `${dleReason(c.pausedReason)}\n\n` : ''}Resume “${c.name}”? `
+        + `The rest (${dlePlural(left, 'person', 'people')}) goes out from the next minute.`, { title: 'Resume sending?', okText: 'Resume', defaultCancel: true });
+      if (!ok) return;
+    }
+    if (act === 'cancel') {
+      const sched = c.status === 'scheduled';
+      const ok = await uiConfirm(sched ? `“${c.name}” goes back to a draft and nothing is sent. Its content and its test are kept, so it can be scheduled again.`
+        : `Nothing more of “${c.name}” goes out: the ${dlePlural(left, 'person', 'people')} still waiting won't get it. The ${dlePlural(s.sent, 'person', 'people')} `
+          + "it already went to keep it. There's no undo.",
+        { title: sched ? 'Unschedule it?' : 'Cancel the rest?', okText: sched ? 'Unschedule' : 'Cancel the rest', cancelText: 'Keep it', danger: !sched, defaultCancel: true });
+      if (!ok) return;
+    }
+    const done = { pause: 'Paused. Nothing more goes out until someone resumes it.', resume: 'Resumed: the rest goes out from the next minute.',
+      cancel: c.status === 'scheduled' ? 'Unscheduled: it is a draft again, its test kept.' : 'Cancelled: nothing more of it goes out.' }[act];
+    dleBusy(act);
+    try {
+      await dleCall(`marketing-campaign-${act}`, { body: { id: c.id } });
+      dleState.busy = '';
+      await dleLoad(c.id, [done, 'ok']);
+      dleLoadList(true);
+    } catch (e) {
+      dleBusy('');
+      dleSay(e.message, 'err');
+      await dleAfterError(e);
+    }
+  }
+
+  // ── The counts while one sends: every DLE_POLL_MS, only while this tool is on screen ──
+  function dlePollArm() {
+    clearTimeout(dleTimer);
+    dleTimer = null;
+    const c = dleState.cur, live = st => st === 'sending' || st === 'scheduled';
+    if (dleShown() && ((c && c.id && live(c.status)) || dleState.list.some(x => live(x.status)))) dleTimer = setTimeout(dlePoll, DLE_POLL_MS);
+  }
+  async function dlePoll() {
+    dleTimer = null;
+    if (!dleShown()) return;
+    if (document.hidden || dleState.busy) { dlePollArm(); return; }
+    const c = dleState.cur;
+    if (!(c && c.id && (c.status === 'sending' || c.status === 'scheduled'))) { dleLoadList(true); return; }   // it arms the next
+    try {
+      const j = await dleCall('marketing-campaign-stats', { id: c.id });
+      if (dleState.cur !== c) { dlePollArm(); return; }
+      const was = c.status;
+      Object.assign(c, { status: j.status || c.status, pausedReason: j.pausedReason || null, stats: j.stats || c.stats,
+        startedAt: j.startedAt || c.startedAt, finishedAt: j.finishedAt || c.finishedAt });
+      Object.assign(dleState, { today: j.today || null, pollErr: '' });
+      const row = dleState.list.find(x => x.id === c.id);
+      if (row) Object.assign(row, { status: c.status, pausedReason: c.pausedReason, stats: c.stats, startedAt: c.startedAt, finishedAt: c.finishedAt });
+      if (was !== c.status) dleRenderEditor(); else dleRenderStats();
+      dleRenderList();
+    } catch (e) {
+      dleState.pollErr = e.message;
+      dleRenderStats();
+    }
+    dlePollArm();
+  }
+
+  (() => {
+    const pane = el('dle-pane');
+    if (!pane) return;
+    pane.addEventListener('click', e => {
+      const b = e.target.closest('[data-dle-act]');
+      if (!b || b.disabled || !pane.contains(b)) return;
+      const act = b.dataset.dleAct, k = Number(b.dataset.k);
+      if (act === 'refresh') { Object.assign(dleState, { listMsg: '', listTone: '' }); dleLoadList(); }
+      else if (act === 'new') dleNew();
+      else if (act === 'open') dleOpenId(Number(b.dataset.id));
+      else if (act === 'pv') { dleState.pv = b.dataset.v === 'dark' ? 'dark' : 'light'; dleRenderState(); }
+      else if (act === 'aud' && dleState.draft) {
+        dleState.draft.audience = b.dataset.v === 'reached' ? 'reached' : 'all';
+        if (dleMustRamp(dleState.draft)) dleState.draft.ramp = true;   // the only way to everyone for now; the line under it says why
+        b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        dleRenderState();
+      }
+      else if (act === 'add') dleAdd(b.dataset.t);
+      else if (act === 'up' || act === 'down') dleMove(k, act === 'up' ? -1 : 1);
+      else if (act === 'remove') dleRemove(k);
+      else if (act === 'pick') { const f = pane.querySelector(`input[type="file"][data-dle-file="${k}"]`); if (f) { f.value = ''; f.click(); } }
+      else if (act === 'save') dleSave();
+      else if (act === 'discard') dleDiscard();
+      else if (act === 'delete') dleDelete();
+      else if (act === 'test') dleTest();
+      else if (act === 'send' || act === 'schedule') dleSend(act === 'schedule');
+      else if (act === 'pause' || act === 'resume' || act === 'cancel') dleLiveAct(act);
+    });
+    pane.addEventListener('input', e => {
+      const t = e.target, d = dleState.draft;
+      if (t.id === 'dle-when') { dleState.when = t.value; return; }
+      if (!d) return;
+      if (t.dataset.dleF) d[t.dataset.dleF] = t.type === 'checkbox' ? t.checked : t.value;
+      else if (t.dataset.dleBf) { const i = dleBlockAt(Number(t.dataset.k)); if (i < 0) return; d.blocks[i][t.dataset.dleBf] = t.value; }
+      else return;
+      dleRenderState();
+    });
+    pane.addEventListener('change', e => {
+      const t = e.target;
+      if (t.matches('input[type="file"][data-dle-file]')) dleUpload(Number(t.dataset.dleFile), t.files && t.files[0]);
+      else if (t.id === 'dle-when') dleState.when = t.value;
+      else if (t.dataset.dleF === 'ramp' && dleState.draft) { dleState.draft.ramp = t.checked; dleRenderState(); }
+    });
   })();
 
   // ── Admin › Hub › Problem reports (2026-12-07; plan docs/plans/problem-reports.md) ─────────────────────────────
