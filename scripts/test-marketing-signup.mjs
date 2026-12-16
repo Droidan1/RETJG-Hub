@@ -282,6 +282,31 @@ await section('S1 confirm + S4 welcome', async () => {
   eq((await post('confirm', C(pat.token, false))).body, { ok: true, state: 'confirmed', email: 'p•••@example.com' }, 'S1   a look afterwards says confirmed');
 });
 
+// ── S4 brand (2026-12-16): the welcome email in the branded template (worker.js brandMail); the confirm stays plain ──
+await section('S4 brand', async () => {
+  const w = welcome && welcome[0], h = (w && w.html) || '';
+  const conf = mail.find(m => m.to[0] === 'pat.signup@example.com' && /^signup-confirm-/.test(m.key || ''));
+  const LOGO = 'https://bargainlane.com/brand/email-logo-v1.png';
+  ok(h.includes(`<a href="https://bargainlane.com" style="color:#13304f;text-decoration:none"><img src="${LOGO}" width="200" height="80" alt="Bargain Lane" `)
+    && /<td align="center" bgcolor="#3bb54a" style="background:#3bb54a;/.test(h), 'S4 🛑 the welcome\'s header: the logo PNG, alt "Bargain Lane", linking to https://bargainlane.com, on the green band');
+  ok(h.includes('<meta name="color-scheme" content="light only">') && h.includes('<meta name="supported-color-schemes" content="light only">'), 'S4   color-scheme: light only');
+  ok(/<body bgcolor="#fffbef" style="margin:0;padding:0;background:#fffbef;color:#13304f;/.test(h) && /max-width:600px;background:#ffffff;border:2px solid #13304f;/.test(h),
+    'S4   a cream page and a white card with a 2 px navy edge');
+  ok(/<p style="margin:0 0 16px;font-size:16px;line-height:1\.5;color:#13304f">Thanks for signing up/.test(h) && /background:#13304f;color:#ffffff;[^"]*">Find your store<\/a>/.test(h)
+    && /color:#3d5875">More about the bins: <a href="https:\/\/bargainlane\.com\/bargain-bins" style="color:#3d5875;text-decoration:underline">How the bins work<\/a>/.test(h)
+    && !/#166534|#14110a|#4b4536/.test(h), 'S4   navy text, the navy "Find your store" button, small print and its links in the dim colour, none of the old colours');
+  const foot = h.slice(Math.max(0, h.lastIndexOf('</table><table role="presentation" width="600"'))), ut = w ? unsubOf(w) : '';
+  ok(foot.includes('href="https://www.facebook.com/TheBargainLane"') && foot.includes('>Facebook</a>') && foot.includes('href="https://www.instagram.com/shop_bargainlane"') && foot.includes('>Instagram</a>'),
+    'S4 🛑 the footer links Facebook and Instagram');
+  ok(/^<\/table><table/.test(foot) && foot.includes("You're getting this because you signed up for Bargain Lane deals emails.") && foot.includes(`href="https://bargainlane.com/unsubscribe/${ut}"`)
+    && />Unsubscribe<\/a>/.test(foot) && foot.includes('Bargain Lane, 820 North Coliseum Boulevard, Fort Wayne, IN 46815'), 'S4 🛑 …with the reason, the unsubscribe link and the postal address, below the card');
+  ok(!!w && w.text.startsWith('The Bargain Lane\n\nThanks for signing up'), 'S4 🛑 its plain-text part starts "The Bargain Lane"');
+  ok(h.includes(LOGO) && !/<style|<script|data:|\.svg|class="/i.test(h) && new TextEncoder().encode(h).length < 90 * 1024, 'S4   inline styles only, nothing embedded, under 90 KB');
+  // 🛑 The confirm email is transactional: it stays plain (no logo, no brand), beside a branded welcome.
+  ok(h.includes(LOGO) && !!conf && !conf.html.includes('bargainlane.com/brand/') && !conf.html.includes('color-scheme') && /background:#ffffff/.test(conf.html)
+    && !conf.text.startsWith('The Bargain Lane'), 'S4 🛑 the welcome is branded while the confirm email stays plain');
+});
+
 await section('S4 without a ladder', async () => {
   const cases = [['none@example.com', '', 'no store picked'], ['dupont@example.com', 'BL4', 'a store with no prices set'],
     ['creek@example.com', 'BL14', 'a store not on the website (its prices are not shown)']];

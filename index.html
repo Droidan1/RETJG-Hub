@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v370';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v371';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -32067,6 +32067,12 @@
   const DLE_IMG_MAX = 1024 * 1024;              // worker.js CAMPAIGN_IMG_MAX
   const DLE_KIND = { headline: 'Headline', text: 'Text', button: 'Button', image: 'Image', small: 'Small print' };
   const DLE_ADD = ['headline', 'text', 'button', 'image', 'small'];
+  // Buddy, the mascot (2026-12-16): the website's own email PNGs, 320 px wide and shown at 160 (bargainlane-site's
+  // scripts/make-email-images.mjs). worker.js CAMPAIGN_BRAND_IMG allows exactly these addresses; nothing is uploaded.
+  const DLE_BUDDY = {
+    waving: { label: 'Waving', src: 'https://bargainlane.com/brand/email-buddy-waving-v1.png', alt: 'Buddy, the Bargain Lane mascot, waving', width: 160, height: 235 },
+    'thumbs-up': { label: 'Thumbs up', src: 'https://bargainlane.com/brand/email-buddy-thumbs-up-v1.png', alt: 'Buddy, the Bargain Lane mascot, giving a thumbs up', width: 160, height: 242 },
+  };
   const DLE_STATUS = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', paused: 'Paused', sent: 'Sent', cancelled: 'Cancelled' };
   // Why a campaign is paused (worker.js campaignPause, and the Pause button's MANUAL): for its page, and short for the list.
   const DLE_REASON = {
@@ -32326,6 +32332,8 @@
       + `<div class="dle-sec">Blocks</div><div class="dle-blocks">${d.blocks.map((b, i) => dleBlockHtml(b, i, d.blocks.length)).join('') || '<p class="dle-hint">No blocks yet: add one.</p>'}</div>`
       + `<div class="dle-adds"><span class="dle-hint">Add</span>${DLE_ADD.map(t => `<button type="button" class="ad-btn" data-dle-act="add" data-t="${t}"`
         + `${t === 'image' && conf.images === false ? ' disabled' : ''}>+ ${DLE_KIND[t]}</button>`).join('')}</div>`
+      + `<div class="dle-adds" role="group" aria-labelledby="dle-buddy-l"><span class="dle-hint" id="dle-buddy-l">Add Buddy</span>${Object.entries(DLE_BUDDY)
+        .map(([v, x]) => `<button type="button" class="ad-btn" data-dle-act="buddy" data-v="${v}" aria-label="Add Buddy ${x.label.toLowerCase()}">+ ${x.label}</button>`).join('')}</div>`
       + '<div id="dle-warn"></div><div class="dle-acts"><p class="ad-note" id="dle-size"></p>'
       + '<div class="ad-row"><span class="ad-act"><button type="button" class="ad-btn ad-primary" id="dle-save" data-dle-act="save">Save</button><span class="ad-tag ad-save">Saves changes</span></span>'
       + '<button type="button" class="ad-btn" id="dle-discard" data-dle-act="discard">Discard changes</button>'
@@ -32570,6 +32578,17 @@
     d.blocks.push(b);
     dleRenderEditor();
     const f = el('dle-ed').querySelector(`.dle-blk[data-k="${b.k}"] ${t === 'image' ? '[data-dle-act="pick"]' : '[data-dle-bf]'}`);
+    if (f) f.focus();
+  }
+  // An image block with Buddy (the website's PNG, nothing uploaded, so it works without image storage), its alt text
+  // filled in and focused to change.
+  function dleAddBuddy(v) {
+    const d = dleState.draft, x = DLE_BUDDY[v];
+    if (!d || !x) return;
+    const b = { type: 'image', src: x.src, alt: x.alt, width: x.width, height: x.height, k: dleState.nextK++ };
+    d.blocks.push(b);
+    dleRenderEditor();
+    const f = el('dle-ed').querySelector(`[data-dle-bf="alt"][data-k="${b.k}"]`);
     if (f) f.focus();
   }
   function dleMove(k, by) {
@@ -32858,6 +32877,7 @@
         dleRenderState();
       }
       else if (act === 'add') dleAdd(b.dataset.t);
+      else if (act === 'buddy') dleAddBuddy(b.dataset.v);
       else if (act === 'up' || act === 'down') dleMove(k, act === 'up' ? -1 : 1);
       else if (act === 'remove') dleRemove(k);
       else if (act === 'pick') { const f = pane.querySelector(`input[type="file"][data-dle-file="${k}"]`); if (f) { f.value = ''; f.click(); } }

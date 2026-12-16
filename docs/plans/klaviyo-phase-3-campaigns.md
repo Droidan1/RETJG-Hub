@@ -410,6 +410,26 @@ Where §4–§8 left room, and the review's decisions. The page half (§6's comp
   `SIGNUP_FROM`, `TICKETS_SIGNING_KEY`, `RESEND_WEBHOOK_SECRET`, `MEDIA`) and `warmedUp` (WARMUP_FIRST's own test);
   `marketing-campaign-get`'s `audienceNow` adds `window` ({from, to} Eastern, or null) and `firstSendAt` (when the first
   emails can go, from its scheduled time or now; null once started).
+- **Branding (2026-12-16, Brian: "Why isn't there any images like our logo or mascot and our colors in the email?"):**
+  - Campaigns and the signup welcome use `brandMail`: a cream (#fffbef) page, a brand-green (#3bb54a) header band with
+    the logo PNG (200 px, alt "Bargain Lane", linking to https://bargainlane.com), a white card (max 600 px, 2 px navy
+    #13304f edge), navy text and bold Arial/Helvetica headlines, navy buttons as the site's `.btn`, small print in the
+    site's dim #3d5875, and a cream footer with the reason line, the unsubscribe link, the postal address, Facebook and
+    Instagram. `color-scheme` / `supported-color-schemes` light only. Tables and inline styles only; pictures by URL.
+    The plain-text part starts "The Bargain Lane". The confirm and ticket emails stay plain (`ticketMail`).
+  - Contrast, measured: navy on white 13.43, navy on cream 12.98, dim on white 7.37, dim on cream 7.12, white on navy
+    13.43, the logo's alt text (images off) navy on green 5.05.
+  - Image blocks: the Hub's `/public/v1/email-img/` OR exactly `https://bargainlane.com/brand/email-<name>-v<n>.png`
+    (`CAMPAIGN_BRAND_IMG`: https, that host, no query, ≤ 200 characters). The website's art isn't in R2, so Save skips
+    the R2 check for it. The page's **Add Buddy** (waving, thumbs up) inserts one, 160 × 235 / 160 × 242.
+  - The PNGs are the website's (bargainlane-site `scripts/make-email-images.mjs`): `email-logo-v1.png` 400 × 160 (on a
+    cream tile, so a darkened email still shows it), `email-buddy-waving-v1.png` 320 × 470, `email-buddy-thumbs-up-v1.png`
+    320 × 484. Versioned and never overwritten (a change is -v2, and the worker's URL with it); `_headers` caches
+    `/brand/email-*` a year, immutable.
+  - 🛑 **Deploy order: the site's PNGs live first, then the Hub worker.** A worker that names them before they are served
+    sends every email (and every welcome) with a broken logo. Check `https://bargainlane.com/brand/email-logo-v1.png`
+    answers 200 `image/png` with `max-age=31536000, immutable` before deploying the worker; the page (merge) after the
+    worker, as its Add Buddy saves are refused by the old worker.
 - **Not built:** an MCP tool. CLAUDE.md's Website work rule covers the website's `handleSite*Action` handlers; email
   campaigns aren't website content, and Contact import has none either. `reached` reads send rows, so after the 180-day
   purge an old campaign no longer counts as reached.

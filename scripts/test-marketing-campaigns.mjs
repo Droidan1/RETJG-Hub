@@ -1569,6 +1569,115 @@ await section('PN PNG metadata', async () => {
 });
 
 // ── L: privacy ─────────────────────────────────────────────────────────────────────────────────────────────────
+// ── BR (2026-12-16): the brand. Logo, Buddy and the brand colours, in a template Gmail and Outlook keep; the website's
+// own email PNGs allowed as image blocks, nothing else from outside ──────────────────────────────────────────────────
+const LOGO = 'https://bargainlane.com/brand/email-logo-v1.png';
+const BUDDY_WAVING = 'https://bargainlane.com/brand/email-buddy-waving-v1.png', BUDDY_THUMBS = 'https://bargainlane.com/brand/email-buddy-thumbs-up-v1.png';
+// WCAG contrast of two #rrggbb colours.
+const lumOf = (hex) => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const contrastOf = (a, b) => { const [x, y] = [lumOf(a), lumOf(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+await section('BR brand', async () => {
+  const { db, env } = setup();
+  addContact(db, 'br1@example.com');
+  deliveries.length = 0;
+  // The template, on a draft with no picture blocks (so this half needs nothing from the allowlist).
+  const s = await call(env, 'marketing-campaign-save', { body: DRAFT() });
+  const id = s.body.campaign.id;
+  await call(env, 'marketing-campaign-test', { body: { id } });
+  const m = deliveries.at(-1) || { html: '', text: '', headers: {} }, h = m.html;
+  const g = await call(env, 'marketing-campaign-get', { query: `&id=${id}` });
+  const branded = h.includes(`<img src="${LOGO}"`);
+  ok(branded && g.body.preview.html === h && g.body.preview.bytes === new TextEncoder().encode(h).length,
+    'BR   the test email is the branded one, and the page\'s preview and size are that same HTML, byte for byte');
+  // Head: light only, a phone's width.
+  ok(h.includes('<meta name="color-scheme" content="light only">') && h.includes('<meta name="supported-color-schemes" content="light only">'), 'BR 🛑 color-scheme and supported-color-schemes: light only');
+  ok(h.includes('<meta name="viewport" content="width=device-width,initial-scale=1">'), 'BR   a viewport, so a phone shows it at its own width');
+  // Header: the logo, linked home.
+  ok(h.includes(`<a href="https://bargainlane.com" style="color:#13304f;text-decoration:none"><img src="${LOGO}" width="200" height="80" alt="Bargain Lane" `),
+    'BR 🛑 the header: the logo PNG (email-logo-v1), 200 wide, alt "Bargain Lane", linking to https://bargainlane.com');
+  ok(/<td align="center" bgcolor="#3bb54a" style="background:#3bb54a;[^"]*"><a href="https:\/\/bargainlane\.com"/.test(h), 'BR   …centred in the brand-green (#3bb54a) band');
+  ok(branded && h.indexOf(LOGO) < h.indexOf('Bargain Lane deals are back'), 'BR   …above the content');
+  // Colours: cream page, white card with a 2 px navy edge, navy text, navy buttons with white text, dim small print.
+  ok(/<body bgcolor="#fffbef" style="margin:0;padding:0;background:#fffbef;color:#13304f;font-family:Arial,Helvetica,sans-serif/.test(h), 'BR 🛑 a cream (#fffbef) page, navy text, Arial/Helvetica');
+  ok(/<table role="presentation" width="600" [^>]*style="width:100%;max-width:600px;background:#ffffff;border:2px solid #13304f;/.test(h), 'BR   a white card, at most 600 px, with a 2 px navy (#13304f) edge');
+  ok(/<h1 style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:28px;line-height:1\.2;font-weight:bold;color:#13304f">Bargain Lane deals are back<\/h1>/.test(h), 'BR   the headline: bold Arial, navy');
+  ok(/<p style="margin:0 0 16px;font-size:16px;line-height:1\.5;color:#13304f">New bins every Friday\.<\/p>/.test(h), 'BR   text in navy');
+  const btn = /<td bgcolor="(#[0-9a-f]{6})" style="background:\1;border-radius:14px"><a href="https:\/\/bargainlane\.com\/stores" style="display:inline-block;[^"]*background:(#[0-9a-f]{6});color:(#[0-9a-f]{6});[^"]*font-weight:bold;[^"]*">Find your store<\/a>/.exec(h);
+  eq(btn && [btn[1], btn[2], btn[3]], ['#13304f', '#13304f', '#ffffff'], 'BR 🛑 the button: navy, white bold text, in a table cell Outlook paints too');
+  ok(/<p style="margin:0 0 16px;font-size:13px;line-height:1\.5;color:#3d5875">While supplies last\.<\/p>/.test(h), 'BR   small print in the site\'s dim colour (#3d5875)');
+  ok(!/#166534|#14110a|#4b4536/.test(h), 'BR   none of the old plain colours left');
+  // Every text/background pair at least 4.5:1, read from the email itself (all its text is 13–28 px).
+  const pick = (re) => (re.exec(h) || [])[1];
+  const page = pick(/<body bgcolor="(#[0-9a-f]{6})"/), card = pick(/max-width:600px;background:(#[0-9a-f]{6});border/), band = pick(/<td align="center" bgcolor="(#[0-9a-f]{6})"/);
+  const pairs = { 'text on the card': [pick(/<p style="margin:0 0 16px;font-size:16px;line-height:1\.5;color:(#[0-9a-f]{6})">/), card],
+    'small print on the card': [pick(/font-size:13px;line-height:1\.5;color:(#[0-9a-f]{6})">While supplies/), card],
+    'button text on the button': btn ? [btn[3], btn[2]] : [],
+    'footer text on the page': [pick(/<td align="center" style="padding:20px 18px 8px;color:(#[0-9a-f]{6});/), page],
+    'footer links on the page': [pick(/style="color:(#[0-9a-f]{6});font-weight:bold;text-decoration:underline">Facebook/), page],
+    'the logo\'s alt text (images off) on the band': [pick(/alt="Bargain Lane" style="[^"]*color:(#[0-9a-f]{6});/), band] };
+  const ratios = Object.entries(pairs).map(([k, [f, b]]) => [k, f && b ? Math.round(contrastOf(f, b) * 100) / 100 : 0]);
+  ok(ratios.every(([, r]) => r >= 4.5), `BR 🛑 every text/background pair in the email ≥ 4.5:1 (${ratios.map(([k, r]) => `${k} ${r}`).join(', ')})`);
+  // Footer, after the card: Facebook, Instagram, the reason, the unsubscribe link, the address.
+  const foot = h.slice(Math.max(0, h.lastIndexOf('</table><table role="presentation" width="600"')));
+  const link = `https://bargainlane.com/unsubscribe/${unsubToken(SU_EMAIL)}`;
+  ok(foot.includes('<a href="https://www.facebook.com/TheBargainLane" style="color:#13304f;font-weight:bold;text-decoration:underline">Facebook</a>')
+    && foot.includes('<a href="https://www.instagram.com/shop_bargainlane" style="color:#13304f;font-weight:bold;text-decoration:underline">Instagram</a>'), 'BR 🛑 the footer links Facebook and Instagram');
+  ok(branded && foot.includes(REASON) && foot.includes(`href="${link}"`) && />Unsubscribe<\/a>/.test(foot) && foot.includes('Bargain Lane, 820 North Coliseum Boulevard, Fort Wayne, IN 46815')
+    && !foot.includes('New bins every Friday'), 'BR 🛑 …and carries the reason line, the unsubscribe link and the postal address, below the card');
+  ok(/<td align="center" style="padding:20px 18px 8px;color:#3d5875;/.test(foot) && !/bgcolor="#ffffff"/.test(foot), 'BR   …on the cream page, in the dim colour');
+  // Nothing a mail app drops or refuses.
+  ok(branded && !/<style|<script|<link |@import|url\(|data:|\.svg|<svg|font-face|class="/i.test(h), 'BR 🛑 no <style>, script, web font, SVG, embedded picture or class: inline styles and tables only');
+  // The plain-text part, and the headers as before.
+  ok(m.text.startsWith('The Bargain Lane\n\nBargain Lane deals are back\n\n') && m.text.includes(`Unsubscribe: ${link}`)
+    && m.headers['List-Unsubscribe'] === `<${link}>` && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click',
+    'BR 🛑 the plain-text part starts "The Bargain Lane" (and still unsubscribes; the List-Unsubscribe headers as before)');
+  // 🛑 The 90 KB cap is measured on the branded email: content whose branded email is exactly 90 KB saves, one byte more
+  // is refused. (Probed: the last text block is sized from a first save's answer.)
+  const CAP = 90 * 1024, x = (n) => ({ type: 'text', text: 'x'.repeat(n) });
+  const base = Array.from({ length: 21 }, () => x(4000));
+  const probe = await call(env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...base, x(1000)] }) });
+  const fit = 1000 + CAP - (probe.body?.bytes || 0);
+  const at90 = await call(env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...base, x(fit)] }) });
+  const over = await call(env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...base, x(fit + 1)] }) });
+  const probeHtml = at90.status === 200 ? (await call(env, 'marketing-campaign-get', { query: `&id=${at90.body.campaign.id}` })).body.preview.html : '';
+  eq([probeHtml.includes(LOGO), at90.status, at90.body?.bytes, over.status, over.body?.code, over.body?.bytes], [true, 200, CAP, 400, 'TOO_LARGE', CAP + 1],
+    `BR 🛑 the 90 KB cap counts the brand: a branded email of exactly 90 KB saves, 90 KB + 1 byte is TOO_LARGE (the four-block draft: ${s.body.bytes} bytes)`);
+
+  // Picture blocks: the Hub's own uploads, or EXACTLY https://bargainlane.com/brand/email-<name>-v<n>.png.
+  const BUDDY = { type: 'image', src: BUDDY_WAVING, alt: 'Buddy, the Bargain Lane mascot, waving', width: 160, height: 235 };
+  const sb = await call(env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...BLOCKS, BUDDY] }) });
+  const bh = sb.status === 200 ? (await call(env, 'marketing-campaign-get', { query: `&id=${sb.body.campaign.id}` })).body.preview.html : '';
+  ok(bh.includes(`<p style="margin:0 0 16px;text-align:center"><img src="${BUDDY_WAVING}" alt="Buddy, the Bargain Lane mascot, waving" width="160" `),
+    'BR   Buddy (the website\'s email PNG) saves, and shows 160 wide, centred, with its alt text');
+  eq([...bh.matchAll(/<img src="([^"]+)"/g)].map(x => x[1]), [LOGO, BUDDY_WAVING], 'BR   pictures only by https URL: the logo and Buddy, nothing embedded');
+  const saveImg = async (src) => (await call(env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...BLOCKS, { type: 'image', src, alt: 'Buddy' }] }) }));
+  for (const src of [LOGO, BUDDY_THUMBS, 'https://bargainlane.com/brand/email-buddy-cheering-v12.png']) eq((await saveImg(src)).status, 200, `BR   allowed: ${src}`);
+  // Each refusal beside the one it differs from (the logo's own URL, allowed): the line sits exactly there.
+  const yes = (await saveImg(LOGO)).status;
+  for (const [src, why] of [['http://bargainlane.com/brand/email-logo-v1.png', 'http'], ['https://www.bargainlane.com/brand/email-logo-v1.png', 'another host (www)'],
+    ['https://bargainlane.com.evil.example/brand/email-logo-v1.png', 'a host that only starts with it'], ['https://evil.example/https://bargainlane.com/brand/email-logo-v1.png', 'its URL inside another'],
+    ['https://bargainlane.com:8443/brand/email-logo-v1.png', 'a port'], ['https://user@bargainlane.com/brand/email-logo-v1.png', 'a user'],
+    ['https://BARGAINLANE.COM/brand/email-logo-v1.png', 'capitals'], ['https://bargainlane.com/brand/email-logo-v1.png?x=1', 'a query'],
+    ['https://bargainlane.com/brand/email-logo-v1.png#x', 'a fragment'], ['https://bargainlane.com/brand/email-logo-v1.png\n', 'a newline after'],
+    ['https://bargainlane.com/brand/email-logo.png', 'no version'], ['https://bargainlane.com/brand/email-logo-v1.jpg', 'not a PNG'],
+    ['https://bargainlane.com/brand/email-logo-v1.svg', 'an SVG'], ['https://bargainlane.com/brand/logo.svg', 'the site\'s other brand art'],
+    ['https://bargainlane.com/brand/share.png', 'a PNG not made for email'], ['https://bargainlane.com/brand/../brand/email-logo-v1.png', 'a dot-dot path'],
+    ['https://bargainlane.com/brand/email-Logo-v1.png', 'a capital in the name'], ['https://bargainlane.com/brand/email--v1.png', 'no name'],
+    ['https://bargainlane.com/public/v1/email-img/0b0e7c1c-1111-4222-8333-444455556666.jpg', 'the Hub\'s path on the website\'s host'],
+    [`https://bargainlane.com/brand/email-${'x'.repeat(200)}-v1.png`, 'over 200 characters']]) {
+    const r = await saveImg(src);
+    eq([yes, r.status, r.body?.field], [200, 400, 'blocks'], `BR 🛑 refused: ${why} (the logo's own URL allowed)`);
+  }
+  ok(/or the website's email art \(https:\/\/bargainlane\.com\/brand\/email-…-v<n>\.png\)/.test((await saveImg('https://example.com/x.png')).body?.error || ''), 'BR   the refusal names both places a picture may come from');
+  // The website's art isn't in R2: no IMAGE_MISSING, even with no image storage at all (an upload still needs it).
+  const e2 = setup(); delete e2.env.MEDIA;
+  const nb = await call(e2.env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...BLOCKS, BUDDY] }) });
+  const nu = await call(e2.env, 'marketing-campaign-save', { body: DRAFT({ blocks: [...BLOCKS, { type: 'image', src: 'https://api.retjghub.com/public/v1/email-img/0b0e7c1c-1111-4222-8333-444455556666.jpg', alt: 'Flyer' }] }) });
+  eq([nb.status, nu.body?.code], [200, 'IMAGE_MISSING'], 'BR   Buddy saves without MEDIA (it is the website\'s, not an upload); an upload still has to be in R2');
+  deliveries.length = 0; calls.length = 0;
+});
+
 await section('L privacy', async () => {
   const leaks = [];
   for (const e of used) {
