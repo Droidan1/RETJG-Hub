@@ -1,3 +1,13 @@
+# Loyalzoo customers into the Hub (2026-12-16) — PLANNED, decisions + consent wording owed
+
+**Ask (Brian):** upload the four stores' Loyalzoo (Clover loyalty) exports to the Hub, and make it repeatable "like we
+did with Klaviyo". Plan: [docs/plans/loyalzoo-import.md](../docs/plans/loyalzoo-import.md). Before Klaviyo Phase 3.
+
+- [ ] Brian: Loyalzoo's sign-up consent wording (photo of the Clover screen or the Loyalzoo setting); confirm plan §6
+- [ ] Hub: Loyalzoo source + store choice on Admin › Bargain Lane › Contact import; classifier beside mktClassify
+- [ ] Tests L1–L8 (test-marketing-import.mjs, each failing on main); browser-contact-import both themes
+- [ ] Staging with a synthetic file; prod: backup, per-store dry run, Brian's confirm, import, second dry run = 0
+
 # Deals signups: tell the pop-up box apart from /deals (2026-12-15) — PRs open
 
 **Ask (Brian):** "Add a way for the Hub to tell popup signups apart from /deals signups so I can see if the popup is
