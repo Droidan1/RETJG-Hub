@@ -51,6 +51,8 @@ function d1(db) {
       // The same, synchronously, so batch() can hold a transaction with no await inside it.
       st.inBatchSync = () => {
         if (/^\s*(WITH|SELECT)\b/i.test(sql)) return { results: db.prepare(sql).all(...params), success: true };
+        // A write with RETURNING answers its rows as well as its meta, as D1's batch does.
+        if (/\bRETURNING\b/i.test(sql)) { const rows = db.prepare(sql).all(...params); return { results: rows, success: true, meta: { changes: rows.length } }; }
         const r = db.prepare(sql).run(...params);
         return { success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
       };

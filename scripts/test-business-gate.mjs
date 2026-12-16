@@ -48,6 +48,23 @@ const get = async (a, user) => (await worker.fetch(req(`/?action=${a}`, { user }
   ok(await get('auth-me', 'u-mgr1') === 200, 'but auth-me still works, so they can be told why');
 }
 
+// ── Deals email campaigns (Klaviyo Phase 3a, migration-114): every action is Bargain Lane's ──
+// Listed by name, so a new campaign action that isn't classified (or is classified as another business) fails here.
+// u-mgr1 holds no bl grant from the block above, so the gate refuses each one before its handler runs.
+{
+  const CAMPAIGN_ACTIONS = ['marketing-campaigns', 'marketing-campaign-get', 'marketing-campaign-stats', 'marketing-campaign-save',
+    'marketing-campaign-delete', 'marketing-campaign-image', 'marketing-campaign-test', 'marketing-campaign-send',
+    'marketing-campaign-pause', 'marketing-campaign-resume', 'marketing-campaign-cancel', 'marketing-engagement-backfill'];
+  const routed = new Set([...src.matchAll(/get\(\s*"action"\s*\)\s*===\s*"([a-z0-9-]+)"/g)].map(m => m[1]));
+  for (const a of CAMPAIGN_ACTIONS) {
+    ok(routed.has(a), `${a} is routed`);
+    ok(new RegExp(`\\["${a}", "bl"\\]`).test(src), `${a} is classified Bargain Lane (ACTION_BUSINESS)`);
+    const r = await worker.fetch(req(`/?action=${a}`, { user: 'u-mgr1' }), env, ctx);
+    const b = JSON.parse(await r.text());
+    ok(r.status === 403 && b.code === 'NO_BUSINESS_ACCESS' && b.business === 'bl', `${a}: a user with no bl grant is refused by the gate, got ${r.status} ${b.code}`);
+  }
+}
+
 // ── the FAIL-CLOSED backstop actually fires ────────────────────────────────
 // An action in neither list is refused. The completeness test above means this
 // never happens in practice, so without exercising it directly the branch is

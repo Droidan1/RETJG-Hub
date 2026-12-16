@@ -142,9 +142,12 @@ CREATE TABLE IF NOT EXISTS resend_webhook_events (svix_id TEXT PRIMARY KEY, type
    - It POSTs `/emails/batch` with `Idempotency-Key: camp-<uid>-<batch_no>`.
    - The reply's ids map back in order, and the rows become `sent`.
 4. **Failures:**
-   - **Rate 429 or 5xx:** the rows stay `sending`. The next tick resends the same batch with the same key, and Resend
-     drops the repeat (C2).
-   - **Quota 429:** the campaign is set to `paused` with the reason, and superusers are alerted (C8).
+   - **5xx, a timeout or a dropped connection** (Resend may have taken it): the rows stay `sending`. The next tick
+     resends the same batch with the same key, and Resend drops the repeat (C2).
+   - **Rate 429** (refused, nothing taken): next minute the rows are re-checked and the rest go under a new key,
+     `camp-<uid>-<batch_no>-r<n>` (§14).
+   - **Quota 429:** the campaign is set to `paused` with the reason, and superusers are alerted (C8). Resume re-checks
+     the batch the same way.
    - **422 (one bad address):** that batch is retried as single sends, so one address can't sink 99.
    - **A batch stuck `sending` for over 20 h**, close to the key's 24 h expiry: marked `failed` with an alert. It is never
      retried blindly.
@@ -229,8 +232,16 @@ done (about two weeks).
 - The vehicle is one evergreen **"Bargain Lane deals are back"** email with `ramp = 1`. Its content stays true for two
   weeks: how the bins work, store finder, Rewards, bin tickets.
 - Weekly deals emails start once it finishes. Any sent meanwhile use `audience = 'reached'`.
+- **Daily window:** a ramp campaign sends only between its start time of day (kept between 09:00 and 17:00 Eastern)
+  and 20:00 Eastern. Nothing goes out between 20:00 and 09:00, and day 2 starts at day 1's time of day.
+- **Warm-up days are days that sent.** A paused day doesn't advance the ramp, so a campaign resumed after five days
+  goes on at its next step.
+- **One cap for everything.** While a ramp campaign is sending, the day's cap counts every campaign's sends that day,
+  and every campaign keeps to its window.
+- **No cold blast.** Until a ramp campaign to `all` has finished (`sent`), a campaign to `all` must ramp: save and Send
+  answer 409 `WARMUP_FIRST`. A finished ramp to `reached` doesn't count. `reached` without the ramp stays allowed.
 
-**Auto-pause.** A running campaign pauses itself and alerts if either holds on sends at least 24 h old:
+**Auto-pause.** A running campaign pauses itself and alerts if either holds on sends at least 2 hours old:
 - hard bounces ≥ 10 **and** over 2%;
 - complaints ≥ 3 **and** over 0.05%.
 
@@ -256,6 +267,8 @@ marketing team.
 1. A test send to Brian; read Show original (C11).
 2. Ramp day 1.
 3. Read the webhook rows, Postmaster and Resend's dashboard the next morning before day 2 runs.
+4. On staging, upload a portrait photo taken on a phone to a draft and confirm it shows upright in the preview and the
+   test email.
 
 ## 10. Deploy order (rule 6) and what Brian does
 
@@ -266,10 +279,11 @@ marketing team.
    - Put the new records in Cloudflare as DNS only. Claude in Chrome can do this on your OK, as in Phase 2.
    - Once it shows Verified: `wrangler secret put RESEND_MARKETING_API_KEY`.
    - Run a Phase 2 signup test.
-4. **Webhook:** create it in the new team (events: bounced, complained, suppressed, delivered), then
+4. **migration-114.** Staging, then prod.
+5. **Hub worker:** the sender, webhook and actions. They answer `NOT_MIGRATED` / `NOT_CONFIGURED` until ready.
+6. **Webhook**, only once the worker is deployed and migration-114 has run (until then the route answers 503 and
+   Resend's retries pile up): create it in the new team (events: bounced, complained, suppressed, delivered), then
    `wrangler secret put RESEND_WEBHOOK_SECRET`.
-5. **migration-114.** Staging, then prod.
-6. **Hub worker:** the sender, webhook and actions. They answer `NOT_MIGRATED` / `NOT_CONFIGURED` until ready.
 7. **The page** (merge = live).
 8. **The engagement import** on prod. Back up first, dry run, then your confirm.
 9. **Postmaster Tools:** register `news.bargainlane.com` (a TXT record).
@@ -316,3 +330,75 @@ marketing team.
    and signup mail, at `deals@news.bargainlane.com`.
    - Alternative: keep "Bargain Lane" (Phase 2's current name).
 8. **Who can send:** superusers only, like the import. Composing a draft could open to marketing admins later.
+
+## 14. Choices made while building 3a's server half (2026-12-16, revised after the review)
+
+Where §4–§8 left room, and the review's decisions. The page half (§6's compose page, C12's browser check) is separate.
+- **Schema (migration-114):** as §4, plus:
+  - `created_by` / `sent_by` are TEXT, as `users.id` is.
+  - campaigns: `resumed_at` (the auto-pause counts only sends after the last Resume), and `ramp_day` / `ramp_date` (the
+    warm-up day, moved by the first claim of a new Eastern day).
+  - send rows: `single`, `attempt` (`clear` | `unclear`), `attempts`, `send_key` (below).
+  - an index on `claimed_at` (every campaign's sends today), and a one-row `marketing_sender_lease` table.
+  - The ALTER is the last statement, so a re-run stops only there.
+- **Batch numbers** are the batch's first rank (unique per campaign). A claim holds only if that rank is still the queue's
+  head and the campaign is still sending, so a Pause stops new claims mid-tick.
+- **One sender at a time:** a tick takes the lease (2 minutes, renewed before every Resend call), so overlapping ticks
+  never both send. Every claim, re-check and in-flight mark is one statement with a "this tick still holds the lease"
+  condition: a tick that lost it writes nothing and sends nothing. Alerts wait until the lease is let go, so a slow
+  email can't hold it. Calls are 115 ms apart: at 110 a second still holds 10 (0…990 ms), at 115 it holds 9. Every
+  Resend call times out at 15 s (`resendSend` too, for all Hub mail); a timeout counts as unclear.
+- **Retries:** before an attempt goes, it is marked in flight (`unclear`) and its Idempotency-Key stored on the rows
+  (`send_key`); a retry reads the key from the rows, never derives it.
+  - **Unclear stays unclear.** Once an attempt may have been taken (a timeout, a dropped connection, a 5xx, 409
+    `concurrent_idempotent_requests`), only a 2xx (sent) or a 409 `invalid_idempotent_request` (failed, alert) ends
+    it. Any other answer to the replay (a rate or quota 429, 401, 403, 422, 5xx) keeps the same rows and the same key
+    for the next try, with no re-check; a quota 429, 401 or 403 still pauses. The 20-hour rule fails one that never
+    resolves.
+  - **Clear:** after a refusal of a first try under a key (429 rate or quota, 401, 403, a 422), nothing was taken:
+    every row is re-checked (mailable, the staging guard, the token below) and the rest go under a new key,
+    `camp-<uid>-<batch>-r<n>`.
+  - A claimed batch starts clear, so it is checked just before its first send.
+  - **By design, a replay skips the mailability re-check** (the payload must match its key): someone who unsubscribes
+    while their batch is unclear (at most 20 hours) may still get that one email.
+  - An unclear batch still unresolved an hour after it went alerts the superusers once ("waiting on Resend; sending is
+    held"), by campaign and batch id.
+- **`resendSend`** answers 409 `concurrent_idempotent_requests` by waiting 1.5 s and asking again under the same key
+  (within its 3 tries). What doesn't resolve (that 409, a 5xx, a timeout) comes back `{ ok: false, unclear: true }`:
+  notification_log records `unclear`, and the signup's confirm request keeps its row (the site still gets 502). The
+  ticket hold is still given back: keeping it would lock the person out until it expires.
+- **A 422 batch** is split: each email goes alone under `camp-<uid>-<batch>-<contact>`, counting against the 10 calls a
+  tick. A single refused 422 fails that row.
+- **SEND_ERRORS** (counted in D1): a batch's single sends refused for at least 5 rows and over 80%, or the campaign at
+  least 20 failed rows and over half of all it has tried. A stuck or conflicted batch counts as failed rows.
+- **Other answers:** 409 `invalid_idempotent_request` fails the batch and alerts, never re-keyed. 401/403 and anything
+  unknown pause (`RESEND_REFUSED`); a 403 or 429 whose name says quota pauses `QUOTA`.
+- **Token check:** before a send, a contact whose unsubscribe token doesn't hash to its stored
+  `unsubscribe_token_hash` (a changed `TICKETS_SIGNING_KEY`, say) is skipped (`token`), with one alert per campaign.
+- **Cancel:** a scheduled campaign goes back to a draft (content and test kept); a started one is `cancelled`, its queued
+  and in-flight rows too. A batch Resend already took still lands as `sent`.
+- **Test sends:** 5 an hour per person, reserved by a `notification_log` row (`campaign-test`). Any superuser's test of
+  the current content unlocks Send (the hash is what's checked, not who).
+- **Images:** JPEG or PNG, at most 1 MB uploaded.
+  - With the `IMAGES` binding (production and staging have it): re-encoded upright (Images applies the EXIF
+    orientation), at most 1200 px wide, JPEG stays JPEG and PNG stays PNG, the real size recorded. Images keeps only the
+    EXIF copyright tag; the APP1/APP13 strip removes that too.
+  - Without it, or when Images fails: a JPEG's APP1 (EXIF, GPS, XMP) and APP13 (IPTC) segments are dropped, and a photo
+    turned by its EXIF orientation (2–8: sideways, upside down or mirrored once the tag is gone) is refused, 415 `ROTATED`.
+  - A PNG keeps only IHDR, PLTE, IDAT, IEND, tRNS, gAMA, cHRM, sRGB, iCCP and pHYs, byte for byte (text, XMP, eXIf, tIME,
+    unknown chunks and anything after IEND are dropped), with or without Images.
+  - They never expire, and there is no delete action.
+- **Webhook:** matches by Resend id, then by the email's tags (`campaign` + `send`) when the id isn't written yet, then
+  signup emails by `marketing_signups.confirm_email_id` / `welcome_email_id`, suppressing by the event's `to`. Mail it
+  can't match (a Hub login email) suppresses nobody. Outcomes only climb: delivered < suppressed < bounced < complained.
+- **Engagement file:** through Contact import as `source: "engagement"` (rows `{ email, lastEngaged }`), the Loyalzoo
+  pattern. It only updates contacts the Hub has. The Loyalzoo backfill is its own action with `apply: false | true`.
+- **Staging:** the confirm's count uses the same guard, so it says what staging would send. Unsubscribe links always use
+  bargainlane.com (a staging token does nothing there).
+- **For the page:** `marketing-campaigns` answers `configured.missing` (the names not set, of `RESEND_MARKETING_API_KEY`,
+  `SIGNUP_FROM`, `TICKETS_SIGNING_KEY`, `RESEND_WEBHOOK_SECRET`, `MEDIA`) and `warmedUp` (WARMUP_FIRST's own test);
+  `marketing-campaign-get`'s `audienceNow` adds `window` ({from, to} Eastern, or null) and `firstSendAt` (when the first
+  emails can go, from its scheduled time or now; null once started).
+- **Not built:** an MCP tool. CLAUDE.md's Website work rule covers the website's `handleSite*Action` handlers; email
+  campaigns aren't website content, and Contact import has none either. `reached` reads send rows, so after the 180-day
+  purge an old campaign no longer counts as reached.
