@@ -12917,6 +12917,333 @@ function mktCounts(c, emailOutcome, smsOutcome) {
   return { email, sms };
 }
 
+// ── Loyalzoo loyalty-program customers into the Hub (docs/plans/loyalzoo-import.md §2, §3, §6, §7) ──
+// The same two actions as Klaviyo, with source "loyalzoo", the store the file came from (a Loyalzoo export is one store's
+// customers and carries no store column) and the file's asOf (its latest Last purchase). The page sends eleven fields a
+// row; address, birthday, comment, points, credit, barcode, lifetime points and spend never leave the browser.
+// Each contact keeps Loyalzoo's facts per store: { BL1: { id, consent, memberSince, lastPurchase, visits, status, asOf } },
+// in marketing_contacts.source_detail.loyalzoo and in sms_contacts.method_detail (JSON) .loyalzoo. An import replaces
+// only its own store's entry, and never with an older file's (asOf). Then:
+//   - no row: a "yes" inserts it subscribed (source loyalzoo, at Member since); a "no" adds nothing.
+//   - a row Loyalzoo subscribed and that is still mailable: it stays subscribed while ANY store says yes; the last "yes"
+//     going "no" withdraws it (now). An email someone also opted into elsewhere (a confirmed website signup, a ticked
+//     deals box on a bin ticket) is never withdrawn.
+//   - anything else is KEPT: another source's row, or any row that is unsubscribed or suppressed, Loyalzoo's own
+//     withdrawals included. Loyalzoo never subscribes anyone again (decision, 2026-12-16): people come back through the
+//     website's double opt-in, whose confirm makes the row source "website" and takes it out of Loyalzoo's hands.
+// Writes are read-then-guarded: each UPDATE's WHERE repeats what was read, so a replay, or a row someone changed in
+// between, changes nothing (counted "unchanged"; the next import catches up).
+// Decision 1: the wording beside Loyalzoo's sign-up checkbox (unticked, so an opt-in), covering texts and email.
+const LZ_CONSENT_TEXT = "I agree to receive promotional sms/email communication";
+// dup: which side the page merged into another row with the same phone or email ("", "email", "phone" or "both"); that
+// side arrives blank and is counted as a merged duplicate, never as "no phone" / "no email".
+const LZ_IMPORT_FIELDS = ["id", "firstName", "lastName", "email", "phone", "consent", "memberSince", "lastPurchase", "visits", "status", "dup"];
+const LZ_DUPS = new Set(["", "email", "phone", "both"]);
+const LZ_STATUSES = new Set(["new", "active", "vip", "slipping_away"]);
+const LZ_METHOD_SIGNUP = "LOYALZOO_SIGNUP";
+const LZ_METHOD_WITHDRAWN = "LOYALZOO_CONSENT_WITHDRAWN";
+// The export's times carry no zone. They are store-local, and every store is Eastern (plan §1).
+const LZ_TZ = "America/New_York";
+const LZ_TIME_RE = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+const LZ_EMAIL_COUNTS = ["newSubscribed", "withdrawn", "updated", "unchanged", "kept", "olderExport", "skippedNoConsent", "skippedNoEmail", "skippedBadEmail"];
+const LZ_SMS_COUNTS = ["newSubscribed", "withdrawn", "updated", "unchanged", "kept", "olderExport", "skippedNoConsent", "skippedNoPhone", "skippedBadPhone"];
+
+// "" → null; "YYYY-MM-DD HH:MM:SS" Eastern → UTC ISO, DST-correct (etWallClockToUtc: fall's repeated 1 am is the first,
+// EDT; spring's missing 2 am reads as 3 am EDT); anything else (a format we don't know, Feb 30) → undefined.
+function lzTime(v) {
+  if (v === "") return null;
+  const m = LZ_TIME_RE.exec(v);
+  if (!m) return undefined;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d || h > 23 || mi > 59 || s > 59) return undefined;
+  const at = etWallClockToUtc(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`, LZ_TZ);
+  return at ? new Date(at.getTime() + s * 1000).toISOString() : undefined;
+}
+// A JSON object held as text, or null (not JSON, or JSON that isn't an object).
+function lzObject(text) {
+  try { const v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch (_) { return null; }
+}
+// The stores map in one canonical shape (stores in ALL_STORES order, each entry's keys in one order), so the same facts
+// always serialize to the same text and a replay compares equal.
+function lzStores(map) {
+  const src = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  const keys = Object.keys(src).sort((a, b) => (ALL_STORES.indexOf(a) + 1 || 99) - (ALL_STORES.indexOf(b) + 1 || 99) || (a < b ? -1 : a > b ? 1 : 0));
+  const out = {};
+  for (const k of keys) {
+    const e = src[k] || {};
+    out[k] = { id: e.id ?? null, consent: e.consent === true, memberSince: e.memberSince ?? null, lastPurchase: e.lastPurchase ?? null,
+      visits: e.visits ?? null, status: e.status ?? null, asOf: e.asOf ?? null };
+  }
+  return out;
+}
+// The stores' facts without asOf: what decides "updated" (a newer file with the same facts only moves asOf).
+const lzFacts = (stores) => JSON.stringify(Object.entries(stores).map(([k, { asOf, ...e }]) => [k, e]));
+// Decision 4: the home store is the one with the latest purchase (a tie, or none at all, goes to the earlier store).
+function lzHome(stores) {
+  let best = null;
+  for (const [k, e] of Object.entries(stores)) if (best === null || (e.lastPurchase || "") > (stores[best].lastPurchase || "")) best = k;
+  return best;
+}
+
+// One chunk's rows → the entries the import would write, one per phone and one per email (a duplicate in the chunk merges:
+// consent false outranks true, a tie keeps the earlier row), plus every skip and every value we don't know. Pure.
+// 🛑 `unknown` never shows an email, phone, name or Customer ID: a word is shown only if it is letters and underscores
+// and is no name in the chunk, a time only if it has a date's shape, and a visit count never.
+function lzClassify(rows, asOf) {
+  const priv = new Set();
+  for (const r of rows) for (const k of ["id", "email", "firstName", "lastName", "phone"]) if (r[k]) priv.add(r[k].toLowerCase());
+  const word = (v) => (v === "" || (/^[A-Za-z][A-Za-z_]{0,39}$/.test(v) && !priv.has(v.toLowerCase())) ? v : "(not shown: not a status word)");
+  const time = (v) => (/^\d{4}-\d{2}-\d{2}[ T][0-9:.]{5,15}$/.test(v) && !priv.has(v.toLowerCase()) ? v : "(not shown: not a date)");
+  const email = { skippedNoEmail: 0, skippedBadEmail: 0 }, sms = { skippedNoPhone: 0, skippedBadPhone: 0 };
+  const counts = { skippedNoContact: 0, skippedNoConsentDate: 0, mergedDuplicates: 0 };
+  const emails = new Map(), phones = new Map(), unknown = new Map();
+  // A row merged away in the chunk counts once as a merged duplicate, as one the page merged does.
+  const lost = new Set();
+  const keep = (map, key, it) => {
+    const cur = map.get(key);
+    if (!cur || (cur.entry.consent && !it.entry.consent)) { if (cur) lost.add(cur.row); map.set(key, it); } else lost.add(it.row);
+  };
+  rows.forEach((r, row) => {
+    const bad = [];
+    if (r.consent !== "true" && r.consent !== "false") bad.push(["consent", word(r.consent)]);
+    const last = lzTime(r.lastPurchase);
+    if (last === undefined) bad.push(["lastPurchase", time(r.lastPurchase)]);
+    if (r.visits !== "" && !/^\d{1,9}$/.test(r.visits)) bad.push(["visits", "(not shown: not a whole number)"]);
+    if (r.status !== "" && !LZ_STATUSES.has(r.status)) bad.push(["status", word(r.status)]);
+    if (bad.length) {
+      for (const [field, value] of bad) {
+        const k = JSON.stringify([field, value]);
+        const u = unknown.get(k) || { field, value, count: 0 };
+        u.count++; unknown.set(k, u);
+      }
+      return;
+    }
+    // A "yes" is kept as proof, so it needs the time it was given (Member since). Without one the row is skipped and
+    // counted, not invented and not a reason to refuse the file. On a "no" the date is only a fact: kept if readable.
+    const since = lzTime(r.memberSince);
+    if (r.consent === "true" && !since) { counts.skippedNoConsentDate++; return; }
+    const dupE = r.dup === "email" || r.dup === "both", dupP = r.dup === "phone" || r.dup === "both";
+    if (r.dup) counts.mergedDuplicates++;
+    const entry = { id: r.id || null, consent: r.consent === "true", memberSince: since || null, lastPurchase: last,
+      visits: r.visits === "" ? null : Number(r.visits), status: r.status || null, asOf };
+    const addr = dupE || r.email === "" ? null : ticketCleanEmail(r.email);
+    const phone = dupP || r.phone === "" ? null : mktE164(r.phone);
+    if (!dupE) { if (r.email === "") email.skippedNoEmail++; else if (!addr) email.skippedBadEmail++; }
+    if (!dupP) { if (r.phone === "") sms.skippedNoPhone++; else if (!phone) sms.skippedBadPhone++; }
+    if (!addr && !phone) { if (!r.dup) counts.skippedNoContact++; return; }
+    const it = { row, entry, email: addr, phone, name: [r.firstName, r.lastName].filter(Boolean).join(" ") || null };
+    if (addr) keep(emails, addr, it);
+    if (phone) keep(phones, phone, it);
+  });
+  for (const row of lost) if (!rows[row].dup) counts.mergedDuplicates++;
+  return { emails: [...emails.values()], phones: [...phones.values()], email, sms, rows: counts, unknown: [...unknown.values()] };
+}
+
+// The stores map with this file's entry for `store`, or null when the row already holds a NEWER file's entry for it.
+function lzMerge(beforeMap, store, entry) {
+  const before = lzStores(beforeMap);
+  if (before[store] && before[store].asOf && before[store].asOf > entry.asOf) return null;
+  return { before, stores: lzStores({ ...before, [store]: entry }) };
+}
+// What one phone's entry does to sms_contacts row x (null = no row): { outcome, insert?, update? }.
+function lzPlanPhone(x, it, store) {
+  if (!x) {
+    if (!it.entry.consent) return { outcome: "skippedNoConsent" };
+    return { outcome: "newSubscribed", insert: { statusAt: it.entry.memberSince,
+      detail: JSON.stringify({ consentText: LZ_CONSENT_TEXT, loyalzoo: lzStores({ [store]: it.entry }) }) } };
+  }
+  // 🔑 Another source's row is left whole: Klaviyo's method_detail is its consent proof, copied verbatim as text, and
+  // turning it into JSON to hold Loyalzoo's stores would change that proof. Its status is never changed either.
+  if (x.source !== "loyalzoo") return { outcome: "kept" };
+  const d = lzObject(x.method_detail);
+  if (!d) return { outcome: "kept" };
+  const m = lzMerge(d.loyalzoo, store, it.entry);
+  if (!m) return { outcome: "olderExport" };
+  const { before, stores } = m;
+  const write = JSON.stringify(stores) === JSON.stringify(before) ? null : { kind: "data", detail: JSON.stringify({ ...d, loyalzoo: stores }) };
+  // Unsubscribed for any reason, Loyalzoo's own withdrawal included: it stays so; the store's details are recorded only.
+  if (x.status !== "subscribed") return { outcome: "kept", update: write };
+  if (!Object.values(stores).some(e => e.consent)) return { outcome: "withdrawn", update: { kind: "withdraw", detail: JSON.stringify({ ...d, loyalzoo: stores }) } };
+  return { outcome: lzFacts(stores) === lzFacts(before) ? "unchanged" : "updated", update: write };
+}
+// What one email's entry does to marketing_contacts row x (null = no row). elsewhere: the address also opted in some
+// other way (a confirmed website signup, a ticked deals box on a bin ticket), so Loyalzoo never withdraws it.
+function lzPlanEmail(x, it, store, nowIso, elsewhere) {
+  if (!x) {
+    if (!it.entry.consent) return { outcome: "skippedNoConsent" };
+    const stores = lzStores({ [store]: it.entry });
+    return { outcome: "newSubscribed", insert: { store: lzHome(stores), consentedAt: it.entry.memberSince, detail: JSON.stringify({ loyalzoo: stores }) } };
+  }
+  // A spam complaint is never touched, not even to record the store.
+  if (x.suppressed_reason === "SPAM_COMPLAINT") return { outcome: "kept" };
+  // No source_detail yet (a bin-ticket row) has nothing to lose; text that isn't a JSON object is left as it is.
+  const d = x.source_detail == null || x.source_detail === "" ? {} : lzObject(x.source_detail);
+  if (!d) return { outcome: "kept" };
+  const m = lzMerge(d.loyalzoo, store, it.entry);
+  if (!m) return { outcome: "olderExport" };
+  const { before, stores } = m;
+  const lz = x.source === "loyalzoo";
+  const home = lz ? lzHome(stores) : x.store;     // the home store follows the latest purchase on Loyalzoo's own rows only
+  const write = JSON.stringify(stores) === JSON.stringify(before) && home === x.store ? null
+    : { kind: "data", store: home, detail: JSON.stringify({ ...d, loyalzoo: stores }) };
+  // Another source's row, or one unsubscribed or suppressed (Loyalzoo's own withdrawal included): kept as it is.
+  if (!lz || x.unsubscribed_at != null || x.suppressed_reason != null) return { outcome: "kept", update: write };
+  if (!Object.values(stores).some(e => e.consent)) {
+    if (elsewhere) return { outcome: "kept", update: write };
+    // loyalzooWithdrawnAt records why the row is unsubscribed (an email row has no method column).
+    return { outcome: "withdrawn", update: { kind: "withdraw", store: home, detail: JSON.stringify({ ...d, loyalzoo: stores, loyalzooWithdrawnAt: nowIso }) } };
+  }
+  return { outcome: lzFacts(stores) === lzFacts(before) && home === x.store ? "unchanged" : "updated", update: write };
+}
+
+// The dry run (isImport false: reads D1, writes nothing) or the import of one Loyalzoo chunk. Answers counts only.
+async function lzImportChunk(env, b, rows, fileSha, totals, isImport, currentUser, send) {
+  const nowIso = new Date(Date.now()).toISOString();
+  const asOf = lzTime(b.asOf);
+  // asOf is the file's latest Last purchase, the same on every chunk: no row may be later than it.
+  if (typeof b.asOf !== "string" || !asOf) return send(400, { error: "asOf must be the file's latest Last purchase, as YYYY-MM-DD HH:MM:SS" });
+  // 🛑 Never in the future (review, 2026-12-16): one mistyped Last purchase (say 2062) would become the store's asOf and
+  // refuse every real export after it, for good. A day's slack for clocks; the page drops such dates before sending.
+  if (asOf > new Date(Date.now() + 864e5).toISOString()) {
+    return send(400, { ok: false, code: "FUTURE_AS_OF", error: "asOf is later than today: a Last purchase in the future can't be the file's date" });
+  }
+  // A merged-away side is sent blank (the page's merge): a "dup" naming a side that still has a value is refused, so a
+  // crafted or broken request can't make a real phone or email be ignored (review, 2026-12-16).
+  const dupLies = r => ((r.dup === "email" || r.dup === "both") && r.email !== "") || ((r.dup === "phone" || r.dup === "both") && r.phone !== "");
+  const badRow = rows.findIndex(r => !LZ_DUPS.has(r.dup) || dupLies(r) || (lzTime(r.lastPurchase) || "") > asOf);
+  if (badRow >= 0) {
+    const r = rows[badRow];
+    return send(400, { error: `rows[${badRow}]: ${!LZ_DUPS.has(r.dup) ? "dup must be \"\", email, phone or both" : dupLies(r) ? "dup names a side that isn't blank" : "its Last purchase is later than asOf, which must be the file's latest"}` });
+  }
+  const key = `${fileSha}:${b.store}`;
+  // 🛑 One file, one store: the same bytes already imported for another store are refused (a wrong pick would keep a
+  // store's "yes" alive under another store's name, so its own later "no" could never withdraw it).
+  const other = await env.DB.prepare(
+    "SELECT substr(file_sha256, 66) AS store FROM marketing_imports WHERE source = 'loyalzoo' AND substr(file_sha256, 1, 64) = ? AND substr(file_sha256, 66) <> ? LIMIT 1"
+  ).bind(fileSha, b.store).first();
+  if (other) {
+    return send(409, { ok: false, code: "FILE_FOR_ANOTHER_STORE", store: other.store,
+      error: `This file was already imported for ${other.store}. A Loyalzoo file is one store's customers.` });
+  }
+  // 🛑 Never back in time: a file older than the latest one finished for this store is refused whole.
+  const last = await env.DB.prepare(
+    `SELECT MAX(json_extract(counts_json, '$.asOf')) AS asOf FROM marketing_imports
+     WHERE source = 'loyalzoo' AND substr(file_sha256, 66) = ? AND finished_at IS NOT NULL`
+  ).bind(b.store).first();
+  if (last && last.asOf && asOf < last.asOf) {
+    return send(409, { ok: false, code: "OLDER_EXPORT", store: b.store, asOf, latest: last.asOf,
+      error: `This file is older than the last one imported for ${b.store}.` });
+  }
+  const c = lzClassify(rows, asOf);
+  const answer = (email, sms) => send(200, { ok: true, chunkIndex: b.chunkIndex, email, sms, rows: c.rows, unknown: c.unknown });
+  if (isImport && c.unknown.length) {
+    return send(422, { ok: false, code: "UNKNOWN_VALUES", error: "This chunk has values the import doesn't know. Nothing was written.",
+      chunkIndex: b.chunkIndex, unknown: c.unknown });
+  }
+  // What D1 holds for this chunk's phones and emails: one bound parameter each (json_each), never an IN (?, ?, …) list.
+  const exE = new Map(), exP = new Map(), elsewhere = new Set();
+  if (c.emails.length) {
+    const { results } = await env.DB.prepare(
+      `SELECT email, source, store, unsubscribed_at, suppressed_reason, source_detail FROM marketing_contacts
+       WHERE email IN (SELECT value FROM json_each(?))`
+    ).bind(JSON.stringify(c.emails.map(e => e.email))).all();
+    for (const x of results || []) exE.set(x.email, x);
+    // Decision D (2026-12-16): consent given elsewhere outlives a Loyalzoo "no". Looked up only for the rows Loyalzoo
+    // could withdraw: a ticked deals box on a confirmed bin ticket (ticket_orders, by address) and a confirmed website
+    // signup (marketing_signups, migration-113, by ticketEmailKey: one inbox, its +tags and Gmail dots folded).
+    const mine = c.emails.map(e => exE.get(e.email)).filter(x => x && x.source === "loyalzoo" && x.unsubscribed_at == null && x.suppressed_reason == null).map(x => x.email);
+    if (mine.length) {
+      const { results: t } = await env.DB.prepare(
+        "SELECT DISTINCT email FROM ticket_orders WHERE marketing_opt_in = 1 AND confirmed_at IS NOT NULL AND email IN (SELECT value FROM json_each(?))"
+      ).bind(JSON.stringify(mine)).all();
+      for (const x of t || []) elsewhere.add(x.email);
+      const sig = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('marketing_signups')").first();
+      if (sig && sig.n > 0) {
+        const { results: s } = await env.DB.prepare(
+          "SELECT DISTINCT email_key FROM marketing_signups WHERE confirmed_at IS NOT NULL AND email_key IN (SELECT value FROM json_each(?))"
+        ).bind(JSON.stringify([...new Set(mine.map(ticketEmailKey))])).all();
+        const keys = new Set((s || []).map(x => x.email_key));
+        for (const e of mine) if (keys.has(ticketEmailKey(e))) elsewhere.add(e);
+      }
+    }
+  }
+  if (c.phones.length) {
+    const { results } = await env.DB.prepare(
+      "SELECT phone, source, status, method, method_detail FROM sms_contacts WHERE phone IN (SELECT value FROM json_each(?))"
+    ).bind(JSON.stringify(c.phones.map(p => p.phone))).all();
+    for (const x of results || []) exP.set(x.phone, x);
+  }
+  const ePlans = c.emails.map(it => [it, exE.get(it.email) || null, lzPlanEmail(exE.get(it.email) || null, it, b.store, nowIso, elsewhere.has(it.email))]);
+  const pPlans = c.phones.map(it => [it, exP.get(it.phone) || null, lzPlanPhone(exP.get(it.phone) || null, it, b.store)]);
+  const tally = (keys, base, plans, outcomeOf) => {
+    const o = Object.fromEntries(keys.map(k => [k, base[k] || 0]));
+    plans.forEach((p, i) => { o[outcomeOf(p, i)]++; });
+    return o;
+  };
+  if (!isImport) {
+    return answer(tally(LZ_EMAIL_COUNTS, c.email, ePlans, p => p[2].outcome), tally(LZ_SMS_COUNTS, c.sms, pPlans, p => p[2].outcome));
+  }
+
+  // The import: every write in one batch (one transaction), each statement a handful of bound parameters.
+  const stmts = [], at = new Map();
+  if (b.chunkIndex === 0) {
+    // 🔑 The audit row is keyed on the file AND the store ("<sha256>:<store>" in file_sha256, which is UNIQUE), and its
+    // counts_json holds { asOf, totals }: the asOf the next file for this store is held to, once this one finishes.
+    stmts.push(env.DB.prepare(
+      `INSERT INTO marketing_imports (file_sha256, source, counts_json, started_by, started_at) VALUES (?, 'loyalzoo', ?, ?, ?)
+       ON CONFLICT (file_sha256) DO NOTHING`
+    ).bind(key, JSON.stringify({ asOf, totals }), currentUser.email, nowIso));
+  }
+  for (const [it, x, p] of ePlans) {
+    let st = null;
+    if (p.insert) {
+      const hash = await sha256Hex(await ticketUnsubToken(env, it.email));
+      st = env.DB.prepare(
+        `INSERT INTO marketing_contacts (email, name, source, store, consent_text, consented_at, unsubscribe_token_hash, source_detail, updated_at)
+         VALUES (?, ?, 'loyalzoo', ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`
+      ).bind(it.email, it.name, p.insert.store, LZ_CONSENT_TEXT, p.insert.consentedAt, hash, p.insert.detail, nowIso);
+    } else if (p.update) {
+      const u = p.update;
+      // The WHERE is the row as read: a row changed since (or already written by a replay) is left alone.
+      const guard = `email = ? AND source = ? AND store IS ? AND unsubscribed_at IS ? AND suppressed_reason IS ? AND source_detail IS ?`;
+      const was = [it.email, x.source, x.store, x.unsubscribed_at, x.suppressed_reason, x.source_detail];
+      st = u.kind === "withdraw"
+        ? env.DB.prepare(`UPDATE marketing_contacts SET unsubscribed_at = ?, store = ?, source_detail = ?, updated_at = ? WHERE ${guard}`)
+          .bind(nowIso, u.store, u.detail, nowIso, ...was)
+        : env.DB.prepare(`UPDATE marketing_contacts SET store = ?, source_detail = ?, updated_at = ? WHERE ${guard}`)
+          .bind(u.store, u.detail, nowIso, ...was);
+    }
+    if (st) { at.set(p, stmts.length); stmts.push(st); }
+  }
+  for (const [it, x, p] of pPlans) {
+    let st = null;
+    if (p.insert) {
+      st = env.DB.prepare(
+        `INSERT INTO sms_contacts (phone, email, name, status, status_at, method, method_detail, source, external_id, updated_at)
+         VALUES (?, ?, ?, 'subscribed', ?, ?, ?, 'loyalzoo', NULL, ?) ON CONFLICT (phone) DO NOTHING`
+      ).bind(it.phone, it.email, it.name, p.insert.statusAt, LZ_METHOD_SIGNUP, p.insert.detail, nowIso);
+    } else if (p.update) {
+      const u = p.update;
+      const guard = "phone = ? AND source = 'loyalzoo' AND status = ? AND method IS ? AND method_detail IS ?";
+      const was = [it.phone, x.status, x.method, x.method_detail];
+      st = u.kind === "withdraw"
+        ? env.DB.prepare(`UPDATE sms_contacts SET status = 'unsubscribed', status_at = ?, method = ?, method_detail = ?, updated_at = ? WHERE ${guard}`)
+          .bind(nowIso, LZ_METHOD_WITHDRAWN, u.detail, nowIso, ...was)
+        : env.DB.prepare(`UPDATE sms_contacts SET method_detail = ?, updated_at = ? WHERE ${guard}`).bind(u.detail, nowIso, ...was);
+    }
+    if (st) { at.set(p, stmts.length); stmts.push(st); }
+  }
+  if (b.chunkIndex === b.chunkCount - 1) {
+    stmts.push(env.DB.prepare("UPDATE marketing_imports SET finished_at = ? WHERE file_sha256 = ? AND finished_at IS NULL").bind(nowIso, key));
+  }
+  const res = stmts.length ? await env.DB.batch(stmts) : [];
+  // What it actually changed (meta.changes): a write that changed nothing was a replay or a race, so "unchanged". A kept
+  // row stays "kept" whether or not its store details were written.
+  const done = ([, , p]) => (p.outcome === "kept" || !at.has(p) || res[at.get(p)].meta.changes > 0 ? p.outcome : "unchanged");
+  return answer(tally(LZ_EMAIL_COUNTS, c.email, ePlans, done), tally(LZ_SMS_COUNTS, c.sms, pPlans, done));
+}
+
 // All three of migration-112's pieces, so a migration stopped part-way counts as not run.
 // 🛑 No .catch: a D1 error must surface as an error, not read as "not migrated".
 async function mktHasTables(env) {
@@ -12960,7 +13287,9 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
       email: { subscribed: e.subscribed, unsubscribed: e.unsubscribed, suppressed: e.suppressed,
         bySource: Object.fromEntries((src || []).map(x => [x.source, x.n])) },
       sms: { subscribed: s.subscribed, unsubscribed: s.unsubscribed },
-      imports: (imp || []).map(x => ({ file: x.file_sha256.slice(0, 12), source: x.source, startedBy: x.started_by,
+      // A Loyalzoo import's key is "<sha256>:<store>" (lzImportChunk), so it also names its store.
+      imports: (imp || []).map(x => ({ file: x.file_sha256.slice(0, 12), source: x.source,
+        ...(x.file_sha256.includes(":") ? { store: x.file_sha256.split(":")[1] } : {}), startedBy: x.started_by,
         startedAt: x.started_at, finishedAt: x.finished_at })) });
   }
 
@@ -12969,9 +13298,15 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
   let b;
   try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
   if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
-  const extra = siteOnlyKeys(b, ["source", "fileSha256", "chunkIndex", "chunkCount", "rows", "totals"]);
+  const extra = siteOnlyKeys(b, ["source", "store", "asOf", "fileSha256", "chunkIndex", "chunkCount", "rows", "totals"]);
   if (extra) return send(400, { error: extra });
-  if (b.source !== "klaviyo") return send(400, { error: "source must be \"klaviyo\"" });
+  if (b.source !== "klaviyo" && b.source !== "loyalzoo") return send(400, { error: "source must be \"klaviyo\" or \"loyalzoo\"" });
+  // A Loyalzoo export is one store's customers and names no store, so the page sends the one picked; Klaviyo's has none.
+  if (b.source === "loyalzoo" && !ALL_STORES.includes(b.store)) {
+    return send(400, { error: `store must be one of ${ALL_STORES.join(", ")}: the store this Loyalzoo file came from`, code: "STORE_REQUIRED" });
+  }
+  if (b.source === "klaviyo" && (b.store !== undefined || b.asOf !== undefined)) return send(400, { error: "store and asOf go only with a Loyalzoo file" });
+  const FIELDS = b.source === "loyalzoo" ? LZ_IMPORT_FIELDS : MKT_IMPORT_FIELDS;
   if (typeof b.fileSha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(b.fileSha256)) return send(400, { error: "fileSha256 must be 64 hex characters" });
   const fileSha = b.fileSha256.toLowerCase();
   if (!Number.isInteger(b.chunkCount) || b.chunkCount < 1 || !Number.isInteger(b.chunkIndex) || b.chunkIndex < 0 || b.chunkIndex >= b.chunkCount) {
@@ -12983,9 +13318,11 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
   for (let i = 0; i < b.rows.length; i++) {
     const r = b.rows[i];
     if (!r || typeof r !== "object" || Array.isArray(r)) return send(400, { error: `rows[${i}] must be an object` });
-    const bad = siteOnlyKeys(r, MKT_IMPORT_FIELDS) || (MKT_IMPORT_FIELDS.find(k => typeof r[k] !== "string") ? `every field is text; missing or not text: ${MKT_IMPORT_FIELDS.find(k => typeof r[k] !== "string")}` : null);
+    // Strict: exactly the source's fields, every one text. A Klaviyo row sent as Loyalzoo (or the reverse) is refused here,
+    // and so is any column Loyalzoo's export has that the import must never receive (an address, a birthday, points).
+    const bad = siteOnlyKeys(r, FIELDS) || (FIELDS.find(k => typeof r[k] !== "string") ? `every field is text; missing or not text: ${FIELDS.find(k => typeof r[k] !== "string")}` : null);
     if (bad) return send(400, { error: `rows[${i}]: ${bad}` });
-    rows.push(Object.fromEntries(MKT_IMPORT_FIELDS.map(k => [k, r[k].trim()])));
+    rows.push(Object.fromEntries(FIELDS.map(k => [k, r[k].trim()])));
   }
   const isImport = action === "marketing-import";
   let countsJson = null;
@@ -12996,6 +13333,7 @@ async function handleMarketingImportAction(request, env, url, currentUser, corsJ
   } else if (b.totals !== undefined) {
     return send(400, { error: "totals goes only on the import's first chunk" });
   }
+  if (b.source === "loyalzoo") return lzImportChunk(env, b, rows, fileSha, isImport && b.chunkIndex === 0 ? b.totals : null, isImport, currentUser, send);
 
   const nowIso = new Date(Date.now()).toISOString();
   const c = mktClassify(rows, nowIso);
@@ -27195,7 +27533,7 @@ export default {
       || url.searchParams.get("action") === "ticket-events" || url.searchParams.get("action") === "ticket-event-save") {
       return handleTicketAction(request, env, url, currentUser, corsJson);
     }
-    // ── Klaviyo contact import (migration-112, docs/plans/klaviyo-replacement.md §4a) ──
+    // ── Contact import: Klaviyo (migration-112, docs/plans/klaviyo-replacement.md §4a) and Loyalzoo (docs/plans/loyalzoo-import.md) ──
     // Session only and superuser only: handleMarketingImportAction refuses the X-Snapshot-Secret bypass.
     // Spelled out, like the blocks above, so test-business-gate's completeness scan sees each one.
     if (url.searchParams.get("action") === "marketing-import-preview" || url.searchParams.get("action") === "marketing-import"

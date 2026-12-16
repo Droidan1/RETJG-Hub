@@ -90,3 +90,57 @@ No figures from the exports go in this file: the repo is public. The exports liv
    status). No addresses, birthdays, points or spend.
 4. **Home store for someone in several stores:** the one with the latest purchase.
 5. **Who can import:** superusers only, as in Phase 1.
+
+## 7. Choices made while building, and the review's decisions (2026-12-16)
+
+- **Request:** the Klaviyo actions, with `source: "loyalzoo"`, `store` (one of the worker's `ALL_STORES`; missing or
+  unknown → 400 `STORE_REQUIRED`) and `asOf` (below). A row is exactly eleven text fields: `id` (Customer ID),
+  `firstName`, `lastName`, `email`, `phone`, `consent`, `memberSince`, `lastPurchase`, `visits`, `status`, and `dup`
+  (below); any other key is 400. A Klaviyo body is unchanged and may carry neither `store` nor `asOf`.
+- **Per-store facts:** `{ <store>: { id, consent, memberSince, lastPurchase, visits, status, asOf } }`, times as UTC ISO,
+  in `sms_contacts.method_detail` as `{ consentText, loyalzoo }` and in `marketing_contacts.source_detail.loyalzoo`.
+- **Subscription, on rows Loyalzoo subscribed and that are still mailable:** subscribed while any store says yes; the
+  last "yes" going "no" withdraws it (phone: `LOYALZOO_CONSENT_WITHDRAWN`; email: `unsubscribed_at` = now, and
+  `source_detail.loyalzooWithdrawnAt` records why).
+- **A. Loyalzoo never subscribes anyone again** (decision, review finding 1 and 3). A row Loyalzoo withdrew stays
+  withdrawn whatever a later file says, as does any row unsubscribed or suppressed some other way; the store's details are
+  recorded only ("kept"). People come back only through the website's double opt-in, whose confirm makes the row
+  source `website` and takes it out of Loyalzoo's hands.
+- **B. Never back in time** (finding 2). The page sends one `asOf` per file: its latest real Last purchase (Eastern,
+  converted like the other times), the same on every chunk; the worker refuses a row bought after it. A file older
+  than the latest finished import for its store is refused whole, dry run and import: 409 `OLDER_EXPORT` with both
+  dates. A row whose store entry already has a later `asOf` is left alone, counted `olderExport`.
+- **C. One file, one store.** `marketing_imports.file_sha256` holds `<sha256>:<store>` and `counts_json` holds
+  `{ asOf, totals }`. A file already imported for another store is refused: 409 `FILE_FOR_ANOTHER_STORE`, dry run and
+  import. The page picks the store a file's name says (coliseum or colisuem, dupont, battle creek or battlecreek,
+  indy or indy east) when none is picked, and asks before a dry run for another store.
+- **D. Consent given elsewhere wins over a withdrawal** (finding 4). Loyalzoo never withdraws an email with a confirmed
+  website signup (`marketing_signups.confirmed_at`, matched by `ticketEmailKey`, so +tags and Gmail dots fold) or a
+  ticked deals box on a confirmed bin ticket (`ticket_orders.marketing_opt_in = 1`, matched by address; recorded per
+  order). Counted `kept`.
+- **Other sources:** a Klaviyo phone row is left whole, because its `method_detail` is Klaviyo's consent detail copied
+  verbatim as text. An email row of another source gets `source_detail.loyalzoo` merged in when its `source_detail` is
+  a JSON object or empty (a bin-ticket row); text that isn't JSON, and any `SPAM_COMPLAINT` row, is left untouched.
+- **Merging duplicates:** per phone and per email, a "no" outranks a "yes" (and a "yes" with its Member since one
+  without); a tie keeps the first. The page sends every row, naming in `dup` the side merged away (left blank), so it
+  is counted `rows.mergedDuplicates`, never "no phone" or "no email".
+- **Counts:** email and text each `newSubscribed, withdrawn, updated, unchanged, kept, olderExport, skippedNoConsent`,
+  plus no / bad email or phone; `rows`: `mergedDuplicates, skippedNoConsentDate, skippedNoContact`. "Changes" are new,
+  withdrawn and updated; a replay shows 0 of them.
+- **Times:** Eastern wall time via `etWallClockToUtc`: fall's repeated 1 am is the first (EDT), spring's missing 2 am
+  reads as 3 am EDT. A "yes" with a blank or unreadable Member since is skipped and counted (`skippedNoConsentDate`),
+  never given an invented consent time and never a reason to refuse the file.
+- **The store picker** offers the open stores only (`adStoreOptions(false, { openOnly: true })`, from `CLOSED_STORES`).
+
+### Second review (2026-12-16)
+All four first-review findings were confirmed fixed. The fixes opened one new defect, now fixed:
+- **One future-dated Last purchase could freeze a store.** It became the file's `asOf`, and every real export after it was
+  refused as older.
+  - The page now drops a Last purchase later than tomorrow (Eastern) from its row and says so.
+  - It shows the file's date before the dry run.
+  - The worker refuses an `asOf` later than now plus a day: 400 `FUTURE_AS_OF`.
+- **A `dup` mark could hide real data.** A `dup` naming a side that still has a value is refused, so no real phone or
+  email can be ignored by it.
+
+**Known limit:** the bin-ticket half of rule D reads `ticket_orders`. If the planned 30-day purge of ticket emails is
+ever built, it must keep the deals-box consent (or copy it to the contact) first.

@@ -1,11 +1,21 @@
-# Loyalzoo customers into the Hub (2026-12-16) — PLANNED, decisions + consent wording owed
+# Loyalzoo customers into the Hub (2026-12-16) — BUILT on claude/loyalzoo-import, uncommitted, for review
 
 **Ask (Brian):** upload the four stores' Loyalzoo (Clover loyalty) exports to the Hub, and make it repeatable "like we
 did with Klaviyo". Plan: [docs/plans/loyalzoo-import.md](../docs/plans/loyalzoo-import.md). Before Klaviyo Phase 3.
 
-- [ ] Brian: Loyalzoo's sign-up consent wording (photo of the Clover screen or the Loyalzoo setting); confirm plan §6
-- [ ] Hub: Loyalzoo source + store choice on Admin › Bargain Lane › Contact import; classifier beside mktClassify
-- [ ] Tests L1–L8 (test-marketing-import.mjs, each failing on main); browser-contact-import both themes
+- [x] Brian: the consent wording (Loyalzoo's registration screen) and plan §6's five decisions confirmed
+- [x] Hub worker: source "loyalzoo" + store on marketing-import-preview / marketing-import (lzClassify, lzPlanPhone,
+      lzPlanEmail, lzImportChunk); per-store facts kept, subscription derived; audit row keyed "<sha256>:<store>". No
+      migration, no new action.
+- [x] Hub page: Contact import tells the export by its header row, asks for the store (Dry run off until picked), sends
+      ten fields, totals in three sections, compact uiConfirm. CACHE v369.
+- [x] Tests: test-marketing-import 346/0 (139 new; on the old worker 0 of them pass, 90 fail and the rest never run as
+      their sections stop); browser-contact-import 430/0 (131 new) in light, dark, OLED, phone; npm test all passed.
+- [x] Fresh-eyes review: 4 findings reproduced (an older file or another store's yes re-subscribing a withdrawal, a wrong
+      store pick, a website / deals-box opt-in withdrawn). Decisions A–E (plan §7): no re-subscription, asOf +
+      OLDER_EXPORT, one file one store, consent elsewhere wins, merged/dateless counts, open stores only.
+      test-marketing-import 369/0 (25 new review cases; 0 Loyalzoo checks pass on the first build), browser 454/0.
+- [ ] Review, PR, merge; worker deploy (backward-compatible: Klaviyo bodies unchanged)
 - [ ] Staging with a synthetic file; prod: backup, per-store dry run, Brian's confirm, import, second dry run = 0
 
 # Deals signups: tell the pop-up box apart from /deals (2026-12-15) — PRs open
