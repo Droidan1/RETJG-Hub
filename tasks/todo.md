@@ -1,4 +1,24 @@
-# Settings no longer asks for item costs (2026-12-17)
+# Landing stops re-asking in a loop; update reloads stop filing "no response" (2026-12-17)
+
+**Ask (Brian):** from the Problem Reports triage — "fix the Landing retry loop in ecomLandingEnsure/liveLandingEnsure
+and stop the reporter counting update reloads as 'no response', in one PR with a browser check for each."
+Evidence (prod problem_reports, read-only): reports 62, 79, 262 = 134–159 failed ecom-overview / live-sales calls in
+one minute from one Landing. Dec 14–17, 85 of 97 "no response" reports came from a build one behind the live one and
+were sent the instant the page went away: the service worker's update reload cutting off the boot's calls.
+
+- [x] Landing: a range whose E-Commerce or Live Sales read failed is not asked again for 30 s (a failure re-rendered
+      Landing, and the re-render asked again at once); another range asks at once; a success clears it; the Refresh
+      button clears it too, so a tap always asks again
+- [x] Reporter: `hubReload()` marks the page as leaving, then reloads; a call cut off after that is a step, not a
+      report. All five of the page's own reloads use it (update, OTP, associate login, passkey, logout)
+- [x] Browser checks: browser-landing-retry.mjs 40/40 (no answer + HTTP 500, both themes; main: ~112 calls in 3 s,
+      20 fail), browser-reload-noise.mjs 10/10 (real SW update → controllerchange; main files "announcement → no
+      response", 2 fail; the no-reload control passes on both). browser-landing-range 29/29, browser-problem-reports
+      191/191 still pass
+- [x] npm test (17,482 / 175 suites); cache v376
+- Deploy: frontend only, no worker change.
+
+# Settings no longer asks for item costs (2026-12-17) — LIVE (#495 5effd40, cache v375)
 
 **Ask (Brian):** investigate the Problem Report "Server call: item-costs → 403 NEED_ADMIN". Report 290 (16:53 UTC,
 v373): a **manager** tapped Settings and the page at once sent `GET ?action=item-costs`, which the worker rightly
