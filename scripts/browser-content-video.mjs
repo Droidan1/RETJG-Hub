@@ -23,6 +23,7 @@ try {
 }
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 import http from 'node:http';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -85,7 +86,11 @@ const b = await chromium.launch({ executablePath: CHROME, args: ['--autoplay-pol
 
 // A real, playable video: record a moving canvas for ~1.5 s in a scratch page.
 const WEBM = await (async () => {
-  const ctx = await b.newContext(); const page = await ctx.newPage();
+  const ctx = await b.newContext();
+  // This scratch page loads the app only for an origin to record on, unmocked: its boot calls are stopped here
+  // (they went to the live API, 4 a run), and not asserted, since stopping them is the point.
+  await blockLiveApi(ctx);
+  const page = await ctx.newPage();
   await page.goto(ORIGIN + '/index.html', { waitUntil: 'domcontentloaded' }).catch(() => {});
   const bytes = await page.evaluate(async () => {
     const cv = document.createElement('canvas'); cv.width = 320; cv.height = 180;
@@ -104,9 +109,11 @@ const WEBM = await (async () => {
 check(WEBM.length > 1000, `(recorded a ${WEBM.length}-byte playable test video)`);
 
 const live = new Set();
+const liveHitLists = [];   // one per context: what blockLiveApi stopped
 async function open(who, { dark, width = 1280, height = 900 }) {
   const ctx = await b.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
   live.add(ctx);
+  liveHitLists.push(await blockLiveApi(ctx));
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -232,6 +239,7 @@ for (const dark of [true, false]) {
   });
 }
 
+check(liveHitLists.every(h => h.length === 0), `🛑 nothing reached the live API from any of ${liveHitLists.length} contexts` + (liveHitLists.flat().length ? ': ' + liveHitLists.flat().slice(0, 3).join(' ~ ') : ''));
 await b.close(); srv.close();
 let pass = 0, fail = 0;
 for (const [c, m] of results) { if (c) pass++; else { fail++; console.log('  FAIL ' + m); } }

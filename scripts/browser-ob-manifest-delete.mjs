@@ -20,6 +20,7 @@ try { ({ chromium } = await import('playwright-core')); }
 catch { console.error('\nNeeds playwright-core: npm install --no-save playwright-core\n'); process.exit(2); }
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 import http from 'node:http';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -94,6 +95,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 for (const scheme of ['dark', 'light']) {
   const tag = scheme;
   const ctx = await b.newContext({ colorScheme: scheme, viewport: { width: 390, height: 844 } });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -119,7 +121,7 @@ for (const scheme of ['dark', 'light']) {
       if (s.includes('ob-buy-open')) return J({ ok: true, po: String(JSON.parse(o.body).po).toUpperCase() });
       if (s.includes('ob-buy-delete')) { S.deleted = true; return J({ ok: true, po: BUY.po, prints_unlinked: 3, manifests_deleted: 0 }); }
       if (s.includes('?action=')) return J({ ok: false, error: 'not in this harness' }, 404);
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { BUY, REFUSED });
 
@@ -229,6 +231,7 @@ for (const scheme of ['dark', 'light']) {
   check(await page.$('#ob-del') === null, `${tag}: a reader without edit gets no delete button`);
 
   check(errs.length === 0, `${tag}: no page errors${errs.length ? ' — ' + errs.slice(0, 2).join(' | ') : ''}`);
+  check(liveHits.length === 0, `[${scheme}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 await b.close();

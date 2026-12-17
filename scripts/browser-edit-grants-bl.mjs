@@ -22,6 +22,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const srv = http.createServer((q, s) => {
@@ -56,6 +57,7 @@ const ratio = (fg, bg) => { const [hi, lo] = [lum(rgb(fg)), lum(rgb(bg))].sort((
 for (const scheme of ['dark', 'light']) {
   const t = scheme;
   const ctx = await b.newContext({ colorScheme: scheme, viewport: { width: 1300, height: 1000 } });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', e => errs.push(e.message));
   await page.addInitScript(sc => { try { localStorage.setItem('darkMode', String(sc === 'dark')) } catch (e) {} }, scheme);
@@ -71,7 +73,7 @@ for (const scheme of ['dark', 'light']) {
       if (s.includes('set-user-grants')) { window.__calls.push(['set-user-grants', JSON.parse(o.body)]); return J({ ok: true }); }
       if (s.includes('user-grants')) { const id = new URL(s, location.href).searchParams.get('id'); return J({ ok: true, grants: GRANTS[id] || [] }); }
       if (s.includes('update-user')) { window.__calls.push(['update-user', JSON.parse(o.body)]); return J({ ok: true }); }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { USERS, GRANTS, BUSINESSES });
   await page.goto('http://127.0.0.1:8098/', { waitUntil: 'domcontentloaded' });
@@ -145,6 +147,7 @@ for (const scheme of ['dark', 'light']) {
   });
   ok(spill === 0, `[${t}] nothing overflows the modal sideways (${spill})`);
   ok(errs.length === 0, `[${t}] no JS errors (${errs.slice(0, 2).join('; ')})`);
+  ok(liveHits.length === 0, `[${scheme}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 await b.close(); srv.close();

@@ -28,6 +28,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\ndist/ is not built. Run: bash scripts/build.sh\n'); process.exit(2);
@@ -77,6 +78,7 @@ for (const scheme of ['light', 'dark']) {
   for (const [wName, viewport] of [['phone', { width: 375, height: 812 }], ['desktop', { width: 1400, height: 1200 }]]) {
     const tag = `[${scheme} ${wName}]`;
     const ctx = await b.newContext({ timezoneId: TZ, viewport, colorScheme: scheme });
+    const liveHits = await blockLiveApi(ctx);
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
@@ -94,7 +96,7 @@ for (const scheme of ['light', 'dark']) {
           if (!OPEN.includes(st)) return J({});
           return J({ aggregate: { total: 6000, retail: 4000, bin: 2000, avgCart: 20, avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
         }
-        return real(u, o);
+        if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
       };
     }, { DATA, OPEN });
     await page.goto('http://localhost:8098/', { waitUntil: 'domcontentloaded' });
@@ -138,6 +140,7 @@ for (const scheme of ['light', 'dark']) {
     ok(!sd.auctionWord, `${tag} nothing visible on a store's page says "Auction"`);
     ok(sd.liveSales >= 1, `${tag} the store page labels live sales "Live Sales" (${sd.liveSales})`);
     ok(errs.length === 0, `${tag} no page errors: ${errs.join(' | ')}`);
+    ok(liveHits.length === 0, `[${scheme}/${wName}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 }

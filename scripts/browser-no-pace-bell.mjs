@@ -22,6 +22,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\ndist/ is not built. Run: bash scripts/build.sh\n'); process.exit(2);
@@ -58,6 +59,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 const shots = [];
 for (const scheme of ['light', 'dark']) {
   const ctx = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 900 }, colorScheme: scheme });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
@@ -77,7 +79,7 @@ for (const scheme of ['light', 'dark']) {
         if (!OPEN.includes(st)) return J({});
         return J({ aggregate: { total: 2000, retail: 2000, bin: 0, avgCart: 20, avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
       }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { DATA, OPEN, dark: scheme === 'dark' });
 
@@ -101,6 +103,7 @@ for (const scheme of ['light', 'dark']) {
   const out = path.join(process.env.SHOT_DIR || '/tmp', `no-pace-bell-${scheme}.png`);
   await page.screenshot({ path: out, clip: { x: 0, y: 0, width: 1400, height: 420 } });
   shots.push(out);
+  ok(liveHits.length === 0, `${scheme}: 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 await b.close();
