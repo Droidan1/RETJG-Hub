@@ -604,6 +604,7 @@ bare table with controls floating over the page:
 
 - **Panel**: `background: panel`, `1px` border, `border-radius: 14px`,
   `overflow: hidden`.
+- **On a phone**, a table people use there stacks instead of scrolling sideways: see the phone variant below.
 - **Bar**: `panelHi` background, bottom border, `padding: 13px 18px`,
   `gap: 14px`, `flex-wrap`. Opens with a small sentence-case label naming the
   table. Controls that ACT ON THE TABLE live here — not in the page header.
@@ -673,6 +674,28 @@ Every one of these shipped broken first. Check them on the next table.
 8. **Exercise the SECOND render, not just the first.** Both of the bugs above
    were invisible on initial load and only appeared on a refresh. Toggle the
    control, reload the data, and check it still works.
+
+**Phone variant: stacked rows (Inventory Receiver, Mark Out of Stock, 2026-12-17)**
+
+A table people use on a phone does not scroll sideways there. Below 768 px each row becomes a stacked list item,
+from the same markup, by CSS alone (`.ir-tbl`, `.mos-tbl`):
+
+- 🛑 **Why**: an `overflow-x:auto` box is handed a WHOLE thumb swipe that leans sideways, so the table slides and the
+  page does not scroll (Problem Reports: "vertical swipe scrolled sideways in #ir-pallets / #mos-pane-mark"). No
+  `touch-action` keeps the sideways scroll and still gives the page the swipe.
+- **Shape**: `table` and `tbody` are blocks, `thead` is hidden, and each `tr` is a wrapping flex row
+  (`padding: 11px 14px`, the bottom border moves from the cells to the row). The row's ID (barcode, BOL, sticker
+  code) opens it in bold. Its count or status sits at the right (`margin-left: auto`), its name or description takes
+  a line of its own, the rest are short facts in `inkDim`, and the actions end the row at the right.
+- **Every fact carries its label**: a span in the cell (`.ir-ph`, `.mos-ph`) that shows only on a phone, so a desktop
+  cell is unchanged. A count's label carries its own plural ("1 unit").
+- **An empty field is left out on a phone** (`.nil`), not printed as "—": a line of dashes reads as a line of facts.
+- **Buttons are 40 px tall**. The wrapper goes `overflow-x: visible` and the table drops its `min-width`. The sticky
+  column goes `static` and transparent, and a flagged row's wash moves from its cells to the row.
+- A separator drawn with `::before` cannot see text nodes: `.a + .b` still matches with text between them. Mark the
+  exception with a class (`.mos-none`) instead.
+- Proved by `scripts/browser-phone-stacked-tables.mjs`: a diagonal thumb swipe with real touch events, every field
+  and label, 40 px targets, computed contrast in both themes, desktop unchanged.
 
 **Scorecard variant (Coverage)**
 

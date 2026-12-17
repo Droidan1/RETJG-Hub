@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v376';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v377';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -4564,6 +4564,35 @@
           padding:2px 6px;border-radius:5px;white-space:nowrap;border:1px solid rgba(180,83,9,.45);
           background:rgba(245,158,11,.16);color:#8a4b09}
         .dark .ir-badge{border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.14);color:#f59e0b}
+        /* Phones: a pallet is a stacked list item, never a sideways scroller (DESIGN.md §4.8, phone variant). A table
+           that scrolls sideways takes a whole thumb swipe that leans sideways, so the page did not scroll (Problem
+           Reports: "vertical swipe scrolled sideways in #ir-pallets", 2026-12-17); the truck history too. Same markup:
+           the labels (.ir-ph) show only here, and an empty field (.nil) is left out rather than printed as "—". */
+        .ir-ph{display:none}
+        @media (max-width:767.98px){
+          .ir-scroll{overflow-x:visible}
+          table.ir-tbl{min-width:0}
+          table.ir-tbl thead{display:none}
+          table.ir-tbl,table.ir-tbl tbody{display:block}
+          table.ir-tbl tr{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px;row-gap:4px;
+            padding:11px 14px;border-bottom:1px solid rgba(20,16,8,.10)}
+          .dark table.ir-tbl tr{border-bottom-color:rgba(255,255,255,.09)}
+          table.ir-tbl tr:last-child{border-bottom:0}
+          table.ir-tbl td{display:block;height:auto;padding:0;border:0;white-space:normal;font-size:12px}
+          table.ir-tbl .stick,.dark table.ir-tbl .stick{position:static;background:transparent}
+          table.ir-tbl td.nil{display:none}
+          .ir-ph{display:inline}
+          table.ir-tbl .ir-c-code{order:1;flex:1 1 auto;font-size:14px;overflow-wrap:anywhere}
+          table.ir-tbl .ir-c-units,table.ir-tbl .ir-c-status{order:2;margin-left:auto;font-size:13px;font-weight:600}
+          table.ir-tbl .ir-c-name{order:3;flex-basis:100%;font-size:13px}
+          table.ir-tbl .ir-c-f{order:4}
+          table.ir-tbl .ir-c-act{order:9;margin-left:auto;align-self:center}
+          .ir-row-btn{min-height:40px;min-width:60px;padding:0 14px;font-size:12.5px}
+          table.ir-tbl tr.dup{background:rgba(245,158,11,.16)}
+          .dark table.ir-tbl tr.dup{background:rgba(245,158,11,.14)}
+          table.ir-tbl tr.dup td,table.ir-tbl tr.dup .stick,
+          .dark table.ir-tbl tr.dup td,.dark table.ir-tbl tr.dup .stick{background:transparent}
+        }
 
         /* Verify / edit form. Styled by CLASS, never input[type=text] — that selector
            matches the ATTRIBUTE, so an input without an explicit type renders as a
@@ -5889,6 +5918,35 @@
         .mos-row-btn{font:inherit;font-size:12px;font-weight:600;padding:5px 9px;border-radius:7px;cursor:pointer;
           border:1px solid var(--mb);background:var(--mp);color:var(--md)}
         .mos-row-btn:hover{color:var(--mi)}
+        /* Phones: a marked-out line is a stacked list item, never a sideways scroller (DESIGN.md §4.8, phone
+           variant; Problem Reports: "vertical swipe scrolled sideways in #mos-pane-mark", 2026-12-16). Same markup as
+           the desktop table; the labels (.mos-ph) show only here. */
+        .mos-ph{display:none}
+        @media (max-width:767.98px){
+          .mos-scroll{overflow-x:visible}
+          table.mos-tbl{min-width:0}
+          table.mos-tbl thead{display:none}
+          table.mos-tbl,table.mos-tbl tbody{display:block}
+          table.mos-tbl tr{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px;row-gap:4px;
+            padding:11px 14px;border-bottom:1px solid var(--mh)}
+          table.mos-tbl tr:last-child{border-bottom:0}
+          table.mos-tbl td{display:block;height:auto;padding:0;border:0;white-space:normal;font-size:12px}
+          table.mos-tbl td.mos-empty{flex-basis:100%;padding:12px 0}
+          table.mos-tbl td.nil{display:none}
+          .mos-ph{display:inline;color:var(--md)}
+          table.mos-tbl .mos-c-code{order:1;flex:1 1 auto;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+          table.mos-tbl .mos-c-qty{order:2;margin-left:auto;font-size:13px;font-weight:600}
+          table.mos-tbl td.desc{order:3;flex-basis:100%;min-width:0}
+          table.mos-tbl .mos-c-item{order:4} table.mos-tbl .mos-c-cost{order:5} table.mos-tbl .mos-c-retail{order:6}
+          table.mos-tbl .mos-c-reason{order:7} table.mos-tbl .mos-c-when{order:8}
+          table.mos-tbl .mos-c-act{order:9;margin-left:auto;align-self:center}
+          table.mos-tbl .mos-ea{display:inline;margin:0 0 0 4px}
+          table.mos-tbl .mos-ea::before{content:'· '}
+          table.mos-tbl .mos-ea:empty{display:none}
+          table.mos-tbl .mos-none{margin-left:0}
+          table.mos-tbl .mos-none::before{content:none}
+          .mos-row-btn{min-height:40px;padding:0 14px}
+        }
         .mos-empty{padding:22px 15px;text-align:center;font-size:12.5px;color:var(--md)}
         .mos-legend{border-top:1px solid var(--mh);padding:10px 16px;font-size:11px;color:var(--md);line-height:1.6}
 
@@ -39650,18 +39708,23 @@
         <th>Sup. Ref</th><th class="num">Units</th><th>Built by</th><th>Received</th>${edit ? '<th></th>' : ''}
       </tr></thead><tbody>${pallets.map(p => `
         <tr class="${p.dup_approved_by ? 'dup' : ''}">
-          <td class="stick" style="font-weight:600">${irEsc(p.barcode || '—')}${
+          <td class="stick ir-c-code" style="font-weight:600">${irEsc(p.barcode || '—')}${
             p.dup_approved_by ? ` <span class="ir-badge" title="Approved by ${irEsc(p.dup_approved_by)}${
               p.dup_reason ? ' — ' + irEsc(p.dup_reason) : ''}">dup ok</span>` : ''}</td>
-          <td>${irEsc(p.pallet_name || '—')}</td>
-          <td class="dim">${irEsc(p.item_no || '—')}</td>
-          <td class="dim">${irEsc(p.po || '—')}</td>
-          <td class="dim">${irEsc(p.sup_ref || '—')}</td>
-          <td class="num">${p.units == null ? '—' : p.units.toLocaleString()}</td>
-          <td class="dim">${irEsc(p.created_by_tag || '—')}</td>
-          <td class="dim">${irWhen(p.logged_at, withDate)}</td>
-          ${edit ? `<td><button type="button" class="ir-row-btn" onclick="irEditPallet(${p.id}, '${from}')">Edit</button></td>` : ''}
+          <td class="ir-c-name${p.pallet_name ? '' : ' nil'}">${irEsc(p.pallet_name || '—')}</td>
+          ${irFact('ir-c-item', 'Item #', p.item_no)}
+          ${irFact('ir-c-po', 'PO / WO', p.po)}
+          ${irFact('ir-c-sup', 'Sup. Ref', p.sup_ref)}
+          <td class="num ir-c-units${p.units == null ? ' nil' : ''}">${p.units == null ? '—' : p.units.toLocaleString()}<span class="ir-ph"> unit${p.units === 1 ? '' : 's'}</span></td>
+          ${irFact('ir-c-by', 'Built by', p.created_by_tag)}
+          <td class="dim ir-c-f"><span class="ir-ph">Received </span>${irWhen(p.logged_at, withDate)}</td>
+          ${edit ? `<td class="ir-c-act"><button type="button" class="ir-row-btn" onclick="irEditPallet(${p.id}, '${from}')">Edit</button></td>` : ''}
         </tr>`).join('')}</tbody></table></div>`;
+  }
+  // One cell of a Receiving table: "—" on a desktop when empty; on a phone, its label first, or left out when empty (.nil).
+  function irFact(cls, label, v, dim = true) {
+    const none = v == null || v === '';
+    return `<td class="${dim ? 'dim ' : ''}ir-c-f ${cls}${none ? ' nil' : ''}"><span class="ir-ph">${label} </span>${none ? '—' : irEsc(v)}</td>`;
   }
 
   function irRenderPallets() {
@@ -39824,16 +39887,16 @@
     const short = t.pallet_count && t.received < t.pallet_count ? t.pallet_count - t.received : 0;
     const flagged = short || t.dup_approved;
     return `<tr class="${flagged && t.closed_at ? 'dup' : ''}">
-      <td class="stick" style="font-weight:600">${irEsc(t.bol_no || t.id)}</td>
-      <td>${irEsc(t.ship_from || '—')}</td>
-      <td class="dim">${irEsc(t.carrier || '—')}</td>
-      <td class="dim">${irEsc(t.trailer_no || '—')}</td>
-      <td class="num">${t.received}${t.pallet_count ? `<span class="dim"> / ${t.pallet_count}</span>` : ''}</td>
-      <td class="num">${(t.units || 0).toLocaleString()}</td>
-      <td class="dim">${irWhen(t.opened_at, true)}</td>
-      <td class="dim">${irWhen(t.closed_at, true)}</td>
-      <td>${irTruckStatusHtml(t)}</td>
-      <td><button type="button" class="ir-row-btn" onclick="irOpenTruck(${t.id})">View</button></td>
+      <td class="stick ir-c-code" style="font-weight:600"><span class="ir-ph">BOL </span>${irEsc(t.bol_no || t.id)}</td>
+      ${irFact('ir-c-from', 'From', t.ship_from, false)}
+      ${irFact('ir-c-carrier', 'Carrier', t.carrier)}
+      ${irFact('ir-c-trailer', 'Trailer', t.trailer_no)}
+      <td class="num ir-c-f">${t.received}${t.pallet_count ? `<span class="dim"> / ${t.pallet_count}</span>` : ''}<span class="ir-ph"> pallets</span></td>
+      <td class="num ir-c-f">${(t.units || 0).toLocaleString()}<span class="ir-ph"> units</span></td>
+      <td class="dim ir-c-f"><span class="ir-ph">Opened </span>${irWhen(t.opened_at, true)}</td>
+      <td class="dim ir-c-f${t.closed_at ? '' : ' nil'}"><span class="ir-ph">Down </span>${irWhen(t.closed_at, true)}</td>
+      <td class="ir-c-status">${irTruckStatusHtml(t)}</td>
+      <td class="ir-c-act"><button type="button" class="ir-row-btn" onclick="irOpenTruck(${t.id})">View</button></td>
     </tr>`;
   }
 
@@ -43523,25 +43586,26 @@
   function mosRowHtml(r, opts) {
     const chip = r.reason === 'Store Use' ? 'Store' : r.reason;
     const cost = r.unit_cost_cents === null || r.unit_cost_cents === undefined
-      ? '<span class="mos-ea">no cost on file</span>'
+      ? '<span class="mos-ea mos-none">no cost on file</span>'
       : `${mosMoney(r.qty * r.unit_cost_cents)}<span class="mos-ea">${mosMoney(r.unit_cost_cents)} ea</span>`;
     const isPallet = r.kind === 'pallet';
     const retail = r.unit_price_cents === null || r.unit_price_cents === undefined
-      ? `<span class="mos-ea">${isPallet ? 'none for a pallet' : 'no price on sticker'}</span>`
+      ? `<span class="mos-ea mos-none">${isPallet ? 'none for a pallet' : 'no price on sticker'}</span>`
       : `${mosMoney(r.qty * r.unit_price_cents)}<span class="mos-ea">${mosMoney(r.unit_price_cents)} ea</span>`;
     const when = new Date(r.logged_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const act = (mosCanEdit() ? `<button class="mos-row-btn" onclick="mosEdit(${r.id})">Edit</button>` : '')
       + (mosCanDelete() ? ` <button class="mos-row-btn" onclick="mosRemove(${r.id})">Remove</button>` : '');
+    // The .mos-c-* classes and .mos-ph labels lay the row out as a stacked list item on a phone (see the CSS).
     return `<tr>
-      <td class="code">${isPallet ? `<span class="mos-kind">Pallet</span>${r.code === 'PALLET' ? '' : escapeHtml(r.code)}` : escapeHtml(r.code)}</td>
-      <td>${escapeHtml(r.item_no)}</td>
-      <td class="desc">${escapeHtml(r.description || '—')}</td>
-      <td class="n" style="text-align:right">${r.qty}</td>
-      <td class="n" style="text-align:right">${cost}</td>
-      <td class="n" style="text-align:right">${retail}</td>
-      <td><span class="mos-chip ${chip}">${escapeHtml(r.reason)}</span></td>
-      ${opts && opts.when ? `<td style="color:var(--md);font-size:12px">${when}<span class="mos-ea">${escapeHtml(r.logged_by || '')}</span></td>` : ''}
-      <td style="text-align:right">${act}</td>
+      <td class="code mos-c-code">${isPallet ? `<span class="mos-kind">Pallet</span>${r.code === 'PALLET' ? '' : escapeHtml(r.code)}` : escapeHtml(r.code)}</td>
+      <td class="mos-c-item"><span class="mos-ph">Item # </span>${escapeHtml(r.item_no)}</td>
+      <td class="desc${r.description ? '' : ' nil'}">${escapeHtml(r.description || '—')}</td>
+      <td class="n mos-c-qty" style="text-align:right"><span class="mos-ph">Qty </span>${r.qty}</td>
+      <td class="n mos-c-cost" style="text-align:right"><span class="mos-ph">Cost </span>${cost}</td>
+      <td class="n mos-c-retail" style="text-align:right"><span class="mos-ph">Retail </span>${retail}</td>
+      <td class="mos-c-reason"><span class="mos-chip ${chip}">${escapeHtml(r.reason)}</span></td>
+      ${opts && opts.when ? `<td class="mos-c-when" style="color:var(--md);font-size:12px">${when}<span class="mos-ea">${escapeHtml(r.logged_by || '')}</span></td>` : ''}
+      <td class="mos-c-act" style="text-align:right">${act}</td>
     </tr>`;
   }
 
