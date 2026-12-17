@@ -1,3 +1,18 @@
+# Settings no longer asks for item costs (2026-12-17)
+
+**Ask (Brian):** investigate the Problem Report "Server call: item-costs → 403 NEED_ADMIN". Report 290 (16:53 UTC,
+v373): a **manager** tapped Settings and the page at once sent `GET ?action=item-costs`, which the worker rightly
+refused (admin/superuser read only). Cause: the Settings hook still called `refreshItemCostsStatus()`, left over from
+when the Item Master panel lived on Settings; it now lives in Admin › Bargain Lane › Costs (superuser only). So every
+non-admin who opens Settings fires a refused call, and the Costs tool itself opened on "Status: not loaded yet."
+
+- [x] Page: drop the call from the Settings hook; load the status when the Costs tool opens (adShow, like the other
+      tools' loaders). Cache v375.
+- [x] Test: scripts/browser-settings-item-costs.mjs: a manager and an admin open Settings with no item-costs call;
+      a superuser opening Admin › Costs makes one GET and the status line fills. 28/28 both themes; 10 fail on main
+- [x] npm test (17,456 / 175 suites). Prod problem_reports holds no other 403 server report.
+- Deploy: frontend only, no worker change.
+
 # Bin tickets: check-in closes at 9 AM (2026-12-17) — Hub `claude/bin-tickets-checkin-cutoff`
 
 **Ask (Brian):** "I want the ticket on Friday to stop being able to be checked in at 9 am that morning." Asked: a

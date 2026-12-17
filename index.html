@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v374';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v375';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -30934,12 +30934,14 @@
   window.ccOnInput = ccOnInput;
   (function(){ const s = el('cc-search'); if (s) s.addEventListener('input', renderCategoryCosts); })();
 
-  // Auto-load item costs status on Settings page visit
+  // Settings page entry hooks (print range; theme radios)
   (function() {
     const orig = window.navigateToPage;
     window.navigateToPage = function(page) {
       orig(page);
-      if (page === 'settings') { refreshItemCostsStatus(); initPrintRangeSelect(); }
+      // Item costs are not loaded here: their status lives in Admin › Costs, superuser only, and asking from
+      // Settings drew a 403 NEED_ADMIN for every manager who opened it (Problem Report 290). adShow loads it.
+      if (page === 'settings') { initPrintRangeSelect(); }
       // Re-sync on entry: the sidebar switch can change the theme while this
       // page is off-screen, and its radios must not come back stale.
       if (page === 'accessibility') syncThemeControls();
@@ -31051,6 +31053,7 @@
     if (tool === 'problems' && adShown !== 'problems') prbLoad();
     if (tool === 'mos-pallets' && adShown !== 'mos-pallets') mpLoad();
     if (tool === 'truck-emails' && adShown !== 'truck-emails') treLoad();
+    if (tool === 'costs' && adShown !== 'costs') refreshItemCostsStatus();
     if (tool === 'contact-import' && adShown !== 'contact-import') cimOpen();
     if (tool === 'deals-emails' && adShown !== 'deals-emails') dleOpen();
     adShown = tool;
