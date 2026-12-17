@@ -63,9 +63,32 @@ const PALLETS = [
 const results = [];
 const check = (c, m) => { results.push([!!c, m]); };
 
+// 🛑 THIS FILE NEVER REACHES THE LIVE API. Every call to the worker is answered in the page: the calls this check is
+// about by the mocks below, and the rest (the dashboard's own boot reads: history, live sales, hourly, announcement…)
+// by __apiRest, with an empty answer of their shape. They used to go to the real network: api.retjghub.com refused
+// them on CORS, which failed "no page errors of our own" on every run. As a backstop each context also aborts and
+// records any request that still heads for the host, and a check per context says none did.
+const API = 'https://api.retjghub.com/';
+function apiRest() {
+  window.__apiRest = (s) => {
+    const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (/[?&]history_d1=true/.test(s)) return J({});
+    if (/[?&]store=[^&]+&since=/.test(s)) return J({ aggregate: { total: 0, retail: 0, bin: 0, avgCart: 0, avgItems: 0,
+      orderCount: 0, avgTxnSec: 0, avgASP: 0 }, channels: null });
+    return J({ ok: true });
+  };
+}
+async function guardLiveApi(ctx) {
+  const hits = [];
+  await ctx.route(API + '**', r => { hits.push(r.request().url()); return r.abort(); });
+  await ctx.addInitScript(apiRest);
+  return hits;
+}
+
 const b = await chromium.launch({ executablePath: CHROME });
 for (const scheme of ['dark', 'light']) {
   const ctx = await b.newContext({ colorScheme: scheme, viewport: { width: 1180, height: 1000 } });
+  const liveHits = await guardLiveApi(ctx);
   const page = await ctx.newPage();
   const errs = []; const blocked = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -94,6 +117,7 @@ for (const scheme of ['dark', 'light']) {
       if (s.includes('truck-pallet-scan')) return J({ ok: true, read: 6, of: 8,
         fields: { barcode: 'PRM-99999-1', pallet_name: 'PALLET MISSED', item_no: '50999',
                   po: '7001', sup_ref: null, units: 41, created_by_tag: 'Dana F', truck_no: '99999' } });
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s);
       return real(u, o);
     };
   }, { TRUCK, PALLETS });
@@ -350,6 +374,7 @@ for (const scheme of ['dark', 'light']) {
   const own = errs.filter(e => !/ERR_CERT_AUTHORITY_INVALID|ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED/.test(e));
   console.log(`  [${t}] external hosts blocked by the sandbox: ${[...new Set(blocked)].join(', ') || 'none'}`);
   check(own.length === 0, `[${t}] no page errors of our own` + (own.length ? ': ' + own.slice(0,3).join(' ~ ') : ''));
+  check(liveHits.length === 0, `[${t}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 // ── The camera attribute, driven in both pointer modes ─────────────────────
@@ -361,6 +386,7 @@ for (const [label, opts, wantCapture] of [
   ['phone',   { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, 'environment'],
 ]) {
   const ctx = await b.newContext(opts);
+  const liveHits = await guardLiveApi(ctx);
   const page = await ctx.newPage();
   let chooser = false;
   page.on('filechooser', () => { chooser = true; });
@@ -372,6 +398,7 @@ for (const [label, opts, wantCapture] of [
       if (s.includes('auth-me')) return J({ authenticated: true, email: 'b@b.com', name: 'Brian', role: 'superuser', stores: null, pages: {}, businesses: ['bl'] });
       if (s.includes('truck-current')) return J({ ok: true, truck: null, pallets: [] });
       if (s.includes('truck-list')) return J({ ok: true, rows: [], truncated: false });
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s);
       return real(u, o);
     };
   }, { TRUCK: null });
@@ -420,6 +447,7 @@ for (const [label, opts, wantCapture] of [
         `[${label}] the camera button reads "Take Photo", not "Retake"`);
   check((await page.textContent('#bd-m-title') || '').includes('by hand'),
         `[${label}] the header says it was typed`);
+  check(liveHits.length === 0, `[${label}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 
