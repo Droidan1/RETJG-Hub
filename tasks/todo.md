@@ -12,7 +12,9 @@ store setting, default 9 AM (his pick), and a hard stop for everyone (his pick).
       closes 9:00 AM", banner + no Admit/Restore once closed, by the server's clock. Cache v374
 - [x] Tests: test-bin-tickets 140/0 and test-bin-tickets-door 78/0 (22 new assertions fail on main);
       browser-bin-checkin 365/0, browser-bin-tickets 311/0 (15 new fail on main); npm test 17482 assertions, all passed
-- [ ] Brian: migration-115 (staging, prod) → worker deploy → merge (the page), before Fri Dec 18 9 AM
+- [x] LIVE 2026-12-17: migration-115 on prod and staging; worker f723bc16 byte-identical to the branch build (has
+      CHECKIN_CLOSED), tickets feed 200 ×3; #494 merged 06359b3 (a5f2455 on main); live `/` and `/sw.js` byte-identical
+      to main ×3 (v374). Managers' SOP doc updated with the 9 AM rule
 
 # E-Commerce "Synced …" never shows a failed run (2026-12-17) — LIVE (#493 8b80a30, worker 6ec303eb, cache v373)
 
