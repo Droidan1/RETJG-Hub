@@ -1,4 +1,4 @@
-# Landing stops re-asking in a loop; update reloads stop filing "no response" (2026-12-17)
+# Landing stops re-asking in a loop; update reloads stop filing "no response" (2026-12-17) — LIVE (#496 77cfd6e, cache v376)
 
 **Ask (Brian):** from the Problem Reports triage — "fix the Landing retry loop in ecomLandingEnsure/liveLandingEnsure
 and stop the reporter counting update reloads as 'no response', in one PR with a browser check for each."
@@ -17,6 +17,8 @@ were sent the instant the page went away: the service worker's update reload cut
       191/191 still pass
 - [x] npm test (17,482 / 175 suites); cache v376
 - Deploy: frontend only, no worker change.
+- [x] Live: Pages run for 77cfd6e green (19:17 UTC); www.retjghub.com index.html + sw.js byte-identical to main, 3/3
+      passes (v376). Watch: new "no response" reports from a one-build-behind phone should stop after this deploy.
 
 # Settings no longer asks for item costs (2026-12-17) — LIVE (#495 5effd40, cache v375)
 
