@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v375';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v376';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -49,6 +49,13 @@
     var NO_ACTION = { history_d1: 'history', history: 'history-clover', store: 'live-sales' };
     var steps = [], pending = [], userPending = [], sentAt = {}, autoTimes = [], serverTexts = [];
     var currentPage = 'start', lastInput = 0, timer = null, hiddenCount = 0;
+    // Set by hubReload(), just before the page reloads itself. Safari cuts off the calls still running as the reload
+    // starts, while the page is still visible, so each looked like the server not answering: 85 of 97 "no response"
+    // reports, Dec 14–17, were the update reload on the first launch after a deploy (Problem Reports triage).
+    var leaving = false;
+    // 🔑 Every reload the page does itself goes through here, so the calls it cuts off are steps, not reports. Defined
+    // first, before anything here that could throw: sign-in, sign-out and the update reload all depend on it.
+    window.hubReload = function () { leaving = true; try { step('reloading'); } catch (e) {} location.reload(); };
 
     function step(m, key) {
       try {
@@ -249,7 +256,7 @@
       var t0 = Date.now(), tapped = t0 - lastInput < TAP_MS, h0 = hiddenCount;
       var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
       // A call that was running while the app went to the background can fail only because the phone suspended it.
-      var putAway = function () { return hiddenCount !== h0 || document.visibilityState === 'hidden'; };
+      var putAway = function () { return leaving || hiddenCount !== h0 || document.visibilityState === 'hidden'; };
       return rawFetch(input, init).then(function (resp) {
         try {
           step(lab + ' → ' + resp.status + ', ' + (Date.now() - t0) + ' ms', lab + '|' + resp.status);
@@ -47259,22 +47266,27 @@
 
   // The landing card's figures: E-Commerce for the landing's range, fetched when the picker
   // draws and kept a minute per range.
-  let ecomLanding = null, ecomLandingLoading = false, ecomLandingError = null;
+  let ecomLanding = null, ecomLandingLoading = false, ecomLandingError = null, ecomLandingFailed = null;
   const ecomKey = (r) => `${r.from}|${r.to}`;
+  // 🛑 A failed read is not asked again for this long. Its finally() re-renders Landing to show the error, and the
+  // re-render calls the Ensure again: with nothing to stop it that was a fetch-and-repaint loop, 134–159 failed calls a
+  // minute from one Landing (Problem Reports 62, 79, 262). Landing re-renders as the live figures refresh, which retries.
+  const LANDING_RETRY_MS = 30e3;
   function ecomLandingEnsure(range) {
     if (!currentUser || !userBusinesses(currentUser).some(b => b.id === 'ecom')) return;
     const key = ecomKey(range);
     if (ecomLandingLoading === key) return;
     if (ecomLanding && ecomLanding.key === key && Date.now() - ecomLanding.at < 60e3) return;
+    if (ecomLandingFailed && ecomLandingFailed.key === key && Date.now() - ecomLandingFailed.at < LANDING_RETRY_MS) return;
     ecomLandingLoading = key;
     fetch(`${WORKER_BASE}?action=ecom-overview&from=${range.from}&to=${range.to}`, { credentials: 'include', cache: 'no-store' })
       .then(r => r.json().then(d => ({ r, d })))
       .then(({ r, d }) => {
         if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || `HTTP ${r.status}`);
         if (!ecomShapeOk(d)) throw new Error('The server sent an answer this page cannot read.');
-        ecomLanding = { data: d, at: Date.now(), key }; ecomLandingError = null;
+        ecomLanding = { data: d, at: Date.now(), key }; ecomLandingError = null; ecomLandingFailed = null;
       })
-      .catch(e => { ecomLandingError = e.message || String(e); })
+      .catch(e => { ecomLandingError = e.message || String(e); ecomLandingFailed = { key, at: Date.now() }; })
       .finally(() => { if (ecomLandingLoading === key) ecomLandingLoading = false; if (currentPage === 'landing') { try { renderLanding(); } catch (_) {} } });
   }
   // null until the landing's range has loaded. Shaped like bargainLaneFigures() where the hero
@@ -47319,7 +47331,8 @@
     const svg = btn && btn.querySelector('svg');
     if (btn) btn.disabled = true;
     if (svg) { svg.style.transition = 'transform .6s ease'; svg.style.transform = 'rotate(360deg)'; }
-    ecomLanding = null; liveLanding = null;
+    // A tap on Refresh asks again at once, failed reads included: their LANDING_RETRY_MS wait is for repaints, not for this.
+    ecomLanding = null; liveLanding = null; ecomLandingFailed = null; liveLandingFailed = null;
     try { await Promise.resolve(loadAll(true)); }
     finally {
       if (btn) btn.disabled = false;
@@ -47481,16 +47494,18 @@
   // landing's range, so today on Today, not the month). The Live Sales pages' own read for that
   // range, kept a minute per range like E-Commerce's. Display only: live sales are still inside
   // Bargain Lane's total (phase 1), so nothing here reaches the hero.
-  let liveLanding = null, liveLandingLoading = false, liveLandingError = null;
+  let liveLanding = null, liveLandingLoading = false, liveLandingError = null, liveLandingFailed = null;
   function liveLandingEnsure(range) {
     if (!currentUser || !userBusinesses(currentUser).some(b => b.id === 'live')) return;
     const key = ecomKey(range);
     if (liveLandingLoading === key) return;
     if (liveLanding && liveLanding.key === key && Date.now() - liveLanding.at < 60e3) return;
+    // The same loop as E-Commerce's: see LANDING_RETRY_MS.
+    if (liveLandingFailed && liveLandingFailed.key === key && Date.now() - liveLandingFailed.at < LANDING_RETRY_MS) return;
     liveLandingLoading = key;
     lvFetch(range.from, range.to)
-      .then(d => { liveLanding = { data: d, at: Date.now(), key }; liveLandingError = null; })
-      .catch(e => { liveLandingError = e.code === 'UNCLASSIFIED_ACTION' ? 'The server has not been updated for Live Sales yet.'
+      .then(d => { liveLanding = { data: d, at: Date.now(), key }; liveLandingError = null; liveLandingFailed = null; })
+      .catch(e => { liveLandingFailed = { key, at: Date.now() }; liveLandingError = e.code === 'UNCLASSIFIED_ACTION' ? 'The server has not been updated for Live Sales yet.'
         : e.status === 503 ? 'Live Sales is not set up yet.' : (e && e.message ? e.message : String(e)); })
       .finally(() => { if (liveLandingLoading === key) liveLandingLoading = false; if (currentPage === 'landing') { try { renderLanding(); } catch (_) {} } });
   }
@@ -50695,7 +50710,7 @@
       });
       const data = await resp.json();
       if (data.ok) {
-        location.reload();
+        hubReload();
       } else {
         errEl.textContent = data.error || 'Invalid or expired code.';
         errEl.classList.remove('hidden');
@@ -50754,7 +50769,7 @@
       const d = await r.json();
       if (!d.ok) throw new Error(d.error || "That name and code didn't match");
       try { localStorage.setItem('assoc-name', name); } catch (_) {}
-      location.reload();
+      hubReload();
     } catch (e) {
       errEl.textContent = e.message;
       errEl.classList.remove('hidden');
@@ -50791,7 +50806,7 @@
     if (window.hubLog) { try { await window.hubLog.flush(); } catch (_) {} }
     await fetch(`${WORKER_BASE}?action=auth-logout`, { method: 'POST', credentials: 'include' });
     currentUser = null;
-    location.reload();
+    hubReload();
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -50852,7 +50867,7 @@
       });
       const result = await finishResp.json();
       if (result.ok) {
-        location.reload();
+        hubReload();
       } else {
         throw new Error(result.error || 'Authentication failed');
       }
@@ -52065,7 +52080,7 @@
             if (ps && !ps.classList.contains('hidden')) return;
           }
           swRefreshing = true;
-          window.location.reload();
+          hubReload();
         });
       }
       // Deep-link: notification tap focuses the window then SW posts a navigate message
