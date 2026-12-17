@@ -12,6 +12,8 @@
 //     and uses ONE budget, $57,000 a month spread by day — including a week across two months.
 //   - Who sees what: a Bargain-Lane-only manager and a non-financial role are refused, a manager
 //     scoped to one company sees only that company, and the public snapshot secret gets nothing.
+//   - A refused login (2026-12-17) is tried once a run, not once per company, skips the photo
+//     step, and the record says `loginRefused` so the page can name it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,13 +60,18 @@ function seed() {
   order(167, '2026-11-01', 9, { GrandTotal: 100 });                                         // only a deep run reaches it
   order(168, '2026-11-18', 9, { GrandTotal: 5000 });                                        // wholesale: never read
 }
-let calls = [], shortPage = null, ignoreCompany = false;
+let calls = [], shortPage = null, ignoreCompany = false, refuse = null;   // refuse: null | 'login' | 'server'
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (u, init = {}) => {
   const url = new URL(String(u));
   if (url.host !== 'jay.api.sellercloud.us') return blocked(u);
   calls.push(url);
-  if (url.pathname === '/rest/api/token') return json({ access_token: 'tok', expires_in: 1800 });
+  if (url.pathname === '/rest/api/token') {
+    if (refuse === 'login') return json({ Message: 'Sorry, invalid username or password' }, 401);
+    if (refuse === 'server') return json({ Message: 'An error has occurred.' }, 500);
+    return json({ access_token: 'tok', expires_in: 1800 });
+  }
+  if (refuse) return json({ Message: 'Authorization has been denied for this request.' }, 401);   // the old token
   if (url.pathname === '/rest/api/Orders') {
     const ids = url.searchParams.getAll('companyID').map(Number);
     const from = url.searchParams.get('orderFromDate'), to = url.searchParams.get('orderToDate');
@@ -312,6 +319,40 @@ const count = (where = '1=1') => db.prepare(`SELECT COUNT(*) AS n FROM ecom_orde
   const state = JSON.parse(await pre.env.SALES_SNAPSHOTS.get('ecom:sync'));
   ok(state.ok === false && /no such table/i.test(state.errors[0].message) && state.errors.length === 1, 'without the table the sync stops at the first write and says why');
   eq((await read(pre.env, '&date=2026-11-18')).status, 503, 'and the read answers 503 "not set up"');
+}
+
+// ── 9. a refused login (2026-12-17) ─────────────────────────────────────────
+// Brian changed his Sellercloud password; /token answered 401 and every company tried the login
+// again, every 15 minutes. The token cached by the runs above is now refused by the API too.
+{
+  const MIG = (n) => fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8');
+  const r = setup();
+  r.db.exec(MIG('091')); r.db.exec(MIG('092'));
+  r.db.prepare(`INSERT INTO ecom_order_items (order_id, line_no, company_id, unit, order_date, sku, name, qty, line_total, synced_at)
+    VALUES (1, 1, 163, 163, '2026-11-18', 'SKU-UNCHECKED', 'An item', 1, 20, 'x')`).run();   // a photo the sync would look up
+  const path_ = (p) => calls.filter(u => u.pathname === '/rest/api/' + p).length;
+  const state = async () => JSON.parse(await r.env.SALES_SNAPSHOTS.get('ecom:sync'));
+
+  refuse = 'login'; calls = [];
+  await tick(r.env, '2026-11-18T21:00:00Z');
+  eq(path_('token'), 1, 'a refused login is tried once a run, not once per company');
+  eq(path_('Orders'), 1, '…no other company is asked for orders');
+  eq(path_('Catalog'), 0, '…and the photo step does not run');
+  const s1 = await state();
+  eq([s1.ok, s1.loginRefused, s1.errors.length, s1.errors[0].status], [false, true, 1, 401], 'the record says the login was refused');
+  ok(!JSON.stringify(s1).includes('pw-not-real'), 'the record never carries the password');
+
+  // Control: a /token that fails for another reason is not a refused login.
+  refuse = 'server'; calls = [];
+  await tick(r.env, '2026-11-18T21:15:00Z');
+  eq(new Set(ordersCalls().map(u => u.searchParams.get('companyID'))).size, 6, 'control: a /token server error still tries every company');
+  const s2 = await state();
+  eq([s2.ok, s2.loginRefused], [false, false], '…and the record does not say refused');
+
+  refuse = null; calls = [];
+  await tick(r.env, '2026-11-18T21:30:00Z');
+  const s3 = await state();
+  eq([s3.ok, s3.loginRefused, s3.errors.length], [true, false, 0], 'once the login works again, the next run is clean');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

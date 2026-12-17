@@ -1,3 +1,29 @@
+# Sellercloud: a refused login stops the sync and says so (2026-12-17) — BUILT on claude/sellercloud-login-refused
+
+**Ask (Brian):** after his Sellercloud password change broke the sync, "change the worker so a sync stops after the
+first refused login, and make the banner say Sellercloud refused the login and the password needs updating."
+Cause: Sellercloud answered `/token` with 401 "invalid username or password"; every company retried the login, so a
+run made one failed login per company, every 15 minutes, until Brian re-set SELLERCLOUD_PASSWORD.
+
+- [x] Worker: `/token` answering 401 throws SellercloudLoginError; syncSellercloud stops at the first one, skips the
+      photo step, and records `loginRefused: true` in `ecom:sync`
+- [x] Page: E-Commerce Overview banner for `sync.loginRefused` ("Sellercloud refused the login…"); the generic
+      "did not finish cleanly" stays for every other failure
+- [x] Tests: test-ecom-sync (one login attempt, no Orders call, no photo call, KV flag); browser-ecom-overview
+      (refused-login banner, and the generic one still shows for a non-login failure); both fail on main
+- [x] npm test, dry run, both themes
+- Deploy: either order is safe (the page falls back to the generic banner without the flag)
+- [ ] Brian: `wrangler deploy` the worker, then merge (page + shell cache v372)
+
+**Review (2026-12-17):** test-ecom-sync §9: 7 checks (one login a run, one Orders call, no Catalog call, the KV
+flag, no password in the record, control: a /token 500 still tries every company, recovery is clean); 6 fail on main
+(main makes one failed login per company plus one for the photo step). browser-ecom-overview: refused-login banner +
+AA + control in both themes, 82 pass; the 4 refused-login checks fail on main's page. npm test 17,450 / 175 suites.
+Dry run 1861.28 KiB. Cache v371 → v372 (sw.js, HUB_VERSION, shell-cache pin).
+Left alone: "Synced <time>" in the header shows the time of a FAILED run too; the DTC summary email's stale note
+says "failed" without naming a refused login.
+
+
 # Branded deals emails: logo, Buddy, brand colours (2026-12-16) — BUILT on claude/email-branding, uncommitted
 
 **Ask (Brian):** "Why isn't there any images like our logo or mascot and our colors in the email?" Two repos: the site

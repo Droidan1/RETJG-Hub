@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v371';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v372';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -46676,6 +46676,7 @@
       let msg = '';
       if (eoNotSetUp) msg = `<div class="rounded-[12px] border border-[rgba(20,16,8,0.12)] dark:border-op-borderHi px-4 py-3 text-sm text-opl-inkDim dark:text-op-inkDim">E-Commerce sales are not set up on the server yet.</div>`;
       else if (eoError) msg = `<div class="rounded-[12px] border border-[rgba(239,68,68,0.35)] px-4 py-3 text-sm"><span class="font-semibold" style="color:var(--v1-bad)">Couldn’t load E-Commerce sales.</span> <span class="text-opl-inkDim dark:text-op-inkDim">${escapeHtml(eoError)}</span> <button type="button" onclick="eoRefresh()" class="ml-1 text-sm font-semibold text-accent-green hover:underline">Retry</button></div>`;
+      else if (d && d.sync && d.sync.loginRefused) msg = `<div class="rounded-[12px] border border-[rgba(245,158,11,0.4)] px-4 py-3 text-sm"><span class="font-semibold" style="color:var(--v1-warn)">Sellercloud refused the login.</span> <span class="text-opl-inkDim dark:text-op-inkDim">The Sellercloud password saved for the sync needs updating. No new orders come in until it is.</span></div>`;
       else if (d && d.sync && d.sync.ok === false) msg = `<div class="rounded-[12px] border border-[rgba(245,158,11,0.4)] px-4 py-3 text-sm"><span class="font-semibold" style="color:var(--v1-warn)">The last Sellercloud sync did not finish cleanly.</span> <span class="text-opl-inkDim dark:text-op-inkDim">Figures may be missing recent orders until the next sync.</span></div>`;
       else if (d && !d.sync) msg = `<div class="rounded-[12px] border border-[rgba(20,16,8,0.12)] dark:border-op-borderHi px-4 py-3 text-sm text-opl-inkDim dark:text-op-inkDim">Waiting for the first Sellercloud sync. It runs every 15 minutes.</div>`;
       status.innerHTML = msg;

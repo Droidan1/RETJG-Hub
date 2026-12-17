@@ -63,7 +63,7 @@ const FIXTURE = (date) => ({ ok: true, connected: true, date, weekStart: date, m
 
 const b = await chromium.launch({ executablePath: CHROME });
 
-async function open({ theme = 'dark', biz = '', width = 1280, height = 900, setup = true } = {}) {
+async function open({ theme = 'dark', biz = '', width = 1280, height = 900, setup = true, sync = null } = {}) {
   const ctx = await b.newContext({ viewport: { width, height } });
   const page = await ctx.newPage();
   const errs = [], asked = [];
@@ -102,7 +102,7 @@ async function open({ theme = 'dark', biz = '', width = 1280, height = 900, setu
       if (s.includes('action=live-sales')) return J({ ok: true, units: [], channels: [], coverage: [], bl: [], shows: [], sync: {} });
       return J({ ok: true });
     };
-  }, { theme, biz, today, base: FIXTURE(today), setup });
+  }, { theme, biz, today, base: Object.assign(FIXTURE(today), sync ? { sync } : {}), setup });
   await page.goto(URL_, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !document.getElementById('app')?.classList.contains('hidden'), { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(700);
@@ -275,6 +275,30 @@ for (const theme of ['dark', 'light']) {
     await P.page.screenshot({ path: path.join(process.env.SHOT_DIR, 'ecom-header-phone.png') });
   }
   await P.ctx.close();
+}
+
+// ── A failed sync: a refused login is named (2026-12-17) ───────────────────
+// The record as syncSellercloud writes it. A refused login says so; any other failure keeps the
+// general "did not finish cleanly".
+for (const theme of ['dark', 'light']) {
+  const at = new Date().toISOString();
+  const statusOf = (page) => page.evaluate(() => { const s = document.getElementById('eo-status'); return s.classList.contains('hidden') ? '' : s.innerText; });
+  const R = await open({ theme, biz: 'ecom', sync: { at, ok: false, from: today, to: today, deep: false, orders: 0, lines: 0, linesSkipped: false,
+    loginRefused: true, photos: null, incomplete: [], errors: [{ company: 163, status: 401, message: 'Sellercloud token → 401 {"Message":"Sorry, invalid username or password"}' }] } });
+  const refused = await statusOf(R.page);
+  check(refused.includes('Sellercloud refused the login.') && /password saved for the sync needs updating/.test(refused),
+    `${theme}: a refused login says Sellercloud refused it and the password needs updating (${refused.slice(0, 80)})`);
+  check(!refused.includes('did not finish cleanly'), `${theme}: …instead of the general message`);
+  const rAA = await aaFailures(R.page, '#eo-status');
+  check(rAA.length === 0, `${theme}: the refused-login message clears AA` + (rAA.length ? '\n     ' + rAA.join('\n     ') : ''));
+  check(R.errs.length === 0, `${theme}: no JS errors with a refused login` + (R.errs.length ? ' — ' + R.errs.join(' | ') : ''));
+  if (process.env.SHOT_DIR) await R.page.locator('#eo-status').screenshot({ path: path.join(process.env.SHOT_DIR, `ecom-login-refused-${theme}.png`) }).catch(() => {});
+  await R.ctx.close();
+  const O = await open({ theme, biz: 'ecom', sync: { at, ok: false, from: today, to: today, deep: false, orders: 40, lines: 40, linesSkipped: false,
+    loginRefused: false, photos: null, incomplete: [{ company: 163, fetched: 40, total: 50 }], errors: [] } });
+  const other = await statusOf(O.page);
+  check(other.includes('did not finish cleanly') && !other.includes('refused'), `${theme}: control: any other failed sync keeps the general message (${other.slice(0, 60)})`);
+  await O.ctx.close();
 }
 
 // ── Not set up on the server ────────────────────────────────────────────────
