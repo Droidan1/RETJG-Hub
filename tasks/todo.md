@@ -1,4 +1,4 @@
-# Sellercloud: a refused login stops the sync and says so (2026-12-17) — BUILT on claude/sellercloud-login-refused
+# Sellercloud: a refused login stops the sync and says so (2026-12-17) — LIVE (#492 dd2658b, worker f3b41870, cache v372)
 
 **Ask (Brian):** after his Sellercloud password change broke the sync, "change the worker so a sync stops after the
 first refused login, and make the banner say Sellercloud refused the login and the password needs updating."
@@ -13,7 +13,9 @@ run made one failed login per company, every 15 minutes, until Brian re-set SELL
       (refused-login banner, and the generic one still shows for a non-login failure); both fail on main
 - [x] npm test, dry run, both themes
 - Deploy: either order is safe (the page falls back to the generic banner without the flag)
-- [ ] Brian: `wrangler deploy` the worker, then merge (page + shell cache v372)
+- [x] Brian: `wrangler deploy` the worker (f3b41870 from a14127f = main's worker.js), then merged #492 (dd2658b)
+- [x] Live: Pages run for dd2658b green; www.retjghub.com index.html + sw.js byte-identical to main, 3/3 plain-URL
+      passes; 3 consecutive `ecom:sync` records after the deploy carry `loginRefused: false`, ok, no errors
 
 **Review (2026-12-17):** test-ecom-sync §9: 7 checks (one login a run, one Orders call, no Catalog call, the KV
 flag, no password in the record, control: a /token 500 still tries every company, recovery is clean); 6 fail on main
