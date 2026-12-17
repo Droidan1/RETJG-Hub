@@ -280,11 +280,20 @@ for (const theme of ['dark', 'light']) {
 // ── A failed sync: a refused login is named (2026-12-17) ───────────────────
 // The record as syncSellercloud writes it. A refused login says so; any other failure keeps the
 // general "did not finish cleanly".
+// "Synced …" on a failed run shows the last clean run (lastOkAt), never the failed run's own time.
 for (const theme of ['dark', 'light']) {
   const at = new Date().toISOString();
+  const atLabel = 'Synced ' + new Date(at).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const yday = new Date(); yday.setDate(yday.getDate() - 1); yday.setHours(13, 0, 0, 0);       // yesterday 1:00 PM, local
+  const ydayLabel = `Synced ${yday.toLocaleString('en-US', { month: 'short' })} ${yday.getDate()}, 1:00 PM`;
+  const early = new Date(); early.setHours(0, 0, 30, 0);                                          // today 12:00 AM, local
   const statusOf = (page) => page.evaluate(() => { const s = document.getElementById('eo-status'); return s.classList.contains('hidden') ? '' : s.innerText; });
-  const R = await open({ theme, biz: 'ecom', sync: { at, ok: false, from: today, to: today, deep: false, orders: 0, lines: 0, linesSkipped: false,
+  const syncedOf = (page) => page.evaluate(() => document.getElementById('eo-updated').textContent);
+  const R = await open({ theme, biz: 'ecom', sync: { at, ok: false, lastOkAt: yday.toISOString(), from: today, to: today, deep: false, orders: 0, lines: 0, linesSkipped: false,
     loginRefused: true, photos: null, incomplete: [], errors: [{ company: 163, status: 401, message: 'Sellercloud token → 401 {"Message":"Sorry, invalid username or password"}' }] } });
+  const rSynced = await syncedOf(R.page);
+  check(rSynced === ydayLabel, `${theme}: a failed run shows the last clean sync, with its date when not today (${rSynced}, want ${ydayLabel})`);
+  check(rSynced !== atLabel, `${theme}: …never the failed run's own time (${atLabel})`);
   const refused = await statusOf(R.page);
   check(refused.includes('Sellercloud refused the login.') && /password saved for the sync needs updating/.test(refused),
     `${theme}: a refused login says Sellercloud refused it and the password needs updating (${refused.slice(0, 80)})`);
@@ -294,11 +303,23 @@ for (const theme of ['dark', 'light']) {
   check(R.errs.length === 0, `${theme}: no JS errors with a refused login` + (R.errs.length ? ' — ' + R.errs.join(' | ') : ''));
   if (process.env.SHOT_DIR) await R.page.locator('#eo-status').screenshot({ path: path.join(process.env.SHOT_DIR, `ecom-login-refused-${theme}.png`) }).catch(() => {});
   await R.ctx.close();
-  const O = await open({ theme, biz: 'ecom', sync: { at, ok: false, from: today, to: today, deep: false, orders: 40, lines: 40, linesSkipped: false,
+  const O = await open({ theme, biz: 'ecom', sync: { at, ok: false, lastOkAt: early.toISOString(), from: today, to: today, deep: false, orders: 40, lines: 40, linesSkipped: false,
     loginRefused: false, photos: null, incomplete: [{ company: 163, fetched: 40, total: 50 }], errors: [] } });
   const other = await statusOf(O.page);
   check(other.includes('did not finish cleanly') && !other.includes('refused'), `${theme}: control: any other failed sync keeps the general message (${other.slice(0, 60)})`);
+  const oSynced = await syncedOf(O.page);
+  check(oSynced === 'Synced 12:00 AM', `${theme}: a last clean sync earlier today shows its time alone (${oSynced})`);
   await O.ctx.close();
+  const U = await open({ theme, biz: 'ecom', sync: { at, ok: false, lastOkAt: null, from: today, to: today, deep: false, orders: 0, lines: 0, linesSkipped: false,
+    loginRefused: true, photos: null, incomplete: [], errors: [{ company: 163, status: 401, message: 'Sellercloud token → 401' }] } });
+  const uSynced = await syncedOf(U.page);
+  check(uSynced === '', `${theme}: a failed run with no clean sync on record shows no Synced time (${JSON.stringify(uSynced)})`);
+  await U.ctx.close();
+  const G = await open({ theme, biz: 'ecom', sync: { at, ok: true, lastOkAt: at, from: today, to: today, deep: false, orders: 40, lines: 40, linesSkipped: false,
+    loginRefused: false, photos: null, incomplete: [], errors: [] } });
+  const gSynced = await syncedOf(G.page);
+  check(gSynced === atLabel, `${theme}: control: a clean run shows its own time, as before (${gSynced}, want ${atLabel})`);
+  await G.ctx.close();
 }
 
 // ── Not set up on the server ────────────────────────────────────────────────

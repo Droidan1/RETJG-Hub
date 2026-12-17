@@ -25772,7 +25772,16 @@ async function syncSellercloud(env, { from, to, deep = false, budget = SELLERCLO
   out.ok = !out.errors.length && !out.incomplete.length;
   // The page's "Synced …" is the 15-minute sync's; a history load does not move it.
   if (record && env.SALES_SNAPSHOTS) {
-    await env.SALES_SNAPSHOTS.put("ecom:sync", JSON.stringify({ at: syncedAt, ok: out.ok, from, to, deep,
+    // `lastOkAt`: the last clean run, carried through failed ones, so the page's "Synced …" never
+    // shows the time of a run that failed. A record from before this field: its own time if clean.
+    let lastOkAt = out.ok ? syncedAt : null;
+    if (!out.ok) {
+      try {
+        const prev = JSON.parse((await env.SALES_SNAPSHOTS.get("ecom:sync")) || "null");
+        lastOkAt = (prev && (prev.lastOkAt || (prev.ok ? prev.at : null))) || null;
+      } catch (_) { /* unknown: left null */ }
+    }
+    await env.SALES_SNAPSHOTS.put("ecom:sync", JSON.stringify({ at: syncedAt, ok: out.ok, lastOkAt, from, to, deep,
       orders: out.orders, lines: out.lines, linesSkipped: out.linesSkipped, loginRefused: out.loginRefused, photos: out.photos || null, incomplete: out.incomplete, errors: out.errors })).catch(() => {});
   }
   return out;
