@@ -34,6 +34,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const srv=http.createServer((q,s)=>{const f=path.join(root,q.url==='/'?'index.html':q.url.split('?')[0]);
@@ -53,6 +54,7 @@ const b=await chromium.launch({executablePath:CHROME});
 
 for (const scheme of ['dark','light']) {
   const ctx=await b.newContext({colorScheme:scheme,viewport:{width:1300,height:1000}});
+  const liveHits = await blockLiveApi(ctx);
   const page=await ctx.newPage(); const errs=[];
   page.on('pageerror',e=>errs.push(e.message));
   // 🛑 The theme is a `.dark` class from localStorage, not prefers-color-scheme.
@@ -67,7 +69,7 @@ for (const scheme of ['dark','light']) {
       if(s.includes('grant-options'))return J({ok:true,businesses:[]});
       if(s.includes('set-approval-pin')){const bd=JSON.parse(o.body);window.__sent=bd;
         return J({ok:true,id:bd.id,has_approval_pin:bd.pin!==null});}
-      return real(u,o);};
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u,o);};
   },{USERS});
   await page.goto('http://127.0.0.1:8095/',{waitUntil:'domcontentloaded'});
   await page.waitForTimeout(1200);
@@ -131,6 +133,7 @@ for (const scheme of ['dark','light']) {
   ok(!(await page.isVisible('#edit-approval')), `[${t}] 🔑 hidden for staff — a code there would never work`);
 
   ok(errs.length===0, `[${t}] no JS errors (${errs.slice(0,2).join('; ')})`);
+  ok(liveHits.length === 0, `[${scheme}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 await b.close(); srv.close();

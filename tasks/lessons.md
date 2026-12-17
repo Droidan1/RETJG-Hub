@@ -1,3 +1,22 @@
+## Browser checks that passed while their mocks sent calls to production (2026-12-17)
+
+A sweep found ten `scripts/browser-*.mjs` reaching api.retjghub.com, 4 to 388 connections a run, and two more that
+could. Most ended their fetch mock with `return real(u, o)`, so every worker call they did not model (the dashboard's
+boot reads) went to production. Only one was ever noticed, because CORS refusals happened to fail its "no page errors"
+check (#498); the rest passed every check. Two blocked every outside request and still leaked: a scratch context that
+loaded the app with no mock at all, and an email preview in an `<iframe sandbox="">`, which Chrome runs in its own
+process where no Playwright route (page or context) sees its requests.
+
+### The rule
+1. A browser check answers every worker call in the page. End a fetch mock with
+   `if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s);`, never with the real fetch, and call
+   `blockLiveApi(ctx)` from `scripts/lib/no-live-api.mjs` on every context, checking its hits before `close()`.
+2. A check passing says nothing about whether it reached production, and neither does a route that "aborts
+   everything": `scripts/find-live-api-leaks.sh` does. It runs the checks with the host resolved to a local listener
+   and counts connections. Run it after adding or changing a browser check.
+3. A check that renders a sandboxed iframe launches with `--disable-features=IsolateSandboxedIframes`, or its frame's
+   requests bypass every route.
+
 ## A real figure went into a PR description on a public repo (2026-12-10, #476)
 
 The rule "no live figures in todo or commits" was in memory, and I kept it there: the todo and the commit used

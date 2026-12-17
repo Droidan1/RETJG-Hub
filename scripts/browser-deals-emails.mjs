@@ -40,6 +40,7 @@ try {
   process.exit(2);
 }
 import http from 'node:http';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -303,7 +304,10 @@ function pageMocks({ who, theme, seed }) {
   };
 }
 
-const b = await chromium.launch({ executablePath: CHROME });
+// 🛑 The email preview is an <iframe sandbox=""> (srcdoc). Chrome runs a sandboxed frame in a process of its own, and
+// Playwright's routes, page AND context, never see its requests: its images went to the live API (14 a run) while every
+// check passed, the "nothing reached" one included. Kept in-process, the page's route stops them like any other.
+const b = await chromium.launch({ executablePath: CHROME, args: ['--disable-features=IsolateSandboxedIframes'] });
 const live = new Set();
 // DLE_ONLY=<prefix> runs only the sections whose name starts with it (e.g. DLE_ONLY=7).
 async function section(name, fn) {
@@ -332,10 +336,12 @@ const SEED = [
   { id: 7, name: HOSTILE, subject: HOSTILE, status: 'draft' },
 ];
 
+const liveHitLists = [];   // one per context: what blockLiveApi stopped
 async function open({ who = SU, theme = 'light', phone = false, seed = SEED, configured = null, clock = false, dsf = 2 } = {}) {
   const ctx = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 },
     isMobile: phone, hasTouch: phone, deviceScaleFactor: dsf, timezoneId: 'America/New_York', locale: 'en-US', serviceWorkers: 'block' });
   live.add(ctx);
+  liveHitLists.push(await blockLiveApi(ctx));
   const page = await ctx.newPage();
   const errs = [], consoleErrs = [], dialogs = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -1223,6 +1229,7 @@ await section('13. add buddy', async () => {
     `on a phone the Add Buddy buttons are there and fit the screen (${rights.map(Math.round).join(', ')})`);
 });
 
+check(liveHitLists.every(h => h.length === 0), `🛑 nothing reached the live API from any of ${liveHitLists.length} contexts` + (liveHitLists.flat().length ? ': ' + liveHitLists.flat().slice(0, 3).join(' ~ ') : ''));
 await b.close();
 srv.close();
 if (measured.length) console.log('Painted contrast (lowest over every match):\n  ' + measured.join('\n  '));

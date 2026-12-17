@@ -30,6 +30,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\ndist/ is not built. Run: bash scripts/build.sh\n'); process.exit(2);
@@ -102,6 +103,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 // the browser's zone (it is the Eastern date everywhere; scripts/browser-today-eastern.mjs
 // checks Tokyo and Los Angeles), and these budgets are the same every day in any case.
 const ctx = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 1200 } });
+const liveHits = await blockLiveApi(ctx);
 const page = await ctx.newPage();
 const errs = [];
 page.on('pageerror', e => errs.push(e.message));
@@ -132,7 +134,7 @@ await page.addInitScript(({ DATA, OPEN }) => {
       return J({ aggregate: { total: row.total, retail: row.total, bin: 0, avgCart: 20,
                               avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
     }
-    return real(u, o);
+    if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
   };
 }, { DATA, OPEN });
 
@@ -211,6 +213,7 @@ ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
 for (const scheme of ['dark', 'light']) {
   const c2 = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 1200 },
                                   colorScheme: scheme });
+  const liveHits2 = await blockLiveApi(c2);
   const p2 = await c2.newPage();
   const e2 = [];
   p2.on('pageerror', e => e2.push(e.message));
@@ -229,7 +232,7 @@ for (const scheme of ['dark', 'light']) {
         const row = DATA[st][Object.keys(DATA[st])[0]];
         return J({ aggregate: { total: row.total, retail: row.total, bin: 0, avgCart: 20, avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
       }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { DATA, OPEN });
   await p2.goto('http://localhost:8097/', { waitUntil: 'domcontentloaded' });
@@ -273,9 +276,11 @@ for (const scheme of ['dark', 'light']) {
   ok(ratio >= 4.5, `${scheme}: badge contrast ${ratio.toFixed(2)}:1 >= 4.5:1 (${m.fg} on ${m.bg})`);
   ok(e2.length === 0, `${scheme}: no page errors: ` + e2.join(' | '));
   console.log(`   ${scheme}: contrast ${ratio.toFixed(2)}:1  ${m.fg} on ${m.bg}`);
+  ok(liveHits2.length === 0, `${scheme}: 🛑 nothing reached the live API` + (liveHits2.length ? ': ' + liveHits2.slice(0, 3).join(' ~ ') : ''));
   await c2.close();
 }
 
+ok(liveHits.length === 0, `main page: 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
 await b.close(); srv.close();
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

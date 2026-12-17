@@ -24,6 +24,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const srv = http.createServer((q, s) => {
@@ -48,6 +49,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 
 async function open(scheme, { role, businesses, roles, viewport }) {
   const ctx = await b.newContext({ colorScheme: scheme, viewport: viewport || { width: 1300, height: 1000 } });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', e => errs.push(e.message));
   await page.addInitScript(sc => { try { localStorage.setItem('darkMode', String(sc === 'dark')) } catch (e) {} }, scheme);
@@ -61,7 +63,7 @@ async function open(scheme, { role, businesses, roles, viewport }) {
       if (s.includes('list-users')) return J({ ok: true, users: [] });
       if (s.includes('grant-options')) return J({ ok: true, businesses, roles });
       if (s.includes('invite-user')) { window.__sent = JSON.parse(o.body); return J({ ok: true, emailed: true }); }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { role, businesses, roles });
   await page.goto('http://127.0.0.1:8096/', { waitUntil: 'domcontentloaded' });
@@ -74,7 +76,7 @@ async function open(scheme, { role, businesses, roles, viewport }) {
   await page.evaluate(() => window.navigateToPage('users'));
   await page.waitForTimeout(900);
   await page.evaluate(() => window.openInviteModal()); await page.waitForTimeout(400);
-  return { ctx, page, errs };
+  return { ctx, page, errs, liveHits };
 }
 
 const blk = id => `#invite-grants [data-invite-biz="${id}"]`;
@@ -86,7 +88,7 @@ for (const scheme of ['dark', 'light']) {
 
   // ── A superuser, three grantable businesses ─────────────────────────────
   {
-    const { ctx, page, errs } = await open(scheme, { role: 'superuser', businesses: [BL, ECOM, LIVE], roles: ['admin', 'executive', 'manager', 'staff'] });
+    const { ctx, page, errs, liveHits } = await open(scheme, { role: 'superuser', businesses: [BL, ECOM, LIVE], roles: ['admin', 'executive', 'manager', 'staff'] });
     ok(await page.evaluate(() => document.documentElement.classList.contains('dark')) === (t === 'dark'),
        `[${t}] 🛑 the app is ACTUALLY in ${t} mode before anything is measured`);
     ok(await page.isVisible('#invite-modal'), `[${t}] the invite modal opens`);
@@ -193,12 +195,13 @@ for (const scheme of ['dark', 'light']) {
       grants: [{ business_id: 'live', units: null }] }), `[${t}] 🔑 a Live Sales-only manager is sent with that one grant: ${JSON.stringify(await page.evaluate(() => window.__sent))}`);
 
     ok(errs.length === 0, `[${t}] no JS errors (${errs.slice(0, 2).join('; ')})`);
+    ok(liveHits.length === 0, `[${t}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 
   // ── An admin who can grant only Bargain Lane: no tick-box to fiddle with ──
   {
-    const { ctx, page, errs } = await open(scheme, { role: 'admin', businesses: [BL], roles: ['manager'] });
+    const { ctx, page, errs, liveHits } = await open(scheme, { role: 'admin', businesses: [BL], roles: ['manager'] });
     ok(await page.locator('#invite-grants [data-invite-biz]').count() === 1, `[${t}] one block for a one-business admin`);
     ok(!(await page.isVisible(`${blk('bl')} .ig-on`)), `[${t}] its tick-box is hidden`);
     ok(await page.isVisible(`${blk('bl')} .ig-units`), `[${t}] and the store grid shows`);
@@ -210,12 +213,13 @@ for (const scheme of ['dark', 'light']) {
     ok(JSON.stringify(await page.evaluate(() => window.__sent)) === JSON.stringify({ email: 'mgr@x.com', role: 'manager',
       grants: [{ business_id: 'bl', units: ['BL16'] }] }), `[${t}] a one-business invite posts one grant`);
     ok(errs.length === 0, `[${t}] no JS errors (${errs.slice(0, 2).join('; ')})`);
+    ok(liveHits.length === 0, `[${t}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 
   // ── A phone: three businesses, every grid open, must still reach Send ────
   {
-    const { ctx, page, errs } = await open(scheme, { role: 'superuser', businesses: [BL, ECOM, LIVE], roles: ['admin', 'manager'],
+    const { ctx, page, errs, liveHits } = await open(scheme, { role: 'superuser', businesses: [BL, ECOM, LIVE], roles: ['admin', 'manager'],
       viewport: { width: 375, height: 667 } });
     await page.check(`${blk('bl')} .ig-on`);
     await page.check(`${blk('ecom')} .ig-on`);
@@ -232,6 +236,7 @@ for (const scheme of ['dark', 'light']) {
     ok(await page.isVisible('#invite-submit-btn'), `[${t}] Send Invite is reachable`);
     ok(geo.docW <= geo.vw, `[${t}] no sideways page scroll (${geo.docW} ≤ ${geo.vw})`);
     ok(errs.length === 0, `[${t}] no JS errors (${errs.slice(0, 2).join('; ')})`);
+    ok(liveHits.length === 0, `[${t}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 }

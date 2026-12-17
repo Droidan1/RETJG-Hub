@@ -1,3 +1,26 @@
+# No browser check reaches the live API (2026-12-17)
+
+**Ask (Brian):** "check the other scripts/browser-*.mjs checks for mocks that fall through to the real network like
+browser-inventory-receiver did, and fix any that can reach api.retjghub.com."
+Sweep: every check run with Chrome resolving api.retjghub.com to a local listener that counts connections (nothing
+reaches production). Ten of 60 leaked, eight while passing every check: invite-multi-business 388, edit-grants-bl 140,
+live-sales-label 110, approval-pin 108, associate-reveal 108, holland-budget 80, year-safe-weeks 78, no-pace-bell 64,
+deals-emails 14, content-video 4. Two more had the same unguarded fall-through (ob-manifest-delete, opportunity-buys).
+
+- [x] scripts/lib/no-live-api.mjs: `apiRest` (answers unmodelled worker calls in the page) + `blockLiveApi(ctx)`
+      (aborts and records anything still heading for the host); used by all twelve, with a "nothing reached the live
+      API" check per context (content-video's scratch context is blocked, not asserted: its unmocked boot is the point)
+- [x] deals-emails: the email preview is an `<iframe sandbox="">` Chrome runs out of process, where NO Playwright route
+      sees requests (its own "nothing reached" check passed while 14 went out); launched with
+      `--disable-features=IsolateSandboxedIframes` so the page's route stops them
+- [x] scripts/find-live-api-leaks.sh (+ lib/api-trap.mjs): the sweep, kept, so it can be re-run
+- [x] All twelve: 0 connections under the trap; every one exits 0 except holland-budget, whose 1 failure ("the list's own
+      total footer carries Holland too") fails the same on main
+- [x] tasks/lessons.md: the rule
+- Found, not fixed (fail on main, 0 connections, stale assertions): admin-page 3, content-buffer-cap 2, discounts-page
+  2, halloween-theme 3, live-sales 10, site-slides 2, today-eastern 26, holland-budget 1
+- Test files only: nothing to deploy.
+
 # browser-inventory-receiver.mjs never reaches the live API (2026-12-17) — MERGED (#498 65ab3e8)
 
 **Ask (Brian):** "fix scripts/browser-inventory-receiver.mjs so its mock answers every call itself and never reaches

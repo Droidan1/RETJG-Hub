@@ -33,6 +33,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 // DIST_DIR runs it against another build, e.g. main's, to watch it fail there.
 const root = process.env.DIST_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
@@ -110,6 +111,7 @@ for (const cs of CASES) {
   const wantBL1LastWeek = lwDates.reduce((m, d) => m + (DATA.BL1[d].total || 0), 0);
 
   const ctx = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 1200 } });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage();
   await page.clock.setFixedTime(new Date(cs.at));
   const errs = [];
@@ -141,7 +143,7 @@ for (const cs of CASES) {
         return J({ aggregate: { total: 0, retail: 0, bin: 0, avgCart: 0, avgItems: 0,
                                 orderCount: 0, avgTxnSec: null, avgASP: null } });
       }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { DATA, OPEN });
 
@@ -190,6 +192,7 @@ for (const cs of CASES) {
   ok(opts.length > 0 && opts.every(t => /^Week \d{1,2}$/.test(t)), `${cs.label}: week picker labels are "Week N" (${opts.join(', ')})`);
 
   ok(errs.length === 0, `${cs.label}: no page errors: ` + errs.join(' | '));
+  ok(liveHits.length === 0, `[${cs.today}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 
