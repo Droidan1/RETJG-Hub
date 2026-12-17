@@ -1,0 +1,21 @@
+-- migration-115: Friday bin tickets — check-in closes at a set time (Brian, 2026-12-17: "I want the ticket on Friday
+-- to stop being able to be checked in at 9 am that morning").
+--
+-- ticket_settings.checkin_closes: the store-local time on its Friday after which no ticket can be checked in, by
+-- anyone (Brian: a hard stop, no manager override). 09:00 by default, set per store in Hub › Bin Tickets. Read live at
+-- the door (not frozen into ticket_events), so a change on the morning itself applies at once. Must be after the
+-- line-by time (the worker checks).
+--
+-- Additive only, no foreign keys. NOT re-runnable as written: ADD COLUMN fails if the column is already there, so
+-- check first (expects 0 before, 1 after):
+--   cd /Users/brianhoward/Projects/labor-dashboard-checkin-cutoff && npx wrangler d1 execute labor-dashboard-db --remote --json --command="SELECT COUNT(*) AS n FROM pragma_table_info('ticket_settings') WHERE name = 'checkin_closes'"
+--
+-- ── Apply ────────────────────────────────────────────────────────────────────────────────
+-- By database NAME, staging first. --command with the "=" (a bare --file has failed with code 10000, and without the
+-- "=" the leading "--" comment is read as flags):
+--   staging:     cd /Users/brianhoward/Projects/labor-dashboard-checkin-cutoff && npx wrangler d1 execute labor-dashboard-db-staging --env staging --remote -y --command="$(cat migration-115.sql)"
+--   production:  cd /Users/brianhoward/Projects/labor-dashboard-checkin-cutoff && npx wrangler d1 execute labor-dashboard-db --remote -y --command="$(cat migration-115.sql)"
+-- 🔑 DEPLOY ORDER: this first, then the worker (its settings save writes the column), then merge (the page sends the
+-- new field, which the old worker refuses).
+
+ALTER TABLE ticket_settings ADD COLUMN checkin_closes TEXT NOT NULL DEFAULT '09:00';

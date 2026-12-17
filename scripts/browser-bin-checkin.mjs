@@ -79,7 +79,11 @@ function mocks({ who, dark, ORDERS, mode }) {
   window.__vibrated = 0; try { navigator.vibrate = () => { window.__vibrated++; return true; }; } catch (e) {}
   const st = { orders: JSON.parse(JSON.stringify(ORDERS)), on: ['BL1', 'BL4'],
     today: mode === 'thursday' ? '2026-12-03' : '2026-12-04',
-    now: mode === 'late' ? '2026-12-04T13:50:00.000Z' : mode === 'thursday' ? '2026-12-03T23:00:00.000Z' : '2026-12-04T13:20:00.000Z' };
+    now: mode === 'late' ? '2026-12-04T13:50:00.000Z' : mode === 'closed' ? '2026-12-04T14:05:00.000Z' : mode === 'thursday' ? '2026-12-03T23:00:00.000Z' : '2026-12-04T13:20:00.000Z' };
+  // Check-in closes at 9:00 AM (14:00Z; migration-115). 'staleclose': the server's last word said open, but the time it
+  // gave has passed (the page must go by the time too).
+  const closeAt = date => mode === 'staleclose' ? `${date}T13:00:00.000Z` : `${date}T14:00:00.000Z`;
+  const closedOn = date => mode !== 'staleclose' && (date < st.today || (date === st.today && st.now >= closeAt(date)));
   window.__st = st;
   const FIN = ['superuser', 'admin', 'executive', 'manager'];
   const fin = FIN.includes(who.role), lvl = { view: 1, edit: 2 }[(who.pages || {})['bin-checkin']] || 0;
@@ -123,7 +127,8 @@ function mocks({ who, dark, ORDERS, mode }) {
         const notIn = orders.filter(x => !x.releasedAt && x.admitted < x.qty).reduce((n, x) => n + x.qty - x.admitted, 0);
         return J({ ok: true, stores, store, date, today: st.today, timezone: 'America/New_York', lineBy: '08:45', lineByAt: lineByAt(date),
           isToday: isToday(date), canEdit: who.role !== 'executive', canRelease: mgr && isToday(date) && st.now >= lineByAt(date) && notIn > 0,
-          canRestore: mgr, counts: { reservations: orders.length, people, admitted, notIn, released: orders.filter(x => x.releasedAt).length }, orders });
+          now: st.now, canRestore: mgr && !closedOn(date), checkInCloses: '09:00', checkInClosesAt: closeAt(date), checkInClosed: closedOn(date),
+          counts: { reservations: orders.length, people, admitted, notIn, released: orders.filter(x => x.releasedAt).length }, orders });
       }
       case 'ticket-lookup': {
         const bad = only(body, ['store', 'date', 'code']);
@@ -149,6 +154,7 @@ function mocks({ who, dark, ORDERS, mode }) {
         if (!isToday(x.date)) return J({ error: `This ticket is for ${x.date}, not today.`, code: 'NOT_TODAY', item: item(x) }, 409);
         if (x.status !== 'confirmed') return J({ error: "This ticket isn't confirmed.", code: 'NOT_ACTIVE', item: item(x) }, 409);
         if (x.releasedAt) return J({ error: 'This ticket was forfeited at the line-by time.', code: 'RELEASED', item: item(x) }, 409);
+        if (st.now >= `${x.date}T14:00:00.000Z`) return J({ error: 'Check-in closed at 9:00 AM.', code: 'CHECKIN_CLOSED', item: item(x) }, 409);
         if (body.expectedAdmitted + body.count > x.qty) return J({ error: `This ticket is for ${x.qty}.`, code: 'TOO_MANY', item: item(x) }, 400);
         if (x.admitted !== body.expectedAdmitted) {
           return J(x.admitted >= x.qty ? { error: `Already checked in: ${x.admitted} of ${x.qty}.`, code: 'ALREADY', item: item(x) }
@@ -325,7 +331,7 @@ for (const dark of [true, false]) {
         `[${tw}] a Coliseum manager has Check in in the Website group, right after Bin Tickets`);
       eq(await visiblePages(page), ['page-bin-checkin'], `[${tw}] the page opens`);
       eq(await text(page, '#page-bin-checkin h1'), 'Check in', `[${tw}] titled "Check in"`);
-      eq(await text(page, '#ck-sub'), 'Coliseum · Friday, December 4 · line by 8:45 AM', `[${tw}] the subtitle names the store, the Friday and the line-by time`);
+      eq(await text(page, '#ck-sub'), 'Coliseum · Friday, December 4 · line by 8:45 AM · check-in closes 9:00 AM', `[${tw}] the subtitle names the store, the Friday, the line-by time and when check-in closes`);
       eq(await page.$$eval('#ck-head .ck-tile', ts => ts.map(x => [x.querySelector('.ck-tile-l').textContent, x.querySelector('.ck-tile-v').textContent])),
         [['Reserved', '6'], ['Checked in', '2'], ['Not in yet', '4']], `[${tw}] counts: people reserved, checked in, not in yet (no Forfeited tile before any)`);
       check(/4 tickets/.test(await text(page, '#ck-head .ck-tile')), `[${tw}] and how many tickets`);
@@ -638,7 +644,7 @@ await section('7 who else', async () => {
   eq(await page.$$eval('#ck-store option', o => o.map(x => [x.value, x.textContent])), [['BL1', 'Coliseum'], ['BL4', 'Dupont']], 'naming them');
   await page.selectOption('#ck-store', 'BL4'); await settle(page);
   check((await calls(page, 'ticket-door')).includes('ticket-door:BL4'), 'picking Dupont fetches its list');
-  eq(await text(page, '#ck-sub'), 'Dupont · Friday, December 4 · line by 8:45 AM', 'and the subtitle follows');
+  eq(await text(page, '#ck-sub'), 'Dupont · Friday, December 4 · line by 8:45 AM · check-in closes 9:00 AM', 'and the subtitle follows');
   eq(await page.$$eval('#ck-rows tbody tr[data-id]', r => r.map(x => x.dataset.id)), ['7'], 'with its tickets');
 });
 
@@ -841,6 +847,29 @@ await section('12 races', async () => {
     eq(await page.evaluate(() => [window.ckTicketQr('BLT1:BL1:2026-02-31:K7Q-4M2'), window.ckTicketQr('BLT1:BL1:2026-13-01:K7Q-4M2')]), [null, null],
       'a QR dated February 31st (or month 13) is refused like any foreign QR');
   }
+});
+
+// ── 13. Check-in closes at 9:00 AM (migration-115; Brian, 2026-12-17: a hard stop, managers included) ──
+await section('13 check-in closes', async () => {
+  for (const dark of [false, true]) {
+    const tw = dark ? 'dark' : 'light';
+    const { page, errs } = await open(MANAGER, { dark, width: 390, height: 900, mobile: true, mode: 'closed' });
+    await page.waitForSelector('#ck-rows tr[data-id]', { timeout: 8000 });
+    check(/Check-in closed at 9:00 AM: nobody else can be checked in\./.test(await text(page, '#ck-list-status')), `[${tw}] 9:05: the list says check-in closed at 9:00 AM`);
+    eq(await page.$$eval('#ck-rows button', bs => bs.map(x => x.textContent.trim())), [], `[${tw}] 🛑 no Admit or Restore on any row`);
+    await page.fill('#ck-code', 'K7Q-4M2'); await page.press('#ck-code', 'Enter'); await page.waitForTimeout(500);
+    eq(await banner(page), 'Check-in closed at 9:00 AM. Nobody else can be checked in.', `[${tw}] a found ticket says so, in red`);
+    eq(await cardButtons(page), [], `[${tw}] 🛑 and offers no Admit`);
+    eq(errs, [], `[${tw}] no page errors`);
+  }
+  // The server last said open, but its close time has passed: the page goes by the time.
+  const { page } = await open(MANAGER, { dark: false, width: 390, height: 900, mobile: true, mode: 'staleclose' });
+  await page.waitForSelector('#ck-rows tr[data-id]', { timeout: 8000 });
+  eq(await page.$$eval('#ck-rows button', bs => bs.map(x => x.textContent.trim())), [], '🛑 a stale "open" past its close time shows no Admit');
+  // Before the close (8:20 AM), the same ticket can be admitted, as everywhere above.
+  const { page: early } = await open(MANAGER, { dark: false, width: 390, height: 900, mobile: true });
+  await early.fill('#ck-code', 'K7Q-4M2'); await early.press('#ck-code', 'Enter'); await early.waitForTimeout(500);
+  check((await cardButtons(early)).some(x => /Admit/.test(x)), 'at 8:20 the card offers Admit');
 });
 
 await b.close(); srv.close();

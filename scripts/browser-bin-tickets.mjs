@@ -127,8 +127,9 @@ function mocks({ who, dark, STORES, DEFAULTS, mode }) {
       }
       case 'ticket-settings-save': {
         if (!admin) return J({ error: 'Forbidden', code: 'REVIEWER_ONLY' }, 403);
-        const bad = only(body, ['store', 'enabled', 'capacity', 'maxPerOrder', 'opensDaysBefore', 'opensAt', 'closesAt', 'lineBy', 'couponText', 'couponCode', 'expectedRevision']);
+        const bad = only(body, ['store', 'enabled', 'capacity', 'maxPerOrder', 'opensDaysBefore', 'opensAt', 'closesAt', 'lineBy', 'checkInCloses', 'couponText', 'couponCode', 'expectedRevision']);
         if (bad) return J({ error: `Unknown field: ${bad}` }, 400);
+        if (body.checkInCloses !== undefined && !HM.test(body.checkInCloses || '')) return J({ error: 'checkInCloses is HH:MM' }, 400);
         if (typeof body.enabled !== 'boolean' || !isInt(body.capacity, 0, 2000) || !isInt(body.maxPerOrder, 1, 20) || !isInt(body.opensDaysBefore, 0, 6)
           || !['opensAt', 'closesAt', 'lineBy'].every(k => HM.test(body[k] || '')) || !isInt(body.expectedRevision, 0, 1e9)
           || !['couponText', 'couponCode'].every(k => body[k] === null || (typeof body[k] === 'string' && body[k] === body[k].trim() && body[k] !== ''))) {
@@ -610,6 +611,29 @@ await section('6 scoped style', async () => {
   const leak = await page.evaluate(() => { const d = document.createElement('div'); d.className = 'tk-panel tk-chip tk-btn hidden'; document.body.appendChild(d);
     const cs = getComputedStyle(d); const out = [cs.borderRadius, cs.paddingLeft]; d.remove(); return out; });
   eq(leak, ['0px', '0px'], "a tk-* class outside the page gets none of the page's rules");
+});
+
+// ── 7. Check-in closes (migration-115; Brian, 2026-12-17: 9:00 AM by default, per store) ──
+await section('7 check-in closes', async () => {
+  const withClose = STORES.map(x => x.store === 'BL1' ? { ...x, settings: SET({ checkInCloses: '09:00' }) } : x);
+  const { page, errs } = await open(ADMIN, { dark: false, width: 390, height: 900, mobile: true, stores: withClose });
+  await page.waitForSelector('#tk-settings [data-k="checkInCloses"]', { timeout: 8000 });
+  eq(await page.inputValue('#tk-settings [data-k="checkInCloses"]'), '09:00', 'the store\'s check-in close time is shown (9:00 AM)');
+  check(/After this, nobody can check a ticket in, managers included\./.test(await text(page, '#tk-settings')), 'with what it does');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the new line fits a 390 px phone');
+  await page.fill('#tk-settings [data-k="checkInCloses"]', '08:40');
+  await page.click('#tk-settings [data-act="save-settings"]'); await settle(page);
+  check(/Check-in must close after the line forms\./.test(await text(page, '#tk-settings .tk-setmsg')) && !(await posts(page, 'ticket-settings-save')).length,
+    '🛑 at or before the line-by time is refused on the page, nothing sent');
+  await page.fill('#tk-settings [data-k="checkInCloses"]', '09:30');
+  await page.click('#tk-settings [data-act="save-settings"]'); await settle(page);
+  eq((await posts(page, 'ticket-settings-save'))[0]?.checkInCloses, '09:30', 'Save sends the new time');
+  check(/Saved/.test(await text(page, '#tk-settings .tk-setmsg')), 'it says Saved');
+  eq(errs, [], 'no page errors');
+  // A worker from before migration-115 sends no such field: none is shown, and none is sent.
+  const { page: old } = await open(ADMIN, { dark: false, width: 390, height: 900, mobile: true });
+  await old.waitForSelector('#tk-settings [data-k="capacity"]', { timeout: 8000 });
+  check(!(await old.$('#tk-settings [data-k="checkInCloses"]')), 'an older worker: no check-in field');
 });
 
 await b.close(); srv.close();

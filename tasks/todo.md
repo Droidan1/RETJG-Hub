@@ -1,3 +1,19 @@
+# Bin tickets: check-in closes at 9 AM (2026-12-17) — Hub `claude/bin-tickets-checkin-cutoff`
+
+**Ask (Brian):** "I want the ticket on Friday to stop being able to be checked in at 9 am that morning." Asked: a
+store setting, default 9 AM (his pick), and a hard stop for everyone (his pick). Plan: docs/plans/bin-tickets.md §10c.
+
+- [x] migration-115: `ticket_settings.checkin_closes` TEXT NOT NULL DEFAULT '09:00' (additive, not re-runnable)
+- [x] Worker: settings save/read `checkInCloses` (optional, after lineBy; an older page's save keeps the time); door
+      read gives `checkInCloses`, `checkInClosesAt`, `checkInClosed`, `now`, and no restore once closed; `ticket-admit`
+      and `ticket-unrelease` refuse with CHECKIN_CLOSED from the time, for everyone; the customer's ticket reads
+      released (Forfeited) once closed for whoever isn't in
+- [x] Pages: Bin Tickets "Check-in closes" field (only when the worker sends it); Check in subtitle "· check-in
+      closes 9:00 AM", banner + no Admit/Restore once closed, by the server's clock. Cache v374
+- [x] Tests: test-bin-tickets 140/0 and test-bin-tickets-door 78/0 (22 new assertions fail on main);
+      browser-bin-checkin 365/0, browser-bin-tickets 311/0 (15 new fail on main); npm test 17482 assertions, all passed
+- [ ] Brian: migration-115 (staging, prod) → worker deploy → merge (the page), before Fri Dec 18 9 AM
+
 # E-Commerce "Synced …" never shows a failed run (2026-12-17) — LIVE (#493 8b80a30, worker 6ec303eb, cache v373)
 
 **Ask (Brian):** "fix the Synced time showing for failed runs." The Overview header showed `Synced <time>` from the
