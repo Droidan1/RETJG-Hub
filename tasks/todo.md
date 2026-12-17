@@ -1,4 +1,4 @@
-# E-Commerce "Synced …" never shows a failed run (2026-12-17) — BUILT on claude/ecom-synced-last-good
+# E-Commerce "Synced …" never shows a failed run (2026-12-17) — LIVE (#493 8b80a30, worker 6ec303eb, cache v373)
 
 **Ask (Brian):** "fix the Synced time showing for failed runs." The Overview header showed `Synced <time>` from the
 latest `ecom:sync` record even when that run had failed (seen during the refused-login outage).
@@ -11,7 +11,10 @@ latest `ecom:sync` record even when that run had failed (seen during the refused
       the new checks fail on main, the clean-run controls pass on both
 - [x] npm test (17,456 / 175 suites), dry run
 - Deploy: either order is safe (an old record has no lastOkAt: a failed run then shows no time; an old page reads `at`)
-- [ ] Brian: `wrangler deploy` the worker, then merge (page + shell cache v373)
+- [x] Brian: `wrangler deploy` the worker (6ec303eb from 53723f8 = main's worker.js), then merged #493 (8b80a30)
+- [x] Live: Pages run for 8b80a30 green; www.retjghub.com index.html + sw.js byte-identical to main, 3/3 plain-URL
+      passes (v373); 3 consecutive `ecom:sync` records after the deploy
+      (16:00, 16:15, 16:30 UTC) are ok, no errors, and carry `lastOkAt` equal to their own `at`
 
 # Sellercloud: a refused login stops the sync and says so (2026-12-17) — LIVE (#492 dd2658b, worker f3b41870, cache v372)
 
