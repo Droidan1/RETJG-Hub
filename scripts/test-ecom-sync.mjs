@@ -14,6 +14,8 @@
 //     scoped to one company sees only that company, and the public snapshot secret gets nothing.
 //   - A refused login (2026-12-17) is tried once a run, not once per company, skips the photo
 //     step, and the record says `loginRefused` so the page can name it.
+//   - The record keeps `lastOkAt`, the last clean run, through failed runs (2026-12-17), so the
+//     page's "Synced …" never shows a failed run's time.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -353,6 +355,34 @@ const count = (where = '1=1') => db.prepare(`SELECT COUNT(*) AS n FROM ecom_orde
   await tick(r.env, '2026-11-18T21:30:00Z');
   const s3 = await state();
   eq([s3.ok, s3.loginRefused, s3.errors.length], [true, false, 0], 'once the login works again, the next run is clean');
+}
+
+// ── 10. lastOkAt: the last clean run, carried through failed ones (2026-12-17) ────────
+// The page's "Synced …" showed a failed run's time; it now reads lastOkAt on a failed run.
+{
+  const r = setup();
+  const state = async () => JSON.parse(await r.env.SALES_SNAPSHOTS.get('ecom:sync'));
+  refuse = null;
+  await tick(r.env, '2026-11-18T22:00:00Z');
+  const good = await state();
+  eq([good.ok, good.lastOkAt], [true, good.at], 'a clean run records itself as the last clean run');
+  refuse = 'login';
+  await tick(r.env, '2026-11-18T22:15:00Z');
+  const bad1 = await state();
+  eq([bad1.ok, bad1.lastOkAt], [false, good.at], 'a failed run keeps the last clean run\'s time');
+  await tick(r.env, '2026-11-18T22:30:00Z');
+  eq((await state()).lastOkAt, good.at, '…through a second failed run too');
+  // A record written before lastOkAt existed.
+  await r.env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({ at: '2026-11-18T21:45:00.000Z', ok: true }));
+  await tick(r.env, '2026-11-18T22:45:00Z');
+  eq((await state()).lastOkAt, '2026-11-18T21:45:00.000Z', 'after an older clean record, its own time is the last clean run');
+  await r.env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({ at: '2026-11-18T21:45:00.000Z', ok: false }));
+  await tick(r.env, '2026-11-18T23:00:00Z');
+  eq((await state()).lastOkAt, null, 'after an older FAILED record, the last clean run is unknown (null), not the failed time');
+  refuse = null;
+  await tick(r.env, '2026-11-18T23:15:00Z');
+  const back = await state();
+  eq([back.ok, back.lastOkAt], [true, back.at], 'a clean run again records itself');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

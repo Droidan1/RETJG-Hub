@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v372';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v373';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -46670,8 +46670,12 @@
 
     const status = el('eo-status');
     const upd = el('eo-updated');
-    if (upd) upd.textContent = d && d.sync && d.sync.at
-      ? 'Synced ' + new Date(d.sync.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+    if (upd) {
+      // A failed run shows the last clean one (lastOkAt), never its own time; none known → no label.
+      const s = d && d.sync, when = s && (s.ok === false ? s.lastOkAt : s.at);
+      const t = when ? new Date(when) : null, otherDay = t && t.toDateString() !== new Date().toDateString();
+      upd.textContent = t && !isNaN(t) ? 'Synced ' + t.toLocaleString('en-US', Object.assign(otherDay ? { month: 'short', day: 'numeric' } : {}, { hour: 'numeric', minute: '2-digit' })) : '';
+    }
     if (status) {
       let msg = '';
       if (eoNotSetUp) msg = `<div class="rounded-[12px] border border-[rgba(20,16,8,0.12)] dark:border-op-borderHi px-4 py-3 text-sm text-opl-inkDim dark:text-op-inkDim">E-Commerce sales are not set up on the server yet.</div>`;
