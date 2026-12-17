@@ -25409,6 +25409,9 @@ const SELLERCLOUD_SOURCE = { 0: "Local store", 1: "eBay", 2: "eBay", 4: "Amazon"
 class SellercloudHttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
+// Sellercloud refused the username or password (/token → 401, seen 2026-12-16 after a password
+// change). Retrying cannot help until the secret is re-set, so a sync stops at the first one.
+class SellercloudLoginError extends SellercloudHttpError {}
 class SellercloudBudgetError extends Error {}
 
 const sellercloudReady = (env) => !!(env.SELLERCLOUD_USERNAME && env.SELLERCLOUD_PASSWORD);
@@ -25426,7 +25429,8 @@ async function sellercloudToken(env, { force = false } = {}) {
   let j = null; try { j = JSON.parse(text); } catch { /* reported below */ }
   if (!res.ok || !j || !j.access_token) {
     // Never echo the request; the response body is Sellercloud's message, cut short.
-    throw new SellercloudHttpError(res.status, `Sellercloud token → ${res.status} ${text.slice(0, 160)}`);
+    const E = res.status === 401 ? SellercloudLoginError : SellercloudHttpError;
+    throw new E(res.status, `Sellercloud token → ${res.status} ${text.slice(0, 160)}`);
   }
   const secs = Number(j.expires_in);
   const life = Number.isFinite(secs) && secs > 0 ? secs * 1000 : 30 * 60e3;
@@ -25721,7 +25725,7 @@ async function syncSellercloud(env, { from, to, deep = false, budget = SELLERCLO
   if (!env.DB || !sellercloudReady(env)) return { skipped: "not configured" };
   const sc = sellercloudClient(env, { budget });
   const syncedAt = now.toISOString();
-  const out = { from, to, deep, orders: 0, written: 0, lines: 0, linesSkipped: false, incomplete: [], errors: [] };
+  const out = { from, to, deep, orders: 0, written: 0, lines: 0, linesSkipped: false, loginRefused: false, incomplete: [], errors: [] };
   for (const companyId of Object.keys(SELLERCLOUD_UNIT_OF).map(Number)) {
     try {
       let total = null, fetched = 0;
@@ -25751,11 +25755,13 @@ async function syncSellercloud(env, { from, to, deep = false, budget = SELLERCLO
       if (total != null && fetched < total) out.incomplete.push({ company: companyId, fetched, total });
     } catch (e) {
       out.errors.push({ company: companyId, status: e.status || null, message: String((e && e.message) || e).slice(0, 200) });
+      // A refused login is refused for every company: one try a run, not one per company.
+      if (e instanceof SellercloudLoginError) { out.loginRefused = true; break; }
       if (e instanceof SellercloudBudgetError || /no such table/i.test(String(e && e.message))) break;
     }
   }
   // Photos for SKUs not looked up yet. Its own trouble is reported and never fails the orders.
-  if (photos > 0) {
+  if (photos > 0 && !out.loginRefused) {
     try { out.photos = await sellercloudPhotos(env, sc, { limit: photos, now }); }
     catch (e) {
       out.photos = /no such table/i.test(String(e && e.message)) ? { skipped: "not set up" }
@@ -25767,7 +25773,7 @@ async function syncSellercloud(env, { from, to, deep = false, budget = SELLERCLO
   // The page's "Synced …" is the 15-minute sync's; a history load does not move it.
   if (record && env.SALES_SNAPSHOTS) {
     await env.SALES_SNAPSHOTS.put("ecom:sync", JSON.stringify({ at: syncedAt, ok: out.ok, from, to, deep,
-      orders: out.orders, lines: out.lines, linesSkipped: out.linesSkipped, photos: out.photos || null, incomplete: out.incomplete, errors: out.errors })).catch(() => {});
+      orders: out.orders, lines: out.lines, linesSkipped: out.linesSkipped, loginRefused: out.loginRefused, photos: out.photos || null, incomplete: out.incomplete, errors: out.errors })).catch(() => {});
   }
   return out;
 }
