@@ -1,3 +1,17 @@
+# browser-inventory-receiver.mjs never reaches the live API (2026-12-17)
+
+**Ask (Brian):** "fix scripts/browser-inventory-receiver.mjs so its mock answers every call itself and never reaches
+api.retjghub.com, then get it to 158/158." Its mocks passed any call they did not model to the real network, so the
+dashboard's boot reads (history_d1, the live ?store=…&since=) went to the live API, were refused on CORS, and failed
+"no page errors of our own" in both themes (156/158, on main too).
+
+- [x] Every worker call is answered in the page: the modelled ones as before, the rest by `__apiRest` (empty answers
+      of the boot reads' shape, else `{ ok: true }`)
+- [x] Backstop: each context aborts and records any request to api.retjghub.com; a check per context says none did
+- [x] 162/162 (the 158 + 4 live-API checks). Proved: with the mock's API line removed, the guard fails 2 + the page
+      errors 2, naming the history_d1 and live reads it stopped
+- Test file only: nothing to deploy.
+
 # Phones: Receiving's and MOS's tables are stacked rows, not sideways scrollers (2026-12-17)
 
 **Ask (Brian):** "fix the wide tables catching swipes on phones" — picked **stacked rows** over hiding columns.
