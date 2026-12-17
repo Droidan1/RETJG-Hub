@@ -315,6 +315,23 @@ await section('G', async () => {
   }
 });
 
+// ── K: check-in closes at a set time (migration-115; Brian, 2026-12-17: 9 AM by default, set per store) ──
+await section('K', async () => {
+  const col = (store) => db.prepare('SELECT checkin_closes c FROM ticket_settings WHERE store = ?').get(store)?.c;
+  const first = await saveSettings('BL16');
+  eq([first.status, first.body?.settings?.checkInCloses, col('BL16')], [200, '09:00', '09:00'], 'K a store saved without the field gets 9:00 AM');
+  const moved = await saveSettings('BL16', { checkInCloses: '09:30' }, settingsRev('BL16'));
+  eq([moved.status, moved.body?.settings?.checkInCloses, col('BL16')], [200, '09:30', '09:30'], 'K   set to 9:30');
+  eq((await saveSettings('BL16', { capacity: 41 }, settingsRev('BL16'))).body?.settings?.checkInCloses, '09:30', 'K   a save from a page without the field keeps 9:30');
+  eq((await call('ticket-settings', { qs: '&store=BL16' })).body?.settings?.checkInCloses, '09:30', 'K   and it reads back');
+  const same = await saveSettings('BL16', { checkInCloses: '08:45' }, settingsRev('BL16'));
+  eq([same.status, same.body?.error], [400, 'Check-in must close after the line forms (lineBy)'], 'K 🛑 not at or before the line-by time');
+  for (const bad of ['9am', '9:00', '24:00', ['09:00'], 900]) {
+    eq((await saveSettings('BL16', { checkInCloses: bad }, settingsRev('BL16'))).body?.error, 'checkInCloses is HH:MM', `K 🛑 ${JSON.stringify(bad)} is refused`);
+  }
+  eq(col('BL16'), '09:30', 'K   nothing refused was written');
+});
+
 Date.now = realNow;
 console.log(`${assertions - failures} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

@@ -435,6 +435,16 @@ reservations a Friday, confirmed or held (`TICKET_ORDERS_PER_ADDRESS`, refusal `
 don't count). Still open on purpose: no human check (Cloudflare Turnstile would need a script on the no-script
 /tickets page), and a domain that forwards every address to one inbox. Watch the Check in list on Dec 18.
 
+### Check-in closes at a set time (2026-12-17)
+Brian: "I want the ticket on Friday to stop being able to be checked in at 9 am that morning." Before this, a ticket
+could be checked in all Friday unless a manager tapped Release (and a manager could Restore one after). Now each store
+has **Check-in closes** in Hub › Bin Tickets (migration-115 `ticket_settings.checkin_closes`, default 09:00, must be
+after the line-by time), read live at the door. From that time `ticket-admit` and `ticket-unrelease` answer 409
+`CHECKIN_CLOSED` ("Check-in closed at 9:00 AM."), for everyone, managers and admins included (Brian: a hard stop, no
+override); the Check in page shows it in the subtitle and drops every Admit and Restore at that moment (by the
+server's clock, not the phone's); the customer's ticket page then reads Forfeited for whoever isn't in. Release at the
+line-by time works as before.
+
 ### Risks
 Email landing in spam (test Gmail, Outlook and Yahoo before Thursday); a 4 PM rush (5 posts a minute per address,
 4 reservations per address, one reservation per inbox per Friday); a household of more than 4 reservations sharing one

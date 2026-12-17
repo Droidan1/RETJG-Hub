@@ -11799,7 +11799,7 @@ const TICKET_MAX_CAPACITY = 2000;
 const TICKET_MAX_PER_ORDER = 20;
 const TICKET_STATUSES = ["on_sale", "paused"]; // "cancelled" comes with T2, which emails the people it affects
 const TICKET_SETTING_DEFAULTS = { enabled: false, capacity: 0, maxPerOrder: 2, opensDaysBefore: 1, opensAt: "00:00", closesAt: "08:30", lineBy: "08:45",
-  couponText: null, couponCode: null };
+  checkInCloses: "09:00", couponText: null, couponCode: null };
 const TICKET_COUPON_TEXT_MAX = 140;
 const TICKET_COUPON_CODE_MAX = 24;
 
@@ -11819,8 +11819,19 @@ async function ticketHasTables(env) {
 function ticketSettingsView(row) {
   if (!row) return { ...TICKET_SETTING_DEFAULTS, revision: 0, updatedBy: null, updatedAt: null };
   return { enabled: row.enabled === 1, capacity: row.capacity, maxPerOrder: row.max_per_order, opensDaysBefore: row.opens_days_before,
-    opensAt: row.opens_at, closesAt: row.closes_at, lineBy: row.line_by, couponText: row.coupon_text ?? null, couponCode: row.coupon_code ?? null,
+    opensAt: row.opens_at, closesAt: row.closes_at, lineBy: row.line_by, checkInCloses: ticketCheckInCloses(row),
+    couponText: row.coupon_text ?? null, couponCode: row.coupon_code ?? null,
     revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at };
+}
+// Check-in closes at this store-local time on its Friday (migration-115; Brian, 2026-12-17): after it nobody can check
+// a ticket in, a manager included. Read from the settings row live; a row from before migration-115 reads 09:00.
+function ticketCheckInCloses(row) {
+  return row && typeof row.checkin_closes === "string" && SITE_HM.test(row.checkin_closes) ? row.checkin_closes : TICKET_SETTING_DEFAULTS.checkInCloses;
+}
+async function ticketCheckInClosesAt(env, store, date, tz) {
+  const row = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first();
+  const hm = ticketCheckInCloses(row);
+  return { hm, at: ticketAt(date, hm, tz) };
 }
 // The coupon goes into emails: one line of plain text. Blank = none. A code needs an offer. It is stored as typed
 // (HTML included): every place that shows it escapes it, and T2's email and ticket page must too.
@@ -11849,10 +11860,16 @@ function ticketValidSettings(b) {
   if (b.opensDaysBefore === 0 && b.opensAt >= b.closesAt) return { error: "Sales must open before they close" };
   // A ticket is for a place in the line, so taking one after the line has formed means nothing.
   if (b.closesAt > b.lineBy) return { error: "Sales must close by the time the line forms (lineBy)" };
+  // Check-in closes after the line forms (Brian, 2026-12-17: 9 AM). Left out (a page from before it): the store keeps
+  // the time it has.
+  if (b.checkInCloses !== undefined) {
+    if (typeof b.checkInCloses !== "string" || !SITE_HM.test(b.checkInCloses)) return { error: "checkInCloses is HH:MM" };
+    if (b.checkInCloses <= b.lineBy) return { error: "Check-in must close after the line forms (lineBy)" };
+  }
   const c = ticketValidCoupon(b);
   if (c.error) return c;
   return { value: { enabled: b.enabled, capacity: b.capacity, maxPerOrder: b.maxPerOrder, opensDaysBefore: b.opensDaysBefore,
-    opensAt: b.opensAt, closesAt: b.closesAt, lineBy: b.lineBy, ...c.value } };
+    opensAt: b.opensAt, closesAt: b.closesAt, lineBy: b.lineBy, checkInCloses: b.checkInCloses ?? null, ...c.value } };
 }
 
 // `n` Fridays from the store-local date `from`, starting with `from` itself if it is a Friday.
@@ -12083,12 +12100,14 @@ async function ticketView(env, o, nowIso) {
   const pr = (site && site.profile) || {};
   const ad = pr.address && typeof pr.address === "object" ? pr.address : null;
   const confirmed = o.status === "confirmed";
-  let numbers = [], coupon = null, deals = null;
+  let numbers = [], coupon = null, deals = null, checkInClosed = false;
   if (confirmed) {
     const { results } = await env.DB.prepare("SELECT number FROM ticket_numbers WHERE order_id = ? ORDER BY number").bind(o.id).all();
     numbers = (results || []).map(r => r.number);
-    const s = await env.DB.prepare("SELECT coupon_text, coupon_code FROM ticket_settings WHERE store = ?").bind(o.store).first();
+    // SELECT *: checkin_closes (migration-115) may not be there yet.
+    const s = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(o.store).first();
     if (s && s.coupon_text) coupon = { text: s.coupon_text, code: s.coupon_code || null };
+    checkInClosed = nowIso >= ticketAt(o.event_date, ticketCheckInCloses(s), site ? site.tz : "America/New_York");
     if (o.marketing_opt_in === 1 && o.email) {
       // A suppressed address (a bounce, migration-112) that never opted out gets null: no deals line at all, since the
       // site's words for "unsubscribed" say they unsubscribed. SELECT *, not the column by name: the worker may run
@@ -12105,7 +12124,9 @@ async function ticketView(env, o, nowIso) {
     numbers, shortCode: confirmed ? o.short_code : null, admitted: o.admitted_qty || 0,
     holdUntil: o.status === "held" ? o.hold_until : null, salesCloseAt: o.sales_close_at,
     canCancel: (o.status === "held" || o.status === "confirmed") && nowIso < o.sales_close_at && !o.admitted_qty,
-    released: !!o.released_at,   // T3: the 8:45 rule took what wasn't in line
+    // T3: the 8:45 rule took what wasn't in line. And once check-in has closed (migration-115), what isn't in never
+    // will be: the ticket page says forfeited, not "show this at the door".
+    released: !!o.released_at || (checkInClosed && (o.admitted_qty || 0) < o.qty),
     coupon, deals,
   };
 }
@@ -12547,6 +12568,9 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     const settings = ticketSettingsView(await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first());
     const lineBy = ev ? ev.line_by : settings.lineBy;
     const lineByAt = ticketAt(date, lineBy, tz);
+    // Check-in closes (migration-115): a Friday past its close, or before today, takes no more admits or restores.
+    const checkInCloses = settings.checkInCloses, checkInClosesAt = ticketAt(date, checkInCloses, tz);
+    const checkInClosed = date < today || (date === today && nowIso >= checkInClosesAt);
     let orders = [];
     if (ev) {
       const { results } = await env.DB.prepare("SELECT * FROM ticket_orders WHERE event_id = ? AND status = 'confirmed'").bind(ev.id).all();
@@ -12556,9 +12580,9 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     }
     const people = orders.reduce((n, o) => n + o.qty, 0), admitted = orders.reduce((n, o) => n + o.admitted, 0);
     const notIn = orders.filter(o => !o.releasedAt && o.admitted < o.qty).reduce((n, o) => n + o.qty - o.admitted, 0);
-    return send(200, { ok: true, stores, store, date, today, timezone: tz, lineBy, lineByAt,
+    return send(200, { ok: true, stores, store, date, today, now: nowIso, timezone: tz, lineBy, lineByAt, checkInCloses, checkInClosesAt, checkInClosed,
       isToday: date === today, canEdit: canChange, canRelease: isManager && date === today && nowIso >= lineByAt && notIn > 0,
-      canRestore: isManager,
+      canRestore: isManager && !checkInClosed,
       counts: { reservations: orders.length, people, admitted, notIn, released: orders.filter(o => o.releasedAt).length },
       orders });
   }
@@ -12606,6 +12630,9 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     if (o.event_date !== today) return send(409, { error: `This ticket is for ${o.event_date}, not today.`, code: "NOT_TODAY", item: await current() });
     if (o.status !== "confirmed") return send(409, { error: "This ticket isn't confirmed.", code: "NOT_ACTIVE", item: await current() });
     if (o.released_at) return send(409, { error: "This ticket was forfeited at the line-by time.", code: "RELEASED", item: await current() });
+    // 🔑 Check-in closes (Brian, 2026-12-17): a hard stop, for everyone.
+    const close = await ticketCheckInClosesAt(env, o.store, o.event_date, await tzOf(o.store));
+    if (nowIso >= close.at) return send(409, { error: `Check-in closed at ${ticketClock(close.hm)}.`, code: "CHECKIN_CLOSED", item: await current() });
     if (b.expectedAdmitted + b.count > o.qty) return send(400, { error: `This ticket is for ${o.qty}.`, code: "TOO_MANY", item: await current() });
     const res = await env.DB.batch([
       env.DB.prepare(
@@ -12659,6 +12686,12 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     const o = await ticketDoorOrder(env, "o.id = ?", b.id);
     if (!o) return send(404, { error: "No ticket matches", code: "NOT_FOUND" });
     if (!storeOk(o.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
+    // Past check-in's close a restore could only lead to an admit the close refuses (Brian: no override).
+    const close = await ticketCheckInClosesAt(env, o.store, o.event_date, await tzOf(o.store));
+    if (nowIso >= close.at) {
+      return send(409, { error: `Check-in closed at ${ticketClock(close.hm)}.`, code: "CHECKIN_CLOSED",
+        item: ticketDoorItem(o, (await ticketDoorNumbers(env, o.event_id, o.id)).get(o.id)) });
+    }
     const res = await env.DB.batch([
       env.DB.prepare("UPDATE ticket_orders SET released_at = NULL, released_by = NULL WHERE id = ? AND released_at IS NOT NULL").bind(b.id),
       siteAuditStmt(env, "ticket_order", b.id, "unrelease", currentUser, { store: o.store, date: o.event_date }),
@@ -12703,25 +12736,26 @@ async function handleTicketAction(request, env, url, currentUser, corsJson) {
 
   if (action === "ticket-settings-save") {
     if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
-    const bad = siteOnlyKeys(b, ["store", "enabled", "capacity", "maxPerOrder", "opensDaysBefore", "opensAt", "closesAt", "lineBy", "couponText", "couponCode", "expectedRevision"]);
+    const bad = siteOnlyKeys(b, ["store", "enabled", "capacity", "maxPerOrder", "opensDaysBefore", "opensAt", "closesAt", "lineBy", "checkInCloses", "couponText", "couponCode", "expectedRevision"]);
     if (bad) return send(400, { error: bad });
     if (!storeOk(b.store)) return send(400, { error: "Unknown store" });
     if (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 0) return send(400, { error: "expectedRevision is required (0 for a store with no ticket settings yet)" });
     const v = ticketValidSettings(b);
     if (v.error) return send(400, { error: v.error });
     const s = v.value;
-    const vals = [s.enabled ? 1 : 0, s.capacity, s.maxPerOrder, s.opensDaysBefore, s.opensAt, s.closesAt, s.lineBy, s.couponText, s.couponCode];
+    const vals = [s.enabled ? 1 : 0, s.capacity, s.maxPerOrder, s.opensDaysBefore, s.opensAt, s.closesAt, s.lineBy, s.checkInCloses, s.couponText, s.couponCode];
     const audit = siteAuditStmt(env, "ticket_settings", b.store, "save", currentUser, s);
     const res = await env.DB.batch([
       b.expectedRevision === 0
         ? env.DB.prepare(
-          `INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, coupon_text, coupon_code,
-             revision, updated_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (store) DO NOTHING`
+          `INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, checkin_closes,
+             coupon_text, coupon_code, revision, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '09:00'), ?, ?, 1, ?, ?) ON CONFLICT (store) DO NOTHING`
         ).bind(b.store, ...vals, currentUser.email, nowIso)
         : env.DB.prepare(
           `UPDATE ticket_settings SET enabled = ?, capacity = ?, max_per_order = ?, opens_days_before = ?, opens_at = ?, closes_at = ?, line_by = ?,
-             coupon_text = ?, coupon_code = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE store = ? AND revision = ?`
+             checkin_closes = COALESCE(?, checkin_closes), coupon_text = ?, coupon_code = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+           WHERE store = ? AND revision = ?`
         ).bind(...vals, currentUser.email, nowIso, b.store, b.expectedRevision),
       audit,
     ]);

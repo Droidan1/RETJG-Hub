@@ -185,6 +185,42 @@ await section('R', async () => {
   eq((await t.json()).ticket?.released, true, 'R   the customer\'s ticket reads released');
 });
 
+// ── C: check-in closes at the store's time, 9:00 AM by default (migration-115; Brian, 2026-12-17: a hard stop) ──
+await section('C', async () => {
+  const late = order(1, { qty: 2, nums: [40, 41], name: 'Late Comer' });
+  const rel = order(1, { qty: 1, nums: [42], name: 'Re Leased' });
+  const cv = order(1, { qty: 1, nums: [43], name: 'Never Came' });
+  const view = async (id) => (await (await worker.fetch(new Request('https://api.retjghub.com/public/v1/tickets/order', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Site-Key': 'site-key' }, body: JSON.stringify({ token: tokens[id] }) }), env, ctx)).json()).ticket;
+  at('2026-12-04T13:59:59Z');   // 8:59:59 AM
+  const d = (await call('ticket-door')).body;
+  eq([d?.checkInCloses, d?.checkInClosesAt, d?.checkInClosed, d?.canRestore], ['09:00', '2026-12-04T14:00:00.000Z', false, true], 'C at 8:59: check-in closes 9:00 (14:00Z), still open');
+  eq(d?.now, '2026-12-04T13:59:59.000Z', 'C   with the server\'s time, so the page goes by its clock and not the phone\'s');
+  eq((await call('ticket-admit', { body: { id: late, count: 1, expectedAdmitted: 0 } })).body?.item?.admitted, 1, 'C   8:59:59: one of a party of 2 is admitted');
+  eq((await view(cv)).released, false, 'C   the customer\'s ticket still says "show this at the door"');
+  at('2026-12-04T14:00:00Z');   // 9:00 AM
+  const closed = await call('ticket-admit', { body: { id: late, count: 1, expectedAdmitted: 1 } });
+  eq([closed.status, closed.body?.code, closed.body?.error, closed.body?.item?.admitted], [409, 'CHECKIN_CLOSED', 'Check-in closed at 9:00 AM.', 1],
+    'C 🛑 9:00: the second person is refused, with the time, and the ticket as it is');
+  eq((await call('ticket-admit', { user: 'u-admin', body: { id: late, count: 1, expectedAdmitted: 1 } })).body?.code, 'CHECKIN_CLOSED', 'C 🛑 an admin too: no override');
+  const d2 = (await call('ticket-door')).body;
+  eq([d2?.checkInClosed, d2?.canRestore], [true, false], 'C   the list says closed, and offers no restore');
+  db.prepare("UPDATE ticket_orders SET released_at = '2026-12-04T13:50:00.000Z' WHERE id = ?").run(rel);
+  eq((await call('ticket-unrelease', { body: { id: rel } })).body?.code, 'CHECKIN_CLOSED', 'C 🛑 a manager can\'t restore a ticket after the close');
+  eq(db.prepare('SELECT released_at FROM ticket_orders WHERE id = ?').get(rel).released_at, '2026-12-04T13:50:00.000Z', 'C   …and it stays released');
+  eq((await view(cv)).released, true, 'C   the customer\'s ticket that never came in now reads forfeited');
+  eq((await view(late)).released, true, 'C   so does the rest of a party half in');
+  // The time is read live from the store's settings: changed on the morning, it applies at once.
+  db.prepare("UPDATE ticket_settings SET checkin_closes = '09:30' WHERE store = 'BL1'").run();
+  at('2026-12-04T14:10:00Z');   // 9:10 AM
+  eq((await call('ticket-door')).body?.checkInClosed, false, 'C   moved to 9:30: open again at 9:10');
+  eq((await call('ticket-admit', { body: { id: late, count: 1, expectedAdmitted: 1 } })).body?.item?.admitted, 2, 'C   and the second person is admitted');
+  db.prepare("UPDATE ticket_settings SET checkin_closes = '09:00' WHERE store = 'BL1'").run();
+  eq((await call('ticket-door', { qs: '&date=2026-12-11' })).body?.checkInClosed, false, 'C   next Friday isn\'t closed today');
+  at('2026-12-05T15:00:00Z');   // Saturday
+  eq((await call('ticket-door', { qs: '&date=2026-12-04' })).body?.checkInClosed, true, 'C   a Friday that has passed reads closed');
+});
+
 Date.now = realNow;
 console.log(`\n${assertions - failures} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

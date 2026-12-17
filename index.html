@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v373';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v374';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -24984,6 +24984,9 @@
   // The form keeps strings exactly as typed; the save turns them into the worker's shapes.
   const tkFormOf = s => ({ enabled: !!s.enabled, capacity: String(s.capacity ?? ''), maxPerOrder: String(s.maxPerOrder ?? ''),
     opensDaysBefore: String(s.opensDaysBefore ?? 1), opensAt: s.opensAt || '', closesAt: s.closesAt || '', lineBy: s.lineBy || '',
+    // Check-in closes (migration-115, 2026-12-17): only when the server sends it, so this page never sends a field an
+    // older worker would refuse.
+    ...(s.checkInCloses !== undefined ? { checkInCloses: s.checkInCloses || '' } : {}),
     couponText: s.couponText || '', couponCode: s.couponCode || '' });
   const tkDirty = k => !!tk.form && String(tk.form[k]) !== String(tk.orig[k]);
   const tkChanged = () => !!tk.form && Object.keys(tk.form).some(tkDirty);
@@ -25036,6 +25039,7 @@
       + `</select><span>before Friday at</span>${time('opensAt', 'Time sales open')}</div>`
       + `<div class="tk-line"><span class="tk-lead">Sales close</span><span>Friday at</span>${time('closesAt', 'Time sales close on Friday')}</div>`
       + `<div class="tk-line"><span class="tk-lead">Line by</span>${time('lineBy', 'Time to be in line by on Friday')}<span class="tk-dim">Anyone not in line by then forfeits their ticket.</span></div>`
+      + (f.checkInCloses !== undefined ? `<div class="tk-line"><span class="tk-lead">Check-in closes</span><span>Friday at</span>${time('checkInCloses', 'Time check-in closes on Friday')}<span class="tk-dim">After this, nobody can check a ticket in, managers included.</span></div>` : '')
       // The coupon (Brian, 2026-12-09): one offer and code per store, changed any week. It goes on the ticket
       // email and page (T2), never on the public website.
       + `<div class="tk-fields"><label class="tk-field tk-wide">Coupon on the ticket<input type="text" class="tk-in${d('couponText')}" data-k="couponText" maxlength="140" autocomplete="off" placeholder="e.g. $5 off $25 with your ticket" value="${tkEsc(f.couponText)}"></label>`
@@ -25055,6 +25059,10 @@
     }
     if (f.opensDaysBefore === '0' && f.opensAt >= f.closesAt) return 'Sales must open before they close.';
     if (f.closesAt > f.lineBy) return 'Sales must close by the time the line forms.';
+    if (f.checkInCloses !== undefined) {
+      if (!/^\d{2}:\d{2}$/.test(f.checkInCloses)) return 'Give the time check-in closes.';
+      if (f.checkInCloses <= f.lineBy) return 'Check-in must close after the line forms.';
+    }
     const text = String(f.couponText).trim(), code = String(f.couponCode).trim();
     if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text)) return 'The coupon is one line of plain text: no line breaks, tabs or hidden characters.';
     if (text.length > 140) return 'The coupon is at most 140 characters.';
@@ -25073,6 +25081,7 @@
     const btn = document.querySelector('#tk-settings [data-act="save-settings"]'); if (btn) btn.disabled = true;
     const r = await tkApi('ticket-settings-save', null, { store, enabled: !!f.enabled, capacity: Number(f.capacity), maxPerOrder: Number(f.maxPerOrder),
       opensDaysBefore: Number(f.opensDaysBefore), opensAt: f.opensAt, closesAt: f.closesAt, lineBy: f.lineBy,
+      ...(f.checkInCloses !== undefined ? { checkInCloses: f.checkInCloses } : {}),
       couponText: String(f.couponText).trim() || null, couponCode: String(f.couponCode).trim() || null, expectedRevision: tk.settings.revision });
     tk.setBusy = false;
     if (seq !== tk.setSeq) return;   // another store is on screen now; its own load is drawing it
@@ -25186,7 +25195,14 @@
   // it can't see a view-only grant, which it refuses at the route (NEED_PAGE_EDIT).
   const ckMayEdit = () => !!(ck.data && ck.data.canEdit) && (canSeeFinancials(currentUser) || pageLevel('bin-checkin') >= 2);
   // Undoing one ticket's release is the worker's call too: canRestore (managers, admins, superusers).
-  const ckMayRestore = () => !!(ck.data && ck.data.canRestore);
+  // Check-in closes at the store's time (migration-115; Brian, 2026-12-17: a hard stop, managers included). The server
+  // says so on each read; between reads, the time it gave counts too, so the buttons go at 9:00 on the dot.
+  // The server's clock, not the phone's: its time at the read plus the time since (a door phone's clock can be wrong).
+  const ckServerNow = () => (ck.data && ck.data.now ? Date.parse(ck.data.now) + (Date.now() - (ck.dataAt || Date.now())) : NaN);
+  const ckClosed = () => !!(ck.data && (ck.data.checkInClosed
+    || (ck.data.isToday && ck.data.checkInClosesAt && ckServerNow() >= Date.parse(ck.data.checkInClosesAt))));
+  const ckCloses = () => tkClock((ck.data && ck.data.checkInCloses) || '09:00');
+  const ckMayRestore = () => !!(ck.data && ck.data.canRestore) && !ckClosed();
 
   // 🛑 A DECODE IS NOT A TICKET (Mark Out of Stock's rule): the camera reads any QR in view (a carton, a poster,
   // another app on the customer's phone) and hands back a perfectly good string. Only a ticket's own text counts,
@@ -25261,7 +25277,7 @@
     ckRender();
     const r = await ckApi('ticket-door', ck.store ? { store: ck.store } : null);
     if (seq !== ck.seq) return;
-    if (r.err) { ck.err = r.err; ck.code = r.code; if (r.code === 'STORE') ck.store = null; } else ck.data = r.j;
+    if (r.err) { ck.err = r.err; ck.code = r.code; if (r.code === 'STORE') ck.store = null; } else { ck.data = r.j; ck.dataAt = Date.now(); }
     ckRender();
   }
   // The same Friday again after a write: no skeleton, and the card and messages stay.
@@ -25272,7 +25288,7 @@
     if (!d || !d.store) return;
     const r = await ckApi('ticket-door', { store: d.store, date: d.date });
     if (seq !== ck.seq || ref !== ck.ref || ck.busy || r.err || !r.j.store) return;
-    ck.data = r.j;
+    ck.data = r.j; ck.dataAt = Date.now();
     const fresh = ck.found && (r.j.orders || []).find(o => o.id === ck.found.item.id);
     if (fresh) ck.found.item = fresh;
     ckRender();
@@ -25298,6 +25314,7 @@
     const s = el('ck-sub'); if (!s) return;
     const d = ck.data;
     s.textContent = d && d.store ? `${ckStoreName(d.store)} · ${ckDayLong(d.date)} · line by ${ckLineBy()}`
+        + (d.checkInCloses ? ` · check-in closes ${ckCloses()}` : '')
       : 'Friday bin tickets at the door: scan or type a ticket, check people in.';
   }
   function ckRenderHead() {
@@ -25338,6 +25355,7 @@
     if (!isToday) return date < ((ck.data && ck.data.today) || '') ? `This ticket was for ${ckDayLong(date)}, which has passed.`
       : `This ticket is for ${ckDayLong(date)}, not today.`;
     if (it.admitted >= it.qty) return `Already checked in: ${it.admitted} of ${it.qty}${ckWhoWhen(it)}.`;
+    if (ckClosed()) return `Check-in closed at ${ckCloses()}. Nobody else can be checked in.`;
     return null;
   }
   // What a found ticket says before anyone presses anything.
@@ -25412,11 +25430,12 @@
     if (!d || !d.store) { ckSet(box, ''); if (st) st.textContent = ''; return; }
     const all = ckSorted(d.orders), rows = all.filter(o => ckMatch(o, ck.filter));
     const people = all.reduce((n, o) => n + (Number(o.qty) || 0), 0);
-    const may = ckMayEdit() && !!d.isToday;
+    const may = ckMayEdit() && !!d.isToday && !ckClosed();
     if (st) {
       st.textContent = (ck.filter.trim() ? `${rows.length} of ${ckPl(all.length, 'ticket', 'tickets')} match “${ck.filter.trim()}”.`
         : `${ckPl(all.length, 'ticket', 'tickets')} · ${ckPl(people, 'person', 'people')}, in line-number order.`)
-        + (d.canRelease && ckMayEdit() ? ` It's past ${ckLineBy()}: Release forfeits the tickets of the ${ckPl(Number(d.counts && d.counts.notIn) || 0, 'person', 'people')} not in.` : '');
+        + (d.isToday && ckClosed() ? ` Check-in closed at ${ckCloses()}: nobody else can be checked in.`
+          : d.canRelease && ckMayEdit() ? ` It's past ${ckLineBy()}: Release forfeits the tickets of the ${ckPl(Number(d.counts && d.counts.notIn) || 0, 'person', 'people')} not in.` : '');
     }
     if (!all.length) return ckSet(box, `<p class="ck-empty">No tickets for ${ckEsc(ckDayLong(d.date))} yet.</p>`);
     if (!rows.length) return ckSet(box, '<p class="ck-empty">No ticket matches. Try part of the name, the code, or one line number.</p>');
