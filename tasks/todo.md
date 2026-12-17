@@ -1,4 +1,4 @@
-# browser-inventory-receiver.mjs never reaches the live API (2026-12-17)
+# browser-inventory-receiver.mjs never reaches the live API (2026-12-17) — MERGED (#498 65ab3e8)
 
 **Ask (Brian):** "fix scripts/browser-inventory-receiver.mjs so its mock answers every call itself and never reaches
 api.retjghub.com, then get it to 158/158." Its mocks passed any call they did not model to the real network, so the
@@ -12,7 +12,7 @@ dashboard's boot reads (history_d1, the live ?store=…&since=) went to the live
       errors 2, naming the history_d1 and live reads it stopped
 - Test file only: nothing to deploy.
 
-# Phones: Receiving's and MOS's tables are stacked rows, not sideways scrollers (2026-12-17)
+# Phones: Receiving's and MOS's tables are stacked rows, not sideways scrollers (2026-12-17) — LIVE (#497 8c41fe1, cache v377)
 
 **Ask (Brian):** "fix the wide tables catching swipes on phones" — picked **stacked rows** over hiding columns.
 Problem Reports 252 (#mos-pane-mark, 440 px) and 291 (#ir-pallets, 390 px): a thumb swipe that leans sideways went
@@ -29,6 +29,8 @@ WHOLE to the table's overflow-x box (760–800 px wide), so the table slid and t
       232/232; browser-inventory-receiver 156/158 — the same 2 fail on main (its mock lets dashboard calls reach the
       real API: CORS console errors)
 - Deploy: frontend only, no worker change.
+- [x] Live: Pages runs for 8c41fe1 and 65ab3e8 green (19:48 UTC); www.retjghub.com index.html + sw.js byte-identical
+      to main, 3/3 passes (v377). Watch: "vertical swipe scrolled sideways" Problem Reports should stop.
 
 # Landing stops re-asking in a loop; update reloads stop filing "no response" (2026-12-17) — LIVE (#496 77cfd6e, cache v376)
 
