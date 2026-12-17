@@ -1,3 +1,21 @@
+# Phones: Receiving's and MOS's tables are stacked rows, not sideways scrollers (2026-12-17)
+
+**Ask (Brian):** "fix the wide tables catching swipes on phones" — picked **stacked rows** over hiding columns.
+Problem Reports 252 (#mos-pane-mark, 440 px) and 291 (#ir-pallets, 390 px): a thumb swipe that leans sideways went
+WHOLE to the table's overflow-x box (760–800 px wide), so the table slid and the page did not scroll.
+
+- [x] Below 768 px, CSS only, same markup: each row is a wrapping flex item — ID bold, count/status right, name on
+      its own line, labelled facts (.ir-ph / .mos-ph, phone-only), empty fields left out (.nil), 40 px buttons, no
+      sideways box. Receiving's pallet table (dock + truck read-back) and truck history; MOS today + Log month table.
+      Desktop markup and look unchanged. Cache v377.
+- [x] DESIGN.md §4.8: the phone variant
+- [x] scripts/browser-phone-stacked-tables.mjs 60/60 (both themes: real diagonal touch swipe, every field + label,
+      40 px targets, Edit still opens, computed contrast ≥ 4.5:1, desktop unchanged); main fails 34 (the pallet table
+      slides 96 px under the swipe). browser-inventory-receiver-read 83/83, browser-mos 83/83, browser-mos-pallets
+      232/232; browser-inventory-receiver 156/158 — the same 2 fail on main (its mock lets dashboard calls reach the
+      real API: CORS console errors)
+- Deploy: frontend only, no worker change.
+
 # Landing stops re-asking in a loop; update reloads stop filing "no response" (2026-12-17) — LIVE (#496 77cfd6e, cache v376)
 
 **Ask (Brian):** from the Problem Reports triage — "fix the Landing retry loop in ecomLandingEnsure/liveLandingEnsure
