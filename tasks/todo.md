@@ -1,3 +1,28 @@
+# Seven stale browser checks brought up to date; discounts-page found an app bug (2026-12-18)
+
+**Ask (Brian):** "Fix 8 browser checks that fail on main" (the session card from the 2026-12-17 sweep). Rule: a stale
+check gets updated with the commit that changed the app; an app regression is reported, not papered over.
+
+- [x] admin-page: Bargain Lane's twelfth tool, Deals emails (21a3433, 2026-12-16) — twelve tools, 18 rows, the
+      fit window 1020 → 1060 px (each tool row is 40 px, the check's own convention)
+- [x] site-slides: Store Settings sits between Store Preview and Home Slides (aea29b0, 2026-12-07). Its "11 keyboard"
+      file-chooser timeout was a one-off: 254/254 on two runs after
+- [x] content-buffer-cap: the note names Store Preview, not Bin Preview (aea29b0)
+- [x] halloween-theme: #rh-run is .ad-primary on the accent-green TOKEN since the Admin redesign (5f1534f, 2026-11-19),
+      so it no longer tests the .bg-[#3BB54A] override; #sp-submit does
+- [x] holland-budget: "All stores total" is sentence case (1c59e35, 2026-11-05); the budget check is unchanged
+- [x] today-eastern: the Daily day number went font-extrabold → font-semibold (1c59e35); selected by
+      leading-none + tabular-nums now (26 → 0 failures)
+- [x] live-sales: the ticked preset is the one with the check mark (font-bold → font-semibold, 1c59e35); status chips
+      are sentence case (1c59e35); and page.clock's injection into Admin's sandboxed Deals emails preview frame logs
+      "Blocked script execution in 'about:blank'" — the harness, not the app (a bare load logs nothing), so ignored
+- [ ] **discounts-page: NOT fixed — the APP is wrong.** drTrend promises "the default month then compares with the
+      month before it", but the previous period is fetched as the same NUMBER of days, so when the month is shorter
+      than the one before (Feb, Apr, Jun, Sep, Nov) that month is partial and the change is "—". The check passed
+      in Oct/early Nov (31-day Oct after 30-day Sep); it fails all of December (Nov after Oct). Needs Brian's call.
+- [x] find-live-api-leaks.sh on all eight: 0 connections; npm test passes
+- Test files only: nothing to deploy.
+
 # No browser check reaches the live API (2026-12-17)
 
 **Ask (Brian):** "check the other scripts/browser-*.mjs checks for mocks that fall through to the real network like

@@ -199,7 +199,8 @@ const rowSum = asBudgets.filter(Boolean).reduce((n, v) => n + Number(v.replace(/
 ok(Math.abs(rowSum - expect.week.all) < 0.01,
   `🔑 the rows ADD UP to the hero — rows ${money(rowSum)} vs hero ${money(expect.week.all)}`);
 ok(/5 \/ 5/.test(asHero), 'and Stores Reporting still reads 5 / 5 — a closed store reports nothing');
-ok(/All Stores Total/.test(asFooter) && asFooter.includes(money(expect.week.all)),
+// Sentence case since 1c59e35 (2026-11-05, "All stores total"); the budget is what this checks.
+ok(/All stores total/i.test(asFooter) && asFooter.includes(money(expect.week.all)),
   `the list's own total footer carries Holland too (${asFooter})`);
 
 ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));

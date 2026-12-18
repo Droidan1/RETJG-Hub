@@ -191,16 +191,16 @@ const TOOLS = ['users', 'associates', 'announcement', 'health', 'manual', 'compa
   await page.click('#ad-side [data-ad-group="bl"]');
   eq([await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')),
     await page.$$eval('#ad-side [data-ad-sub="bl"] .nav-item', ns => ns.filter(n => n.getClientRects().length).map(n => n.dataset.adTool))],
-    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'mos-pallets', 'truck-emails', 'categories', 'repull', 'stickers', 'contact-import']], 'opening Bargain Lane shows its eleven tools');
-  // 🔑 1020px since Contact import (2026-12-15); 980 since Truck emails (2026-12-10); 940 since MOS pallets (2026-12-09):
-  // eight Bargain Lane tools filled a 900px window exactly, and each further row is 40px. Measured at 1020 so a TWELFTH
-  // still fails here; a shorter window scrolls the list.
+    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'mos-pallets', 'truck-emails', 'categories', 'repull', 'stickers', 'contact-import', 'deals-emails']], 'opening Bargain Lane shows its twelve tools');
+  // 🔑 1060px since Deals emails (2026-12-16, 21a3433); 1020 since Contact import (2026-12-15); 980 since Truck emails
+  // (2026-12-10); 940 since MOS pallets (2026-12-09): eight Bargain Lane tools filled a 900px window exactly, and each
+  // further row is 40px. Measured at 1060 so a THIRTEENTH still fails here; a shorter window scrolls the list.
   const vp0 = page.viewportSize();
-  await page.setViewportSize({ width: vp0.width, height: 1020 }); await page.waitForTimeout(150);
+  await page.setViewportSize({ width: vp0.width, height: 1060 }); await page.waitForTimeout(150);
   const fitOpen = await page.$eval('#ad-side', n => [n.scrollHeight, n.clientHeight]);
   await page.setViewportSize(vp0); await page.waitForTimeout(150);
   eq(await page.$eval('#ad-side [data-ad-group="people"]', h => h.getAttribute('aria-expanded')), 'false', '…which shuts People: one group open at a time');
-  ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 1020px-tall window (${fitOpen[0]} ≤ ${fitOpen[1]})`);
+  ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 1060px-tall window (${fitOpen[0]} ≤ ${fitOpen[1]})`);
   await page.click('#ad-side [data-ad-group="bl"]');
   eq(await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')), 'false', '…and it shuts again');
   await page.evaluate(() => adOpenTool('repull'));
@@ -516,7 +516,7 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await page.fill('#ad-q', 'zzz');
   ok(await shown(page, '#ad-nomatch') && (await rows()).length === 0, 'nothing matching says so');
   await page.fill('#ad-q', '');
-  eq((await rows()).length, 17, 'clearing the box brings all seventeen rows back');   // 17 since Bargain Lane › Contact import (2026-12-15)
+  eq((await rows()).length, 18, 'clearing the box brings all eighteen rows back');   // 18 since Bargain Lane › Deals emails (2026-12-16)
   for (const t of TOOLS) {
     await page.click(`#ad-rail .ad-item[data-tool="${t}"]`);
     await page.waitForTimeout(60);

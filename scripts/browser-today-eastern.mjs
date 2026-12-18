@@ -86,11 +86,13 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  FAIL ' + m); } };
 
 // Every day row of a Daily table: its day number, today chip, Live tag, sales and budget.
+// The day number is found by leading-none + tabular-nums, not its weight: it went font-extrabold → font-semibold in
+// 1c59e35 (2026-11-05, the polish pass), and the weight-based selector then found nothing on every row.
 const readRows = (page, sel) => page.$$eval(`${sel} > div.grid`, ns => ns.map(n => {
   const t = n.textContent.replace(/\s+/g, ' ');
   const lead = t.split(' vs ')[0];
   return {
-    day: (n.querySelector('span.font-extrabold.leading-none') || {}).textContent?.trim() || null,
+    day: (n.querySelector('span.leading-none.tabular-nums') || {}).textContent?.trim() || null,
     todayChip: !!n.querySelector('.bg-accent-green.border-accent-green'),
     // By element: textContent runs the figure into the tag ("$13.00Live"), so no \b in text.
     live: [...n.querySelectorAll('span')].some(s => s.textContent.trim() === 'Live'),
@@ -215,7 +217,7 @@ for (const scheme of ['light', 'dark']) {
   const m = await page.evaluate(() => {
     const isDark = document.documentElement.classList.contains('dark') || document.body.classList.contains('dark');
     const chip = document.querySelector('#sd-content-weekly .bg-accent-green.border-accent-green');
-    const num = chip && chip.querySelector('span.font-extrabold.leading-none');
+    const num = chip && chip.querySelector('span.leading-none.tabular-nums');
     const wd = chip && chip.querySelector('span');
     if (!chip || !num) return { isDark, found: false };
     const bg = getComputedStyle(chip).backgroundColor;
