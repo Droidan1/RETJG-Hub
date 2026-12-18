@@ -1,3 +1,19 @@
+## A `node_modules` link in a worktree reached main, and merging main deletes a real node_modules (2026-12-18)
+
+For the store-feed change I made a worktree and symlinked the Desktop checkout's `node_modules` into it, as the deploy
+notes suggest. `.gitignore` said `node_modules/`, and a pattern with a trailing slash matches only directories, so
+`git add -A` committed the symlink (18dd10d, merged as #502). I found it only when `git worktree remove` refused. In a
+scratch repo, merging a commit that tracks `node_modules` into a checkout with a real, ignored `node_modules/` folder
+deleted the folder silently and left the link (here a link to the Desktop folder: in the Desktop checkout, a link to
+itself).
+
+### The rule
+1. `.gitignore` says `node_modules`, no slash, so a symlink is ignored as well as a folder.
+2. Before committing in a worktree, read `git status --short` (or `git diff --cached --stat`): a `node_modules` line
+   there is the link, never something to commit. Prefer `git add <paths>` over `git add -A` in a worktree with links in it.
+3. A checkout that merged main between 18dd10d and the fix has a `node_modules` link instead of its folder: after
+   merging the fix, run `npm install` there.
+
 ## Browser checks that passed while their mocks sent calls to production (2026-12-17)
 
 A sweep found ten `scripts/browser-*.mjs` reaching api.retjghub.com, 4 to 388 connections a run, and two more that
