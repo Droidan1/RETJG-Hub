@@ -1,4 +1,4 @@
-# Store feed: usual hours + special days for the website's schema.org Store block (2026-12-18) — PR OPEN, not deployed
+# Store feed: usual hours + special days for the website's schema.org Store block (2026-12-18) — LIVE (#502 18dd10d, worker 9293e00c)
 
 **Ask (Brian):** "Go ahead" with the revised bargainlane.com SEO plan (Kylon scan 44/100, structured data 10). Task 3
 (a schema.org Store block per store page) needs the usual week and the holiday days apart; the feed's `week` has every
@@ -10,8 +10,13 @@ override applied, so Dec 24's 9–4 reads like a usual Thursday. Site work is on
 - [x] test-bin-preview E5h: hours = as saved; specialHours = only hour-changing overrides, 59-day edge, today listed,
       past dropped; allowlist updated. 332/0; fails 4 without the worker change.
 - [x] Plan doc §4.4 names the two fields.
-- [ ] Deploy (Brian): worker only, no migration, backward compatible (the live site ignores the new fields). Deploy
-      BEFORE the site PR, which reads them.
+- [x] Deploy (Brian, 2026-12-18 from claude/feed-hours @ 18dd10d, guard ok, 1864.54 KiB): worker 9293e00c. All four
+      feeds (BL4, BL1, BL16, BL14) carry `hours` + `specialHours`, 3/3 clean passes. Real holidays at every store:
+      Dec 24 9–4, Dec 25 closed, Dec 31 9–4, Jan 1 closed. Merged as #502.
+- [x] Site: bargainlane-site #50 merged 769d70c (tree = reviewed d60795e), deployed as version bd0c0fb1 (guarded command). Live 3/3 (the first two passes
+      still showed the old home page): Organization + WebSite on /, one Store block with hours and the four holidays on
+      each store page, /deals indexable + in the sitemap, /deals/sent and /tickets still noindex.
+- [ ] Brian: Search Console, request indexing for /deals and resubmit the sitemap; add phones and map links in the Hub.
 
 # Discounts: the default month compares with the whole month before it, every month (2026-12-18) — LIVE (#501 49e6612, cache v378)
 
