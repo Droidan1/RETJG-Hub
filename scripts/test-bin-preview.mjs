@@ -287,7 +287,7 @@ let main;
   const ALLOWED = new Set(['version', 'store', 'generatedAt', 'timezone', 'profile', 'displayName', 'address', 'street', 'city', 'state', 'zip',
     'phone', 'mapsUrl', 'today', 'date', 'weekday', 'closed', 'open', 'close', 'note', 'binPrice', 'price', 'until', 'next', 'week', 'binPrices',
     'from', 'binPreviews', 'id', 'saleDate', 'caption', 'startsAt', 'endsAt', 'images',
-    'retailLine', 'retailHighlights', 'showFrom', 'earlier']);
+    'retailLine', 'retailHighlights', 'showFrom', 'earlier', 'hours', 'specialHours', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']);
   const keys = new Set();
   const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { keys.add(k); walk(x); } };
   walk(live.body);
@@ -523,6 +523,28 @@ let main;
   at('2026-12-12T15:00:00Z');
   eq((await feed())?.earlier?.find(d => d.date === '2026-12-11')?.binPrices, [{ from: '00:00', price: 5 }], 'E5   and yesterday\'s holiday price stays $5');
   eq(db.prepare("SELECT COUNT(*) n FROM content_audit WHERE entity='store_override'").get().n, 2, 'E5 both overrides are audited');
+
+  // SEO plan (Brian, 2026-12-18): the usual week and, apart from it, the days whose HOURS an override changes, for
+  // the site's schema.org Store block. `week` can't tell them apart: a holiday there reads like any other day.
+  const save = (body) => call('store-override-save', { user: 'u-admin', body: { store: 'BL4', ...body } });
+  eq((await save({ date: '2026-12-18', binPrices: [{ from: '00:00', price: 7 }] })).status, 200, 'E5h a price-only override');
+  eq((await save({ date: '2026-12-19', open: '09:00', close: '21:00', note: 'Same as always' })).status, 200, 'E5h an override with the usual hours');
+  eq((await save({ date: '2027-01-31', open: '10:00', close: '17:00' })).status, 200, 'E5h short hours 59 days ahead');
+  eq((await save({ date: '2027-02-01', closed: true })).status, 200, 'E5h closed 60 days ahead');
+  at('2026-12-03T15:00:00Z');
+  const sh = await feed();
+  eq(sh?.hours, HOURS, 'E5h hours: the usual week, every weekday, as saved (no override in it)');
+  eq(sh?.specialHours, [
+    { date: '2026-12-11', closed: false, open: '10:00', close: '18:00' },
+    { date: '2026-12-25', closed: true, open: null, close: null },
+    { date: '2027-01-31', closed: false, open: '10:00', close: '17:00' },
+  ], 'E5h 🛑 specialHours: only days whose hours differ, oldest first, today + 59 days; a price-only or same-hours override is not one');
+  eq(sh?.week?.find(d => d.date === '2026-12-09')?.open, HOURS.wed.open, 'E5h   and the week is as before');
+  at('2026-12-11T15:00:00Z');
+  eq((await feed())?.specialHours?.[0]?.date, '2026-12-11', 'E5h today\'s own special day is listed');
+  at('2026-12-12T15:00:00Z');
+  eq(((await feed())?.specialHours || []).map(d => d.date), ['2026-12-25', '2027-01-31', '2027-02-01'], 'E5h 🛑 a day gone drops off; the window moves with today');
+  for (const date of ['2026-12-18', '2026-12-19', '2027-01-31', '2027-02-01']) eq((await save({ date, remove: true })).status, 200, `E5h remove ${date} again`);
 
   // DST: the same 2 PM change, either side of the March 14 2027 clock change.
   eq((await price('2027-03-12T18:59:00Z'))?.price, 12, 'E5 DST: Friday Mar 12 (EST) 1:59 PM is 18:59Z → $12');

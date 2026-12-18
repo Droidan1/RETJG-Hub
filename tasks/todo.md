@@ -1,3 +1,18 @@
+# Store feed: usual hours + special days for the website's schema.org Store block (2026-12-18) — PR OPEN, not deployed
+
+**Ask (Brian):** "Go ahead" with the revised bargainlane.com SEO plan (Kylon scan 44/100, structured data 10). Task 3
+(a schema.org Store block per store page) needs the usual week and the holiday days apart; the feed's `week` has every
+override applied, so Dec 24's 9–4 reads like a usual Thursday. Site work is on bargainlane-site `seo-structured-data`.
+
+- [x] `/public/v1/stores/<code>` (additive, still version 1): `hours` (usual week, null = closed) and `specialHours`
+      (today → today + 59, only dates whose override changes the hours, oldest first). One override read (−6 → +59)
+      serves `earlier`, `week` and the new list.
+- [x] test-bin-preview E5h: hours = as saved; specialHours = only hour-changing overrides, 59-day edge, today listed,
+      past dropped; allowlist updated. 332/0; fails 4 without the worker change.
+- [x] Plan doc §4.4 names the two fields.
+- [ ] Deploy (Brian): worker only, no migration, backward compatible (the live site ignores the new fields). Deploy
+      BEFORE the site PR, which reads them.
+
 # Discounts: the default month compares with the whole month before it, every month (2026-12-18) — LIVE (#501 49e6612, cache v378)
 
 **Ask (Brian):** "Yes, fix the Discounts month comparison" (found by browser-discounts-page in the stale-checks run).

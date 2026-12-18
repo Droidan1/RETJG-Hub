@@ -9500,6 +9500,9 @@ function sitePriceAt(tiers, hm) {
 }
 
 // ── The public feed ──────────────────────────────────────────────────────────
+// How far ahead `specialHours` looks (SEO plan, Brian 2026-12-18): the site's schema.org Store block lists the days
+// whose hours differ from the usual week, and search engines want holidays well before the day.
+const SITE_SPECIAL_DAYS = 60;
 async function servePublicSite(request, env, url, ctx) {
   const base = { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" };
   // A 404 is not cached: a preview that starts a second later must not stay hidden for a minute.
@@ -9536,12 +9539,28 @@ async function servePublicSite(request, env, url, ctx) {
     const local = siteLocal(now, settings.tz);
     // The six days before today as well (Brian, 2026-12-08): the site's bins card shows the whole Fri→Wed
     // cycle, and a day already gone still needs its own date's price (a holiday override, not next week's).
-    const overrides = await siteOverrides(env, store, siteAddDays(local.date, -6), siteAddDays(local.date, 6));
+    // And the next SITE_SPECIAL_DAYS days, for `specialHours`: one read covers both.
+    const overrides = await siteOverrides(env, store, siteAddDays(local.date, -6), siteAddDays(local.date, SITE_SPECIAL_DAYS - 1));
     const week = [], earlier = [];
     for (let i = 0; i < 7; i++) { const d = siteAddDays(local.date, i); week.push(siteDay(settings, overrides.get(d), d)); }
     for (let i = -6; i < 0; i++) { const d = siteAddDays(local.date, i); earlier.push(siteDay(settings, overrides.get(d), d)); }
     const today = week[0];
     const binPrice = today.closed ? null : sitePriceAt(today.binPrices, local.hm);
+    // SEO plan (Brian, 2026-12-18): `week` has every override already applied, so a holiday there reads as the usual
+    // hours. The site's Store block needs the two apart: the usual week (null = closed that weekday), and from today on
+    // only the days an override gives other hours (closed, or other times). A price-only override is not one.
+    const hours = Object.fromEntries(SITE_WEEKDAYS.map(w => {
+      const h = settings.hours[w];
+      return [w, h && h.open && h.close ? { open: h.open, close: h.close } : null];
+    }));
+    const specialHours = [];
+    for (const [d, o] of overrides) {
+      if (d < local.date) continue;
+      const day = siteDay(settings, o, d), usual = siteDay(settings, null, d);
+      if (day.closed !== usual.closed || day.open !== usual.open || day.close !== usual.close) {
+        specialHours.push({ date: d, closed: day.closed, open: day.open, close: day.close });
+      }
+    }
 
     const { results } = await env.DB.prepare(
       "SELECT id, kind, sale_date, caption, photo_ids, starts_at, ends_at FROM bin_previews WHERE store = ? AND status = 'approved' AND ends_at > ? ORDER BY sale_date, id"
@@ -9584,6 +9603,9 @@ async function servePublicSite(request, env, url, ctx) {
       },
       today: dayOut(today),
       binPrice,
+      // The usual week, and the dates from today whose hours differ, oldest first (SEO plan, 2026-12-18).
+      hours,
+      specialHours,
       week: week.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })),
       // The six days before today, oldest first, in the same shape as `week`.
       earlier: earlier.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })),
