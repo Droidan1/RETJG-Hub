@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v377';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v378';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -37454,8 +37454,15 @@
     if (to < from) return { error: 'The end date is before the start date.' };
     const days = drDays(from, to);
     if (days > DR_MAX_DAYS) return { error: `That range is ${days} days. This page reads at most ${DR_MAX_DAYS} days at a time.` };
-    const pTo = ymdShift(from, -1);
-    return { from, to, days, pFrom: ymdShift(pTo, -(days - 1)), pTo };
+    const pTo = ymdShift(from, -1), pFrom = ymdShift(pTo, -(days - 1));
+    // 🔑 Month by month adds the previous period's answer to this one, row by row (drTrend). When the range's first month
+    // is whole and the month before it is LONGER (October before a 30-day November), the previous period starts a day or
+    // more into that month, which then reads "30 of 31" with no change — five months a year (Feb, Apr, Jun, Sep, Nov).
+    // Those first days (xFrom..xTo) are fetched for the trend alone. The tiles keep the same number of days before,
+    // which is what their sentence says.
+    const pmStart = ymdFirstOfMonth(pTo);
+    const gap = from === ymdFirstOfMonth(from) && to >= ymdLastOfMonth(from) && pFrom > pmStart;
+    return { from, to, days, pFrom, pTo, xFrom: gap ? pmStart : null, xTo: gap ? ymdShift(pFrom, -1) : null };
   }
   function drFillFilters() {
     const s = drState();
@@ -37534,7 +37541,7 @@
     const r = drRange();
     s.rangeErr = r.error || null;
     if (r.error) { s.loading = false; drRender(); return; }
-    Object.assign(s, { from: r.from, to: r.to, days: r.days, pFrom: r.pFrom, pTo: r.pTo });
+    Object.assign(s, { from: r.from, to: r.to, days: r.days, pFrom: r.pFrom, pTo: r.pTo, xFrom: r.xFrom, xTo: r.xTo });
     const want = [s.store, r.from, r.to, s.category, s.employee, s.cls].join('|');
     if (!force && s.loadedFor === want && Date.now() - s.loadedAt < DR_FRESH_MS) { drRender(); return; }
     const optKey = [s.store, r.from, r.to].join('|');
@@ -37543,13 +37550,14 @@
     drRender();
     const base = { store: s.store, employee: s.employee };
     const disc = { ...base, category: s.category, class: s.cls };
-    const [cur, prev, ret] = await Promise.all([
+    const [cur, prev, ret, prevX] = await Promise.all([
       drGet('discounts', { ...disc, from: r.from, to: r.to, limit: 25 }),
       drGet('discounts', { ...disc, from: r.pFrom, to: r.pTo, limit: 1 }),
       drGet('returns', { ...base, from: r.from, to: r.to, filter: 'flagged' }),
+      r.xFrom ? drGet('discounts', { ...disc, from: r.xFrom, to: r.xTo, limit: 1 }) : null,   // see drRange
     ]);
     if (seq !== s.seq) return;    // a newer filter change owns the page now
-    Object.assign(s, { loading: false, disc: cur, prev, ret, loadedFor: want, loadedAt: Date.now() });
+    Object.assign(s, { loading: false, disc: cur, prev, prevX, ret, loadedFor: want, loadedAt: Date.now() });
     for (const c of (cur.data?.byCategory || [])) if (c.l2) s.opts.cats.add(c.l2);
     for (const e of (cur.data?.byEmployee || [])) if (e.employee) s.opts.emps.add(e.employee);
     for (const e of (ret.data?.byEmployee || [])) if (e.employee) s.opts.emps.add(e.employee);
@@ -37615,6 +37623,8 @@
       return drPanel('Totals', `<div class="dr-empty">No discounts recorded for this range${filtered ? ' with these filters' : ''}.</div>`, { note: cov });
     }
     const pd = s.prev && !s.prev.error && s.prev.data && s.prev.data.coverage && s.prev.data.coverage.storeDays ? s.prev.data : null;
+    // The previous month's first days (drRange), on the same rule: an answer that covers no store-day is no answer.
+    const px = pd && s.prevX && !s.prevX.error && s.prevX.data && s.prevX.data.coverage && s.prevX.data.coverage.storeDays ? s.prevX.data : null;
     const pt = pd && pd.totals ? pd.totals : null;
     const P = (k) => pt ? Number(pt[k]) || 0 : null;
     const tiles = [
@@ -37628,7 +37638,7 @@
       drTile('Discounted orders', drNum(t.discountedOrders), drDelta(+t.discountedOrders, P('discountedOrders'), 'count')),
     ].join('');
     const summary = drPanel('Totals', `<div class="dr-tiles">${tiles}</div>`, { note: cov });
-    return summary + `<div class="dr-grid">${[drByStore(d), drByButton(d), drByCategory(d), drByEmployee(d), drTrend(d, pd, 'week'), drTrend(d, pd, 'month'), drLargest(d)].join('')}</div>`;
+    return summary + `<div class="dr-grid">${[drByStore(d), drByButton(d), drByCategory(d), drByEmployee(d), drTrend(d, pd, 'week', px), drTrend(d, pd, 'month', px), drLargest(d)].join('')}</div>`;
   }
 
   function drByStore(d) {
@@ -37691,18 +37701,20 @@
 
   // Week over week and month over month. The previous period is fetched anyway for the tiles, and
   // the two ranges are back to back, so adding the two answers row by row gives whole weeks and
-  // months across the seam — the default month then compares with the month before it.
-  function drTrend(d, pd, grain) {
+  // months across the seam — the default month then compares with the month before it. When that month is longer than
+  // the range, its first days come as a third answer (px, drRange's xFrom..xTo), so it still counts as whole.
+  function drTrend(d, pd, grain, px) {
     const s = drState();
     const key = grain === 'week' ? 'weekEnding' : 'month';
     const F = ['discounts', 'applications', 'planned', 'manual', 'unclassified'];
     const m = new Map();
-    for (const r of [...((pd && pd[grain === 'week' ? 'byWeek' : 'byMonth']) || []), ...(d[grain === 'week' ? 'byWeek' : 'byMonth'] || [])]) {
+    const rowsOf = (x) => (x && x[grain === 'week' ? 'byWeek' : 'byMonth']) || [];
+    for (const r of [...rowsOf(px), ...rowsOf(pd), ...rowsOf(d)]) {
       const t = m.get(r[key]) || { k: r[key], discounts: 0, applications: 0, planned: 0, manual: 0, unclassified: 0 };
       for (const f of F) t[f] = Math.round((t[f] + (Number(r[f]) || 0)) * 100) / 100;
       m.set(r[key], t);
     }
-    const lo = pd ? s.pFrom : s.from, hi = s.to;
+    const lo = pd ? (px ? s.xFrom : s.pFrom) : s.from, hi = s.to;
     const rows = [...m.values()].sort((a, b) => a.k < b.k ? -1 : 1).map(r => {
       const start = grain === 'week' ? ymdShift(r.k, -6) : r.k + '-01';
       const end = grain === 'week' ? r.k : ymdLastOfMonth(r.k + '-01');

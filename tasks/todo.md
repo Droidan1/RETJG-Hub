@@ -1,3 +1,20 @@
+# Discounts: the default month compares with the whole month before it, every month (2026-12-18)
+
+**Ask (Brian):** "Yes, fix the Discounts month comparison" (found by browser-discounts-page in the stale-checks run).
+drTrend promises "the default month then compares with the month before it", but the previous period is the same
+NUMBER of days, so a month shorter than the one before (Feb, Apr, Jun, Sep, Nov) found that month a day or more short
+("30 of 31") and printed "—" for its change. All of December showed it (November after October).
+
+- [x] drRange: when the range's first month is whole and the previous period starts after the 1st of the month before,
+      the missing first days (xFrom..xTo; Oct 1 for November) are read too, for Week/Month by month alone. The tiles keep
+      the same number of days before, as their sentence says. No extra read for This month, whole weeks, or months that
+      follow a shorter one. Cache v378.
+- [x] browser-discounts-page §3b on fixed clocks: Dec 10 (Nov after Oct: change shown, October 31 days, one extra read
+      Oct 1–1, tiles unchanged) and Nov 10 (Oct after Sep: no extra read). §3b fails 3 on main. Read counts elsewhere
+      in it and in test-discounts-page now add the extra read when today's default month needs it (LM_EXTRA).
+- [x] browser-discounts-page 229/229 (0 live-API connections), test-discounts-page 64/64, npm test passes
+- Deploy: frontend only, no worker change (the extra read is the existing ?action=discounts).
+
 # Seven stale browser checks brought up to date; discounts-page found an app bug (2026-12-18)
 
 **Ask (Brian):** "Fix 8 browser checks that fail on main" (the session card from the 2026-12-17 sweep). Rule: a stale

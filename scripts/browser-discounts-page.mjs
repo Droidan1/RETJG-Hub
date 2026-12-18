@@ -245,6 +245,10 @@ const mockScript = (cfg) => `window.__makeMock = ${makeMock.toString()};\n(${ins
 const ymdShift = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const lastMonthOf = (t) => { const d = new Date(t.slice(0, 7) + '-01T12:00:00Z'); d.setUTCDate(0); const to = d.toISOString().slice(0, 10); return { from: to.slice(0, 7) + '-01', to }; };
 const LM = lastMonthOf(TODAY);
+// The default range is last month. When the month before it is LONGER (October before November), the page also reads
+// that month's first days for Month by month (drRange's xFrom): one more discounts read. Every read count adds it.
+const monthDays = (ym) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+const LM_EXTRA = monthDays(lastMonthOf(LM.from).from.slice(0, 7)) > monthDays(LM.from.slice(0, 7)) ? 1 : 0;
 const BASE_CFG = { today: TODAY, recentFrom: LM.from, hostile: HOSTILE, hostile2: HOSTILE2,
   classes: { 'halloween 10%': 'planned', '$5 off': 'manual', '$1 off': 'manual', 'senior tuesday': 'planned' } };
 const node = makeMock(BASE_CFG);
@@ -257,7 +261,7 @@ const contrastRows = [];
 
 const b = await chromium.launch({ executablePath: CHROME });
 
-async function open({ theme = 'light', width = 1400, height = 900, mobile = false, cfg = {} } = {}) {
+async function open({ theme = 'light', width = 1400, height = 900, mobile = false, cfg = {}, clock = null } = {}) {
   const ctx = await b.newContext({ timezoneId: TZ, viewport: { width, height }, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const page = await ctx.newPage();
   const errs = [], dialogs = [], escaped = [];
@@ -272,6 +276,7 @@ async function open({ theme = 'light', width = 1400, height = 900, mobile = fals
       localStorage.setItem('bioPromptDismissed', '1');
     } catch (e) {}
   }, { theme });
+  if (clock) await page.clock.setFixedTime(clock);
   await page.addInitScript(mockScript({ ...BASE_CFG, email: 'dana.ruiz@example.com', name: 'Dana Ruiz', role: 'admin', ...cfg }));
   await page.goto(URL_, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !document.getElementById('app')?.classList.contains('hidden'), { timeout: 15000 }).catch(() => {});
@@ -447,7 +452,7 @@ for (const theme of ['light', 'dark', 'oled', 'halloween']) {
     await page.selectOption('#dr-f-store', 'BL1');
     await settle(page);
     const R2 = (await reqs(page)).slice(before);
-    ok(R2.filter(r => r.store === 'BL1').length === 3 && R2.length === 3, `a store change re-reads all three with store=BL1 (${R2.map(r => r.action + ':' + (r.store || '-')).join(', ')})`);
+    ok(R2.filter(r => r.store === 'BL1').length === 3 + LM_EXTRA && R2.length === 3 + LM_EXTRA, `a store change re-reads all ${3 + LM_EXTRA} with store=BL1 (${R2.map(r => r.action + ':' + (r.store || '-')).join(', ')})`);
     const bl1 = node.discounts({ from: LM.from, to: LM.to, store: 'BL1', limit: 25 });
     const s2 = await firstCells(page, '#dr-disc', 'By store');
     const t2 = await page.$eval('#dr-disc .dr-tile .v', n => n.innerText);
@@ -610,6 +615,38 @@ for (const theme of ['light', 'dark']) {
   await ctx.close();
 }
 
+// ═══ 3b. Month by month compares the default month with the WHOLE month before it, whatever the date ═══════════════
+// The tiles compare with the same number of days before (Oct 2 – 31 for November), and Month by month adds the two
+// answers row by row, so a month shorter than the one before it (Feb, Apr, Jun, Sep, Nov) used to find that month one
+// day short and print "—". The page now fetches the missing first days for Month by month alone; the tiles keep their
+// own period. Pinned on fixed clocks so it fails every day, not only in December (it passed in Oct and early Nov).
+for (const [label, at, lm, prevMonth, wantExtra, tileSentence] of [
+  ['November after October', '2026-12-10T17:00:00Z', 'November 2026', 'October 2026', ['2026-10-01', '2026-10-01'], 'changes compare with Oct 2 – 31, 2026, the 30 days before'],
+  ['October after September', '2026-11-10T17:00:00Z', 'October 2026', 'September 2026', null, 'changes compare with Aug 31 – Sep 30, 2026, the 31 days before'],
+]) {
+  console.log(`\n── month by month: ${label} ──`);
+  const today = at.slice(0, 10), lmFrom = lastMonthOf(today).from;
+  const { ctx, page, errs } = await open({ clock: new Date(at), cfg: { today, recentFrom: lmFrom } });
+  await page.click('#nav-discounts');
+  await settle(page);
+  const m = await page.evaluate(([lmName, prevName]) => {
+    const p = [...document.querySelectorAll('#dr-disc .dr-panel')].find(x => x.querySelector('.dr-barlbl')?.textContent === 'Month by month');
+    const row = (n) => [...p.querySelectorAll('tbody tr')].find(t => t.querySelector('td').innerText.trim() === n);
+    const cur = row(lmName), prev = row(prevName);
+    return { change: cur ? cur.children[3].innerText : null, prevDays: prev ? prev.children[1].innerText : null,
+      period: document.getElementById('dr-period').textContent };
+  }, [lm, prevMonth]);
+  const extra = (await reqs(page)).filter(r => r.action === 'discounts' && r.from < lastMonthOf(today).from && r.to < ymdShift(lastMonthOf(today).from, -1));
+  ok(m.change && /^[+−]\$/.test(m.change), `${label}: ${lm} compares with ${prevMonth} (${m.change})`);
+  ok(m.prevDays && /^\d+$/.test(m.prevDays), `…which counts as a whole month (${prevMonth}: ${m.prevDays} days)`);
+  ok(JSON.stringify(extra.map(r => [r.from, r.to])) === JSON.stringify(wantExtra ? [wantExtra] : []),
+    wantExtra ? `…its missing first day is read once, on its own (${JSON.stringify(extra.map(r => [r.from, r.to]))})`
+              : `…and no extra read is needed (${JSON.stringify(extra.map(r => [r.from, r.to]))})`);
+  ok(m.period.includes(tileSentence), `…while the tiles keep their own period: "${tileSentence}" (${m.period.slice(0, 120)})`);
+  ok(errs.length === 0, `no page errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+  await ctx.close();
+}
+
 // ═══ 4. Staff never reach it; a 403 says so ═════════════════════════════════════════════════════════
 {
   console.log('\n── staff ──');
@@ -644,7 +681,7 @@ for (const theme of ['light', 'dark']) {
   await settle(page);
   ok(!(await page.$('#dr-disc .dr-err')), 'a read that fails once is asked again: no error note');
   ok(await page.$$eval('#dr-disc .dr-tile', n => n.length) === 7, '…and the seven discount tiles');
-  ok((await reqs(page)).filter(r => r.action === 'discounts').length === 4, '…from four discounts reads (the month and the one before, each asked twice)');
+  ok((await reqs(page)).filter(r => r.action === 'discounts').length === 2 * (2 + LM_EXTRA), `…from ${2 * (2 + LM_EXTRA)} discounts reads (the month and the one before${LM_EXTRA ? ', and its first days' : ''}, each asked twice)`);
   ok(errs.length === 0, 'no page errors');
   await ctx.close();
 }
@@ -669,7 +706,7 @@ for (const theme of ['light', 'dark']) {
   await page.click('#nav-discounts');
   await page.waitForSelector('#dr-disc .dr-err', { timeout: 10000 });
   ok(/migration-089 not applied/.test(await text(page, '#dr-disc')), 'NOT_MIGRATED names the migration');
-  ok((await reqs(page)).filter(r => r.action === 'discounts').length === 2, '…and is not asked again (two reads, no retry)');
+  ok((await reqs(page)).filter(r => r.action === 'discounts').length === 2 + LM_EXTRA, `…and is not asked again (${2 + LM_EXTRA} reads, no retry)`);
   ok(errs.length === 0, 'no page errors');
   await ctx.close();
 }
