@@ -1,4 +1,4 @@
-# Discounts: the default month compares with the whole month before it, every month (2026-12-18)
+# Discounts: the default month compares with the whole month before it, every month (2026-12-18) — LIVE (#501 49e6612, cache v378)
 
 **Ask (Brian):** "Yes, fix the Discounts month comparison" (found by browser-discounts-page in the stale-checks run).
 drTrend promises "the default month then compares with the month before it", but the previous period is the same
@@ -14,8 +14,10 @@ NUMBER of days, so a month shorter than the one before (Feb, Apr, Jun, Sep, Nov)
       in it and in test-discounts-page now add the extra read when today's default month needs it (LM_EXTRA).
 - [x] browser-discounts-page 229/229 (0 live-API connections), test-discounts-page 64/64, npm test passes
 - Deploy: frontend only, no worker change (the extra read is the existing ?action=discounts).
+- [x] Live: Pages run for 49e6612 green (14:41 UTC); www.retjghub.com index.html + sw.js byte-identical to main, 3/3
+      passes (v378)
 
-# Seven stale browser checks brought up to date; discounts-page found an app bug (2026-12-18)
+# Seven stale browser checks brought up to date; discounts-page found an app bug (2026-12-18) — MERGED (#500 a51f23f)
 
 **Ask (Brian):** "Fix 8 browser checks that fail on main" (the session card from the 2026-12-17 sweep). Rule: a stale
 check gets updated with the commit that changed the app; an app regression is reported, not papered over.
