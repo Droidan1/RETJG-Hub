@@ -120,7 +120,11 @@ async function open({ theme = 'dark', width = 1400, height = 900, live = true, w
   if (clock) await page.clock.setFixedTime(clock);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) errs.push('console: ' + m.text()); });
+  // 🔑 Not ours: page.clock injects its fake clock into EVERY frame, and Admin's Deals emails preview (#dle-pvf, static
+  // markup since #490, 2026-12-16) is an <iframe sandbox="">, so Chrome blocks the injection and logs this. A bare load
+  // logs nothing (measured 2026-12-18); only the clocked sections did.
+  const harness = /^Blocked script execution in 'about:blank' because the document's frame is sandboxed/;
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text()) && !harness.test(m.text())) errs.push('console: ' + m.text()); });
   await page.addInitScript(({ theme, biz }) => {
     try {
       localStorage.setItem('darkMode', String(theme !== 'light'));
@@ -296,7 +300,8 @@ for (const theme of ['light', 'dark']) {
     open: !document.querySelector('#page-live-overview .lv-chip-panel').classList.contains('hidden'),
     labels: [...document.querySelectorAll('#page-live-overview .lv-range-list button span')].map(n => n.textContent),
     want: RANGE_PRESETS.map(p => p.label),
-    checked: document.querySelector('#page-live-overview .lv-range-list button.font-bold span')?.textContent,
+    // Ticked = the button carrying the check mark (it was font-bold until the polish pass, 1c59e35, 2026-11-05).
+    checked: document.querySelector('#page-live-overview .lv-range-list button:has(svg) span')?.textContent,
   }));
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/picker-open.png` });   // eyeballing aid
   check(r.open, 'clicking the chip opens the panel');
@@ -479,7 +484,8 @@ for (const theme of ['light', 'dark', 'oled']) {
       check(rows.join(',') === '8:30 AM,11:00 AM,2:00 PM,5:00 PM', `${tag}: today's list (${rows})`);
       await page.evaluate(() => lcPickDay('2026-11-04'));
       const rows4 = await page.evaluate(() => [...document.querySelectorAll('#lv-calendar-body .lc-row')].map(e => e.querySelector('.am').innerText));
-      check(rows4.join(',') === 'SCHEDULED,CANCELLED,SCHEDULED', `${tag}: tapping the 4th lists its shows (${rows4})`);
+      // Sentence case since the polish pass (1c59e35, 2026-11-05): the chip lost its text-transform: uppercase.
+      check(rows4.join(',') === 'Scheduled,Cancelled,Scheduled', `${tag}: tapping the 4th lists its shows (${rows4})`);
       await page.click('#lv-calendar-body .lc-day.today .lc-hit');
     }
     // A finished show.

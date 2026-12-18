@@ -196,7 +196,9 @@ try {
     ok((await page.evaluate(() => document.documentElement.className)).includes('halloween'), 'Halloween boots from storage');
     ok(await color(page, '#page-dashboard h1.text-accent-green, h1.font-brand.text-accent-green') === PUMPKIN, 'the page title is pumpkin');
     ok(await color(page, '.sidebar .nav-item.active') === PUMPKIN, 'the active sidebar item is pumpkin');
-    ok(await color(page, '#rh-run', 'backgroundColor') === PUMPKIN, 'a #3BB54A primary button is pumpkin');
+    // #sp-submit, not #rh-run: Admin's buttons became .ad-primary on the accent-green TOKEN (5f1534f, 2026-11-19), so they
+    // no longer test the .bg-[#3BB54A] override this names. Submit Photos' send button still carries the class.
+    ok(await color(page, '#sp-submit', 'backgroundColor') === PUMPKIN, 'a #3BB54A primary button is pumpkin');
     ok(await color(page, '#ptr-indicator', 'color') === 'rgb(12, 9, 7)', 'the pull-to-refresh bar puts black text on pumpkin');
     ok(await page.evaluate(() => typeof window.accentRgba === 'function' && window.accentRgba(0.5)) === 'rgba(255,122,26,0.5)', 'charts read the pumpkin accent');
 
@@ -256,7 +258,7 @@ try {
     const { ctx, page } = await open(theme);
     const want = theme === 'light' ? 'rgb(22, 101, 52)' : GREEN;   // light retints accent TEXT to green-800
     ok(await color(page, 'h1.font-brand.text-accent-green') === want, `[${theme}] the page title keeps its green`);
-    ok(await color(page, '#rh-run', 'backgroundColor') === 'rgb(59, 181, 74)', `[${theme}] a primary button keeps #3BB54A`);
+    ok(await color(page, '#sp-submit', 'backgroundColor') === 'rgb(59, 181, 74)', `[${theme}] a primary button keeps #3BB54A`);
     ok(await page.evaluate(() => getComputedStyle(document.body, '::after').content) === 'none', `[${theme}] no bats`);
     ok(await page.evaluate(() => getComputedStyle(document.body, '::before').content) === 'none', `[${theme}] no cobweb`);
     ok(await page.evaluate(() => typeof window.accentRgba === 'function' && window.accentRgba(0.5)) === 'rgba(34,197,94,0.5)', `[${theme}] charts keep the green accent`);

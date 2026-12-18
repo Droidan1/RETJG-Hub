@@ -145,8 +145,9 @@ for (const dark of [true, false]) {
     const wr = await page.evaluate(RATIO, '#__warn');
     check(wr >= 4.5, `[${t}] the card warning clears AA (${wr}:1)`);
 
-    // Slice 2 (Brian's B): the week is also in Buffer from Bin Preview, so the card says to post only one.
-    check(/Also in Buffer as a draft from Bin Preview \(Fri, Dec 4\): post only one/.test(lane), `[${t}] the weekly draft says its week is also a Buffer draft`);
+    // Slice 2 (Brian's B): the week is also in Buffer from Store Preview (Bin Preview until aea29b0, 2026-12-07), so the
+    // card says to post only one.
+    check(/Also in Buffer as a draft from Store Preview \(Fri, Dec 4\): post only one/.test(lane), `[${t}] the weekly draft says its week is also a Buffer draft`);
     check(await page.evaluate(() => document.querySelectorAll('#ct-drafts .ct-bp-note').length) === 1, `[${t}]   on that card only`);
     const nr = await page.evaluate(RATIO, '#ct-drafts .ct-bp-note');
     check(nr >= 4.5, `[${t}]   and it clears AA (${nr}:1)`);
