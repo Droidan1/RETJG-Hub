@@ -151,6 +151,13 @@ const classes = { ok: true, from: '2026-07-14', to: '2026-11-11', classes: [],
 const answer = (q) => q.action === 'discounts' ? [200, disc] : q.action === 'returns' ? [200, ret] : [200, classes];
 
 const ADMIN = { email: 'a@example.com', role: 'admin', stores: null };
+// The default range is last month. When the month before it is LONGER (October before November), the page also reads
+// that month's first days for Month by month (drRange's xFrom): one more discounts read on today's real clock.
+const monthDays = (ym) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+const etToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const prevYm = (ym) => { const d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 2, 1)); return d.toISOString().slice(0, 7); };
+const LM_YM = prevYm(etToday.slice(0, 7));
+const LM_EXTRA = monthDays(prevYm(LM_YM)) > monthDays(LM_YM) ? 1 : 0;
 {
   const t = boot(ADMIN, answer);
   t.dr.initDiscounts();
@@ -158,9 +165,11 @@ const ADMIN = { email: 'a@example.com', role: 'admin', stores: null };
   const out = ['dr-disc', 'dr-ret', 'dr-edit-body', 'dr-f-emp', 'dr-f-cat', 'dr-period'].map(id => t.el(id).innerHTML).join('\n');
   console.log('\nwhat it reads (admin):');
   const d = t.reqs.filter(q => q.action === 'discounts');
-  ok('discounts, twice: the range and the period of equal length before it', d.length === 2
+  ok('discounts, twice: the range and the period of equal length before it', d.length === 2 + LM_EXTRA
     && Math.round((Date.parse(d[0].to) - Date.parse(d[0].from)) / 864e5) === Math.round((Date.parse(d[1].to) - Date.parse(d[1].from)) / 864e5)
     && d[1].to < d[0].from);
+  if (LM_EXTRA) ok('…and, the month before being longer, its first days for Month by month', d[2].from === d[1].from.slice(0, 8) + '01'
+    && Date.parse(d[2].to) + 864e5 === Date.parse(d[1].from));
   ok('the default range is the last full calendar month', d[0].from.endsWith('-01') && new Date(d[0].to + 'T12:00:00Z').getUTCDate()
     === new Date(Date.UTC(+d[0].to.slice(0, 4), +d[0].to.slice(5, 7), 0)).getUTCDate() && d[0].to < new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()).slice(0, 7) + '-01');
   ok('returns once, flagged rows, for the same range', t.reqs.some(q => q.action === 'returns' && q.filter === 'flagged' && q.from === d[0].from && q.to === d[0].to));
@@ -207,7 +216,7 @@ const ADMIN = { email: 'a@example.com', role: 'admin', stores: null };
   await tick();
   const sent = (t.posts[0]?.classes || []).map(c => `${c.name}=${c.class}`).sort();
   ok(`one POST with exactly those two (${JSON.stringify(sent)})`, t.posts.length === 1 && JSON.stringify(sent) === JSON.stringify([`${H}=manual`, 'Halloween 10%=manual'].sort()));
-  ok('saving re-reads the page and the names', t.reqs.filter(q => q.action === 'discounts').length === 4 && t.reqs.filter(q => q.action === 'discount-classes').length === 2);
+  ok('saving re-reads the page and the names', t.reqs.filter(q => q.action === 'discounts').length === 2 * (2 + LM_EXTRA) && t.reqs.filter(q => q.action === 'discount-classes').length === 2);
   // The stub does not apply a POST, so the names come back as they were: Halloween is planned.
   t.dr.drEditSet(sel(0, ''));
   await t.dr.drEditSave();
@@ -243,13 +252,13 @@ const ADMIN = { email: 'a@example.com', role: 'admin', stores: null };
   t = boot(ADMIN, q => q.action === 'discounts' ? [503, { error: 'The discount record is not set up yet (migration-089 not applied)', code: 'NOT_MIGRATED' }] : q.action === 'returns' ? [200, ret] : [200, classes]);
   t.dr.initDiscounts(); await tick();
   ok('a NOT_MIGRATED 503 shows the reason and Retry', /The discount record is not set up yet \(migration-089 not applied\)/.test(t.el('dr-disc').innerHTML) && /onclick="drLoad\(true\)">Retry/.test(t.el('dr-disc').innerHTML));
-  ok('…without asking again', t.reqs.filter(q => q.action === 'discounts').length === 2);
+  ok('…without asking again', t.reqs.filter(q => q.action === 'discounts').length === 2 + LM_EXTRA);
   t = boot(ADMIN, q => q.action === 'discounts' ? [503, { error: 'The discount record could not be read just now. Try again in a moment.', code: 'DB_ERROR' }] : q.action === 'returns' ? [200, ret] : [200, classes]);
   t.dr.initDiscounts(); await tick();
   ok('a DB_ERROR 503 is not shown yet: the page is asking again', !/Couldn't load discounts/.test(t.el('dr-disc').innerHTML));
   await new Promise(r => setTimeout(r, 1700));
   ok('…then shows the reason and Retry', /could not be read just now/.test(t.el('dr-disc').innerHTML) && /onclick="drLoad\(true\)">Retry/.test(t.el('dr-disc').innerHTML));
-  ok('…after asking each read twice', t.reqs.filter(q => q.action === 'discounts').length === 4);
+  ok('…after asking each read twice', t.reqs.filter(q => q.action === 'discounts').length === 2 * (2 + LM_EXTRA));
   ok('…while the refunds still render', (t.el('dr-ret').innerHTML.match(/class="dr-tile"/g) || []).length === 4);
   t.dr.drState().preset = 'custom'; t.dr.drState().cFrom = '2026-01-01'; t.dr.drState().cTo = '2026-06-30';
   const before = t.reqs.length;
