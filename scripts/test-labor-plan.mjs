@@ -256,6 +256,28 @@ async function plan(env, qs = `week=${WEEK}`, user = 'u-su') {
   eq(row().total, 5000, 'and the protected sales figure is untouched');
 }
 
+// ══ 10b. An hours save says nothing about sales ═════════════════════════
+// 🛑 snapshot_time is what "this day's sales came in" hangs on: morning-briefing answers `reported`
+// for a row that has one. Hours are uploaded the morning after (Labor › Hours, Daily Retail Labor
+// report), so stamping it turned a day Clover never reported into a real $0.
+{
+  const { db, env } = makeEnv(repo);
+  db.exec('DELETE FROM daily_sales');
+  const post = (body, user = 'u-admin') => worker.fetch(req('/?action=manual-override', { user, method:'POST', body }), env, ctx);
+  const row = (d) => db.prepare('SELECT * FROM daily_sales WHERE store=? AND date=?').all('BL1', d)[0];
+  const hours = (d) => ({ markOverride: false, entries: [{ store:'BL1', date: d, labor_hours: 41.5 }] });
+
+  db.prepare(`INSERT INTO daily_sales (store,date,budget,total) VALUES ('BL1','2026-08-05',6000,0)`).run();
+  db.prepare(`INSERT INTO daily_sales (store,date,total,snapshot_time) VALUES ('BL1','2026-08-06',5000,'2026-08-07T03:55:00Z')`).run();
+  for (const d of ['2026-08-05', '2026-08-06', '2026-08-07']) eq((await post(hours(d))).status, 200, `hours save for ${d}`);
+  eq([row('2026-08-05').labor_hours, row('2026-08-05').snapshot_time].join(), '41.5,', 'a day with no sales report keeps its hours and stays unreported');
+  eq(row('2026-08-06').snapshot_time, '2026-08-07T03:55:00Z', 'a reported day keeps the time its sales came in');
+  eq(row('2026-08-07').snapshot_time, null, 'a day with no row yet is not created as reported');
+
+  await post({ entries: [{ store:'BL1', date:'2026-08-05', total: 900 }] }, 'u-su');
+  ok(row('2026-08-05').snapshot_time, 'a sales correction still stamps it');
+}
+
 // ══ 11. Who may WRITE hours, and who may not write anything else ════════
 // 🛑 manual-override can rewrite total/retail/bin/auction — it is how sales get
 // corrected. Admins were widened to it for HOURS ONLY (Brian, 2026-08-14), so

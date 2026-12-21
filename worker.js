@@ -34546,7 +34546,10 @@ export default {
         const placeholders = setCols.map(() => '?').join(', ');
         const updateList = setCols.map((c) => `${c}=excluded.${c}`).join(', ');
         const values = setCols.map((c) => updates[c]);
-        const snapshotTime = new Date().toISOString();
+        // 🛑 snapshot_time means "this day's SALES came in" (classifyReportingStatus). The Labor page's
+        // hours say nothing about sales, and are uploaded the morning after, so stamping it would turn a
+        // day Clover never reported from no_data into a real $0. Those saves leave it as it was.
+        const snapshotTime = hoursOnly && !markOverride ? null : new Date().toISOString();
 
         try {
           await env.DB.prepare(
@@ -34555,7 +34558,7 @@ export default {
              ON CONFLICT(store, date) DO UPDATE SET
                ${updateList},
                week=COALESCE(excluded.week, week),
-               snapshot_time=excluded.snapshot_time${markOverride ? `,
+               snapshot_time=COALESCE(excluded.snapshot_time, snapshot_time)${markOverride ? `,
                is_manual_override=1` : ''}`
           ).bind(store, date, wk, ...values, snapshotTime).run();
           results.push({ store, date, ok: true, fields: updates });
