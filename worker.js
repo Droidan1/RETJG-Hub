@@ -33558,7 +33558,7 @@ export default {
       // that way every live-selling store's labour % came out high.
       const ph = stores.map(() => "?").join(",");
       const q = await env.DB.prepare(
-        `SELECT store, date, budget, total, auction, budget_labor_hours, labor_hours
+        `SELECT store, date, budget, total, auction, budget_labor_hours, labor_hours, pto_hours
            FROM daily_sales
           WHERE date >= ? AND date <= ? AND store IN (${ph})
           ORDER BY date`
@@ -33566,9 +33566,9 @@ export default {
 
       const buckets = new Map();
       let invalidDateRows = 0;
-      const blank = () => ({ budgetSales: 0, actualSales: 0, budgetHours: 0, actualHours: 0, missing: 0 });
-      const add = (o, bs, as, bh, ah) => {
-        o.budgetSales += bs; o.actualSales += as; o.budgetHours += bh; o.actualHours += ah;
+      const blank = () => ({ budgetSales: 0, actualSales: 0, budgetHours: 0, actualHours: 0, ptoHours: 0, missing: 0 });
+      const add = (o, bs, as, bh, ah, pto) => {
+        o.budgetSales += bs; o.actualSales += as; o.budgetHours += bh; o.actualHours += ah; o.ptoHours += pto;
         // A day that SOLD but carries no hours makes its whole period
         // incomplete. Without this a part-entered week renders as a
         // spectacular labour % — 57 chain hours against $43k of sales reads
@@ -33581,9 +33581,9 @@ export default {
         let b = buckets.get(key);
         if (!b) { b = Object.assign(blank(), { key, byStore: {} }); buckets.set(key, b); }
         const bs = Number(r.budget) || 0, as = (Number(r.total) || 0) + (Number(r.auction) || 0);
-        const bh = Number(r.budget_labor_hours) || 0, ah = Number(r.labor_hours) || 0;
-        add(b, bs, as, bh, ah);
-        add(b.byStore[r.store] || (b.byStore[r.store] = blank()), bs, as, bh, ah);
+        const bh = Number(r.budget_labor_hours) || 0, ah = Number(r.labor_hours) || 0, pto = Number(r.pto_hours) || 0;
+        add(b, bs, as, bh, ah, pto);
+        add(b.byStore[r.store] || (b.byStore[r.store] = blank()), bs, as, bh, ah, pto);
       }
 
       const r2 = (n) => Math.round(n * 100) / 100;
@@ -33591,6 +33591,7 @@ export default {
       const shape = (o) => ({
         budgetSales: r2(o.budgetSales), actualSales: r2(o.actualSales),
         budgetHours: r2(o.budgetHours), actualHours: r2(o.actualHours),
+        ptoHours: r2(o.ptoHours),   // already INSIDE actualHours; never add the two
         budgetLaborPct: pct(o.budgetHours, o.budgetSales),
         // Withheld, not zeroed, while any selling day is missing its hours.
         actualLaborPct: o.missing ? null : pct(o.actualHours, o.actualSales),
@@ -34447,7 +34448,7 @@ export default {
 
     // ── Admin: manual override for daily_sales rows.
     //    POST  ?action=manual-override
-    //    body: { entries: [ { store, date, total?, retail?, bin?, auction?, labor_pct?, labor_hours? } ] }
+    //    body: { entries: [ { store, date, total?, retail?, bin?, auction?, labor_pct?, labor_hours?, pto_hours? } ] }
     // Single-entry: pass one element. Bulk: pass many. At least one numeric
     // field per entry must be provided. Sets is_manual_override=1 so the
     // cron snapshot and Sheet backfill will not overwrite this row.
@@ -34472,13 +34473,14 @@ export default {
       // sales get corrected — so opening the whole endpoint to admins would
       // hand them the sales ledger as a side effect of wanting a labour screen.
       // The widening is therefore scoped to the PAYLOAD: every entry must carry
-      // labor_hours and nothing but labor_hours. One `total` anywhere in the
+      // labor_hours and nothing but labor_hours (and how many of them were
+      // PTO, which is no sales figure either). One `total` anywhere in the
       // batch and the whole request needs a superuser again.
       //
       // Fail-closed by construction: an unrecognised field is not on the
       // allowlist, so a future column added to FIELDS does not silently become
       // admin-writable.
-      const HOURS_ONLY_KEYS = new Set(['store', 'date', 'week', 'labor_hours']);
+      const HOURS_ONLY_KEYS = new Set(['store', 'date', 'week', 'labor_hours', 'pto_hours']);
       const hoursOnly = entries.every(e =>
         e && typeof e === 'object' &&
         e.labor_hours !== undefined &&
@@ -34505,7 +34507,7 @@ export default {
       const markOverride = body.markOverride === false ? 0 : 1;
 
       const num = (v) => (v === '' || v == null ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
-      const FIELDS = ['total', 'retail', 'bin', 'auction', 'labor_pct', 'labor_hours'];
+      const FIELDS = ['total', 'retail', 'bin', 'auction', 'labor_pct', 'labor_hours', 'pto_hours'];
       const results = [];
       for (const e of entries) {
         const store = (e.store || '').toUpperCase();

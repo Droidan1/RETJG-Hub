@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v380';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v381';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -49699,7 +49699,7 @@
   // rather than on the week in progress. That is one week further back than
   // Budget vs Actual; LABOR_TAB_WEEKS_BACK holds both, and the header nav reads
   // from the same table, so it names this week while the tab is open.
-  const laborHours = { week: null, days: [], stores: [], base: {}, cur: {}, budget: {}, sales: {}, busy: false };
+  const laborHours = { week: null, days: [], stores: [], base: {}, cur: {}, budget: {}, sales: {}, pto: {}, busy: false };
   const hKey = (s, d) => s + '|' + d;
 
   function laborHoursNum(v) {
@@ -49730,7 +49730,7 @@
         const dt = new Date(start); dt.setUTCDate(dt.getUTCDate() + i);
         laborHours.days.push(dt.toISOString().slice(0, 10));
       }
-      laborHours.base = {}; laborHours.cur = {}; laborHours.budget = {}; laborHours.sales = {};
+      laborHours.base = {}; laborHours.cur = {}; laborHours.budget = {}; laborHours.sales = {}; laborHours.pto = {};
       for (const p of (d.periods || [])) {
         for (const s of laborHours.stores) {
           const cell = p.byStore && p.byStore[s]; if (!cell) continue;
@@ -49739,6 +49739,7 @@
           laborHours.cur[k] = laborHours.base[k];
           laborHours.budget[k] = cell.budgetHours || 0;
           laborHours.sales[k] = cell.actualSales || 0;
+          laborHours.pto[k] = cell.ptoHours || 0;
         }
       }
       laborHoursRender();
@@ -49809,9 +49810,12 @@
       for (const d of laborHours.days) {
         const k = hKey(s, d), v = laborHours.cur[k], b = laborHours.budget[k] || 0;
         if (v != null) { tot += v; has = true; sales += (laborHours.sales[k] || 0); }
-        cells += `<td class="py-1 px-1 align-top text-center">
-          <input inputmode="decimal" data-hk="${laborEsc(k)}" value="${v == null ? '' : v}"
-            class="${LH_INPUT_BASE}${laborHoursCellCls(k)}">
+        const pto = v != null && laborHours.pto[k] > 0 ? laborPtoText(laborHours.pto[k], d) : '';
+        cells += `<td class="py-1 px-1 align-top text-center"><div class="relative">
+          <input inputmode="decimal" data-hk="${laborEsc(k)}" value="${v == null ? '' : v}"${pto ? ` aria-describedby="lh-pto-${laborEsc(k)}"` : ''}
+            class="${LH_INPUT_BASE}${laborHoursCellCls(k)}">${pto ? `
+          <button type="button" id="lh-pto-${laborEsc(k)}" data-pto tabindex="-1" aria-label="${laborEsc(pto)}"
+            class="absolute -top-[7px] -right-[6px] w-6 h-6 flex items-center justify-center"><span class="w-2.5 h-2.5 rounded-full bg-accent-blue"></span></button>` : ''}</div>
           <span class="block text-[11px] font-semibold tabular-nums text-opl-inkDim dark:text-op-inkDim mt-0.5">bud ${Math.round(b)}</span></td>`;
       }
       const lp = (has && sales > 0) ? (tot * 15 / sales * 100) : null;
@@ -49853,8 +49857,37 @@
       });
       inp.addEventListener('paste', laborHoursPaste);
     });
+    laborPtoHide();
+    grid.querySelectorAll('[data-pto]').forEach(b => {
+      const show = () => laborPtoShow(b), inp = b.parentNode.querySelector('input');
+      b.addEventListener('pointerenter', show); b.addEventListener('pointerleave', laborPtoHide);
+      b.addEventListener('click', show);                                          // a tap: its pointerleave comes first
+      inp.addEventListener('focus', show); inp.addEventListener('blur', laborPtoHide);   // the keyboard's way to it
+    });
     laborHoursStatus();
   }
+
+  // The blue dot on a day's hours: how many of them are PTO that HR added with the daily report.
+  const laborPtoText = (n, d) => `${laborNum(n)} PTO hour${n === 1 ? '' : 's'} added for ${laborDayLabel(d)}`;
+  // On <body>, not in the grid: the grid scrolls sideways and would clip it.
+  function laborPtoShow(b) {
+    let tip = el('labor-pto-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'labor-pto-tip'; tip.className = 'sidebar-tip'; tip.setAttribute('aria-hidden', 'true');   // the dot's label says it
+      tip.style.transform = 'none';
+      document.body.appendChild(tip);
+    }
+    tip.textContent = b.getAttribute('aria-label');
+    const r = b.getBoundingClientRect(), w = tip.offsetWidth;
+    tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, document.documentElement.clientWidth - w - 8)) + 'px';
+    tip.style.top = (r.top - tip.offsetHeight - 2) + 'px';
+    tip.classList.add('show');
+  }
+  function laborPtoHide() { const tip = el('labor-pto-tip'); if (tip) tip.classList.remove('show'); }
+  document.addEventListener('pointerdown', (e) => { if (!(e.target.closest && e.target.closest('[data-pto]'))) laborPtoHide(); });
+  document.addEventListener('scroll', laborPtoHide, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') laborPtoHide(); });
 
   // Paste a block straight out of Paylocity or Excel: fills right and down from
   // the focused cell. A single value is left to the browser.
@@ -49934,10 +49967,12 @@
     try {
       const entries = changed.map(k => {
         const [store, date] = k.split('|');
-        return { store, date, labor_hours: laborHours.cur[k] };
+        const e = { store, date, labor_hours: laborHours.cur[k] };
+        if (e.labor_hours < laborHours.pto[k]) e.pto_hours = 0;    // fewer hours than their own PTO: it was taken out
+        return e;
       });
       await laborPostHours(entries);
-      changed.forEach(k => { laborHours.base[k] = laborHours.cur[k]; });
+      changed.forEach((k, i) => { laborHours.base[k] = laborHours.cur[k]; if (entries[i].pto_hours === 0) laborHours.pto[k] = 0; });
       laborHoursRender();
       const st = el('labor-hours-status');
       if (st) st.textContent = `Saved ${entries.length} cell${entries.length === 1 ? '' : 's'}.`;
@@ -49950,7 +49985,8 @@
   // ── Paylocity's Daily Retail Labor report ────────────────────────────────
   // HR uploads one day's .xls; labor-report.js reads it here, in the browser. The panel does what
   // HR did by hand: PTO (the report prints it as 0 hours) is typed in from Paylocity, hours outside
-  // a store are given to one, and each store's total is saved like a grid edit.
+  // a store are given to one, and each store's total is saved like a grid edit. Unpaid time off is
+  // never added, only mentioned.
   // 🛑 The report names people. Only store, date and hours are posted, so a name goes in no error,
   // no id and no aria-label (the page's step log reads those).
   let laborUp = null;   // { rep, file, items: [{ pto, name, what, hours, store }], saved, budget, busy } | { file, error }
@@ -49974,12 +50010,13 @@
       const res = await fetch(`${WORKER_BASE}?action=labor&grain=d&from=${rep.date}&to=${rep.date}`, { credentials: 'include' });
       if (!res.ok) throw new Error(`Couldn't check what is already saved for that day (HTTP ${res.status}). Try again.`);
       const by = (((await res.json()).periods || [])[0] || {}).byStore || {};
-      const up = { rep, file: file.name, saved: {}, budget: {}, busy: false, items: [
+      const up = { rep, file: file.name, saved: {}, savedPto: {}, budget: {}, busy: false, items: [
         ...rep.timeOff.map(t => ({ pto: true, name: t.name, what: t.type, hours: null, store: t.store || '' })),
         ...rep.loose.map(l => ({ pto: false, name: l.name, what: l.center, hours: l.hours, store: l.store || '' })),
       ] };
       for (const s of Object.keys(LABOR_NAMES)) {
         up.saved[s] = by[s] && by[s].actualHours > 0 ? by[s].actualHours : null;
+        up.savedPto[s] = (by[s] && by[s].ptoHours) || 0;
         up.budget[s] = (by[s] && by[s].budgetHours) || 0;
       }
       show(up);
@@ -49989,14 +50026,16 @@
   }
   function laborUpClose() { laborUpTurn++; laborUp = null; laborUpRender(); }
 
-  // One row per store the report or an added line touches: { s, base, added, total, saved, change, flagged }.
+  // One row per store the report or an added line touches: { s, base, added, pto, total, saved, change, flagged }.
+  // `pto` is the part of `added` that is paid time off, saved beside the total for the grid's dot.
   function laborUpRows() {
     const up = laborUp;
     return Object.keys(LABOR_NAMES).map(s => {
       const base = up.rep.stores[s];
-      const added = up.items.reduce((n, i) => n + (i.store === s ? (i.hours || 0) : 0), 0);
+      const sum = (list) => list.reduce((n, i) => n + (i.store === s ? (i.hours || 0) : 0), 0);
+      const added = sum(up.items), pto = laborR2(sum(up.items.filter(i => i.pto)));
       const total = laborR2((base || 0) + added), saved = up.saved[s], b = up.budget[s];
-      return { s, base, added, total, saved, change: total > 0 && total !== saved,
+      return { s, base, added, pto, total, saved, change: total > 0 && (total !== saved || pto !== up.savedPto[s]),
                flagged: total > 0 && b > 0 && (total > b * 2.5 || total < b * 0.25) };
     }).filter(r => r.base != null || r.added > 0);
   }
@@ -50063,6 +50102,7 @@
         <div class="px-5 py-3 text-[12px] ${LU_DIM}">
           <div id="labor-up-msg" role="status" class="font-semibold"></div>
           <div>Checked: stores ${laborNum(laborR2(up.rep.paid - outside))}${outside ? ` + ${laborNum(laborR2(outside))} outside a store` : ''} = ${laborNum(laborR2(up.rep.paid))} paid hours in the report. PTO is added on top.</div>
+          ${up.rep.notAdded.length ? `<div id="labor-up-skipped" class="font-semibold text-opl-ink dark:text-op-ink">Not added: ${laborEsc(up.rep.notAdded.map(n => `${n.type} (${n.people} ${n.people === 1 ? 'person' : 'people'})`).join(', '))}. Only PTO, code PTOM, counts as paid time off.</div>` : ''}
         </div>`;
     box.querySelectorAll('[data-lu-hours]').forEach(n => n.addEventListener('input', () => {
       up.items[n.dataset.luHours].hours = laborHoursNum(n.value); laborUpTotals();
@@ -50098,7 +50138,7 @@
     const day = laborDayLabel(up.rep.date), nm = (r) => LABOR_NAMES[r.s][0];
     const asks = [
       ...rows.filter(r => r.flagged).map(r => `${nm(r)}: ${r.total} hours is outside 25–250% of its ${Math.round(up.budget[r.s])}-hour budget.`),
-      ...rows.filter(r => r.saved != null).map(r => `${nm(r)}: replaces ${laborNum(r.saved)} saved hours with ${laborNum(r.total)}.`),
+      ...rows.filter(r => r.saved != null && r.saved !== r.total).map(r => `${nm(r)}: replaces ${laborNum(r.saved)} saved hours with ${laborNum(r.total)}.`),
     ];
     if (asks.length && !(await uiConfirm(asks.join('\n'), { title: `Save hours for ${day}?`, okText: 'Save hours' }))) return;
     if (laborUp !== up || up.busy) return;     // closed, or another file picked, while the question was up
@@ -50106,7 +50146,7 @@
     const btn = el('labor-up-save');
     btn.disabled = true; btn.textContent = 'Saving…';
     try {
-      await laborPostHours(rows.map(r => ({ store: r.s, date: up.rep.date, labor_hours: r.total })));
+      await laborPostHours(rows.map(r => ({ store: r.s, date: up.rep.date, labor_hours: r.total, pto_hours: r.pto })));
     } catch (e) {
       up.busy = false; btn.textContent = 'Save hours';
       if (laborUp === up) laborUpTotals();
@@ -50117,7 +50157,7 @@
     // Show it in the grid: in place when that week is open, else open that week, unless it would
     // throw away edits somebody has not saved.
     if (laborHours.days.includes(up.rep.date)) {
-      rows.forEach(r => { const k = hKey(r.s, up.rep.date); laborHours.base[k] = laborHours.cur[k] = r.total; });
+      rows.forEach(r => { const k = hKey(r.s, up.rep.date); laborHours.base[k] = laborHours.cur[k] = r.total; laborHours.pto[k] = r.pto; });
       laborHoursRender();
     } else if (!laborHoursChanged().length) {
       const sat = new Date(up.rep.date + 'T00:00:00Z');

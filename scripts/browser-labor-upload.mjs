@@ -39,8 +39,9 @@ const PEOPLE = [
   { home: 'BL4', name: 'ECHO, EVE', work: [['BL4', 41.5]] },
   { home: 'BL14', name: 'FOXTROT, FAY', work: [['BL14', 60], [['Unknown', 'Unknown', 'BL14BC', 'MI'], 2]] },
   { home: 'BL16', name: 'GOLF, GUS', work: [['BL16', 5]] },          // against a 50-hour budget: out of line
+  { home: 'BL2', name: 'HOTEL, HAL', work: [], off: 'UTO' },           // unpaid: never added
 ];
-const NAMES = /ALPHA|BRAVO|DELTA, D|ECHO, E|FOXTROT|GOLF|\bANN\b|\bBEN\b/;
+const NAMES = /ALPHA|BRAVO|DELTA, D|ECHO, E|FOXTROT|GOLF|HOTEL, H|\bANN\b|\bBEN\b/;
 const xls = (name, buffer) => ({ name, mimeType: 'application/vnd.ms-excel', buffer });
 const DAY = xls('Daily Retail Labor.xls', makeLaborReport({ people: PEOPLE }));
 const TWO_DAYS = xls('two days.xls', makeLaborReport({ people: PEOPLE, to: '2026-12-08', asOf: '2026-12-09' }));
@@ -51,7 +52,7 @@ const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — wa
 const b = await chromium.launch({ executablePath: CHROME });
 
 async function open(theme, { role = 'admin', width = 1300, height = 1000 } = {}) {
-  const ctx = await b.newContext({ timezoneId: 'America/New_York', viewport: { width, height } });
+  const ctx = await b.newContext({ timezoneId: 'America/New_York', viewport: { width, height }, hasTouch: width < 500 });
   const live = await blockLiveApi(ctx);
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000);
@@ -60,7 +61,7 @@ async function open(theme, { role = 'admin', width = 1300, height = 1000 } = {})
   await page.addInitScript(({ theme, role }) => {
     try { localStorage.setItem('darkMode', String(theme === 'dark')); localStorage.setItem('bioPromptDismissed', '1'); } catch (e) {}
     // The worker's side: budget 50 a day per store, South Bend's Dec 7 already saved.
-    window.__saved = { 'BL2|2026-12-07': 48 }; window.__sent = []; window.__failNext = false;
+    window.__saved = { 'BL2|2026-12-07': 48 }; window.__pto = {}; window.__sent = []; window.__failNext = false;
     const real = window.fetch;
     window.fetch = async (u, o) => {
       const s = String(u), J = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
@@ -72,7 +73,7 @@ async function open(theme, { role = 'admin', width = 1300, height = 1000 } = {})
         const periods = [];
         for (let d = q.get('from'); d <= q.get('to'); d = new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10)) {
           const byStore = {};
-          for (const st of ALL) byStore[st] = { budgetHours: 50, actualHours: window.__saved[st + '|' + d] || 0, actualSales: 5000, budgetSales: 5000 };
+          for (const st of ALL) byStore[st] = { budgetHours: 50, actualHours: window.__saved[st + '|' + d] || 0, ptoHours: window.__pto[st + '|' + d] || 0, actualSales: 5000, budgetSales: 5000 };
           periods.push({ key: d, budgetHours: 250, actualHours: 0, budgetSales: 1, actualSales: 1, complete: false, byStore });
         }
         return J({ grain: 'd', stores: ALL, periods });
@@ -82,7 +83,7 @@ async function open(theme, { role = 'admin', width = 1300, height = 1000 } = {})
         if (window.__failNext) { window.__failNext = false; return J({ error: 'x' }, 500); }
         const body = JSON.parse(o.body);
         window.__posts = (window.__posts || []).concat(body);
-        for (const e of body.entries) window.__saved[e.store + '|' + e.date] = e.labor_hours;
+        for (const e of body.entries) { const k = e.store + '|' + e.date; window.__saved[k] = e.labor_hours; if (e.pto_hours !== undefined) window.__pto[k] = e.pto_hours; }
         return J({ ok: true, results: body.entries.map(e => ({ store: e.store, date: e.date, ok: true })) });
       }
       if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s);
@@ -108,6 +109,19 @@ const upload = async (page, f) => {
 const rows = (page) => page.$$eval('#labor-up-rows tr', trs => trs.map(tr => [...tr.cells].map(c => c.innerText.trim().split('\n')[0])));
 const dialog = (page) => page.waitForSelector('[role=dialog]:visible').then(d => d.innerText());
 const press = (page, t) => page.click(`[role=dialog]:visible button:text-is("${t}")`);
+// The PTO note: shown (after its fade), where it is, and contrast of its text and of the dot on the box.
+const tip = async (page) => { await page.waitForTimeout(200); return page.evaluate(() => {
+  const n = document.getElementById('labor-pto-tip'); if (!n) return { shown: false };
+  const cs = getComputedStyle(n), r = n.getBoundingClientRect(), dot = document.querySelector('[data-pto] span');
+  const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const lum = (list) => { cv.clearRect(0, 0, 1, 1); for (const c of list) { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); }
+    const f = [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+  const ratio = (a, z) => { const [hi, lo] = [lum(a), lum(z)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  const box = []; for (let p = dot && dot.closest('div').querySelector('input'); p; p = p.parentElement) box.unshift(getComputedStyle(p).backgroundColor);
+  return { shown: +cs.opacity > 0.9, text: n.textContent, inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0,
+    above: !!dot && r.bottom <= dot.getBoundingClientRect().top, contrast: ratio([cs.backgroundColor, cs.color], [cs.backgroundColor]),
+    dot: dot ? ratio(['#fff', ...box, getComputedStyle(dot).backgroundColor], ['#fff', ...box]) : 0 };
+}); };
 const txt = (page, s) => page.$eval(s, n => n.textContent.trim());
 
 // Every piece of text in the panel against the ground it is really painted on.
@@ -139,6 +153,8 @@ const bothThemes = ['light', 'dark'].map(async (theme) => {
   eq(await rows(page), [['Coliseum', '90.33', '—', '90.33', '—'], ['South Bend', '50.25', '—', '50.25', '48'], ['Dupont', '41.5', '—', '41.5', '—'],
     ['Battle Creek', '60', '+2', '62', '—'], ['Indy East', '5', '—', '5', '—']], `${theme}: report, added, to save, saved now`);
   ok(await page.isDisabled('#labor-up-save'), `${theme}: Save is off while PTO is blank`);
+  eq(await page.$$eval('[data-lu-hours]', n => n.length), 1, `${theme}: only the paid time off is asked for`);
+  eq(await txt(page, '#labor-up-skipped'), 'Not added: UTO (1 person). Only PTO, code PTOM, counts as paid time off.', `${theme}: the unpaid time off is mentioned, and not added`);
   eq(await txt(page, '#labor-up-msg'), 'Enter PTO hours (0 to 24) for 1 person to save.', `${theme}: and it says why`);
   await page.click('[data-lu-hours]');
   await page.keyboard.type('80');
@@ -173,12 +189,28 @@ const bothThemes = ['light', 'dark'].map(async (theme) => {
   // ── The save ──
   await page.click('#labor-up-save'); await press(page, 'Save hours');
   await page.waitForFunction(() => /Saved 5 stores/.test(document.getElementById('labor-hours-status').textContent));
-  eq(await page.evaluate(() => window.__posts), [{ markOverride: false, entries: [['BL1', 98.33], ['BL2', 50.25], ['BL4', 41.5], ['BL14', 62], ['BL16', 5]]
-    .map(([store, labor_hours]) => ({ store, date: '2026-12-07', labor_hours })) }], `${theme}: exactly store, date and hours are sent, without claiming the row`);
+  eq(await page.evaluate(() => window.__posts), [{ markOverride: false, entries: [['BL1', 98.33, 8], ['BL2', 50.25, 0], ['BL4', 41.5, 0], ['BL14', 62, 0], ['BL16', 5, 0]]
+    .map(([store, labor_hours, pto_hours]) => ({ store, date: '2026-12-07', labor_hours, pto_hours })) }], `${theme}: exactly store, date and hours are sent, without claiming the row`);
   ok(await page.$eval('#labor-up', n => n.classList.contains('hidden') && !n.innerHTML), `${theme}: the panel, names and all, is gone`);
   eq([await txt(page, '#labor-hours-title'), await txt(page, '#labor-week-label')], ['Week of Dec 6 – Dec 12', 'Dec 6 – Dec 12'], `${theme}: the grid opens the report's week`);
   eq(await page.inputValue('[data-hk="BL1|2026-12-07"]'), '98.33', `${theme}: with the hours in it`);
   ok((await page.evaluate(() => window.__sent.filter(u => u.includes('action=labor-plan')).pop())).includes('week=2026-12-26'), `${theme}: Planning moves with it, so no tab shows one week under another's name`);
+
+  // ── The dot: which hours include PTO, and how many ──
+  eq(await page.$$eval('[data-pto]', n => n.map(b => b.id)), ['lh-pto-BL1|2026-12-07'], `${theme}: one dot, on the store-day with PTO`);
+  ok(!(await tip(page)).shown, `${theme}: and its note is shut`);
+  await page.hover('[data-pto]');
+  const t = await tip(page);
+  ok(t.shown && t.text === '8 PTO hours added for Mon, Dec 7', `${theme}: hovering says how many: ${JSON.stringify(t)}`);
+  ok(t.inView && t.above, `${theme}: above the dot, on screen: ${JSON.stringify(t)}`);
+  ok(t.contrast >= 4.5 && t.dot >= 3, `${theme}: note ${t.contrast.toFixed(2)}:1, dot ${t.dot.toFixed(2)}:1`);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/labor-pto-${theme}.png` });
+  await page.mouse.move(5, 5);
+  ok(!(await tip(page)).shown, `${theme}: and it shuts when the pointer leaves`);
+  await page.focus('[data-hk="BL1|2026-12-07"]');
+  ok((await tip(page)).shown, `${theme}: the keyboard gets it from the box itself`);
+  await page.keyboard.press('Tab');
+  eq([(await tip(page)).shown, await page.evaluate(() => document.activeElement.dataset.hk)], [false, 'BL1|2026-12-08'], `${theme}: Tab still goes cell to cell`);
 
   // ── The same report again: nothing left to save ──
   await upload(page, DAY);
@@ -191,8 +223,9 @@ const bothThemes = ['light', 'dark'].map(async (theme) => {
   ok(/Coliseum: replaces 98\.33 saved hours with 94\.33\./.test(await dialog(page)), `${theme}: a correction asks`);
   await press(page, 'Save hours');
   await page.waitForFunction(() => /Saved 1 store /.test(document.getElementById('labor-hours-status').textContent));
-  eq(await page.evaluate(() => window.__posts[1].entries), [{ store: 'BL1', date: '2026-12-07', labor_hours: 94.33 }], `${theme}: only the store that changed is sent`);
+  eq(await page.evaluate(() => window.__posts[1].entries), [{ store: 'BL1', date: '2026-12-07', labor_hours: 94.33, pto_hours: 4 }], `${theme}: only the store that changed is sent`);
   eq([await page.inputValue('[data-hk="BL1|2026-12-07"]'), await page.inputValue('[data-hk="BL4|2026-12-08"]')], ['94.33', '41'], `${theme}: the grid updates and the unsaved edit survives`);
+  eq(await page.getAttribute('[data-pto]', 'aria-label'), '4 PTO hours added for Mon, Dec 7', `${theme}: and so does the dot`);
 
   // ── A report that can't be used ──
   await upload(page, TWO_DAYS);
@@ -216,9 +249,30 @@ const otherWeek = async () => {
   await done('other week');
 };
 
+// ── A day saved before the Hub kept PTO: the same report again adds the dot, and nothing else ──
+const ptoOnly = async () => {
+  const { page, done } = await open('light');
+  await page.evaluate(() => { for (const [s, h] of [['BL1', 98.33], ['BL2', 50.25], ['BL4', 41.5], ['BL14', 62], ['BL16', 5]]) window.__saved[s + '|2026-12-07'] = h; });
+  await hoursTab(page);
+  await upload(page, DAY);
+  await page.fill('[data-lu-hours]', '8');
+  await page.click('#labor-up-save');                      // Coliseum is in budget and its total is the same: nothing to ask
+  await page.waitForFunction(() => /Saved 1 store /.test(document.getElementById('labor-hours-status').textContent));
+  eq(await page.evaluate(() => window.__posts[0].entries), [{ store: 'BL1', date: '2026-12-07', labor_hours: 98.33, pto_hours: 8 }], 'only the store with PTO is saved, its total unchanged');
+  ok(await page.$('[id="lh-pto-BL1|2026-12-07"]'), 'and its dot appears');
+  // Typed down below its own PTO, the PTO cannot still be in there.
+  await page.fill('[data-hk="BL1|2026-12-07"]', '5');
+  await page.click('#labor-hours-save'); await press(page, 'Save anyway');
+  await page.waitForFunction(() => /Saved 1 cell/.test(document.getElementById('labor-hours-status').textContent));
+  eq([await page.evaluate(() => window.__posts[1].entries), await page.$$eval('[data-pto]', n => n.length)],
+    [[{ store: 'BL1', date: '2026-12-07', labor_hours: 5, pto_hours: 0 }], 0], 'fewer hours than the PTO takes the dot off');
+  await done('PTO only');
+};
+
 // ── A phone ──
 const phone = async () => {
   const { page, done } = await open('dark', { width: 375, height: 812 });
+  await page.evaluate(() => { window.__saved['BL16|2026-12-04'] = 40; window.__pto['BL16|2026-12-04'] = 1; });
   await hoursTab(page);
   await upload(page, DAY);
   const fit = await page.evaluate(() => {
@@ -228,6 +282,14 @@ const phone = async () => {
   });
   eq(fit, { spill: 0, page: 0, small: 0 }, 'phone: nothing spills sideways, and the boxes are 40px tall');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/labor-upload-phone.png` });
+  await page.click('#labor-up-cancel');
+  await page.locator('[data-pto]').scrollIntoViewIfNeeded();
+  await page.tap('[data-pto]');
+  const t = await tip(page);
+  ok(t.shown && t.inView && t.text === '1 PTO hour added for Fri, Dec 4', `phone: a tap opens the note, on screen: ${JSON.stringify(t)}`);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/labor-pto-phone.png` });
+  await page.tap('#labor-hours-title');
+  ok(!(await tip(page)).shown, 'phone: a tap elsewhere shuts it');
   await done('phone');
 };
 
@@ -240,7 +302,7 @@ const manager = async () => {
 };
 
 // Each case has its own browser context, so they run side by side.
-for (const r of await Promise.allSettled([...bothThemes, otherWeek(), phone(), manager()])) ok(r.status === 'fulfilled', String(r.reason && r.reason.message).split('\n').slice(0, 4).join(' '));
+for (const r of await Promise.allSettled([...bothThemes, otherWeek(), ptoOnly(), phone(), manager()])) ok(r.status === 'fulfilled', String(r.reason && r.reason.message).split('\n').slice(0, 4).join(' '));
 
 await b.close(); srv.close();
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

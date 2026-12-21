@@ -126,6 +126,9 @@ const OPEN = new Set(Object.values(STORE_BY_CC));
 const suggested = codes => codes.map(c => (/^BL\d+/.exec(c) || [])[0]).find(s => OPEN.has(s)) || null;   // BL14BC → BL14
 // Already inside a store's hours, or never counted. Any other pay type is time off.
 const WORKED = new Set(['Work', 'Lunch']);
+// 🔑 Only PAID time off is added to a store (Brian, 2026-12-21). By name, so a code nobody has seen
+// is left out and reported in `notAdded`, never quietly counted.
+const PAID_OFF = new Set(['PTOM']);
 
 const str = v => (typeof v === 'string' ? v.trim() : '');
 const blank = row => !row || !row.some(v => v !== undefined && v !== '');
@@ -181,8 +184,10 @@ function peopleOf(sheets) {
   return people;
 }
 
-// → { date, asOf, paid, stores: {BL1: hours}, timeOff: [{name, type, store}], loose: [{name, center, hours, store}] }
-//   timeOff  a pay type the report prints at 0 hours (PTOM). HR looks the hours up in Paylocity.
+// → { date, asOf, paid, stores: {BL1: hours}, timeOff: [{name, type, store}], notAdded: [{type, people}],
+//     loose: [{name, center, hours, store}] }
+//   timeOff  paid time off, which the report prints at 0 hours (PTOM). HR looks the hours up in Paylocity.
+//   notAdded any other time off at 0 hours (unpaid), as a count per code.
 //   loose    hours outside a store. `store` is only the report's hint, and may be null.
 export function readLaborReport(bytes) {
   let sheets;
@@ -212,9 +217,15 @@ export function readLaborReport(bytes) {
 
   const stores = {};
   for (const c of centers) if (c.store) stores[c.store] = (stores[c.store] || 0) + c.hours;
-  const timeOff = [], loose = [];
+  const timeOff = [], notAdded = [], loose = [];
   for (const p of people) {
-    for (const y of p.pays) if (!WORKED.has(y.type) && y.paid === 0) timeOff.push({ name: p.name, type: y.type, store: p.home });
+    for (const y of p.pays) {
+      if (WORKED.has(y.type) || y.paid !== 0) continue;
+      const seen = notAdded.find(n => n.type === y.type);
+      if (PAID_OFF.has(y.type)) timeOff.push({ name: p.name, type: y.type, store: p.home });
+      else if (seen) seen.people++;
+      else notAdded.push({ type: y.type, people: 1 });
+    }
     for (const c of p.centers) {
       if (!c.store && c.hours > 0) loose.push({ name: p.name, center: c.codes[0], hours: c.hours, store: suggested(c.codes) });
     }
@@ -224,5 +235,5 @@ export function readLaborReport(bytes) {
       || pays.some(y => !WORKED.has(y.type) && !people.some(p => p.pays.some(q => q.type === y.type)))) {
     throw bad('unmatched', "The summary lists PTO or unassigned hours that the store sheets don't show, so nothing was read. Send the file to your Hub admin.");
   }
-  return { date, asOf, paid, stores, timeOff, loose };
+  return { date, asOf, paid, stores, timeOff, notAdded, loose };
 }

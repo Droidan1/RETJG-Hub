@@ -72,6 +72,13 @@ const PEOPLE = [
     tweak: s => { for (const sh of s) for (const c of sh) if (c[2] === 4 && (c[1] === 6 || c[1] === 13) && sh.some(x => x[0] === c[0] && x[2] === '60402')) c[2] = 12; } }));
   eq([paidOff.timeOff, paidOff.stores], [[], { BL2: 12 }], 'time off the report already pays is in the total, and not asked for');
 
+  // Unpaid time off prints at 0 hours too, exactly like PTO. It is counted, never asked for (Brian, 2026-12-21).
+  const unpaid = read(makeLaborReport({ people: [...PEOPLE, { home: 'BL2', name: 'JULIET, JO', work: [], off: 'UTO' },
+    { home: 'BL4', name: 'KILO, KIM', work: [], off: 'UTO' }, { home: 'BL4', name: 'LIMA, LEE', work: [], off: 'LOA' }] }));
+  eq(unpaid.timeOff.map(t => [t.name, t.type]), [['BRAVO, BEN', 'PTOM']], 'only paid time off is asked for');
+  eq(unpaid.notAdded, [{ type: 'UTO', people: 2 }, { type: 'LOA', people: 1 }], 'unpaid time off is a count per code, with no names');
+  eq([clean.notAdded, paidOff.notAdded], [[], []], 'and is empty when there is none');
+
   const closed = read(makeLaborReport({ people: [{ home: 'BL1', name: 'INDIA, IVY', work: [['BL1', 5], [['Retail-Holland', '60408', 'BL8Hol', 'MI'], 3]] }] }));
   eq(closed.loose, [{ name: 'INDIA, IVY', center: 'Retail-Holland', hours: 3, store: null }], 'a closed store is not offered as the answer');
 }
