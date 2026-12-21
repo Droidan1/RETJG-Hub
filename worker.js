@@ -25576,6 +25576,90 @@ async function sellercloudProbeImages(sc, skus) {
   return out;
 }
 
+// Can this login read the RM1 warehouse's stock? (2026-12-21, Brian: "run the Sellercloud probe for RM1
+// inventory".) The ATS sheet is fed by a manual SkuStack export of the saved view "Jessicas ATS Report";
+// this reads what the Hub would build the ATS page on instead. GETs only: the warehouses, both kinds of
+// saved view (finding the ATS one by name, or `view` by id), that view's products page by page, each
+// RM1/AD1 warehouse's inventory list, and per-SKU stock in every warehouse plus inventory details
+// (reserved / unshipped, for the Committed question). Sellercloud's REST API has no bin read — bins are
+// SkuStack's — so nothing here is per bin. Costs, prices and custom columns are never returned.
+const SC_INV_QTY = ["PhysicalQty", "InventoryAvailableQty", "AggregateQty", "AggregatedQty", "WarehousePhysicalQty",
+  "WarehouseName", "WarehouseCount", "ReservedQty", "OrderReserveTotal", "ProductUnitOfMeasure", "UnitOfMeasure", "RegionName", "LocationNotes"];
+async function sellercloudProbeInventory(sc, { skus = [], view = null } = {}) {
+  const err = (e) => ({ error: String((e && e.message) || e).slice(0, 200), status: (e && e.status) || null });
+  const list = (r) => (Array.isArray(r) ? r : (r && Array.isArray(r.Items)) ? r.Items : []);
+  const row = (p) => {
+    const o = { id: p.ID ?? p.ProductID ?? null, name: p.ProductName ?? null, company: p.CompanyID ?? null };
+    for (const k of SC_INV_QTY) if (p[k] !== undefined && p[k] !== null) o[k] = p[k];
+    return o;
+  };
+  // Every page of a 50-a-page list, up to maxPages; says whether it got them all.
+  const pages = async (path, params, maxPages) => {
+    const out = { totalResults: null, rows: [], pages: 0, complete: false, fields: [] };
+    for (let page = 1; page <= maxPages; page++) {
+      const body = await sc.get(path, { ...params, pageSize: SELLERCLOUD_PAGE, pageNumber: page });
+      const items = list(body);
+      if (out.totalResults == null && body && body.TotalResults != null) out.totalResults = Number(body.TotalResults);
+      if (page === 1 && items[0]) out.fields = Object.keys(items[0]).sort();
+      out.pages++; out.rows.push(...items.map(row));
+      if (items.length < SELLERCLOUD_PAGE || (out.totalResults != null && out.rows.length >= out.totalResults)) { out.complete = true; break; }
+    }
+    return out;
+  };
+  const out = {};
+  try {
+    out.warehouses = list(await sc.get("/Warehouses", { pageSize: SELLERCLOUD_PAGE, pageNumber: 1 }))
+      .map(w => ({ id: w.ID, name: w.Name, isDefault: !!w.IsDefault, sellable: !!w.IsSellAble, type: w.WarehouseType ?? null, enforceBins: !!w.EnforceBins }));
+  } catch (e) { out.warehouses = err(e); }
+  const whs = Array.isArray(out.warehouses) ? out.warehouses : [];
+  const whName = Object.fromEntries(whs.map(w => [w.id, w.name]));
+  out.rm1Warehouses = whs.filter(w => /^(RM1|AD1)\b/i.test(w.name || "")).slice(0, 3).map(w => w.id);
+
+  for (const [key, path] of [["inventoryViews", "/Inventory/Views"], ["catalogViews", "/Catalog/Views"]]) {
+    try { out[key] = list(await sc.get(path)).map(v => ({ id: v.ID, name: v.Name })); }
+    catch (e) { out[key] = err(e); }
+  }
+  const views = [["inventory", out.inventoryViews], ["catalog", out.catalogViews]]
+    .flatMap(([source, l]) => (Array.isArray(l) ? l : []).map(v => ({ source, ...v })));
+  const pick = view != null ? views.find(v => v.id === view)
+    : (views.find(v => /jessica.*\bats\b/i.test(v.name || "")) || views.find(v => /\bats\b/i.test(v.name || "")));
+  out.atsCandidates = views.filter(v => /\bats\b/i.test(v.name || ""));
+  if (!pick) out.atsView = { error: view != null ? `view ${view} not found in either list` : "no saved view named ATS" };
+  else {
+    try { out.atsView = { source: pick.source, id: pick.id, name: pick.name,
+      ...(await pages(pick.source === "catalog" ? "/Catalog/GetAllByView" : "/Inventory/GetAllByView", { viewID: pick.id }, 10)) }; }
+    catch (e) { out.atsView = { source: pick.source, id: pick.id, name: pick.name, ...err(e) }; }
+  }
+
+  out.warehouseInventory = [];
+  for (const id of out.rm1Warehouses) {
+    try { out.warehouseInventory.push({ id, name: whName[id], ...(await pages("/Inventory", { warehouse: [id] }, 4)) }); }
+    catch (e) { out.warehouseInventory.push({ id, name: whName[id], ...err(e) }); }
+  }
+
+  out.skus = skus.length ? skus : ((out.atsView && out.atsView.rows) || (out.warehouseInventory[0] && out.warehouseInventory[0].rows) || [])
+    .map(r => r.id).filter(Boolean).slice(0, 10).map(String);
+  out.perSku = [];
+  for (const sku of out.skus) {
+    try {
+      out.perSku.push({ sku, warehouses: list(await sc.get("/Inventory/Warehouses", { productID: sku }))
+        .map(w => ({ id: w.WarehouseID, name: whName[w.WarehouseID] ?? null, available: w.AvailableQty ?? null, physical: w.PhysicalQty ?? null })) });
+    } catch (e) { out.perSku.push({ sku, ...err(e) }); }
+  }
+  out.details = [];
+  for (const sku of out.skus.slice(0, 3)) {
+    try {
+      const d = await sc.get("/Inventory/Details", { productID: sku });
+      const i = (d && d.Inventory) || {};
+      out.details.push({ sku, uom: (d && d.Metrics && d.Metrics.UniOfMeasure) ?? null, aggregateQty: i.AggregateQty ?? null,
+        physicalInventory: i.PhysicalInventory ?? null, nonSellableQty: i.NonSellableQty ?? null, reservedQtyTotal: i.ReservedQtyTotal ?? null,
+        unshippedQty: i.UnshippedQty ?? null, pendingReservedQty: i.PendingReservedQty ?? null, onOrderQty: i.OnOrderQty ?? null,
+        qtyPerCase: i.QtyPerCase ?? null, qtyPerPallet: i.QtyPerPallet ?? null });
+    } catch (e) { out.details.push({ sku, ...err(e) }); }
+  }
+  return out;
+}
+
 const scNum = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? 0 : Number(v));
 const scAdd = (m, key, amt) => { const r = m[key] || (m[key] = { orders: 0, grandTotal: 0 }); r.orders++; r.grandTotal = roundCents(r.grandTotal + amt); };
 
@@ -29071,6 +29155,7 @@ export default {
     // ── Sellercloud probe (E-Commerce, 2026-11-18) ─────────────────
     //    GET ?action=sellercloud-probe[&date=YYYY-MM-DD][&company=163][&by=created][&items=1]
     //    GET ?action=sellercloud-probe&images=1[&skus=A,B,…]   (can this login see product photos?)
+    //    GET ?action=sellercloud-probe&inventory=1[&skus=A,B,…][&view=ID]   (RM1 stock, for the ATS page)
     // One day's orders per company (default: yesterday, Eastern), aggregated, plus the
     // companies the account can see. Read-only on Sellercloud and writes nothing here.
     // 🔒 A signed-in SUPERUSER only — never the X-Snapshot-Secret bypass, which is public.
@@ -29093,6 +29178,12 @@ export default {
       const withItems = url.searchParams.get("items") === "1";
       // images=1[&skus=A,B]: the photo check instead of the day's orders (sellercloudProbeImages).
       const withImages = url.searchParams.get("images") === "1";
+      // inventory=1[&skus=][&view=]: RM1 warehouse stock instead of the day's orders (sellercloudProbeInventory).
+      const withInventory = url.searchParams.get("inventory") === "1";
+      const viewParam = url.searchParams.get("view");
+      if (viewParam != null && !/^\d{1,9}$/.test(viewParam)) {
+        return new Response(JSON.stringify({ error: "view must be a saved view's numeric id" }), { status: 400, headers: corsJson });
+      }
       const skuParam = (url.searchParams.get("skus") || "").split(",").map(x => x.trim()).filter(Boolean);
       if (skuParam.length > 10 || skuParam.some(x => !/^[A-Za-z0-9._-]{1,60}$/.test(x))) {
         return new Response(JSON.stringify({ error: "skus must be up to 10 SKUs, comma-separated (letters, digits, . _ -)" }), { status: 400, headers: corsJson });
@@ -29113,6 +29204,11 @@ export default {
         out.companiesVisible = ((list && list.Items) || []).map(c => ({ id: c.ID, name: c.CompanyName, disabled: !!c.IsDisabled }));
       } catch (e) {
         out.ok = false; out.errors.push({ step: e instanceof SellercloudHttpError && /token/.test(e.message) ? "token" : "companies", status: e.status || null, message: String(e.message || e) });
+      }
+      if (withInventory) {
+        if (out.token) out.inventory = await sellercloudProbeInventory(sc, { skus: skuParam, view: viewParam != null ? Number(viewParam) : null });
+        out.calls = sc.calls; out.throttled = sc.throttled; out.ms = Date.now() - started;
+        return new Response(JSON.stringify(out), { status: out.ok ? 200 : 502, headers: corsJson });
       }
       if (withImages) {
         if (out.token) {

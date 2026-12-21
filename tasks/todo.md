@@ -1,3 +1,18 @@
+# Sellercloud probe: RM1 warehouse inventory for the ATS page (2026-12-21) — IN PROGRESS
+
+**Ask (Brian):** "run the Sellercloud probe for RM1 inventory". The ATS sheet (RM1 ATS) is fed by a manual SkuStack
+export; the preview (artifact "ATS preview") answered "a": the Hub should read it from Sellercloud itself. Step 1 is
+proving the read-only login can see it.
+
+- [x] Existing `images=1` catalog check, run from Brian's superuser session: the RM1 item numbers are Sellercloud
+      SKUs under company 168 The Jay Group (Wholesale), which this login sees.
+- [ ] `?action=sellercloud-probe&inventory=1[&skus=][&view=]`, superuser only, GETs only: warehouses, inventory and
+      catalog saved views (looking for SkuStack's "Jessicas ATS Report"), the ATS view's products if one is found,
+      the RM1/AD1 warehouses' inventory list, and per-SKU stock in every warehouse plus inventory details
+      (reserved / unshipped, for the Committed question). Sellercloud's REST API has no bin reads: bins are SkuStack's.
+- [ ] test-sellercloud: inventory=1 against the stub; fails without the worker change.
+- [ ] PR; deploy (Brian); run it from a superuser session; compare against the sheet's export.
+
 # Live Sales Overview opens on Today, not This Month (2026-12-21) — LIVE (#503 60f983a, cache v379)
 
 **Ask (Brian):** "On the live sales Business overview page can you change the default from This Month to today".
