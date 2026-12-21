@@ -1,4 +1,14 @@
-# Labor › Hours: only PAID time off is added, and a dot shows how much (2026-12-21)
+# Labor › Hours: flagged hours were unreadable in dark mode (2026-12-21)
+
+**Ask (Brian):** "Fix dark mode". A day outside 25–250% of its budget got a red border but no background, so its box was
+the browser's white with near-white text: 1.19:1.
+
+- [x] `laborHoursCellCls`: the flagged state has the same background as every other filled box.
+- [x] browser-labor-upload: all 35 grid boxes ≥ 4.5:1 in both themes (failed in dark before the fix).
+- [x] Looked for the same mistake: no other input, select or textarea has dark text and no background.
+- [x] Cache v382. Page only: no worker deploy, no migration.
+
+# Labor › Hours: only PAID time off is added, and a dot shows how much (2026-12-21) — LIVE (#508, worker 99dd1cbf)
 
 **Ask (Brian), after trying the upload:** "Do not have it add unpaid time off hours only add paid time off. Then add a
 way to show how many hours were pto hours added … an indicator on the top corner of the hours where it's clickable or
@@ -12,7 +22,7 @@ user can hover over it".
       A grid edit keeps the PTO unless the new hours are fewer than it. Uploading an old day's report again adds its dot
       without changing the hours.
 - [x] Cache v381, all suites, browser check in light, dark and at 375px.
-- [ ] 🔑 Order: migration-116 (staging, prod) → worker → merge. The new worker's labor query fails without the column, and
+- [x] 🔑 Order kept (Brian, 2026-12-21): migration-116 (staging, prod) → worker 99dd1cbf → merge 48a0899. The new worker's labor query fails without the column, and
       the old worker refuses the page's `pto_hours` from an admin.
 
 # Labor › Hours: HR uploads Paylocity's Daily Retail Labor report (2026-12-21) — LIVE (#507, worker e462767b)

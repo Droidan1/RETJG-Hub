@@ -125,12 +125,12 @@ const tip = async (page) => { await page.waitForTimeout(200); return page.evalua
 const txt = (page, s) => page.$eval(s, n => n.textContent.trim());
 
 // Every piece of text in the panel against the ground it is really painted on.
-const lowContrast = (page) => page.evaluate(() => {
+const lowContrast = (page, sel = '#labor-up *, #labor-up-btn') => page.evaluate((sel) => {
   const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const px = (list) => { cv.clearRect(0, 0, 1, 1); for (const c of list) { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); } return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3); };
   const lum = (v) => { const f = v.map(n => { n /= 255; return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
   const out = []; let n = 0;
-  for (const e of document.querySelectorAll('#labor-up *, #labor-up-btn')) {
+  for (const e of document.querySelectorAll(sel)) {
     if (e.tagName === 'OPTION' || !(e.matches('input,select') || [...e.childNodes].some(c => c.nodeType === 3 && c.data.trim()))) continue;
     const grounds = []; let dim = 1;
     for (let p = e; p; p = p.parentElement) { grounds.unshift(getComputedStyle(p).backgroundColor); dim *= +getComputedStyle(p).opacity; }
@@ -140,7 +140,7 @@ const lowContrast = (page) => page.evaluate(() => {
     if (r < 4.5) out.push(`${(e.id || e.textContent.trim()).slice(0, 30)} ${r.toFixed(2)}`);
   }
   return { n, out };
-});
+}, sel);
 
 const bothThemes = ['light', 'dark'].map(async (theme) => {
   const { page, done } = await open(theme);
@@ -195,6 +195,11 @@ const bothThemes = ['light', 'dark'].map(async (theme) => {
   eq([await txt(page, '#labor-hours-title'), await txt(page, '#labor-week-label')], ['Week of Dec 6 – Dec 12', 'Dec 6 – Dec 12'], `${theme}: the grid opens the report's week`);
   eq(await page.inputValue('[data-hk="BL1|2026-12-07"]'), '98.33', `${theme}: with the hours in it`);
   ok((await page.evaluate(() => window.__sent.filter(u => u.includes('action=labor-plan')).pop())).includes('week=2026-12-26'), `${theme}: Planning moves with it, so no tab shows one week under another's name`);
+
+  // Every box in the grid reads, the out-of-line one too: with no ground of its own it was white in dark.
+  ok(await page.$eval('[data-hk="BL16|2026-12-07"]', n => n.value === '5' && n.className.includes('border-op-bad')), `${theme}: Indy East's 5 hours are flagged`);
+  const g = await lowContrast(page, '#labor-hours-grid input');
+  ok(g.n === 35 && !g.out.length, `${theme}: ${g.n} boxes ≥ 4.5:1 — ${g.out.join(', ')}`);
 
   // ── The dot: which hours include PTO, and how many ──
   eq(await page.$$eval('[data-pto]', n => n.map(b => b.id)), ['lh-pto-BL1|2026-12-07'], `${theme}: one dot, on the store-day with PTO`);

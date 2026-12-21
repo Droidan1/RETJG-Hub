@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v381';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v382';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -49758,8 +49758,10 @@
   const LH_INPUT_BASE = 'w-full min-w-[62px] h-9 rounded-[9px] border text-center text-[13.5px] font-semibold tabular-nums text-opl-ink dark:text-op-ink px-1 focus:outline-none focus:border-accent-green ';
   function laborHoursCellCls(k) {
     if (laborHours.cur[k] == null) return 'bg-[rgba(245,158,11,0.10)] border-[rgba(245,158,11,0.34)]';
-    if (laborHoursFlagged(k)) return 'border-op-bad ring-2 ring-[rgba(239,68,68,0.18)]';
-    return 'bg-[rgba(20,16,8,0.03)] dark:bg-[rgba(255,255,255,0.05)] border-[rgba(20,16,8,0.08)] dark:border-op-border';
+    // Every state sets a ground: a box without one is the browser's white, in dark too.
+    const ground = 'bg-[rgba(20,16,8,0.03)] dark:bg-[rgba(255,255,255,0.05)] ';
+    if (laborHoursFlagged(k)) return ground + 'border-op-bad ring-2 ring-[rgba(239,68,68,0.18)]';
+    return ground + 'border-[rgba(20,16,8,0.08)] dark:border-op-border';
   }
   const laborLpCls = (p) => p == null ? 'text-opl-inkDim dark:text-op-inkDim'
     : (p > 18 ? 'text-op-bad' : p < 10 ? 'text-op-warn' : 'text-op-good');
