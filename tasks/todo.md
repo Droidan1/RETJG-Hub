@@ -1,4 +1,4 @@
-# Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — LIVE (#506, worker f7e67fd4)
+# Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — LIVE (#506 b3f88ca, worker f7e67fd4)
 
 **Ask (Brian):** "build the read-only queued jobs check". Found in Sellercloud's UI (Chrome, nothing saved or
 scheduled): Jessica's per-bin export is a Sellercloud queued job, type "Export Product Warehouse Bins", company 168
@@ -21,6 +21,8 @@ jobs and `GET /QueuedJobs/OutputFile` returns the file. Reports › Inventory By
       base64 text (not JSON). Job 941472 (7:14 AM) = the sheet's export tab exactly: RM1-Wholesale 1,451 rows and
       AD1 2 rows, same quantity totals. 🔑 Its columns are in a different ORDER from the sheet's tab (QtyAvailable
       before ProductID): read by header name, never by position.
+- [x] Merged as #506 (b3f88ca, Brian, 2026-12-21). main's worker.js, wrangler.toml and predeploy check are
+      identical to the deployed cf2f7b0 (only tasks/todo.md differs); f7e67fd4 is the newest deployment, 100%.
 
 # Sellercloud probe: RM1 warehouse inventory for the ATS page (2026-12-21) — LIVE (#504 + #505, worker 52534a96)
 
