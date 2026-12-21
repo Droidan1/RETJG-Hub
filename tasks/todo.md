@@ -1,4 +1,28 @@
-# Sellercloud probe: RM1 warehouse inventory for the ATS page (2026-12-21) — IN PROGRESS
+# Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — LIVE (#506, worker f7e67fd4)
+
+**Ask (Brian):** "build the read-only queued jobs check". Found in Sellercloud's UI (Chrome, nothing saved or
+scheduled): Jessica's per-bin export is a Sellercloud queued job, type "Export Product Warehouse Bins", company 168
+(job 941469, 12/21 6:54 AM, 941469.xlsx, 1,451 records = the sheet's RM1-Wholesale rows). It is not a scheduled
+task type and no API call starts it (support asked by email, draft in Brian's Gmail), but `GET /QueuedJobs` lists
+jobs and `GET /QueuedJobs/OutputFile` returns the file. Reports › Inventory By Product Detail returned no rows.
+
+- [x] `?action=sellercloud-probe&jobs=1[&job=ID][&type=CODE]`, superuser only, GETs only: company 168's queued
+      jobs (one type if given), newest first, counted by type; one job's detail (type code, status, file, record
+      count); its file decoded (JSON-quoted or bare base64) and summarised with `xlsxRows`: header, data rows, rows
+      and quantity per WarehouseName. Never rows, products, bins, submitters or the job's item list.
+- [x] `xlsxRows` (manifest importer) read an empty self-closing cell (`<c r="J2"/>`) as an opening tag and
+      swallowed the NEXT cell's value, shifting the row. Pattern fixed; the stub's AD1 row has such a cell.
+- [x] test-sellercloud 9e: 132/0; fails without the worker change, and 1 fails with the old cell pattern.
+      test-manifest-scorer 384/0.
+- [x] PR #506; deploy (Brian, from a frozen copy @ cf2f7b0, guard ok, 1875.24 KiB = dry run): worker f7e67fd4,
+      3/3 clean passes (a bad `job` + 11 skus dies at validation: new says "job and type must be numeric ids").
+- [x] Run (superuser session): **the read-only API login lists the jobs and downloads the file.** "Export Product
+      Warehouse Bins" = job type **616**; company 168 has 20 of them, one most mornings. The file arrives as BARE
+      base64 text (not JSON). Job 941472 (7:14 AM) = the sheet's export tab exactly: RM1-Wholesale 1,451 rows and
+      AD1 2 rows, same quantity totals. 🔑 Its columns are in a different ORDER from the sheet's tab (QtyAvailable
+      before ProductID): read by header name, never by position.
+
+# Sellercloud probe: RM1 warehouse inventory for the ATS page (2026-12-21) — LIVE (#504 + #505, worker 52534a96)
 
 **Ask (Brian):** "run the Sellercloud probe for RM1 inventory". The ATS sheet (RM1 ATS) is fed by a manual SkuStack
 export; the preview (artifact "ATS preview") answered "a": the Hub should read it from Sellercloud itself. Step 1 is
@@ -6,7 +30,7 @@ proving the read-only login can see it.
 
 - [x] Existing `images=1` catalog check, run from Brian's superuser session: the RM1 item numbers are Sellercloud
       SKUs under company 168 The Jay Group (Wholesale), which this login sees.
-- [ ] `?action=sellercloud-probe&inventory=1[&skus=][&view=]`, superuser only, GETs only: warehouses, inventory and
+- [x] `?action=sellercloud-probe&inventory=1[&skus=][&view=]`, superuser only, GETs only: warehouses, inventory and
       catalog saved views (looking for SkuStack's "Jessicas ATS Report"), the ATS view's products if one is found,
       the RM1/AD1 warehouses' inventory list, and per-SKU stock in every warehouse plus inventory details
       (reserved / unshipped, for the Committed question). Sellercloud's REST API has no bin reads: bins are SkuStack's.
@@ -18,9 +42,16 @@ proving the read-only login can see it.
       FW2-Wholesale, Interim In-Transit and RM1-Sales Orders, and RM1-Wholesale's warehouse total covers every bin
       there, not only the view's rack bins, so it runs above the sheet. Two probe bugs: `/Inventory?warehouse=` is
       refused without a quantity range (500), and a loose "RM1" match picked RM1-eCommerce / RM1-NotPickedOrders.
-- [ ] Fix: exact names RM1-Wholesale + AD1; physicalQtyFrom 1 … To 1e9; up to 8 pages. test-sellercloud's stub now
-      refuses a range-less warehouse filter and carries the RM1-* siblings (111/0; 2 fail without the fix).
-- [ ] Deploy (Brian); run 2: RM1-Wholesale's full in-stock list vs the sheet's export.
+- [x] Fix: exact names RM1-Wholesale + AD1; physicalQtyFrom 1 … To 1e9; up to 8 pages. test-sellercloud's stub now
+      refuses a range-less warehouse filter and carries the RM1-* siblings (111/0; 2 fail without the fix). #505.
+- [x] Deploy: the #505 copy at 4440802 never shipped (merged first, so it sat behind main and the guard refused it).
+      Brian deployed main @ 97c3bdc instead (guard ok, 1870.42 KiB = dry run): worker 52534a96, 3/3 clean runs.
+- [x] Run 2 vs the sheet's export: RM1-Wholesale lists 207 in-stock items; **all 180 of the sheet's RM1 items are in
+      it**, 83 exactly equal, 86 within 1%, and Sellercloud is never lower (it counts every bin, not just the view's).
+      27 in-stock items aren't on the sheet at all. AD1: the sheet sees one bin (2 items), Sellercloud 12 items.
+      🔑 With a warehouse filter: `PhysicalQty` = that warehouse's physical, `ReservedQty` = reserved there,
+      `WarehousePhysicalQty` (= `AggregatedQty`) = available; `InventoryAvailableQty` / `AggregateQty` are product-wide.
+- [x] A SkuStack permission change on Brian's login changed nothing (fresh token, still no saved views).
 
 # Live Sales Overview opens on Today, not This Month (2026-12-21) — LIVE (#503 60f983a, cache v379)
 
