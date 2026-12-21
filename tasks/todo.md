@@ -10,8 +10,17 @@ proving the read-only login can see it.
       catalog saved views (looking for SkuStack's "Jessicas ATS Report"), the ATS view's products if one is found,
       the RM1/AD1 warehouses' inventory list, and per-SKU stock in every warehouse plus inventory details
       (reserved / unshipped, for the Committed question). Sellercloud's REST API has no bin reads: bins are SkuStack's.
-- [ ] test-sellercloud: inventory=1 against the stub; fails without the worker change.
-- [ ] PR; deploy (Brian); run it from a superuser session; compare against the sheet's export.
+- [x] test-sellercloud: inventory=1 against the stub; fails without the worker change. PR #504 (a296bd5), merged as 66d9b13 (Brian).
+- [x] Deploy (Brian, 2026-12-21 from a frozen copy @ a296bd5, guard ok, 1870.33 KiB = dry run): worker 309a08f2,
+      3/3 clean passes (a bad `view` + 11 skus dies at validation: new says "view must be…").
+- [x] Run 1 (superuser session): **no saved views visible to this login** (inventory and catalog lists both empty),
+      so the ATS view is SkuStack's or not shared with it. Per-SKU stock works: RM1 items also sit in RM2, RM3,
+      FW2-Wholesale, Interim In-Transit and RM1-Sales Orders, and RM1-Wholesale's warehouse total covers every bin
+      there, not only the view's rack bins, so it runs above the sheet. Two probe bugs: `/Inventory?warehouse=` is
+      refused without a quantity range (500), and a loose "RM1" match picked RM1-eCommerce / RM1-NotPickedOrders.
+- [ ] Fix: exact names RM1-Wholesale + AD1; physicalQtyFrom 1 … To 1e9; up to 8 pages. test-sellercloud's stub now
+      refuses a range-less warehouse filter and carries the RM1-* siblings (111/0; 2 fail without the fix).
+- [ ] Deploy (Brian); run 2: RM1-Wholesale's full in-stock list vs the sheet's export.
 
 # Live Sales Overview opens on Today, not This Month (2026-12-21) — LIVE (#503 60f983a, cache v379)
 
