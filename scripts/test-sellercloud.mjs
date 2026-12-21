@@ -13,6 +13,9 @@
 //   - images=1 (2026-11-18) checks whether this login sees product photos: the catalog's ImageUrl
 //     and cost visibility, Sellercloud's image list, and whether a photo opens with NO login — and
 //     it never sends the bearer token to a photo host, nor reads the day's orders.
+//   - inventory=1 (2026-12-21, the ATS page) reads the RM1 warehouse's stock with GETs only: the
+//     warehouses, the saved views (finding the ATS one), that view's products page by page, the
+//     RM1/AD1 inventory lists, and per-SKU stock in every warehouse — and no orders.
 // A stubbed Sellercloud stands in for jay.api.sellercloud.us; everything else is the real worker.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,6 +59,15 @@ const COMPANIES = [163, 164, 165, 166, 167, 168, 169].map(id => ({ ID: id, Compa
 let calls = [], tokenCalls = 0, issued = 0;
 const fail401 = { n: 0 }, throttle = { n: 0 };
 let ignoreCompanyFilter = false, plRefused = false, plBodies = [], catalogRefused = false, imgFetches = [];
+let invViewsRefused = false, methods = [];
+// The RM1 side (inventory=1): four warehouses, the ATS view among the CATALOG views, 120 products in it.
+const WAREHOUSES = [{ ID: 1, Name: 'Default', IsDefault: true, IsSellAble: true, WarehouseType: 0, EnforceBins: false },
+  { ID: 7, Name: 'RM1-Wholesale', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 9, Name: 'AD1', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 12, Name: 'FW2', IsDefault: false, IsSellAble: false, WarehouseType: 1, EnforceBins: false }];
+const ATS = Array.from({ length: 120 }, (_, i) => ({ ID: String(50000 + i), ProductName: 'FG ITEM ' + i, CompanyID: 168, CompanyName: 'The Jay Group (Wholesale)',
+  PhysicalQty: 100 + i, InventoryAvailableQty: 90 + i, AggregateQty: 90 + i, ProductUnitOfMeasure: i % 4 ? 'Each' : 'Pallet', SiteCost: 9.99, CustomColumns: [{ ColumnName: 'secret-col' }] }));
+
 // The catalog and image list for SKU-1..SKU-12. SKU-3 has no photo; SKU-2's default is the second image.
 const CATALOG = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ['SKU-' + (i + 1), { ID: 'SKU-' + (i + 1), ProductName: 'Item ' + (i + 1), CompanyID: 163,
   ImageUrl: i === 2 ? '' : `https://img.sc-cdn.example/p/${i + 1}.jpg`, SiteCost: 0, SiteCostVisible: false, LastCost: 0, LastCostVisible: false, AverageCost: 0 }]));
@@ -98,6 +110,31 @@ globalThis.fetch = async (u, init = {}) => {
     return json(JSON.parse(init.body).ProductsIDs.map(id => ({ ProductID: id, Images: id === 'SKU-3' ? [] : id === 'SKU-2'
       ? [{ ImageID: 1, Url: 'https://private.sc.example/2a.jpg', IsDefault: false }, { ImageID: 2, Url: 'https://private.sc.example/2b.jpg', IsDefault: true }]
       : [{ ImageID: 3, Url: CATALOG[id] ? CATALOG[id].ImageUrl : null, IsDefault: true }] })));
+  }
+  methods.push(init.method || 'GET');
+  if (url.pathname === '/rest/api/Warehouses') return json({ Items: WAREHOUSES, TotalResults: WAREHOUSES.length });
+  if (url.pathname === '/rest/api/Inventory/Views') return invViewsRefused ? json({ Message: 'Authorization has been denied for this request.' }, 403) : json([{ ID: 3, Name: 'Low stock' }]);
+  if (url.pathname === '/rest/api/Catalog/Views') return json([{ ID: 41, Name: 'Jessicas ATS Report' }, { ID: 42, Name: 'All products' }]);
+  if (url.pathname === '/rest/api/Catalog/GetAllByView' || url.pathname === '/rest/api/Inventory/GetAllByView') {
+    const size = Number(url.searchParams.get('pageSize')), page = Number(url.searchParams.get('pageNumber'));
+    const rows = url.searchParams.get('viewID') === '41' ? ATS : url.searchParams.get('viewID') === '3' ? ATS.slice(0, 2) : [];
+    return json({ Items: rows.slice((page - 1) * size, page * size), TotalResults: rows.length });
+  }
+  if (url.pathname === '/rest/api/Inventory') {
+    const wh = url.searchParams.getAll('warehouse').map(Number);
+    const size = Number(url.searchParams.get('pageSize')), page = Number(url.searchParams.get('pageNumber'));
+    const rows = wh.includes(7) ? ATS.slice(0, 70).map(r => ({ ...r, WarehouseName: 'RM1-Wholesale', WarehousePhysicalQty: r.PhysicalQty - 5 })) : wh.includes(9) ? ATS.slice(0, 2) : [];
+    return json({ Items: rows.slice((page - 1) * size, page * size), TotalResults: rows.length });
+  }
+  if (url.pathname === '/rest/api/Inventory/Warehouses') {
+    const id = url.searchParams.get('productID');
+    return json([{ ProductID: id, WarehouseID: 7, AvailableQty: 40, PhysicalQty: 50 }, { ProductID: id, WarehouseID: 9, AvailableQty: 0, PhysicalQty: 0 },
+      { ProductID: id, WarehouseID: 12, AvailableQty: 3, PhysicalQty: 3 }]);
+  }
+  if (url.pathname === '/rest/api/Inventory/Details') {
+    return json({ General: { ProductName: 'FG ITEM', CompanyID: 168 }, Inventory: { AggregateQty: '90', PhysicalInventory: '100', NonSellableQty: '0',
+      ReservedQtyTotal: 7, UnshippedQty: 4, PendingReservedQty: 1, OnOrderQty: 0, QtyPerCase: 0, QtyPerPallet: 40 }, Metrics: { UniOfMeasure: 'Each' },
+      Pricing: { WholesalePrice: 1.5 }, CustomColumns: [{ ColumnName: 'secret-col' }] });
   }
   if (url.pathname === '/rest/api/Orders') {
     const ids = url.searchParams.getAll('companyID').map(Number);
@@ -293,6 +330,59 @@ let main;
   eq((await probe('&images=1&skus=' + Array.from({ length: 11 }, (_, i) => 'S' + i).join(','))).status, 400, 'more than 10 skus → 400');
   eq((await probe('&images=1&skus=SKU-1,bad%20sku')).status, 400, 'a SKU with other characters → 400');
   eq((await probe('&images=1&skus=SKU-1', { user: 'u-admin' })).status, 403, 'an E-Commerce admin who is not a superuser is refused');
+  eq(calls.length, 0, '…and none of those called Sellercloud');
+}
+
+// ── 9d. RM1 warehouse inventory for the ATS page (inventory=1, 2026-12-21) ────
+{
+  calls = []; methods = [];
+  const r = await probe('&inventory=1');
+  const iv = r.body && r.body.inventory;
+  ok(r.status === 200 && iv, `inventory=1 answers, got ${r.status} ${r.text.slice(0, 160)}`);
+  eq(calls.filter(u => u.pathname === '/rest/api/Orders').length, 0, 'and reads no orders');
+  ok(methods.every(m => m === 'GET'), `every Sellercloud call is a GET, got ${[...new Set(methods)]}`);
+  eq(iv.warehouses.map(w => [w.id, w.name, w.enforceBins]), [[1, 'Default', false], [7, 'RM1-Wholesale', true], [9, 'AD1', true], [12, 'FW2', false]], 'lists every warehouse this login sees');
+  eq(iv.rm1Warehouses, [7, 9], 'picks the RM1 and AD1 warehouses');
+  eq([iv.inventoryViews, iv.catalogViews], [[{ id: 3, name: 'Low stock' }], [{ id: 41, name: 'Jessicas ATS Report' }, { id: 42, name: 'All products' }]], 'lists both kinds of saved view');
+  eq(iv.atsView && [iv.atsView.source, iv.atsView.id, iv.atsView.name], ['catalog', 41, 'Jessicas ATS Report'], 'finds the ATS view by name');
+  const vp = calls.filter(u => u.pathname === '/rest/api/Catalog/GetAllByView');
+  eq(vp.map(u => [u.searchParams.get('viewID'), u.searchParams.get('pageSize'), u.searchParams.get('pageNumber')]), [['41', '50', '1'], ['41', '50', '2'], ['41', '50', '3']], 'reads the view 50 a page until it is done');
+  eq([iv.atsView.totalResults, iv.atsView.rows.length, iv.atsView.complete], [120, 120, true], 'every product in the view');
+  eq(iv.atsView.rows[1], { id: '50001', name: 'FG ITEM 1', company: 168, PhysicalQty: 101, InventoryAvailableQty: 91, AggregateQty: 91, ProductUnitOfMeasure: 'Each' }, 'a compact row: id, name, company and the quantity fields that came back');
+  ok(iv.atsView.fields.includes('PhysicalQty') && iv.atsView.fields.includes('CustomColumns'), 'names the fields the view returns');
+  eq(iv.warehouseInventory.map(w => [w.id, w.totalResults, w.rows.length, w.complete]), [[7, 70, 70, true], [9, 2, 2, true]], 'each RM1 warehouse\'s inventory list, paged');
+  eq(calls.filter(u => u.pathname === '/rest/api/Inventory').map(u => u.searchParams.getAll('warehouse').join()), ['7', '7', '9'], 'filtered by that warehouse');
+  eq(iv.warehouseInventory[0].rows[0].WarehousePhysicalQty, 95, 'with the warehouse\'s own quantity');
+  eq(iv.skus, ATS.slice(0, 10).map(x => x.ID), 'with no skus it checks the first 10 products of the ATS view');
+  const pw = calls.filter(u => u.pathname === '/rest/api/Inventory/Warehouses');
+  eq([pw.length, pw.every(u => !u.searchParams.has('warehouseID'))], [10, true], 'one per-warehouse stock read per SKU, all warehouses at once');
+  eq(iv.perSku[0], { sku: '50000', warehouses: [{ id: 7, name: 'RM1-Wholesale', available: 40, physical: 50 }, { id: 9, name: 'AD1', available: 0, physical: 0 }, { id: 12, name: 'FW2', available: 3, physical: 3 }] },
+    'each SKU\'s stock in every warehouse, named');
+  eq(iv.details.length, 3, 'inventory details for the first three SKUs');
+  eq(iv.details[0], { sku: '50000', uom: 'Each', aggregateQty: '90', physicalInventory: '100', nonSellableQty: '0', reservedQtyTotal: 7, unshippedQty: 4, pendingReservedQty: 1, onOrderQty: 0, qtyPerCase: 0, qtyPerPallet: 40 },
+    'reserved and unshipped quantities, for the Committed question');
+  ok(!r.text.includes('secret-col') && !r.text.includes('9.99') && !r.text.includes('WholesalePrice'), 'no custom columns, costs or prices in the answer');
+  ok(!r.text.includes('tok-secret') && !r.text.includes(PASSWORD), 'nor the token or password');
+  ok(r.body.calls <= 40, `stays well inside the call budget, used ${r.body.calls}`);
+
+  calls = [];
+  const two = await probe('&inventory=1&skus=50005,50006&view=3');
+  eq([two.body.inventory.atsView.source, two.body.inventory.atsView.id, two.body.inventory.atsView.rows.length], ['inventory', 3, 2], 'view= picks a view by id, from either list');
+  eq(calls.filter(u => u.pathname === '/rest/api/Inventory/GetAllByView').length, 1, '…read with the inventory endpoint');
+  eq(two.body.inventory.skus, ['50005', '50006'], 'skus= are checked instead of the view\'s first ten');
+  const missing = await probe('&inventory=1&view=77');
+  ok(missing.status === 200 && /not found/.test(missing.body.inventory.atsView.error), 'a view id in neither list is reported, not guessed');
+
+  invViewsRefused = true;
+  const refused = await probe('&inventory=1');
+  ok(refused.status === 200 && refused.body.inventory.inventoryViews.status === 403 && refused.body.inventory.atsView.id === 41,
+    'a refused step is reported and the rest still runs');
+  invViewsRefused = false;
+
+  calls = [];
+  eq((await probe('&inventory=1&view=abc')).status, 400, 'a non-numeric view → 400');
+  eq((await probe('&inventory=1&skus=' + Array.from({ length: 11 }, (_, i) => 'S' + i).join(','))).status, 400, 'more than 10 skus → 400');
+  eq((await probe('&inventory=1', { user: 'u-admin' })).status, 403, 'an E-Commerce admin who is not a superuser is refused');
   eq(calls.length, 0, '…and none of those called Sellercloud');
 }
 
