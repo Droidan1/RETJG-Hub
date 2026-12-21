@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v379';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v380';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -9305,15 +9305,19 @@
           <div id="labor-act-body" class="mt-4"></div>
         </div>
         <div id="labor-pane-hours" class="hidden">
+          <section id="labor-up" class="hidden bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-card overflow-hidden mb-4 transition-colors"></section>
           <section class="bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-card overflow-hidden transition-colors">
             <div class="p-5 pb-3 flex items-start gap-3 flex-wrap">
               <div>
                 <div class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim">Hours entry</div>
                 <h2 id="labor-hours-title" class="text-[15px] font-semibold mt-0.5">—</h2>
-                <div class="text-[12px] text-opl-inkDim dark:text-op-inkDim">Budget hours sit under each box. Paste a block straight from Paylocity onto any cell.</div>
+                <div class="text-[12px] text-opl-inkDim dark:text-op-inkDim">Budget hours sit under each box. Upload Paylocity's Daily Retail Labor report, or paste a block onto any cell.</div>
               </div>
-              <div class="ml-auto flex items-center gap-2.5">
+              <div class="ml-auto flex items-center gap-2.5 flex-wrap">
                 <span id="labor-hours-status" class="text-[12px] font-semibold text-opl-inkDim dark:text-op-inkDim"></span>
+                <input id="labor-up-file" type="file" accept=".xls,application/vnd.ms-excel" class="hidden" onchange="laborUpPick(this)">
+                <button id="labor-up-btn" type="button" onclick="el('labor-up-file').click()"
+                  class="h-[34px] px-3 rounded-[11px] border border-[rgba(20,16,8,0.18)] dark:border-op-borderHi text-[12.5px] font-semibold text-opl-ink dark:text-op-ink hover:border-accent-green transition-colors">Upload daily report</button>
                 <button type="button" onclick="laborHoursReset()"
                   class="h-[34px] px-3 rounded-[11px] border border-[rgba(20,16,8,0.08)] dark:border-op-border text-[12.5px] font-semibold text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink transition-colors">Discard</button>
                 <button id="labor-hours-save" type="button" onclick="laborHoursSave()" disabled
@@ -49898,6 +49902,23 @@
     laborHoursRender();
   }
 
+  // The one way hours are written: the grid and the daily report both come through here.
+  async function laborPostHours(entries) {
+    // 🔑 markOverride:false — is_manual_override freezes the WHOLE row against
+    // the sheet import, and budget hours still come from there.
+    const res = await fetch(`${WORKER_BASE}?action=manual-override`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markOverride: false, entries }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const out = await res.json();
+    const bad = (out.results || []).filter(r => r.error);
+    if (bad.length) throw new Error(`${bad.length} of ${entries.length} rejected — ${bad[0].error}`);
+    // Hours moved, so the trend and the actuals both did.
+    laborState.data = null; laborState.actData = null;
+  }
+
   async function laborHoursSave() {
     const changed = laborHoursChanged();
     if (!changed.length) return;
@@ -49915,20 +49936,8 @@
         const [store, date] = k.split('|');
         return { store, date, labor_hours: laborHours.cur[k] };
       });
-      // 🔑 markOverride:false — is_manual_override freezes the WHOLE row against
-      // the sheet import, and budget hours still come from there.
-      const res = await fetch(`${WORKER_BASE}?action=manual-override`, {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ markOverride: false, entries }),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const out = await res.json();
-      const bad = (out.results || []).filter(r => r.error);
-      if (bad.length) throw new Error(`${bad.length} of ${entries.length} rejected — ${bad[0].error}`);
+      await laborPostHours(entries);
       changed.forEach(k => { laborHours.base[k] = laborHours.cur[k]; });
-      // Hours moved, so the trend and the actuals both did.
-      laborState.data = null; laborState.actData = null;
       laborHoursRender();
       const st = el('labor-hours-status');
       if (st) st.textContent = `Saved ${entries.length} cell${entries.length === 1 ? '' : 's'}.`;
@@ -49936,6 +49945,188 @@
       await uiAlert(`Could not save hours — ${(e && e.message) || e}`, { title: 'Save failed' });
       laborHoursStatus();
     }
+  }
+
+  // ── Paylocity's Daily Retail Labor report ────────────────────────────────
+  // HR uploads one day's .xls; labor-report.js reads it here, in the browser. The panel does what
+  // HR did by hand: PTO (the report prints it as 0 hours) is typed in from Paylocity, hours outside
+  // a store are given to one, and each store's total is saved like a grid edit.
+  // 🛑 The report names people. Only store, date and hours are posted, so a name goes in no error,
+  // no id and no aria-label (the page's step log reads those).
+  let laborUp = null;   // { rep, file, items: [{ pto, name, what, hours, store }], saved, budget, busy } | { file, error }
+  let laborUpTurn = 0;
+  const laborR2 = (n) => Math.round(n * 100) / 100;
+  const laborDayLabel = (d) => new Date(d + 'T00:00:00Z')
+    .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+  async function laborUpPick(input) {
+    const file = input.files && input.files[0];
+    input.value = '';                       // so the same file can be picked again
+    if (!file) return;
+    const turn = ++laborUpTurn;
+    const show = (up) => { if (turn === laborUpTurn) { laborUp = up; laborUpRender(); } };
+    show({ file: file.name, reading: true });
+    try {
+      const mod = await import('./labor-report.js')
+        .catch(() => { throw new Error("Couldn't load the report reader. Check your connection, reload the page and try again."); });
+      if (file.size > mod.LABOR_REPORT_MAX_BYTES) throw new Error("That file is too big to be one day's report.");
+      const rep = mod.readLaborReport(new Uint8Array(await file.arrayBuffer()));
+      const res = await fetch(`${WORKER_BASE}?action=labor&grain=d&from=${rep.date}&to=${rep.date}`, { credentials: 'include' });
+      if (!res.ok) throw new Error(`Couldn't check what is already saved for that day (HTTP ${res.status}). Try again.`);
+      const by = (((await res.json()).periods || [])[0] || {}).byStore || {};
+      const up = { rep, file: file.name, saved: {}, budget: {}, busy: false, items: [
+        ...rep.timeOff.map(t => ({ pto: true, name: t.name, what: t.type, hours: null, store: t.store || '' })),
+        ...rep.loose.map(l => ({ pto: false, name: l.name, what: l.center, hours: l.hours, store: l.store || '' })),
+      ] };
+      for (const s of Object.keys(LABOR_NAMES)) {
+        up.saved[s] = by[s] && by[s].actualHours > 0 ? by[s].actualHours : null;
+        up.budget[s] = (by[s] && by[s].budgetHours) || 0;
+      }
+      show(up);
+    } catch (e) {
+      show({ file: file.name, error: (e && e.message) || String(e) });
+    }
+  }
+  function laborUpClose() { laborUpTurn++; laborUp = null; laborUpRender(); }
+
+  // One row per store the report or an added line touches: { s, base, added, total, saved, change, flagged }.
+  function laborUpRows() {
+    const up = laborUp;
+    return Object.keys(LABOR_NAMES).map(s => {
+      const base = up.rep.stores[s];
+      const added = up.items.reduce((n, i) => n + (i.store === s ? (i.hours || 0) : 0), 0);
+      const total = laborR2((base || 0) + added), saved = up.saved[s], b = up.budget[s];
+      return { s, base, added, total, saved, change: total > 0 && total !== saved,
+               flagged: total > 0 && b > 0 && (total > b * 2.5 || total < b * 0.25) };
+    }).filter(r => r.base != null || r.added > 0);
+  }
+  // What still stops a save, in words, or ''.
+  function laborUpNeeds() {
+    const noStore = laborUp.items.filter(i => !i.store).length;
+    const noHours = laborUp.items.filter(i => i.pto && i.store !== 'none' && (i.hours == null || i.hours < 0 || i.hours > 24)).length;
+    if (noHours) return `Enter PTO hours (0 to 24) for ${noHours} ${noHours === 1 ? 'person' : 'people'} to save.`;
+    if (noStore) return `Pick a store for ${noStore} ${noStore === 1 ? 'line' : 'lines'} to save.`;
+    return '';
+  }
+
+  const LU_CTL = 'h-10 rounded-[9px] border border-[rgba(20,16,8,0.18)] dark:border-op-borderHi bg-opl-panelHi dark:bg-op-panelHi text-[13.5px] font-semibold text-opl-ink dark:text-op-ink px-2 focus:outline-none focus:border-accent-green ';
+  const LU_DIM = 'text-opl-inkDim dark:text-op-inkDim';
+  function laborUpRender() {
+    const box = el('labor-up'); if (!box) return;
+    box.classList.toggle('hidden', !laborUp);
+    if (!laborUp) { box.innerHTML = ''; return; }
+    const up = laborUp;
+    const cancel = `<button id="labor-up-cancel" type="button" onclick="laborUpClose()"
+      class="h-[34px] px-3 rounded-[11px] border border-[rgba(20,16,8,0.08)] dark:border-op-border text-[12.5px] font-semibold ${LU_DIM} hover:text-opl-ink dark:hover:text-op-ink transition-colors">${up.rep ? 'Cancel' : 'Close'}</button>`;
+    const head = (title, sub, right) => `
+      <div class="p-5 pb-3 flex items-start gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="text-[11px] font-semibold ${LU_DIM}">Daily Retail Labor report</div>
+          <h2 id="labor-up-title" class="text-[15px] font-semibold mt-0.5">${title}</h2>
+          <div class="text-[12px] ${LU_DIM}">${sub}</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2.5">${right}</div>
+      </div>`;
+    if (!up.rep) {
+      box.innerHTML = head(up.reading ? 'Reading…' : 'Not read', laborEsc(up.file), up.reading ? '' : cancel)
+        + (up.error ? `<div id="labor-up-error" role="alert" class="px-5 pb-5 text-[13px] font-semibold text-op-bad">${laborEsc(up.error)}</div>` : '');
+      return;
+    }
+    const stores = Object.keys(LABOR_NAMES);
+    const item = (it, i) => `
+      <div class="py-3 flex items-center gap-x-4 gap-y-2 flex-wrap border-t border-[rgba(20,16,8,0.08)] dark:border-op-border">
+        <div class="min-w-0 flex-1 basis-[240px]">
+          <div class="text-[13.5px] font-semibold">${laborEsc(it.name || 'No name in the report')}</div>
+          <div class="text-[12px] ${LU_DIM}">${it.pto
+            ? `${laborEsc(it.what)}: the report shows 0 hours. Enter the hours from their Paylocity timecard.`
+            : `${laborNum(laborR2(it.hours))} hours under “${laborEsc(it.what)}”, not a store.${it.store ? ' The store is a guess from the report.' : ''} Check their Paylocity timecard.`}</div>
+        </div>
+        ${it.pto ? `<input type="text" inputmode="decimal" autocomplete="off" data-lu-hours="${i}" aria-label="PTO hours" placeholder="Hours" class="${LU_CTL}w-[84px] text-center tabular-nums">` : ''}
+        <select data-lu-store="${i}" aria-label="Store these hours belong to" class="${LU_CTL}w-[168px]">
+          ${it.store ? '' : '<option value="">Pick a store…</option>'}
+          ${stores.map(s => `<option value="${s}"${it.store === s ? ' selected' : ''}>${laborEsc(LABOR_NAMES[s][0])}</option>`).join('')}
+          <option value="none">Leave out</option>
+        </select>
+      </div>`;
+    const cell = 'py-2.5 px-2 sm:px-3 ';
+    const outside = up.rep.loose.reduce((n, l) => n + l.hours, 0);
+    box.innerHTML = head(laborEsc(laborDayLabel(up.rep.date)) + ', ' + up.rep.date.slice(0, 4),
+        `Report run ${laborEsc(laborDayLabel(up.rep.asOf))}. Names stay on this computer; only store totals are saved.`,
+        cancel + `<button id="labor-up-save" type="button" onclick="laborUpSave()" disabled
+          class="h-[34px] px-4 rounded-[11px] bg-accent-green text-[#0b1220] text-[13px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">Save hours</button>`)
+      + (up.items.length ? `<div id="labor-up-items" class="px-5 pb-2"><div class="text-[12px] font-semibold pb-2">Needs your input</div>${up.items.map(item).join('')}</div>` : '')
+      + `<table id="labor-up-tbl" class="w-full text-[13px] font-semibold tabular-nums border-t border-[rgba(20,16,8,0.08)] dark:border-op-border">
+          <thead><tr class="text-[11px] bg-opl-panelHi dark:bg-op-panelHi ${LU_DIM}">
+            <th class="${cell}sm:pl-5 text-left">Store</th><th class="${cell}text-right">Report</th><th class="${cell}text-right">Added</th>
+            <th class="${cell}text-right">To save</th><th class="${cell}sm:pr-5 text-right">Saved now</th></tr></thead>
+          <tbody id="labor-up-rows"></tbody></table>
+        <div class="px-5 py-3 text-[12px] ${LU_DIM}">
+          <div id="labor-up-msg" role="status" class="font-semibold"></div>
+          <div>Checked: stores ${laborNum(laborR2(up.rep.paid - outside))}${outside ? ` + ${laborNum(laborR2(outside))} outside a store` : ''} = ${laborNum(laborR2(up.rep.paid))} paid hours in the report. PTO is added on top.</div>
+        </div>`;
+    box.querySelectorAll('[data-lu-hours]').forEach(n => n.addEventListener('input', () => {
+      up.items[n.dataset.luHours].hours = laborHoursNum(n.value); laborUpTotals();
+    }));
+    box.querySelectorAll('[data-lu-store]').forEach(n => n.addEventListener('change', () => {
+      up.items[n.dataset.luStore].store = n.value; laborUpTotals();
+    }));
+    laborUpTotals();
+  }
+
+  // Repaints the table, the message and Save. Never the boxes: that would drop the caret.
+  function laborUpTotals() {
+    const cell = 'py-2.5 px-2 sm:px-3 align-top ', rows = laborUpRows(), needs = laborUpNeeds();
+    el('labor-up-rows').innerHTML = rows.map(r => `
+      <tr class="border-t border-[rgba(20,16,8,0.08)] dark:border-op-border">
+        <td class="${cell}sm:pl-5">${laborEsc(LABOR_NAMES[r.s][0])}</td>
+        <td class="${cell}text-right">${r.base == null ? '—' : laborNum(laborR2(r.base))}</td>
+        <td class="${cell}text-right">${r.added > 0 ? '+' + laborNum(laborR2(r.added)) : '—'}</td>
+        <td class="${cell}text-right"><span class="text-[15px] ${r.flagged ? 'text-op-bad' : ''}">${laborNum(r.total)}</span>
+          <span class="block text-[11px] ${r.flagged ? 'text-op-bad' : LU_DIM}">bud ${Math.round(laborUp.budget[r.s])}</span></td>
+        <td class="${cell}sm:pr-5 text-right ${LU_DIM}">${r.saved == null ? '—' : laborNum(r.saved)}</td>
+      </tr>`).join('');
+    const n = rows.filter(r => r.change).length;
+    el('labor-up-msg').textContent = needs || (n ? '' : 'These hours are already saved.');
+    el('labor-up-save').disabled = !!needs || !n || laborUp.busy;
+  }
+
+  async function laborUpSave() {
+    const up = laborUp;
+    if (!up || !up.rep || up.busy || laborUpNeeds()) return;
+    const rows = laborUpRows().filter(r => r.change);
+    if (!rows.length) return;
+    const day = laborDayLabel(up.rep.date), nm = (r) => LABOR_NAMES[r.s][0];
+    const asks = [
+      ...rows.filter(r => r.flagged).map(r => `${nm(r)}: ${r.total} hours is outside 25–250% of its ${Math.round(up.budget[r.s])}-hour budget.`),
+      ...rows.filter(r => r.saved != null).map(r => `${nm(r)}: replaces ${laborNum(r.saved)} saved hours with ${laborNum(r.total)}.`),
+    ];
+    if (asks.length && !(await uiConfirm(asks.join('\n'), { title: `Save hours for ${day}?`, okText: 'Save hours' }))) return;
+    if (laborUp !== up || up.busy) return;     // closed, or another file picked, while the question was up
+    up.busy = true;
+    const btn = el('labor-up-save');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await laborPostHours(rows.map(r => ({ store: r.s, date: up.rep.date, labor_hours: r.total })));
+    } catch (e) {
+      up.busy = false; btn.textContent = 'Save hours';
+      if (laborUp === up) laborUpTotals();
+      await uiAlert(`Could not save hours — ${(e && e.message) || e}`, { title: 'Save failed' });
+      return;
+    }
+    if (laborUp === up) laborUpClose();
+    // Show it in the grid: in place when that week is open, else open that week, unless it would
+    // throw away edits somebody has not saved.
+    if (laborHours.days.includes(up.rep.date)) {
+      rows.forEach(r => { const k = hKey(r.s, up.rep.date); laborHours.base[k] = laborHours.cur[k] = r.total; });
+      laborHoursRender();
+    } else if (!laborHoursChanged().length) {
+      const sat = new Date(up.rep.date + 'T00:00:00Z');
+      sat.setUTCDate(sat.getUTCDate() + 6 - sat.getUTCDay());
+      laborShiftWeek((sat - new Date(laborWeekFor('hours') + 'T00:00:00Z')) / (7 * 864e5));  // as ‹ › do: all three tabs move
+      while (laborHours.busy) await new Promise(r => setTimeout(r, 50));   // its render rewrites the status line below
+    }
+    const st = el('labor-hours-status');
+    if (st) st.textContent = `Saved ${rows.length} store${rows.length === 1 ? '' : 's'} for ${day}.`;
   }
 
   const NAV_BUSINESS = {

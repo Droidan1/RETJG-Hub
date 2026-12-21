@@ -1,3 +1,32 @@
+# Labor › Hours: HR uploads Paylocity's Daily Retail Labor report (2026-12-21)
+
+**Ask (Brian):** "add an option for HR to upload the labor hour to the labor page … till we get paylocity api". HR's
+steps today: open the report's last sheet, look up PTO in Paylocity (the report prints PTO as 0 hours), give "Unknown"
+hours to a store, check stores + Unknown = Paid, write down one figure per store.
+
+- [x] `labor-report.js`: reads the .xls (old binary Excel, BIFF8) in the browser, no library. Report Summary by column
+      NAME, never position; people only where HR has something to decide (PTO at 0 hours, hours outside a store).
+      🛑 Names and punches never leave the browser: only store, date and hours are posted.
+- [x] Refuses, with the reason: more than one day (the report has no per-day split), a day that isn't over, a report run
+      before its day ended, totals that don't add up to Paid, not that report / .xlsx / password-protected.
+- [x] Hours tab: "Upload daily report" → a review panel: per store report + added = to save, beside what is saved now;
+      one box per PTO person (blank blocks Save, 0 is allowed); one store pick per person with hours outside a store
+      (suggested from CC 2). Out-of-line figures and replacements ask first. Then the grid shows that week.
+- [x] Worker: an hours save (`markOverride:false`) no longer stamps `snapshot_time`. That stamp means "Clover reported
+      this day"; a daily upload would turn a day whose sales never came in from "no data" into a real $0.
+- [x] Tests: test-labor-report (parser, invented names), test-labor-plan (snapshot_time), browser-labor-upload (real
+      browser, both themes, phone width, contrast computed). The real report is checked locally only: the repo is public.
+- [x] Cache v380, all 176 suites pass. No migration.
+- [ ] PR, merge, then the worker deploy (Brian). Either order works: the page saves through today's worker too.
+- [ ] Open (Brian): HR needs a login that can save hours. Today that is Admin or Superuser only.
+
+**Review.** The real report (one day, 11 sheets) reads to the same store totals as its own Report Summary, checked on
+this Mac only. test-labor-report 67/0 (every deliberate break tried was caught), test-labor-plan 110/0 (3 fail
+without the worker change), browser-labor-upload 79/0 in light, dark and at 375px. Two things the checks caught late:
+- The save opened the report's week by working the offset out by hand, so Planning kept the old week's figures under the
+  new week's name. It now goes through `laborShiftWeek`, like the ‹ › buttons (2 browser checks fail without that).
+- 🛑 One invented store total was the report's real one. Scan the diff for the real file's names AND figures before a commit.
+
 # Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — LIVE (#506 b3f88ca, worker f7e67fd4)
 
 **Ask (Brian):** "build the read-only queued jobs check". Found in Sellercloud's UI (Chrome, nothing saved or
