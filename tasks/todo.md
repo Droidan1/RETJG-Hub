@@ -1,4 +1,4 @@
-# Live Sales Overview opens on Today, not This Month (2026-12-21)
+# Live Sales Overview opens on Today, not This Month (2026-12-21) — LIVE (#503 60f983a, cache v379)
 
 **Ask (Brian):** "On the live sales Business overview page can you change the default from This Month to today".
 
@@ -9,7 +9,9 @@
 - [x] browser-live-sales 2b: Today is ticked on open and the Overview shows today's rows so far ($938.50). 381/0; fails 2
       without the index.html change (ticked This Month, total $30,848.50).
 - [x] Cache v379 (sw.js CACHE_NAME + HUB_VERSION + shell-cache fixture). `npm test`: 17,496 assertions, all passed.
-- [ ] Brian: merge the PR (Pages deploys the frontend; no worker change).
+- [x] Merged as #503 (60f983a, Brian, 2026-12-21); the Pages run succeeded. www.retjghub.com `/` and `/sw.js` are
+      byte-identical to the build of main, 3/3 clean passes (v379). browser-live-sales pointed at www.retjghub.com
+      (stubbed data, no sign-in): 381/0, incl. the Overview opening on Today with today's total.
 
 # Store feed: usual hours + special days for the website's schema.org Store block (2026-12-18) — LIVE (#502 18dd10d, worker 9293e00c)
 
