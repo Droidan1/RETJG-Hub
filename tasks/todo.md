@@ -1,4 +1,4 @@
-# Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — IN PROGRESS
+# Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — LIVE (#506, worker f7e67fd4)
 
 **Ask (Brian):** "build the read-only queued jobs check". Found in Sellercloud's UI (Chrome, nothing saved or
 scheduled): Jessica's per-bin export is a Sellercloud queued job, type "Export Product Warehouse Bins", company 168
@@ -14,8 +14,13 @@ jobs and `GET /QueuedJobs/OutputFile` returns the file. Reports › Inventory By
       swallowed the NEXT cell's value, shifting the row. Pattern fixed; the stub's AD1 row has such a cell.
 - [x] test-sellercloud 9e: 132/0; fails without the worker change, and 1 fails with the old cell pattern.
       test-manifest-scorer 384/0.
-- [ ] PR; deploy (Brian); run with `job=941469` to learn the type code, then `type=<code>`; compare the file's
-      per-warehouse rows and quantity with the sheet's export.
+- [x] PR #506; deploy (Brian, from a frozen copy @ cf2f7b0, guard ok, 1875.24 KiB = dry run): worker f7e67fd4,
+      3/3 clean passes (a bad `job` + 11 skus dies at validation: new says "job and type must be numeric ids").
+- [x] Run (superuser session): **the read-only API login lists the jobs and downloads the file.** "Export Product
+      Warehouse Bins" = job type **616**; company 168 has 20 of them, one most mornings. The file arrives as BARE
+      base64 text (not JSON). Job 941472 (7:14 AM) = the sheet's export tab exactly: RM1-Wholesale 1,451 rows and
+      AD1 2 rows, same quantity totals. 🔑 Its columns are in a different ORDER from the sheet's tab (QtyAvailable
+      before ProductID): read by header name, never by position.
 
 # Sellercloud probe: RM1 warehouse inventory for the ATS page (2026-12-21) — LIVE (#504 + #505, worker 52534a96)
 
