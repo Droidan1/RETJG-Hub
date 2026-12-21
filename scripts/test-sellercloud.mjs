@@ -63,6 +63,8 @@ let invViewsRefused = false, methods = [];
 // The RM1 side (inventory=1): four warehouses, the ATS view among the CATALOG views, 120 products in it.
 const WAREHOUSES = [{ ID: 1, Name: 'Default', IsDefault: true, IsSellAble: true, WarehouseType: 0, EnforceBins: false },
   { ID: 7, Name: 'RM1-Wholesale', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 5, Name: 'RM1-eCommerce', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 6, Name: 'RM1-NotPickedOrders', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: false },
   { ID: 9, Name: 'AD1', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
   { ID: 12, Name: 'FW2', IsDefault: false, IsSellAble: false, WarehouseType: 1, EnforceBins: false }];
 const ATS = Array.from({ length: 120 }, (_, i) => ({ ID: String(50000 + i), ProductName: 'FG ITEM ' + i, CompanyID: 168, CompanyName: 'The Jay Group (Wholesale)',
@@ -122,6 +124,7 @@ globalThis.fetch = async (u, init = {}) => {
   }
   if (url.pathname === '/rest/api/Inventory') {
     const wh = url.searchParams.getAll('warehouse').map(Number);
+    if (wh.length && !(url.searchParams.has('physicalQtyFrom') && url.searchParams.has('physicalQtyTo'))) return json({ Message: 'When selecting warehouse, you need to specify quantity range as well.' }, 500);
     const size = Number(url.searchParams.get('pageSize')), page = Number(url.searchParams.get('pageNumber'));
     const rows = wh.includes(7) ? ATS.slice(0, 70).map(r => ({ ...r, WarehouseName: 'RM1-Wholesale', WarehousePhysicalQty: r.PhysicalQty - 5 })) : wh.includes(9) ? ATS.slice(0, 2) : [];
     return json({ Items: rows.slice((page - 1) * size, page * size), TotalResults: rows.length });
@@ -341,8 +344,8 @@ let main;
   ok(r.status === 200 && iv, `inventory=1 answers, got ${r.status} ${r.text.slice(0, 160)}`);
   eq(calls.filter(u => u.pathname === '/rest/api/Orders').length, 0, 'and reads no orders');
   ok(methods.every(m => m === 'GET'), `every Sellercloud call is a GET, got ${[...new Set(methods)]}`);
-  eq(iv.warehouses.map(w => [w.id, w.name, w.enforceBins]), [[1, 'Default', false], [7, 'RM1-Wholesale', true], [9, 'AD1', true], [12, 'FW2', false]], 'lists every warehouse this login sees');
-  eq(iv.rm1Warehouses, [7, 9], 'picks the RM1 and AD1 warehouses');
+  eq(iv.warehouses.map(w => [w.id, w.name, w.enforceBins]), [[1, 'Default', false], [7, 'RM1-Wholesale', true], [5, 'RM1-eCommerce', true], [6, 'RM1-NotPickedOrders', false], [9, 'AD1', true], [12, 'FW2', false]], 'lists every warehouse this login sees');
+  eq(iv.rm1Warehouses, [7, 9], 'picks RM1-Wholesale and AD1 by exact name, not RM1-eCommerce or RM1-NotPickedOrders');
   eq([iv.inventoryViews, iv.catalogViews], [[{ id: 3, name: 'Low stock' }], [{ id: 41, name: 'Jessicas ATS Report' }, { id: 42, name: 'All products' }]], 'lists both kinds of saved view');
   eq(iv.atsView && [iv.atsView.source, iv.atsView.id, iv.atsView.name], ['catalog', 41, 'Jessicas ATS Report'], 'finds the ATS view by name');
   const vp = calls.filter(u => u.pathname === '/rest/api/Catalog/GetAllByView');
@@ -351,7 +354,9 @@ let main;
   eq(iv.atsView.rows[1], { id: '50001', name: 'FG ITEM 1', company: 168, PhysicalQty: 101, InventoryAvailableQty: 91, AggregateQty: 91, ProductUnitOfMeasure: 'Each' }, 'a compact row: id, name, company and the quantity fields that came back');
   ok(iv.atsView.fields.includes('PhysicalQty') && iv.atsView.fields.includes('CustomColumns'), 'names the fields the view returns');
   eq(iv.warehouseInventory.map(w => [w.id, w.totalResults, w.rows.length, w.complete]), [[7, 70, 70, true], [9, 2, 2, true]], 'each RM1 warehouse\'s inventory list, paged');
-  eq(calls.filter(u => u.pathname === '/rest/api/Inventory').map(u => u.searchParams.getAll('warehouse').join()), ['7', '7', '9'], 'filtered by that warehouse');
+  eq(calls.filter(u => u.pathname === '/rest/api/Inventory').map(u => [u.searchParams.getAll('warehouse').join(), u.searchParams.get('physicalQtyFrom'), u.searchParams.get('physicalQtyTo')]),
+    [['7', '1', '1000000000'], ['7', '1', '1000000000'], ['9', '1', '1000000000']], 'filtered by that warehouse, with the quantity range Sellercloud requires (in stock only)');
+  ok(iv.warehouseInventory.every(w => !w.error), 'no warehouse list is refused');
   eq(iv.warehouseInventory[0].rows[0].WarehousePhysicalQty, 95, 'with the warehouse\'s own quantity');
   eq(iv.skus, ATS.slice(0, 10).map(x => x.ID), 'with no skus it checks the first 10 products of the ATS view');
   const pw = calls.filter(u => u.pathname === '/rest/api/Inventory/Warehouses');
@@ -370,7 +375,9 @@ let main;
   eq([two.body.inventory.atsView.source, two.body.inventory.atsView.id, two.body.inventory.atsView.rows.length], ['inventory', 3, 2], 'view= picks a view by id, from either list');
   eq(calls.filter(u => u.pathname === '/rest/api/Inventory/GetAllByView').length, 1, '…read with the inventory endpoint');
   eq(two.body.inventory.skus, ['50005', '50006'], 'skus= are checked instead of the view\'s first ten');
-  const missing = await probe('&inventory=1&view=77');
+  const noView = await probe('&inventory=1&view=77');
+  eq(noView.body.inventory.skus, ATS.slice(0, 10).map(x => x.ID), 'with no ATS view the SKUs come from RM1-Wholesale\'s list');
+  const missing = noView;
   ok(missing.status === 200 && /not found/.test(missing.body.inventory.atsView.error), 'a view id in neither list is reported, not guessed');
 
   invViewsRefused = true;

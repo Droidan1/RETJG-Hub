@@ -25613,7 +25613,9 @@ async function sellercloudProbeInventory(sc, { skus = [], view = null } = {}) {
   } catch (e) { out.warehouses = err(e); }
   const whs = Array.isArray(out.warehouses) ? out.warehouses : [];
   const whName = Object.fromEntries(whs.map(w => [w.id, w.name]));
-  out.rm1Warehouses = whs.filter(w => /^(RM1|AD1)\b/i.test(w.name || "")).slice(0, 3).map(w => w.id);
+  // Exact names: the account also has RM1-eCommerce, RM1-NotPickedOrders, RM1-Returns, RM1-Sales Orders (seen
+  // 2026-12-21), and the ATS sheet's export holds only RM1-Wholesale and AD1. RM1-Wholesale first.
+  out.rm1Warehouses = ["rm1-wholesale", "ad1"].map(n => whs.find(w => String(w.name || "").trim().toLowerCase() === n)).filter(Boolean).map(w => w.id);
 
   for (const [key, path] of [["inventoryViews", "/Inventory/Views"], ["catalogViews", "/Catalog/Views"]]) {
     try { out[key] = list(await sc.get(path)).map(v => ({ id: v.ID, name: v.Name })); }
@@ -25633,7 +25635,8 @@ async function sellercloudProbeInventory(sc, { skus = [], view = null } = {}) {
 
   out.warehouseInventory = [];
   for (const id of out.rm1Warehouses) {
-    try { out.warehouseInventory.push({ id, name: whName[id], ...(await pages("/Inventory", { warehouse: [id] }, 4)) }); }
+    // Sellercloud refuses a warehouse filter without a quantity range (500, 2026-12-21); 1+ = in stock.
+    try { out.warehouseInventory.push({ id, name: whName[id], ...(await pages("/Inventory", { warehouse: [id], physicalQtyFrom: 1, physicalQtyTo: 1000000000 }, 8)) }); }
     catch (e) { out.warehouseInventory.push({ id, name: whName[id], ...err(e) }); }
   }
 
