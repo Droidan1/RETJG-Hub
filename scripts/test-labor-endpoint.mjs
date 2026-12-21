@@ -255,5 +255,18 @@ async function raw(env, qs, user = 'u-su') {
   eq(d.actualSales, 18000, 'the day itself: 15,000 till + 3,000 live');
 }
 
+// ══ PTO inside the hours ════════════════════════════════════════════════
+{
+  const { db, env } = makeEnv(repo);
+  db.exec('DELETE FROM daily_sales');
+  const ins = db.prepare('INSERT INTO daily_sales (store,date,total,labor_hours,pto_hours) VALUES (?,?,?,?,?)');
+  ins.run('BL1', '2026-07-27', 5000, 98.33, 8); ins.run('BL1', '2026-07-28', 5000, 60, null); ins.run('BL2', '2026-07-27', 5000, 50, 4.5);
+  const day = (await raw(env, 'grain=d&from=2026-07-27&to=2026-07-28')).body.periods;
+  eq([day[0].byStore.BL1.ptoHours, day[0].byStore.BL2.ptoHours, day[1].byStore.BL1.ptoHours].join(), '8,4.5,0', 'each store-day says how many of its hours were PTO');
+  eq(day[0].byStore.BL1.actualHours, 98.33, 'which are already inside the actual hours');
+  const wk = (await raw(env, 'grain=w&from=2026-07-26&to=2026-08-01')).body.periods[0];
+  eq([wk.ptoHours, wk.actualHours].join(), '12.5,208.33', 'a week adds them up');
+}
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

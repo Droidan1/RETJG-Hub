@@ -315,5 +315,24 @@ async function plan(env, qs = `week=${WEEK}`, user = 'u-su') {
      403, 'and an entry with no hours at all is not hours-only either');
 }
 
+// ══ 12. How many of a day's hours were PTO ══════════════════════════════
+// HR's upload says so, beside the hours it is already part of. An admin saves both.
+{
+  const { db, env } = makeEnv(repo);
+  db.exec('DELETE FROM daily_sales');
+  const post = (e, user = 'u-admin') => worker.fetch(req('/?action=manual-override', {
+    user, method: 'POST', body: { markOverride: false, entries: [{ store: 'BL1', date: '2026-08-05', ...e }] } }), env, ctx);
+  const row = () => db.prepare('SELECT labor_hours h, pto_hours p FROM daily_sales').all().map(r => `${r.h}/${r.p}`).join();
+
+  eq((await post({ labor_hours: 98.33, pto_hours: 8 })).status, 200, 'an admin saves PTO with the hours');
+  eq(row(), '98.33/8', 'and both are stored, PTO not added a second time');
+  await post({ labor_hours: 99 });
+  eq(row(), '99/8', 'a grid edit to the hours keeps the PTO');
+  await post({ labor_hours: 90.33, pto_hours: 0 });
+  eq(row(), '90.33/0', 'and 0 takes it off');
+  eq((await post({ pto_hours: 8 })).status, 403, 'PTO without hours is not an hours save');
+  eq((await post({ labor_hours: 1, pto_hours: 1 }, 'u-mgr1')).status, 403, 'a manager may not');
+}
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

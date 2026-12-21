@@ -1,4 +1,21 @@
-# Labor › Hours: HR uploads Paylocity's Daily Retail Labor report (2026-12-21)
+# Labor › Hours: only PAID time off is added, and a dot shows how much (2026-12-21)
+
+**Ask (Brian), after trying the upload:** "Do not have it add unpaid time off hours only add paid time off. Then add a
+way to show how many hours were pto hours added … an indicator on the top corner of the hours where it's clickable or
+user can hover over it".
+
+- [x] `labor-report.js`: only code `PTOM` is asked for. Any other time off at 0 hours is left out and named on the review
+      panel as a count per code ("Not added: UTO (1 person)"), so a paid code we have not seen can't vanish quietly.
+- [x] migration-116: `daily_sales.pto_hours`, nullable. The part of `labor_hours` that was PTO, already INSIDE it.
+- [x] Worker: `manual-override` takes `pto_hours` beside `labor_hours` (admins too); `?action=labor` returns `ptoHours`.
+- [x] Page: a blue dot in the corner of a day's box; hover, tap or focus the box: "8 PTO hours added for Mon, Dec 7".
+      A grid edit keeps the PTO unless the new hours are fewer than it. Uploading an old day's report again adds its dot
+      without changing the hours.
+- [x] Cache v381, all suites, browser check in light, dark and at 375px.
+- [ ] 🔑 Order: migration-116 (staging, prod) → worker → merge. The new worker's labor query fails without the column, and
+      the old worker refuses the page's `pto_hours` from an admin.
+
+# Labor › Hours: HR uploads Paylocity's Daily Retail Labor report (2026-12-21) — LIVE (#507, worker e462767b)
 
 **Ask (Brian):** "add an option for HR to upload the labor hour to the labor page … till we get paylocity api". HR's
 steps today: open the report's last sheet, look up PTO in Paylocity (the report prints PTO as 0 hours), give "Unknown"
@@ -17,7 +34,7 @@ hours to a store, check stores + Unknown = Paid, write down one figure per store
 - [x] Tests: test-labor-report (parser, invented names), test-labor-plan (snapshot_time), browser-labor-upload (real
       browser, both themes, phone width, contrast computed). The real report is checked locally only: the repo is public.
 - [x] Cache v380, all 176 suites pass. No migration.
-- [ ] PR, merge, then the worker deploy (Brian). Either order works: the page saves through today's worker too.
+- [x] #507 merged (ab718ce), worker e462767b (Brian, 2026-12-21), cache v380; live site byte-matched main, 3 passes.
 - [ ] Open (Brian): HR needs a login that can save hours. Today that is Admin or Superuser only.
 
 **Review.** The real report (one day, 11 sheets) reads to the same store totals as its own Report Summary, checked on
