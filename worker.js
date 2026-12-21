@@ -21104,8 +21104,10 @@ async function xlsxRows(buf) {
   const rows = [];
   for (const rm of sheet.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
     const cells = [];
-    for (const cm of rm[1].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)) {
-      const attrs = cm[1], inner = cm[2];
+    // An empty cell is often written self-closing (<c r="J2" s="1"/>). Reading it as an opening tag
+    // swallowed the NEXT cell's value into it and shifted the row (2026-12-21, found by the ATS probe).
+    for (const cm of rm[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cm[1], inner = cm[2] || "";
       const idx = xlsxCol((attrs.match(/r="([A-Z]+)\d+"/) || [])[1]);
       const type = (attrs.match(/t="([^"]+)"/) || [])[1] || "n";
       let val = "";
@@ -25500,7 +25502,7 @@ async function sellercloudToken(env, { force = false } = {}) {
 function sellercloudClient(env, { budget = SELLERCLOUD_PROBE_BUDGET } = {}) {
   let calls = 0, nextAt = 0, throttled = 0;
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-  async function get(path, params = {}, body) {
+  async function get(path, params = {}, body, asText = false) {
     const url = new URL(SELLERCLOUD_API + path);
     for (const [k, v] of Object.entries(params)) {
       if (Array.isArray(v)) v.forEach(x => url.searchParams.append(k, String(x)));
@@ -25528,11 +25530,13 @@ function sellercloudClient(env, { budget = SELLERCLOUD_PROBE_BUDGET } = {}) {
       }
       if (res.status === 401 && !renewed) { renewed = true; await sellercloudToken(env, { force: true }); continue; }
       if (!res.ok) throw new SellercloudHttpError(res.status, `Sellercloud ${body === undefined ? "GET" : "POST"} ${path} → ${res.status} ${text.slice(0, 200)}`);
-      return parsed;
+      return asText ? text : parsed;
     }
   }
   // POST is only for Sellercloud's read-style queries (profit and loss); nothing here writes to it.
-  return { get: (path, params) => get(path, params), postQuery: (path, payload) => get(path, {}, payload),
+  // getText: the body as sent, for a download (a queued job's file) that may not be JSON.
+  return { get: (path, params) => get(path, params), getText: (path, params) => get(path, params, undefined, true),
+    postQuery: (path, payload) => get(path, {}, payload),
     get calls() { return calls; }, get throttled() { return throttled; } };
 }
 
@@ -25660,6 +25664,80 @@ async function sellercloudProbeInventory(sc, { skus = [], view = null } = {}) {
         qtyPerCase: i.QtyPerCase ?? null, qtyPerPallet: i.QtyPerPallet ?? null });
     } catch (e) { out.details.push({ sku, ...err(e) }); }
   }
+  return out;
+}
+
+// Can this login fetch a queued export job's file? (2026-12-21, the ATS page.) The per-bin data the ATS
+// sheet is built from is the output of a Sellercloud queued job, "Export Product Warehouse Bins", company
+// 168 (e.g. job 941469, 941469.xlsx). It cannot be scheduled and no API call starts it, but GET
+// /QueuedJobs lists jobs and GET /QueuedJobs/OutputFile hands their file back. GETs only. The answer says
+// what the file IS — header, row count, rows and quantity per warehouse — never its rows, products or
+// bins, nor who submitted a job or which items it was given.
+const SELLERCLOUD_WHOLESALE = 168;     // The Jay Group (Wholesale): RM1-Wholesale and AD1's products
+function scDecodeFile(text) {
+  let s = String(text || "").trim(), format = "base64-text";
+  if (/^["[{]/.test(s)) {
+    const v = JSON.parse(s);
+    if (typeof v === "string") { s = v; format = "base64-json"; }
+    else if (Array.isArray(v)) return { bytes: Uint8Array.from(v), format: "byte-array" };
+    else {
+      const k = ["FileContent", "Content", "Data", "File"].find(x => v && typeof v[x] === "string");
+      if (!k) throw new Error("unrecognised file payload with keys " + Object.keys(v || {}).slice(0, 8).join(","));
+      s = v[k]; format = "base64-json-" + k;
+    }
+  }
+  const bin = atob(s.replace(/\s+/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, format };
+}
+// The file's shape, read with xlsxRows (the manifest importer's reader): header, data rows, and rows and
+// quantity per WarehouseName when those columns exist. Nothing per row leaves this function.
+async function xlsxSummary(bytes) {
+  const rows = await xlsxRows(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const header = (rows[0] || []).map(h => String(h ?? ""));
+  const wi = header.indexOf("WarehouseName"), qi = header.indexOf("QtyAvailable"), byWarehouse = {};
+  if (wi >= 0) for (const r of rows.slice(1)) {
+    const k = String(r[wi] ?? ""), w = byWarehouse[k] || (byWarehouse[k] = { rows: 0, qty: 0 });
+    w.rows++;
+    if (qi >= 0) w.qty = Math.round((w.qty + (Number(r[qi]) || 0)) * 100) / 100;
+  }
+  return { kind: "xlsx", header, dataRows: Math.max(0, rows.length - 1), byWarehouse };
+}
+async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
+  const err = (e) => ({ error: String((e && e.message) || e).slice(0, 200), status: (e && e.status) || null });
+  const out = {};
+  try {
+    const body = await sc.get("/QueuedJobs", { companyIDList: [SELLERCLOUD_WHOLESALE], ...(type != null ? { jobType: [type] } : {}),
+      pageSize: SELLERCLOUD_PAGE, pageNumber: 1 });
+    const recent = ((body && Array.isArray(body.Items)) ? body.Items : []).map(j => ({ id: j.ID ?? null, type: j.QueuedJobType ?? null,
+      status: j.QueuedJobStatus ?? null, submittedOn: j.SubmittedOn ?? null, completedOn: j.CompletedOn ?? null,
+      outputFile: j.OutputFile || null, relatedTaskId: j.RelatedTaskID ?? null }))
+      .sort((a, b) => String(b.submittedOn || "").localeCompare(String(a.submittedOn || "")));
+    const byType = {};
+    for (const j of recent) byType[j.type] = (byType[j.type] || 0) + 1;
+    out.list = { totalResults: body && body.TotalResults != null ? Number(body.TotalResults) : null, byType, recent: recent.slice(0, 15) };
+  } catch (e) { out.list = err(e); }
+  let id = job;
+  if (id == null && type != null && out.list && Array.isArray(out.list.recent)) {
+    const done = out.list.recent.find(j => j.outputFile && j.completedOn);
+    id = done ? done.id : null;
+  }
+  if (id == null) return out;
+  let name = null;
+  try {
+    const d = await sc.get(`/QueuedJobs/${id}`), b = (d && d.Basic) || {};
+    out.job = { id: b.ID ?? id, type: b.JobType ?? null, status: b.Status ?? null, company: b.CompanyID ?? null,
+      submittedOn: b.SubmittedOn ?? null, completedOn: b.CompletedOn ?? null, outputFile: (d && d.OutputFile) || null,
+      totalRecords: d && d.TotalRecords != null ? d.TotalRecords : null, scheduleTaskId: b.ScheduleTaskID ?? null };
+    name = out.job.outputFile;
+  } catch (e) { out.job = { id, ...err(e) }; }
+  try {
+    const { bytes, format } = scDecodeFile(await sc.getText("/QueuedJobs/OutputFile", { id }));
+    out.file = { name, format, bytes: bytes.length };
+    if (bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b) Object.assign(out.file, await xlsxSummary(bytes));
+    else out.file.kind = "not a zip";
+  } catch (e) { out.file = { name, ...err(e) }; }
   return out;
 }
 
@@ -29159,6 +29237,7 @@ export default {
     //    GET ?action=sellercloud-probe[&date=YYYY-MM-DD][&company=163][&by=created][&items=1]
     //    GET ?action=sellercloud-probe&images=1[&skus=A,B,…]   (can this login see product photos?)
     //    GET ?action=sellercloud-probe&inventory=1[&skus=A,B,…][&view=ID]   (RM1 stock, for the ATS page)
+    //    GET ?action=sellercloud-probe&jobs=1[&job=ID][&type=CODE]   (a queued export job's file, for the ATS page)
     // One day's orders per company (default: yesterday, Eastern), aggregated, plus the
     // companies the account can see. Read-only on Sellercloud and writes nothing here.
     // 🔒 A signed-in SUPERUSER only — never the X-Snapshot-Secret bypass, which is public.
@@ -29183,6 +29262,12 @@ export default {
       const withImages = url.searchParams.get("images") === "1";
       // inventory=1[&skus=][&view=]: RM1 warehouse stock instead of the day's orders (sellercloudProbeInventory).
       const withInventory = url.searchParams.get("inventory") === "1";
+      // jobs=1[&job=][&type=]: queued export jobs and one job's file (sellercloudProbeJobs).
+      const withJobs = url.searchParams.get("jobs") === "1";
+      const jobParam = url.searchParams.get("job"), typeParam = url.searchParams.get("type");
+      if ((jobParam != null && !/^\d{1,10}$/.test(jobParam)) || (typeParam != null && !/^\d{1,4}$/.test(typeParam))) {
+        return new Response(JSON.stringify({ error: "job and type must be numeric ids" }), { status: 400, headers: corsJson });
+      }
       const viewParam = url.searchParams.get("view");
       if (viewParam != null && !/^\d{1,9}$/.test(viewParam)) {
         return new Response(JSON.stringify({ error: "view must be a saved view's numeric id" }), { status: 400, headers: corsJson });
@@ -29207,6 +29292,11 @@ export default {
         out.companiesVisible = ((list && list.Items) || []).map(c => ({ id: c.ID, name: c.CompanyName, disabled: !!c.IsDisabled }));
       } catch (e) {
         out.ok = false; out.errors.push({ step: e instanceof SellercloudHttpError && /token/.test(e.message) ? "token" : "companies", status: e.status || null, message: String(e.message || e) });
+      }
+      if (withJobs) {
+        if (out.token) out.jobs = await sellercloudProbeJobs(sc, { job: jobParam != null ? Number(jobParam) : null, type: typeParam != null ? Number(typeParam) : null });
+        out.calls = sc.calls; out.throttled = sc.throttled; out.ms = Date.now() - started;
+        return new Response(JSON.stringify(out), { status: out.ok ? 200 : 502, headers: corsJson });
       }
       if (withInventory) {
         if (out.token) out.inventory = await sellercloudProbeInventory(sc, { skus: skuParam, view: viewParam != null ? Number(viewParam) : null });
