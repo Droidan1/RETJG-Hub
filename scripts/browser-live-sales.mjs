@@ -306,9 +306,12 @@ for (const theme of ['light', 'dark']) {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/picker-open.png` });   // eyeballing aid
   check(r.open, 'clicking the chip opens the panel');
   check(JSON.stringify(r.labels) === JSON.stringify(r.want), `the panel lists the dashboard's presets in its order (${r.labels.join(', ')})`);
-  check(r.checked === 'This Month', `This Month is ticked on open (${r.checked})`);
+  // The Overview opens on Today (Brian, 2026-12-21); it was This Month.
+  check(r.checked === 'Today', `Today is ticked on open (${r.checked})`);
   await page.keyboard.press('Escape');
   check(await page.evaluate(() => document.querySelector('#page-live-overview .lv-chip-panel').classList.contains('hidden')), 'Escape closes it');
+  const onOpen = await page.evaluate(() => ({ label: document.querySelector('#page-live-overview .lv-chip-label').textContent, big: document.querySelector('#lv-overview-body .lv-big')?.textContent }));
+  check(onOpen.label === 'Today' && onOpen.big === '$938.50', `the Overview opens on today's sales so far (${JSON.stringify(onOpen)})`);
 
   // A long range is fetched in ≤ 92-day pieces (the read's cap) and drawn by month.
   await page.evaluate(() => { window.__lvCalls = []; lvPickPreset('last12mo'); });

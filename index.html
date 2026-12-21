@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v378';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v379';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -48024,12 +48024,13 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lvSetPanelOpen(false); });
 
-  // Opens on This Month, or Last Month on the 1st, when this month has nothing reported yet.
+  // Opens on Today (Brian, 2026-12-21; it was This Month). The Live pages share the range, and the
+  // business always lands on the Overview first, so this is every Live page's default.
   function lvInit(page) {
     if (page === 'live-calendar') return lcInit();   // its own month-by-month read, below
     if (page === 'live-planner') return plnInit();   // the Show Planner: its own read per week or month, below
     lvState.page = LV_PAGE[page] || 'overview';
-    if (!lvRange) lvRange = resolvePreset(etTodayStr().slice(8) === '01' ? 'lastMonth' : 'thisMonth');
+    if (!lvRange) lvRange = resolvePreset('today');
     lvSetPanelOpen(false);
     lvLoad(false);
   }

@@ -1,3 +1,16 @@
+# Live Sales Overview opens on Today, not This Month (2026-12-21)
+
+**Ask (Brian):** "On the live sales Business overview page can you change the default from This Month to today".
+
+- [x] `lvInit`: the range defaults to `resolvePreset('today')` (was This Month, or Last Month on the 1st). The five Live
+      pages share one range and the Live business always lands on the Overview first, so every Live page now opens on
+      Today; a pick still carries across them as before. Auction results arrive days later, so the Auction page reads
+      empty on Today until a longer range is picked.
+- [x] browser-live-sales 2b: Today is ticked on open and the Overview shows today's rows so far ($938.50). 381/0; fails 2
+      without the index.html change (ticked This Month, total $30,848.50).
+- [x] Cache v379 (sw.js CACHE_NAME + HUB_VERSION + shell-cache fixture). `npm test`: 17,496 assertions, all passed.
+- [ ] Brian: merge the PR (Pages deploys the frontend; no worker change).
+
 # Store feed: usual hours + special days for the website's schema.org Store block (2026-12-18) — LIVE (#502 18dd10d, worker 9293e00c)
 
 **Ask (Brian):** "Go ahead" with the revised bargainlane.com SEO plan (Kylon scan 44/100, structured data 10). Task 3
