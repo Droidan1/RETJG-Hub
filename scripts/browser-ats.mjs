@@ -1,0 +1,186 @@
+// The ATS page (Brian, 2026-12-22), driven in a REAL BROWSER against a stubbed API.
+//
+// 🛑 NOT PART OF `scripts/test.sh`: it needs playwright-core and a Chromium. Run by hand:
+//   npm install --no-save playwright-core
+//   bash scripts/build.sh < /dev/null && node scripts/browser-ats.mjs
+//   (on a Mac: PLAYWRIGHT_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+//
+// test-ats.mjs proves the worker. This proves the page: in every business's sidebar for admins and superusers and
+// nobody else's, the numbers drawn, the item form, the notices, a phone with no sideways scroll, and every text
+// ≥ 4.5:1 in all four themes. The sections run side by side, each in its own browser context.
+// 🛑 Items and quantities are MADE UP: this repo is public.
+let chromium;
+try { ({ chromium } = await import('playwright-core')); }
+catch (e) { console.error('\nThis check needs playwright-core: npm install --no-save playwright-core\n'); process.exit(2); }
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
+if (!fs.existsSync(path.join(root, 'index.html'))) { console.error('\ndist/ is missing. Run `bash scripts/build.sh < /dev/null` first.\n'); process.exit(2); }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const srv = http.createServer((q, s) => {
+  const f = path.join(root, decodeURIComponent(q.url.split('?')[0]));
+  if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); return s.end(); }
+  s.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
+});
+await new Promise(r => srv.listen(0, '127.0.0.1', r));
+const ORIGIN = `http://127.0.0.1:${srv.address().port}`;
+let passed = 0, failed = 0;
+const check = (c, m) => { if (c) passed++; else { failed++; console.log('  ✗ ' + m); } };
+const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`);
+
+const etDay = (back = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - back * 864e5));
+const bin = (n, q, wh = 'RM1-Wholesale') => [wh, '1A' + n, 'Room 2', q, '2026-12-18T13:05'];
+const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'] },
+  items: [{ id: '9001', name: 'BLUE WIDGETS - SPRING/SUMMER', section: 'Home', uom: 'Each', notes: '', rm1: 1234, ad1: 0, bins: Array.from({ length: 20 }, (_, i) => bin(i + 1, 100 - i)) },
+    { id: '9002', name: 'RED WIDGETS', section: 'Shoes', uom: 'Pallet', notes: 'Singles', rm1: 12, ad1: 3, bins: [bin(30, 12), bin(1, 3, 'AD1')] },
+    { id: '9005', name: 'EMPTY WIDGETS', section: 'Shoes', uom: 'Each', notes: '', rm1: 0, ad1: 0, bins: [] },
+    { id: '9003', name: 'NEW <b>GADGETS</b>', section: null, uom: null, notes: '', rm1: 40, ad1: 0, bins: [bin(40, 40)] },
+    { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] }],
+  sections: ['Shoes', 'Home'], units: ['Each', 'Pallet', 'Case', 'Truck', 'Lot'],
+  reserved: { at: new Date().toISOString(), items: { 9001: { name: 'BLUE WIDGETS - SPRING/SUMMER', reserved: 300, physical: 2000 }, 9002: { name: 'RED WIDGETS', reserved: 2, physical: 20 } } },
+  status: { at: new Date().toISOString(), ok: true, lastOkAt: new Date().toISOString(), error: null, reservedError: null, skipped: null }, ...o });
+
+function mocks({ who, theme, biz, data }) {
+  try { localStorage.setItem('darkMode', String(theme !== 'light')); localStorage.setItem('bioPromptDismissed', '1'); localStorage.setItem('coachTipsDisabled', '1'); if (biz) sessionStorage.setItem('activeBusiness', biz); } catch (e) {}
+  window.__calls = []; window.__d = data; window.__fail = {};
+  const J = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
+  window.fetch = async (u, init = {}) => {
+    const a = new URL(String(u), location.href).searchParams.get('action'), body = init.body ? JSON.parse(init.body) : null;
+    window.__calls.push(body ? [a, body] : [a]);
+    if (a === 'auth-me') return J(who);
+    if (window.__fail[a]) { const f = window.__fail[a]; delete window.__fail[a]; return J(f.body, f.status); }
+    if (a === 'ats') return window.__d ? J(window.__d) : J({ error: 'Run migration-117 first', code: 'MIGRATION_PENDING' }, 503);
+    if (a === 'ats-item-save') { const it = window.__d.items.find(i => i.id === body.id); return J({ ok: true, item: { ...it, section: body.section || null, uom: body.uom || null, notes: body.notes || '' } }); }
+    if (a === 'ats-refresh') { window.__d = { ...window.__d, export: { ...window.__d.export, job: body.useJob || 502 }, status: { ...window.__d.status, skipped: null }, stored: body.useJob || 502 }; return J(window.__d); }
+    return J({ error: 'Forbidden' }, 403);
+  };
+}
+const BIZ = { bl: { id: 'bl', name: 'Bargain Lane' }, ecom: { id: 'ecom', name: 'E-Commerce' }, live: { id: 'live', name: 'Live Sales' } };
+const who = (role, ids = ['bl']) => ({ authenticated: true, email: role + '@example.com', name: 'Test', role, stores: role === 'manager' ? ['BL4'] : null, pages: {}, businesses: ids.map(i => BIZ[i]) });
+const b = await chromium.launch({ executablePath: CHROME });
+async function section(name, o, fn) {
+  const ctx = await b.newContext({ viewport: { width: o.w || 1440, height: o.h || 900 }, isMobile: !!o.phone, hasTouch: !!o.phone, serviceWorkers: 'block' });
+  try {
+    const page = await ctx.newPage(), errs = [];
+    page.on('pageerror', e => errs.push(String(e)));
+    await page.route(u => !u.href.startsWith(ORIGIN), r => r.abort());
+    await page.addInitScript(mocks, { who: o.who, theme: o.theme || 'dark', biz: o.biz, data: o.data === undefined ? answer() : o.data });
+    await page.goto(ORIGIN + '/index.html', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__calls?.some(c => c[0] === 'auth-me'), null, { timeout: 15000 });
+    await page.waitForTimeout(900);
+    await fn(page);
+    check(!errs.length, `[${name}] no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+  } catch (e) { check(false, `[${name}] stopped: ${String((e && e.message) || e).split('\n')[0]}`); }
+  finally { await ctx.close(); }
+}
+const go = async p => { await p.evaluate(() => window.navigateToPage('ats')); await p.waitForTimeout(500); };
+const text = (p, s) => p.evaluate(x => document.querySelector(x)?.textContent.replace(/\s+/g, ' ').trim() || '', s);
+const atsCalls = p => p.evaluate(() => window.__calls.filter(c => (c[0] || '').startsWith('ats')));
+const CONTRAST = () => {
+  const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }, lum = ([r, g, x]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(x);
+  const parse = s => { const m = String(s).match(/[\d.]+/g); return m ? m.map(Number) : null; }, over = (f, g) => { const a = f.length > 3 ? f[3] : 1; return [0, 1, 2].map(i => f[i] * a + g[i] * (1 - a)); };
+  const ground = el => { let g = [255, 255, 255]; const st = []; for (let n = el; n; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (!c) continue; const a = c.length > 3 ? c[3] : 1; if (!a) continue; st.push(c); if (a === 1) break; } for (let i = st.length - 1; i >= 0; i--) g = over(st[i], g); return g; };
+  const out = [];
+  for (const el of document.querySelectorAll('#page-ats *')) {
+    const val = /^(INPUT|SELECT)$/.test(el.tagName) && el.type !== 'checkbox';
+    if (!val && ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+    const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || !el.getClientRects().length || el.tagName === 'OPTION') continue;
+    const g = ground(el), [x, y] = [lum(over(parse(cs.color), g)), lum(g)].sort((m, n) => n - m);
+    out.push([Math.round((x + 0.05) / (y + 0.05) * 100) / 100, (el.textContent || el.value || el.placeholder).trim().slice(0, 28), parseFloat(cs.fontSize)]);
+  }
+  return out;
+};
+const jobs = [];
+
+// ── 1. who sees it, and where ────────────────────────────────────────────────
+for (const [role, ids, biz, want] of [['admin', ['bl'], 'bl', true], ['superuser', ['bl', 'ecom', 'live'], 'bl', true], ['superuser', ['bl', 'ecom', 'live'], 'ecom', true], ['superuser', ['bl', 'ecom', 'live'], 'live', true], ['manager', ['bl'], 'bl', false], ['executive', ['bl'], 'bl', false]]) {
+  jobs.push(section(`1 ${role} in ${biz}`, { who: who(role, ids) }, async p => {
+    // Admins and superusers start on the Hub's picker, which has no sidebar.
+    if (want) { await p.evaluate(x => window.enterBusiness(x), biz); await p.waitForTimeout(300); }
+    eq(await p.evaluate(() => !!document.getElementById('nav-ats').offsetParent), want, `[${role} in ${biz}] ATS in the sidebar`);
+    await go(p);
+    eq(await p.evaluate(() => !document.getElementById('page-ats').classList.contains('hidden')), want, `[${role} in ${biz}] the page ${want ? 'opens' : 'refuses to open'}`);
+    if (want) eq(await p.evaluate(() => !!document.getElementById('nav-ats').offsetParent), true, `[${role} in ${biz}] and stays in that business's sidebar`);
+    if (!want) eq((await atsCalls(p)).length, 0, `[${role}] and nothing is asked for`);
+  }));
+}
+
+// ── 2. the numbers, in four themes and on a phone ────────────────────────────
+for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false], ['halloween', false], ['dark', true], ['light', true]]) {
+  const t = `${theme}${phone ? ' phone' : ''}`;
+  jobs.push(section(`2 ${t}`, { who: who('admin'), theme, phone, w: phone ? 390 : 1440, h: phone ? 844 : 900 }, async p => {
+    if (theme === 'oled' || theme === 'halloween') await p.evaluate(c => document.documentElement.classList.add(c), theme);
+    eq(await p.evaluate(() => document.documentElement.classList.contains('dark')), theme !== 'light', `[${t}] the theme under test is on`);
+    await go(p);
+    check(/Exported .* at 7:15 AM \(today\)$/.test(await text(p, '#ats-sub')), `[${t}] says when it was exported: ${await text(p, '#ats-sub')}`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view h2')].map(h => h.textContent)), ['Shoes', 'Home', 'Unassigned'], `[${t}] sections in the list's order, Unassigned last`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,234', '15', '2'], `[${t}] tiles: units, pallets, items with no section`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-un tr.item')].map(r => r.dataset.atsId)), ['9004', '9003'], `[${t}] Unassigned, largest first`);
+    check(await p.evaluate(() => !document.querySelector('#ats-view b, #ats-tiles span b') && document.querySelector('#ats-un').textContent.includes('NEW <b>GADGETS</b>')), `[${t}] a name with markup in it is text`);
+    await p.click('#ats-view tr.item[data-ats-id="9001"] .ats-open');
+    eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 12, `[${t}] opening an item shows its 12 largest bins`);
+    await p.click('[data-ats-all]');
+    eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 20, `[${t}] then all of them`);
+    check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] nothing scrolls sideways`);
+    if (phone) eq(await p.evaluate(() => [...document.querySelectorAll('#page-ats button, #page-ats select')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 40).map(x => x.textContent.trim().slice(0, 20))), [], `[${t}] every control is at least 40px tall`);
+    await p.waitForTimeout(400);
+    for (const v of ['fg', 'reserved']) {
+      await p.click(`[data-ats-view="${v}"]`); await p.waitForTimeout(400);
+      const rows = await p.evaluate(CONTRAST), bad = rows.filter(r => r[0] < 4.5);
+      check(rows.length > 25 && !bad.length, `[${t}] ${v}: every text ≥ 4.5:1 (${rows.length}, worst ${Math.min(...rows.map(r => r[0]))}) ${JSON.stringify(bad.slice(0, 5))}`);
+      eq(rows.filter(r => r[2] < 11).length, 0, `[${t}] ${v}: nothing under 11px`);
+      if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `ats-${v}-${t.replace(' ', '-')}.png`) });
+    }
+  }));
+}
+
+// ── 3. sorting an item, without losing what was typed ────────────────────────
+jobs.push(section('3 save', { who: who('admin') }, async p => {
+  await go(p);
+  await p.click('#ats-view tr.item[data-ats-id="9003"] .ats-open');
+  await p.selectOption('[data-ats-form="9003"] [data-ats-field="section"]', 'Home');
+  await p.selectOption('[data-ats-form="9003"] [data-ats-field="uom"]', 'Case');
+  await p.fill('[data-ats-form="9003"] [data-ats-field="notes"]', 'ask "Pat" & co');
+  await p.click('#ats-view tr.item[data-ats-id="9002"] .ats-open');
+  eq(await p.inputValue('[data-ats-form="9003"] [data-ats-field="notes"]'), 'ask "Pat" & co', 'opening another item keeps what was typed here');
+  await p.evaluate(() => { window.__fail['ats-item-save'] = { status: 400, body: { error: 'Unknown section', code: 'BAD_SECTION' } }; });
+  await p.click('[data-ats-save="9003"]'); await p.waitForTimeout(200);
+  check(/Not saved\. Unknown section/.test(await text(p, '[data-ats-form="9003"] .ats-err')), 'a refusal is said beside the form');
+  eq(await p.inputValue('[data-ats-form="9003"] [data-ats-field="section"]'), 'Home', 'and keeps the choices');
+  await p.click('[data-ats-save="9003"]'); await p.waitForTimeout(200);
+  eq((await atsCalls(p)).filter(c => c[0] === 'ats-item-save').pop()[1], { id: '9003', section: 'Home', uom: 'Case', notes: 'ask "Pat" & co' }, 'the save sends the item, section, unit and note');
+  check(await p.evaluate(() => [...document.querySelectorAll('#ats-view .ats-panel')].find(x => x.querySelector('h2').textContent === 'Home').textContent.includes('GADGETS')), 'the item moves to its section');
+  check(/^Saved 9003: Home, Case\./.test(await text(p, '#ats-status')), 'and the page says so');
+  // Typing in search never loses the box, and filters both ways.
+  await p.click('#ats-q'); await p.keyboard.type('red wid');
+  eq(await p.evaluate(() => [document.activeElement.id, [...document.querySelectorAll('#ats-view tr.item')].map(r => r.dataset.atsId)]), ['ats-q', ['9002']], 'search keeps focus and finds by description');
+  await p.fill('#ats-q', 'zzz'); check(/No items match “zzz”/.test(await text(p, '#ats-view')), 'and says when nothing matches');
+  await p.fill('#ats-q', ''); await p.check('#ats-hide');
+  check(await p.evaluate(() => !document.querySelector('tr.item[data-ats-id="9005"]')), 'hiding empty items hides the one with no stock');
+  await p.click('[data-ats-view="reserved"]');
+  eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tbody tr')].map(r => [...r.querySelectorAll('.num')].map(c => c.lastChild.textContent))), [['300', '2,000', '1,234'], ['2', '20', '15']], 'reserved: reserved, in the warehouse and ATS FG side by side, nothing subtracted');
+}));
+
+// ── 4. what the page says when something is off ──────────────────────────────
+jobs.push(section('4 not set up', { who: who('admin'), data: null }, async p => { await go(p); check(/item table is missing \(migration-117\)/.test(await text(p, '#ats-notes')), 'before the migration it says what is missing');
+  await p.evaluate(d => { window.__d = d; }, answer()); await p.click('[data-ats-retry]'); await p.waitForTimeout(300); eq(await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length), 5, 'and Try again works'); }));
+jobs.push(section('4 no export', { who: who('admin'), data: answer({ export: null, items: [], reserved: null }) }, async p => { await go(p); check(/checks for a new SkuStack export every 15 minutes/.test(await text(p, '#ats-view')), 'with no export yet it says how one arrives'); }));
+jobs.push(section('4 old and skipped', { who: who('admin'), data: answer({ export: { job: 501, completedAt: etDay(5) + 'T07:15', rows: 60, warehouses: ['RM1-Wholesale'] }, status: { ok: true, skipped: { job: 502, completedAt: etDay() + 'T07:00', rows: 2, reason: 'small' } } }) }, async p => {
+  await go(p); const n = await text(p, '#ats-notes');
+  check(/No newer export has been run/.test(n) && /only 2 rows, against 60/.test(n), 'old numbers and an export that was kept out are both named: ' + n);
+  await p.click('[data-ats-use]'); await p.waitForTimeout(300);
+  eq((await atsCalls(p)).pop(), ['ats-refresh', { useJob: 502 }], 'Use it anyway asks for that export'); check(!/only 2 rows/.test(await text(p, '#ats-notes')), 'and the notice goes');
+}));
+jobs.push(section('4 AD1 missing, check fails', { who: who('admin'), data: answer({ items: answer().items.map(i => ({ ...i, ad1: null })) }) }, async p => {
+  await go(p); eq(await p.evaluate(() => document.querySelector('tr.item[data-ats-id="9001"] td:nth-child(5)').lastChild.textContent), '—', 'a warehouse the export left out reads —, not 0');
+  await p.evaluate(() => { window.__fail['ats-refresh'] = { status: 502, body: { error: 'Sellercloud token → 500', code: 'SYNC_FAILED' } }; });
+  await p.click('#ats-refresh'); await p.waitForTimeout(300);
+  check(/last good ones/.test(await text(p, '#ats-notes')) && await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length === 5 && !document.getElementById('ats-refresh').disabled), 'a failed check says so, keeps the numbers, and can be tried again');
+}));
+
+await Promise.all(jobs);
+await b.close(); srv.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

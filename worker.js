@@ -5802,6 +5802,8 @@ const BUSINESS_AGNOSTIC_ACTIONS = new Set([
   "problem-report", "problem-reports",
   // Phase 3: muting a kind is superuser-only inside its handler.
   "problem-kind-mute",
+  // ATS (2026-12-22): one warehouse page shown in every business. Admins and superusers only, inside handleAtsAction.
+  "ats", "ats-item-save", "ats-refresh",
 ]);
 
 // Every remaining routed action serves Bargain Lane. Listed explicitly rather
@@ -25741,6 +25743,202 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
   return out;
 }
 
+// ─── ATS, available to sell (Brian, 2026-12-22; migration-117) ───────────────────────────────
+// The RM1 ATS sheet, as a page in every business for admins and superusers. The numbers are the newest
+// "Export Product Warehouse Bins" file: somebody runs that export in SkuStack each morning, Sellercloud keeps
+// it as a finished queued job, and this fetches it (GETs only, sellercloudProbeJobs proved the path). Nothing
+// here starts an export. The section, unit and note of each item are the Hub's own (ats_items).
+//
+// Three KV records, each rewritten whole and each rebuildable from Sellercloud:
+//   ats:export    the last GOOD file: its job, when it finished, and every item's bins
+//   ats:reserved  quantities reserved for orders in RM1-Wholesale and AD1 (shown beside ATS, never subtracted)
+//   ats:status    the last check: when, whether it worked, and a newer file that was not used and why
+// 🔑 A file that is much smaller than the last good one is NOT used: the same export run on a few products is
+// the same job type, and would empty the page. It is named on the page, where an admin can use it anyway.
+const ATS_JOB_TYPES = [616];                     // "Export Product Warehouse Bins"
+const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status";
+const ATS_WAREHOUSES = [["rm1", "RM1-Wholesale"], ["ad1", "AD1"]];
+const ATS_COLUMNS = ["WarehouseName", "BinName", "ProductID", "QtyAvailable"];
+const ATS_UNITS = ["Each", "Pallet", "Case", "Truck", "Lot"];
+const ATS_SECTIONS = ["Shoes", "Apparel", "Accessories", "Seasonal", "Home", "Other"];   // until the list says otherwise
+const ATS_SYNC_BUDGET = 60;                      // calls per run; a run with a new file and reserved needs ~15
+const ATS_RESERVED_EVERY_MS = 55 * 60e3;         // reserved is re-read about hourly, and with every new file
+const ATS_MIN_SHARE = 0.5;                       // a file with under half the last good file's rows is not used
+
+// Every 15 minutes, five past the orders sync so the two never share Sellercloud's rate limit.
+const atsSyncDue = (ms) => new Date(ms).getUTCMinutes() % 15 === 5;
+async function atsKv(env, key) {
+  try { return env.SALES_SNAPSHOTS ? JSON.parse((await env.SALES_SNAPSHOTS.get(key)) || "null") : null; } catch (_) { return null; }
+}
+// The file writes a time as an Excel serial or as "12/21/2026 7:14 AM". Eastern wall time either way, kept as such.
+function atsWhen(v) {
+  const t = String(v ?? "").trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t) > 20000 ? new Date(Math.round((Number(t) - 25569) * 1440) * 60e3).toISOString().slice(0, 16) : null;
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?)?/i);
+  if (m) {
+    let h = Number(m[4] || 0);
+    if (/pm/i.test(m[6] || "") && h < 12) h += 12; else if (/am/i.test(m[6] || "") && h === 12) h = 0;
+    return `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}T${String(h).padStart(2, "0")}:${m[5] || "00"}`;
+  }
+  return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.replace(" ", "T").slice(0, 16) : null;
+}
+// The file's rows → every item's bins. Columns are found by NAME: this file's order is not the sheet's.
+function atsParse(rows) {
+  const head = (rows[0] || []).map(h => String(h ?? "").trim()), at = (n) => head.indexOf(n);
+  const missing = ATS_COLUMNS.filter(c => at(c) < 0);
+  if (missing.length) return { error: "missing columns: " + missing.join(", ") };
+  const [w, b, p, q] = ATS_COLUMNS.map(at), n = at("ProductName"), r = at("RegionName"), u = at("LastUpdatedOn");
+  const items = {}, names = {}, warehouses = new Set();
+  let count = 0;
+  for (const row of rows.slice(1)) {
+    const id = String(row[p] ?? "").trim().replace(/\.0$/, ""), qty = Number(String(row[q] ?? "").replace(/,/g, ""));
+    if (!id || !Number.isFinite(qty)) continue;
+    const wh = String(row[w] ?? "").trim();
+    count++; warehouses.add(wh);
+    (items[id] || (items[id] = [])).push([wh, String(row[b] ?? "").trim(), r < 0 ? "" : String(row[r] ?? "").trim(), qty, u < 0 ? null : atsWhen(row[u])]);
+    if (n >= 0 && !names[id]) names[id] = String(row[n] ?? "").trim();
+  }
+  if (!warehouses.has(ATS_WAREHOUSES[0][1])) return { error: `no ${ATS_WAREHOUSES[0][1]} rows` };
+  return { rows: count, warehouses: [...warehouses], items, names };
+}
+// Reserved quantities per item, both warehouses together. Null unless every page of both was read: half a
+// list would read as "nothing reserved" for the items that are missing.
+async function atsReserved(sc, at) {
+  const list = (r) => (r && Array.isArray(r.Items)) ? r.Items : [];
+  const whs = list(await sc.get("/Warehouses", { pageSize: SELLERCLOUD_PAGE, pageNumber: 1 }));
+  const items = {};
+  for (const [, name] of ATS_WAREHOUSES) {
+    const wh = whs.find(x => String(x.Name || "").trim().toLowerCase() === name.toLowerCase());
+    if (!wh) throw new Error(`warehouse ${name} not found`);
+    let read = 0, total = null;
+    for (let page = 1; page <= 20; page++) {
+      const body = await sc.get("/Inventory", { warehouse: [wh.ID], physicalQtyFrom: 1, physicalQtyTo: 1000000000, pageSize: SELLERCLOUD_PAGE, pageNumber: page });
+      const got = list(body);
+      if (total == null && body && body.TotalResults != null) total = Number(body.TotalResults);
+      read += got.length;
+      for (const p of got) {
+        const reserved = scNum(p.ReservedQty);
+        if (reserved <= 0) continue;
+        const it = items[p.ID] || (items[p.ID] = { name: p.ProductName || "", reserved: 0, physical: 0 });
+        it.reserved += reserved; it.physical += scNum(p.PhysicalQty);
+      }
+      if (got.length < SELLERCLOUD_PAGE || (total != null && read >= total)) break;
+    }
+    if (total != null && read < total) throw new Error(`${name}: read ${read} of ${total}`);
+  }
+  return { at, items };
+}
+async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
+  const at = new Date(now).toISOString(), msg = (e) => String((e && e.message) || e).slice(0, 200);
+  const [prev, last, resv] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_RESERVED_KEY)]);
+  const out = { at, ok: false, stored: null, skipped: useJob == null ? (last && last.skipped) || null : null, error: null, reservedError: null };
+  try {
+    // The orders sync shares this login. If Sellercloud is refusing it, do not add tries to a lockout.
+    const orders = await atsKv(env, "ecom:sync");
+    if (orders && orders.loginRefused) throw new Error("Sellercloud is refusing the Hub's login");
+    const sc = sellercloudClient(env, { budget: ATS_SYNC_BUDGET });
+    const jobs = [];
+    for (let page = 1; page <= 4; page++) {
+      const body = await sc.get("/QueuedJobs", { companyIDList: [SELLERCLOUD_WHOLESALE], jobType: ATS_JOB_TYPES, pageSize: SELLERCLOUD_PAGE, pageNumber: page });
+      const got = (body && Array.isArray(body.Items)) ? body.Items : [];
+      jobs.push(...got);
+      if (got.length < SELLERCLOUD_PAGE) break;
+    }
+    // Newest first by id (ids only go up). 3 = Completed. The type and company are checked again here, because a
+    // filter Sellercloud ignored would hand back other jobs' files (a job with no company on it is taken at its word).
+    const ready = jobs.filter(j => ATS_JOB_TYPES.includes(Number(j.QueuedJobType)) && (!Number(j.CompanyID) || Number(j.CompanyID) === SELLERCLOUD_WHOLESALE)
+        && Number(j.QueuedJobStatus) === 3 && j.OutputFile && j.CompletedOn)
+      .sort((a, b) => Number(b.ID) - Number(a.ID));
+    const tries = useJob != null ? ready.filter(j => Number(j.ID) === useJob) : ready.filter(j => !prev || Number(j.ID) > prev.job).slice(0, 3);
+    if (useJob != null && !tries.length) throw new Error(`export ${useJob} is not in Sellercloud's list any more`);
+    for (const j of tries) {
+      const id = Number(j.ID);
+      if (out.skipped && out.skipped.job === id) continue;          // already looked at: not downloaded again
+      const { bytes } = scDecodeFile(await sc.getText("/QueuedJobs/OutputFile", { id }));
+      const file = atsParse(await xlsxRows(bytes.buffer));
+      const small = !file.error && useJob == null && prev && file.rows < prev.rows * ATS_MIN_SHARE;
+      if (file.error || small) {
+        if (useJob != null) throw new Error(`export ${id}: ${file.error}`);
+        if (!out.skipped || out.skipped.job < id) out.skipped = { job: id, completedAt: String(j.CompletedOn).slice(0, 16), rows: file.rows ?? null, reason: small ? "small" : "columns", detail: file.error || null };
+        continue;
+      }
+      await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ job: id, completedAt: String(j.CompletedOn).slice(0, 16), fetchedAt: at, ...file }));
+      out.stored = id;
+      if (out.skipped && out.skipped.job < id) out.skipped = null;
+      break;
+    }
+    if (out.skipped && prev && out.skipped.job <= prev.job) out.skipped = null;
+    if (out.stored || !resv || now - Date.parse(resv.at) >= ATS_RESERVED_EVERY_MS) {
+      try { await env.SALES_SNAPSHOTS.put(ATS_RESERVED_KEY, JSON.stringify(await atsReserved(sc, at))); }
+      catch (e) { out.reservedError = msg(e); }
+    }
+    out.ok = true;
+  } catch (e) { out.error = msg(e); }
+  await env.SALES_SNAPSHOTS.put(ATS_STATUS_KEY, JSON.stringify({ at, ok: out.ok, lastOkAt: out.ok ? at : (last && last.lastOkAt) || null,
+    error: out.error, reservedError: out.reservedError, skipped: out.skipped }));
+  return out;
+}
+
+async function atsAnswer(env) {
+  const [exp, resv, status, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY),
+    env.DB.prepare("SELECT item_id, name, section, uom, notes FROM ats_items ORDER BY sort, item_id").all()]);
+  const listed = list.results || [], known = new Set(listed.map(r => r.item_id));
+  const bins = (exp && exp.items) || {}, names = (exp && exp.names) || {};
+  const rows = [...listed, ...Object.keys(bins).filter(id => !known.has(id)).map(id => ({ item_id: id, name: "", section: null, uom: null, notes: "" }))];
+  const has = Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, !!exp && exp.warehouses.includes(name)]));
+  // A warehouse the file does not cover is null (unknown), never 0.
+  const qty = (id, k, name) => has[k] ? (bins[id] || []).reduce((t, b) => t + (b[0] === name ? b[3] : 0), 0) : null;
+  const items = rows.map(r => ({ id: r.item_id, name: names[r.item_id] || r.name || "", section: r.section || null, uom: r.uom || null, notes: r.notes || "",
+    ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [] }));
+  const sections = [...new Set(listed.map(r => r.section).filter(Boolean))];
+  return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses },
+    items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status };
+}
+
+// GET ?action=ats · POST ats-item-save { id, section, uom, notes } · POST ats-refresh { useJob? }
+// Hub-level: the page is in every business, so it is not on any one business's gate. Admins and superusers, by
+// session only: the public X-Snapshot-Secret bypass carries no user and is refused.
+async function handleAtsAction(request, env, url, currentUser, corsJson) {
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: corsJson });
+  if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "superuser")) return J({ error: "Forbidden", code: "ADMIN_ONLY" }, 403);
+  const action = url.searchParams.get("action"), write = action !== "ats";
+  if (request.method !== (write ? "POST" : "GET")) return J({ error: "Method not allowed" }, 405);
+  let b = null;
+  if (write) {
+    try { b = await request.json(); } catch (_) {}
+    if (!b || typeof b !== "object" || Array.isArray(b)) return J({ error: "Invalid JSON", code: "BAD_BODY" }, 400);
+  }
+  try {
+    if (action === "ats-refresh") {
+      if (b.useJob != null && !(Number.isInteger(b.useJob) && b.useJob > 0)) return J({ error: "useJob must be a job number", code: "BAD_JOB" }, 400);
+      if (!sellercloudReady(env)) return J({ error: "Sellercloud isn't connected on this server", code: "NOT_CONNECTED" }, 503);
+      const r = await syncAts(env, { useJob: b.useJob ?? null });
+      if (!r.ok) return J({ error: r.error, code: "SYNC_FAILED" }, 502);
+      return J({ ...(await atsAnswer(env)), stored: r.stored });
+    }
+    if (action === "ats-item-save") {
+      const id = String(b.id ?? "").trim(), text = (v) => (v == null || v === "" ? null : String(v).trim());
+      const section = text(b.section), uom = text(b.uom), notes = text(b.notes) || "";
+      if (!/^[A-Za-z0-9._-]{1,60}$/.test(id)) return J({ error: "Bad item number", code: "BAD_ID" }, 400);
+      const now = await atsAnswer(env), item = now.items.find(i => i.id === id);
+      if (!item) return J({ error: "That item isn't on the page any more", code: "NOT_FOUND" }, 404);
+      if (section && !now.sections.includes(section)) return J({ error: "Unknown section", code: "BAD_SECTION" }, 400);
+      if (uom && !ATS_UNITS.includes(uom)) return J({ error: "Unknown unit", code: "BAD_UNIT" }, 400);
+      if (notes.length > 200) return J({ error: "Keep the note under 200 characters", code: "BAD_NOTES" }, 400);
+      await env.DB.prepare(`INSERT INTO ats_items (item_id, name, section, uom, notes, sort, updated_at, updated_by)
+          VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM ats_items), ?, ?)
+          ON CONFLICT(item_id) DO UPDATE SET name = excluded.name, section = excluded.section, uom = excluded.uom, notes = excluded.notes,
+            updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+        .bind(id, item.name, section, uom, notes, new Date(Date.now()).toISOString(), currentUser.id).run();
+      return J({ ok: true, item: { ...item, section, uom, notes } });
+    }
+    return J(await atsAnswer(env));
+  } catch (e) {
+    if (/no such table: ats_items/i.test(String(e && e.message))) return J({ error: "Run migration-117 first", code: "MIGRATION_PENDING" }, 503);
+    throw e;
+  }
+}
+
 const scNum = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? 0 : Number(v));
 const scAdd = (m, key, amt) => { const r = m[key] || (m[key] = { orders: 0, grandTotal: 0 }); r.orders++; r.grandTotal = roundCents(r.grandTotal + amt); };
 
@@ -29180,6 +29378,11 @@ export default {
     }
     if (url.searchParams.get("action") === "problem-kind-mute") {
       return handleProblemKindMute(request, env, currentUser, corsJson);
+    }
+    // ── ATS, available to sell (migration-117) ── admins and superusers, session only (handleAtsAction).
+    if (url.searchParams.get("action") === "ats" || url.searchParams.get("action") === "ats-item-save"
+      || url.searchParams.get("action") === "ats-refresh") {
+      return handleAtsAction(request, env, url, currentUser, corsJson);
     }
     // ── Friday Bargain Bins tickets (migration-107, docs/plans/bin-tickets.md) ──
     // Session only: handleTicketAction refuses the X-Snapshot-Secret bypass. Store-scoped inside it.
@@ -43483,6 +43686,12 @@ export default {
         ctx.waitUntil(syncSellercloud(env, scWindow)
           .then(r => console.log("sellercloud-sync:", JSON.stringify({ ...r, errors: r.errors && r.errors.length })))
           .catch(e => console.error("sellercloud-sync threw:", (e && e.stack) || e)));
+      }
+      // ATS: the newest SkuStack bin export, if somebody has run one. Its own waitUntil, like the rest.
+      if (atsSyncDue(Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now()) && sellercloudReady(env)) {
+        ctx.waitUntil(syncAts(env)
+          .then(r => { if (r.stored || !r.ok || r.reservedError) console.log("ats-sync:", JSON.stringify(r)); })
+          .catch(e => console.error("ats-sync threw:", (e && e.stack) || e)));
       }
       return;
     }

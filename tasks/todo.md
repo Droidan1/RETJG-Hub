@@ -1,3 +1,23 @@
+# ATS page: RM1 available to sell, in every business (2026-12-22) — BUILT, not deployed
+
+**Ask (Brian):** "Start building the ATS page in the Hub using Jessica's morning export (job type 616), with ATS FG
+updating once a day for now. Go over the preview questions with me first." Answers: admins and superusers sort new
+items; a Reserved tab from Sellercloud, never subtracted; ATS Processing hidden until it has data; admins and
+superusers only, in every business. Kept from the preview: the export's own bins, new items land in Unassigned.
+
+- [x] migration-117 `ats_items` (section, unit, note per item). The first load of the list is a file kept OUT of this
+      public repo.
+- [x] Worker `syncAts`, every 15 minutes at :05/:20/:35/:50 (off the orders sync's minutes), GETs only: the newest
+      finished job of type 616 → `ats:export`; reserved quantities about hourly → `ats:reserved`; `ats:status`.
+      Never replaces good numbers with a file that is unreadable, has other columns, or has under half the rows (named
+      on the page, an admin can use it anyway). Adds no login tries while Sellercloud is refusing the login.
+- [x] `?action=ats`, `ats-item-save`, `ats-refresh`: hub-level, admins and superusers, session only.
+- [x] Page `ats` + sidebar item (NAV_BUSINESS null; phone Menu section "Warehouse"). Sections, search, bins per item,
+      the item form, Reserved for orders, notices for old numbers / a skipped export / a failed check. Cache v383.
+- [x] test-ats (worker), browser-ats (four themes, phone, who sees it), browser-mobile-menu updated.
+- [ ] Deploy (Brian): migration-117 → item list → worker → merge. Then check the numbers against Sellercloud's file.
+- [ ] Later: ATS Processing and the 12 PM / 8 PM updates, once a bot or a schedule can run the all-bins export.
+
 # Labor › Hours: flagged hours were unreadable in dark mode (2026-12-21)
 
 **Ask (Brian):** "Fix dark mode". A day outside 25–250% of its budget got a red border but no background, so its box was
