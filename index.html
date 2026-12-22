@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v387';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v388';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -7165,7 +7165,8 @@
         /* One set of column widths, so the sections line up down the page. */
         @media (min-width:768px){#page-ats .ats-fgt{table-layout:fixed} #page-ats .ats-fgt th:nth-child(1){width:112px} #page-ats .ats-fgt th:nth-child(3){width:84px}
           #page-ats .ats-fgt th:nth-child(4){width:104px} #page-ats .ats-fgt th:nth-child(5){width:84px} #page-ats .ats-fgt th:nth-child(6){width:22%}
-          #page-ats .ats-fgt.sap{min-width:900px} #page-ats .ats-fgt.sap th:nth-child(6){width:172px} #page-ats .ats-fgt.sap th:nth-child(7){width:18%}}
+          #page-ats .ats-fgt.sap{min-width:900px} #page-ats .ats-fgt.sap th:nth-child(6){width:172px} #page-ats .ats-fgt.sap th:nth-child(7){width:18%}
+          #page-ats .ats-fgt.proc th:nth-child(5){width:104px}}
         /* Phone (§4.8 phone variant): rows stack, nothing scrolls sideways. */
         @media (max-width:767px){
           #page-ats .ats-tw{overflow-x:visible} #page-ats table{min-width:0} #page-ats table,#page-ats tbody{display:block} #page-ats thead{display:none}
@@ -7191,6 +7192,7 @@
           </div>
           <div class="ats-tabs" role="tablist" aria-label="ATS views">
             <button type="button" class="ats-tab" role="tab" id="ats-t-fg" data-ats-view="fg" aria-controls="ats-view" aria-selected="true">ATS FG</button>
+            <button type="button" class="ats-tab hidden" role="tab" id="ats-t-proc" data-ats-view="proc" aria-controls="ats-view" aria-selected="false">ATS Processing</button>
             <button type="button" class="ats-tab" role="tab" id="ats-t-reserved" data-ats-view="reserved" aria-controls="ats-view" aria-selected="false">Reserved for orders</button>
           </div>
         </div>
@@ -24334,16 +24336,20 @@
 
   // ── ATS, available to sell (Brian, 2026-12-22) ──
   // The RM1 ATS sheet as a page, through ?action=ats (worker.js syncAts: the newest SkuStack bin export, checked every
-  // 15 minutes). Quantities are the export's; an item's section, unit and note are the Hub's and are edited here.
+  // 15 minutes and sorted there into racks and processing). Quantities are the export's; an item's section, unit and note are the Hub's and are edited here.
   // The filter bar, tabs and app bar sit OUTSIDE what a render replaces, so typing never loses its box (trap 7).
-  const ats = { d: null, view: 'fg', q: '', com: false, hide: { fg: false, reserved: true }, open: new Set(), all: new Set(), draft: {}, err: {}, saving: null, seq: 0, busy: false, wired: false, fail: null };
+  const ats = { d: null, view: 'fg', q: '', com: false, hide: { fg: false, proc: true, reserved: true }, open: new Set(), all: new Set(), draft: {}, err: {}, saving: null, seq: 0, busy: false, wired: false, fail: null };
   const atsEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const atsN = n => Number(n || 0).toLocaleString('en-US');
   const ATS_WORDS = { Each: ['each', 'each'], Pallet: ['pallet', 'pallets'], Case: ['case', 'cases'], Truck: ['truckload', 'truckloads'], Lot: ['lot', 'lots'] };
   const atsWord = (u, n) => (ATS_WORDS[u] || ['with no unit', 'with no unit'])[n === 1 ? 0 : 1];
   const ATS_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   const ATS_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-  const atsQty = it => (it.rm1 || 0) + (it.ad1 || 0);
+  // ATS FG and ATS Processing are one list of items with two quantities: the racks, and RM1's processing bins. An item
+  // nobody has sorted is only listed where it has stock, or every processing item would sit in ATS FG at 0.
+  const atsProc = () => ats.view === 'proc';
+  const atsQty = it => (it.rm1 || 0) + (it.ad1 || 0), atsHere = it => atsProc() ? it.proc || 0 : atsQty(it);
+  const atsListed = it => !!it.section || (atsProc() ? it.proc > 0 : atsQty(it) > 0 || !it.proc);
   // Sellercloud's times are Eastern wall time with no zone: shown as written, never shifted to the reader's zone.
   const atsTime = iso => { const [h, m] = iso.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
   const atsDay = iso => ATS_DAY.format(new Date(iso.slice(0, 10) + 'T12:00:00Z'));
@@ -24453,7 +24459,7 @@
     if (again) again.focus({ preventScroll: true });
   }
 
-  const atsUnits = items => { const t = {}; for (const i of items) t[i.uom || ''] = (t[i.uom || ''] || 0) + atsQty(i); return [...Object.keys(ATS_WORDS), ''].filter(u => t[u] > 0).map(u => [u, t[u]]); };
+  const atsUnits = items => { const t = {}; for (const i of items) t[i.uom || ''] = (t[i.uom || ''] || 0) + atsHere(i); return [...Object.keys(ATS_WORDS), ''].filter(u => t[u] > 0).map(u => [u, t[u]]); };
   const atsCell = (n, cls, ph) => `<td class="${cls}${n ? '' : ' zero'}"><span class="ph">${ph} </span>${n == null ? '<span title="Not in this export">—</span>' : atsN(n)}</td>`;
   const atsTile = (n, a, b, warn) => `<div class="ats-tile${warn ? ' warn' : ''}"><b>${atsN(n)}</b><span>${a}</span><span>${b}</span></div>`;
 
@@ -24473,7 +24479,7 @@
   function atsMore(it) {
     const d = { section: it.section || '', uom: it.uom || '', notes: it.notes || '', ...ats.draft[it.id] }, was = k => (d[k] !== (it[k] || '') ? ' class="changed"' : '');
     const opts = (list, v, none) => `<option value="">${none}</option>` + list.map(x => `<option${x === v ? ' selected' : ''}>${atsEsc(x)}</option>`).join('');
-    const bins = [...it.bins].sort((a, b) => b[3] - a[3]), show = ats.all.has(it.id) ? bins : bins.slice(0, 12), busy = ats.saving === it.id;
+    const bins = [...(atsProc() ? it.procBins : it.bins)].sort((a, b) => b[3] - a[3]), show = ats.all.has(it.id) ? bins : bins.slice(0, 12), busy = ats.saving === it.id;
     return `<div class="ats-form" data-ats-form="${atsEsc(it.id)}">
         <label>Section<select data-ats-field="section"${was('section')}>${opts(ats.d.sections, d.section, 'Unassigned')}</select></label>
         <label>Unit<select data-ats-field="uom"${was('uom')}>${opts(ats.d.units, d.uom, 'Not set')}</select></label>
@@ -24481,35 +24487,36 @@
         <button type="button" class="ats-btn go" data-ats-save="${atsEsc(it.id)}"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'Save'}</button>
         ${ats.err[it.id] ? `<p class="ats-err" role="alert">Not saved. ${atsEsc(ats.err[it.id])}</p>` : ''}</div>
       ${bins.length ? `<div class="ats-bins"><span class="h">Bin</span><span class="h">Region</span><span class="h num">Quantity</span><span class="h">Last changed</span>${show.map(b =>
-        `<span>${atsEsc(b[1])}${b[0] === 'RM1-Wholesale' ? '' : ` (${atsEsc(b[0])})`}</span><span>${atsEsc(b[2] || '—')}</span><span class="num">${atsN(b[3])}</span><span>${b[4] ? atsDay(b[4]).replace(/^\w+, /, '') : '—'}</span>`).join('')}</div>` : '<span class="ats-cnt">No bins hold this item in this export.</span>'}
+        `<span>${atsEsc(b[1])}${b[0] === 'RM1-Wholesale' ? '' : ` (${atsEsc(b[0])})`}</span><span>${atsEsc(b[2] || '—')}</span><span class="num">${atsN(b[3])}</span><span>${b[4] ? atsDay(b[4]).replace(/^\w+, /, '') : '—'}</span>`).join('')}</div>` : `<span class="ats-cnt">No ${atsProc() ? 'processing ' : ''}bins hold this item in this export.</span>`}
       ${show.length < bins.length ? `<button type="button" class="ats-btn" style="margin-top:10px" data-ats-all="${atsEsc(it.id)}">Show all ${atsN(bins.length)} bins</button>` : ''}`;
   }
   function atsPanel(name, items, id, un) {
-    const sap = !!ats.d.committed;
+    const proc = atsProc(), sap = !proc && !!ats.d.committed;
     const rows = items.map(it => { const open = ats.open.has(it.id); return `<tr class="item${open ? ' open' : ''}" data-ats-id="${atsEsc(it.id)}">
         <td class="id"><button type="button" class="ats-open" data-ats-btn="${atsEsc(it.id)}" aria-expanded="${open}" aria-label="Item ${atsEsc(it.id)}: bins, section and unit">${ATS_CHEV}${atsEsc(it.id)}</button></td>
         <td class="desc">${atsEsc(it.name)}</td><td class="dim f${it.uom ? '' : ' nil'}">${atsEsc(it.uom || '—')}</td>
-        ${atsCell(it.rm1, 'num lead', 'RM1')}${atsCell(it.ad1, 'num f', 'AD1')}${sap ? atsSapCell(it) : ''}<td class="dim f${it.notes ? '' : ' nil'}">${atsEsc(it.notes)}</td></tr>${open ? `<tr class="more"><td class="ats-more" colspan="${sap ? 7 : 6}">${atsMore(it)}</td></tr>` : ''}`; }).join('');
+        ${proc ? atsCell(it.proc, 'num lead', 'In processing') + '<td class="num f nil"></td>' : atsCell(it.rm1, 'num lead', 'RM1') + atsCell(it.ad1, 'num f', 'AD1')}${sap ? atsSapCell(it) : ''}<td class="dim f${it.notes ? '' : ' nil'}">${atsEsc(it.notes)}</td></tr>${open ? `<tr class="more"><td class="ats-more" colspan="${sap ? 7 : 6}">${atsMore(it)}</td></tr>` : ''}`; }).join('');
     const totals = atsUnits(items).map(([u, n]) => `${atsN(n)} ${atsWord(u, n)}`).join(' · ');
     return `<section class="ats-panel" id="${id}" aria-label="${atsEsc(name)}"><div class="ats-bar"><h2 class="ats-lbl">${atsEsc(name)}</h2>${un ? '<span class="ats-badge">Needs a section</span>' : ''}
-        <span class="ats-cnt">${atsN(items.length)} item${items.length === 1 ? '' : 's'}</span><span class="ats-right">${un ? 'Units differ, so no total' : totals || 'None in stock'}</span></div>
-      <div class="ats-tw"><table class="ats-fgt${sap ? ' sap' : ''}"><thead><tr><th>Item #</th><th>Description</th><th>Unit</th><th class="num">RM1</th><th class="num">AD1</th>${sap ? '<th class="num">Committed (SAP)</th>' : ''}<th>Note</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+        <span class="ats-cnt">${atsN(items.length)} item${items.length === 1 ? '' : 's'}</span><span class="ats-right">${un ? 'Units differ, so no total' : totals || (proc ? 'None in processing' : 'None in stock')}</span></div>
+      <div class="ats-tw"><table class="ats-fgt${sap ? ' sap' : proc ? ' proc' : ''}"><thead><tr><th>Item #</th><th>Description</th><th>Unit</th>${proc ? '<th class="num">In processing</th><th class="num">Pallet count</th>' : '<th class="num">RM1</th><th class="num">AD1</th>'}${sap ? '<th class="num">Committed (SAP)</th>' : ''}<th>Note</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   function atsRender() {
-    const d = ats.d, v = ats.view, view = el('ats-view'), notes = el('ats-notes'), set = (id, h) => { el(id).innerHTML = h; };
+    const d = ats.d, v = ats.view === 'proc' && !(ats.d && ats.d.processing) ? (ats.view = 'fg') : ats.view, view = el('ats-view'), notes = el('ats-notes'), set = (id, h) => { el(id).innerHTML = h; };
     if (!view) return;
     document.querySelectorAll('#page-ats .ats-tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.atsView === v)));
+    el('ats-t-proc').classList.toggle('hidden', !(d && d.processing));
     view.setAttribute('aria-labelledby', `ats-t-${v}`);
     el('ats-hide').checked = ats.hide[v];
-    el('ats-hide-l').textContent = v === 'fg' ? 'Hide items with none in stock' : 'Only items with some reserved';
+    el('ats-hide-l').textContent = v === 'fg' ? 'Hide items with none in stock' : v === 'proc' ? 'Hide items with none in processing' : 'Only items with some reserved';
     const st = (d && d.status) || {}, ex = d && d.export, note = [];
     if (ats.fail) note.push(`<div class="ats-note bad" role="alert"><p>${atsEsc(ats.fail)}</p>${d ? '' : '<button type="button" class="ats-btn" data-ats-retry>Try again</button>'}</div>`);
     else if (d && st.error) note.push(`<div class="ats-note bad"><p>The last check for a new export failed: ${atsEsc(st.error)}. ${ex ? 'These are the last good numbers.' : ''}</p></div>`);
     if (ex) {
-      const age = atsAge(ex.completedAt);
-      el('ats-sub').textContent = `Available to sell at RM1, from SkuStack · Exported ${atsDay(ex.completedAt)} at ${atsTime(ex.completedAt)} (${age.word})`;
-      if (age.late) note.push(`<div class="ats-note"><p>These numbers are from ${atsDay(ex.completedAt)}. No newer export has been run in SkuStack, so today's stock may be different.</p></div>`);
+      const from = v === 'proc' ? d.processing : ex, age = atsAge(from.completedAt);
+      el('ats-sub').textContent = `${v === 'proc' ? 'In processing' : 'Available to sell'} at RM1, from SkuStack · Exported ${atsDay(from.completedAt)} at ${atsTime(from.completedAt)} (${age.word})`;
+      if (age.late) note.push(`<div class="ats-note"><p>These numbers are from ${atsDay(from.completedAt)}. No newer export ${v === 'proc' ? 'of every bin ' : ''}has been run in SkuStack, so today's stock may be different.</p></div>`);
     }
     if (d && st.skipped) note.push(`<div class="ats-note"><p>${st.skipped.reason === 'small'
       ? `A newer export (${atsDay(st.skipped.completedAt)} at ${atsTime(st.skipped.completedAt)}) has only ${atsN(st.skipped.rows)} rows, against ${atsN(ex ? ex.rows : 0)} in the one shown, so it wasn't used.`
@@ -24518,39 +24525,45 @@
     if (sap && v === 'fg' && Date.now() - Date.parse(sap.loadedAt) > 60 * 60e3) note.push(`<div class="ats-note"><p>The committed numbers are from ${atsStamp(sap.loadedAt)}. They normally update every 15 minutes, so SAP may have newer ones.${sap.status && sap.status.error ? ` The last check: ${atsEsc(sap.status.error)}.` : ''}</p></div>`);
     notes.classList.toggle('hidden', !note.length); notes.style.cssText = 'display:flex;flex-direction:column;gap:12px'; notes.innerHTML = note.join('');
     const line = t => { const s = el('ats-status'); s.dataset.line = t; s.textContent = t; };
-    const blank = !d || (v === 'fg' ? !ex : !d.reserved);
+    const blank = !d || (v === 'reserved' ? !d.reserved : !ex);
     el('ats-legend-p').classList.toggle('hidden', blank);
     el('ats-com-w').classList.toggle('hidden', blank || v !== 'fg' || !sap);
     if (blank) {
       set('ats-tiles', ''); set('ats-jump', '');
       line(!d ? (ats.fail ? 'Nothing to show yet.' : 'Loading…') : v === 'fg' ? 'No export yet.' : 'No reserved quantities yet.');
-      view.innerHTML = !d ? '' : `<div class="ats-panel"><div class="ats-empty">${v === 'fg' ? 'The Hub checks for a new SkuStack export every 15 minutes. As soon as someone runs “Export Inventory Per Warehouse”, it shows here.' : 'Reserved quantities are read from Sellercloud with each check. None have been read yet.'}</div></div>`;
+      view.innerHTML = !d ? '' : `<div class="ats-panel"><div class="ats-empty">${v === 'fg' ? 'The Hub checks for a new SkuStack export every 15 minutes. As soon as someone exports the bins from SkuStack, they show here.' : 'Reserved quantities are read from Sellercloud with each check. None have been read yet.'}</div></div>`;
       return;
     }
     const q = ats.q.trim().toLowerCase(), hit = i => !q || i.id.toLowerCase().includes(q) || i.name.toLowerCase().includes(q);
     const none = `<div class="ats-panel"><div class="ats-empty">${q ? `No items match “${atsEsc(ats.q.trim())}”.` : 'Nothing to show with this filter on.'}</div></div>`;
-    if (v === 'fg') {
-      const stock = d.items.filter(i => atsQty(i) > 0), un = d.items.filter(i => !i.section), unStock = un.filter(i => atsQty(i) > 0).sort((a, b) => atsQty(b) - atsQty(a)), listed = d.items.filter(i => i.section);
-      const has = i => { const c = sap && atsSap(i); return !!c && c.n > 0; }, short = sap ? d.items.filter(i => { const c = atsSap(i); return c && c.over; }) : [];
-      const keep = i => hit(i) && (!ats.hide.fg || atsQty(i) > 0) && (!ats.com || !sap || has(i));
-      const seen = new Set(d.items.map(i => i.id)), off = sap ? Object.entries(sap.items).filter(([id, c]) => c.committed > 0 && !seen.has(id)) : [];
+    if (v !== 'reserved') {
+      const proc = v === 'proc', items = d.items.filter(atsListed);
+      const stock = items.filter(i => atsHere(i) > 0), un = items.filter(i => !i.section), unStock = un.filter(i => atsHere(i) > 0).sort((a, b) => atsHere(b) - atsHere(a)), listed = items.filter(i => i.section);
+      const has = i => { const c = sap && atsSap(i); return !!c && c.n > 0; }, short = sap && !proc ? items.filter(i => { const c = atsSap(i); return c && c.over; }) : [];
+      const keep = i => hit(i) && (!ats.hide[v] || atsHere(i) > 0) && (proc || !ats.com || !sap || has(i));
+      const seen = new Set(items.map(i => i.id)), off = sap ? Object.entries(sap.items).filter(([id, c]) => c.committed > 0 && !seen.has(id)) : [];
       const secs = d.sections.map((n, k) => [n, listed.filter(i => i.section === n && keep(i)), `ats-s${k}`]).filter(x => x[1].length);
-      const loose = un.filter(keep).sort((a, b) => atsQty(b) - atsQty(a));
+      const loose = un.filter(keep).sort((a, b) => atsHere(b) - atsHere(a));
       if (loose.length) secs.push(['Unassigned', loose, 'ats-un', true]);
-      line(`${atsN(stock.length)} items in stock. ${unStock.length ? `${atsN(unStock.length)} ${unStock.length === 1 ? "isn't" : "aren't"} in a section yet; open one to give it a section and unit.` : 'Every one is in a section.'}${sap ? ` Committed is from SAP, loaded ${atsStamp(sap.loadedAt)}.` : ''}`);
-      set('ats-tiles', atsUnits(listed).map(([u, n]) => { const k = listed.filter(i => (i.uom || '') === u && atsQty(i) > 0).length; return atsTile(n, u === 'Each' ? 'units (each)' : atsWord(u, n), `in ${atsN(k)} item${k === 1 ? '' : 's'}`); }).join('')
-        + (unStock.length ? atsTile(unStock.length, `item${unStock.length === 1 ? '' : 's'} with no section`, `Largest: ${atsEsc(unStock[0].name)}, ${atsN(atsQty(unStock[0]))}`, true) : '')
+      line(`${atsN(stock.length)} item${stock.length === 1 ? '' : 's'} in ${proc ? 'processing' : 'stock'}. ${unStock.length ? `${atsN(unStock.length)} ${unStock.length === 1 ? "isn't" : "aren't"} in a section yet; open one to give it a section and unit.` : 'Every one is in a section.'}${sap && !proc ? ` Committed is from SAP, loaded ${atsStamp(sap.loadedAt)}.` : ''}`);
+      set('ats-tiles', atsUnits(listed).map(([u, n]) => { const k = listed.filter(i => (i.uom || '') === u && atsHere(i) > 0).length; return atsTile(n, u === 'Each' ? 'units (each)' : atsWord(u, n), `in ${atsN(k)} item${k === 1 ? '' : 's'}`); }).join('')
+        + (unStock.length ? atsTile(unStock.length, `item${unStock.length === 1 ? '' : 's'} with no section`, `Largest: ${atsEsc(unStock[0].name)}, ${atsN(atsHere(unStock[0]))}`, true) : '')
         + (short.length ? atsTile(short.length, `item${short.length === 1 ? '' : 's'} over-committed`, 'SAP has promised more than RM1 has', true) : ''));
       set('ats-jump', secs.map(([n, i, id, w]) => `<button type="button" class="ats-chip${w ? ' warn' : ''}" data-ats-go="${id}">${atsEsc(n)}<span>${atsN(i.length)}</span></button>`).join(''));
       view.innerHTML = secs.map(([n, i, id, w]) => atsPanel(n, i, id, w)).join('') || none;
-      set('ats-legend', `<div><b>RM1</b> is the RM1-Wholesale warehouse and <b>AD1</b> is the AD1 warehouse: the quantity available, added up across the item's bins. — means the export didn't cover that warehouse.</div>
-        <div>Only the bins in the SkuStack export count, the same rule as the ATS sheet. Receiving, staging, storage, picking and processing bins are left out.</div>
+      const other = (ex.left && ex.left.other) || [];
+      set('ats-legend', (proc ? `<div><b>In processing</b> is what sits in RM1's processing bins, the same ones as the ATS sheet: ${d.processing.bins.map(atsEsc).join(', ')}. ATS FG leaves them out, so nothing is counted twice.</div>
+        <div>Only an export of every bin updates this tab. The morning export covers the racks, so it changes ATS FG and leaves these numbers as they are.</div>
+        <div><b>Pallet count</b> is blank, as it is on the sheet.</div>`
+        : `<div><b>RM1</b> is the RM1-Wholesale warehouse and <b>AD1</b> is the AD1 warehouse: the quantity available, added up across the item's bins. — means the export didn't cover that warehouse.</div>
+        <div>RM1 counts its racks, A to D in every aisle. AD1 counts its AD racks and its processing bin. They are the same bins as the ATS sheet: receiving, staging, storage, picking and RM1's processing bins are left out.</div>
+        ${other.length ? `<div><b>Not counted:</b> this export also has RM1 stock in ${other.slice(0, 12).map(atsEsc).join(', ')}${other.length > 12 ? ` and ${atsN(other.length - 12)} more` : ''}. The ATS sheet leaves ${other.length === 1 ? 'it' : 'them'} out too.</div>` : ''}`) + `
         <div>Quantities are in the item's unit: units, pallets, cases or truckloads. Different units are never added together.</div>
         <div><span class="ats-badge">Needs a section</span> The item is in SkuStack but nobody has given it a section yet.</div>
-        ${sap ? `<div><b>Committed (SAP)</b> is what SAP has promised to open orders from RM1, read every 15 minutes. It isn't subtracted. — means SAP has no RM1 line for the item.</div>
+        ${sap && !proc ? `<div><b>Committed (SAP)</b> is what SAP has promised to open orders from RM1, read every 15 minutes. It isn't subtracted. — means SAP has no RM1 line for the item.</div>
         <div><span class="ats-badge">Over by 5</span> SAP has committed that many more than RM1 has available. It only shows when SAP and the Hub count the item in the same unit; when they don't, SAP's unit is written beside the number.</div>
-        ${off.length ? `<div>SAP has also committed ${off.length === 1 ? 'an item that isn\'t' : `${atsN(off.length)} items that aren't`} on this page: ${off.slice(0, 8).map(([id, c]) => `${atsEsc(id)} (${atsN(c.committed)})`).join(', ')}${off.length > 8 ? ' and more' : ''}.</div>` : ''}` : ''}
-        <div>The Hub checks for a new export every 15 minutes. Orders are not subtracted; see Reserved for orders.</div>`);
+        ${off.length ? `<div>SAP has also committed ${off.length === 1 ? 'an item that isn\'t' : `${atsN(off.length)} items that aren't`} in this list: ${off.slice(0, 8).map(([id, c]) => `${atsEsc(id)} (${atsN(c.committed)})`).join(', ')}${off.length > 8 ? ' and more' : ''}.</div>` : ''}` : ''}
+        <div>The Hub checks for a new export every 15 minutes. ${proc ? 'Nothing here is subtracted for orders.' : 'Orders are not subtracted; see Reserved for orders.'}</div>`);
       return;
     }
     const by = Object.fromEntries(d.items.map(i => [i.id, i])), res = d.reserved.items;
@@ -24564,7 +24577,7 @@
         <td class="id">${atsEsc(r.id)}</td><td class="desc">${atsEsc(r.name)}</td><td class="dim f${r.uom ? '' : ' nil'}">${atsEsc(r.uom || '—')}</td><td class="dim f">${atsEsc(r.section)}</td>
         ${atsCell(r.reserved, 'num lead', 'Reserved')}${atsCell(r.physical, `num f${r.physical == null ? ' nil' : ''}`, 'In the warehouse')}${atsCell(r.ats, `num f${r.ats == null ? ' nil' : ''}`, 'ATS FG')}</tr>`).join('')}</tbody></table></div></section>` : none;
     set('ats-legend', `<div><b>Reserved</b> is what Sellercloud is holding for orders in RM1-Wholesale and AD1. It may not match SAP's committed number${sap ? ', which is on the ATS FG tab' : ''}.</div>
-      <div><b>In the warehouse</b> is everything in those two warehouses, in every bin. <b>ATS FG</b> counts only the bins in the SkuStack export, so it is usually lower.</div>
+      <div><b>In the warehouse</b> is everything in those two warehouses, in every bin. <b>ATS FG</b> counts only the racks, so it is usually lower.</div>
       <div>Nothing is subtracted from ATS FG.</div>`);
   }
 

@@ -32,12 +32,16 @@ const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m} (go
 
 const etDay = (back = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - back * 864e5));
 const bin = (n, q, wh = 'RM1-Wholesale') => [wh, '1A' + n, 'Room 2', q, '2026-12-18T13:05'];
-const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'] },
-  items: [{ id: '9001', name: 'BLUE WIDGETS - SPRING/SUMMER', section: 'Home', uom: 'Each', notes: '', rm1: 1234, ad1: 0, bins: Array.from({ length: 20 }, (_, i) => bin(i + 1, 100 - i)) },
+const PROC = { 9001: [['RM1-ABC_Processing', 500], ['RM1-Packing', 34]], 9002: [['RM1-XYZ_Processing', 6]], 9004: [['RM1-Induction', 70]], 9006: [['RM1-ABC_Processing', 88]] };
+const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'], left: { rows: 9, other: ['2B_Shoes', '2E racks', 'OUT <i>'] } },
+  processing: { job: 499, completedAt: etDay() + 'T06:02', rows: 5, bins: ['RM1-ABC_Processing', 'RM1-Packing <i>'] },
+  // 9006 is only in processing, and nobody has sorted it: on that tab and not on ATS FG.
+  items: [{ id: '9006', name: 'PROC ONLY GADGETS', section: null, uom: null, notes: '', rm1: 0, ad1: 0, bins: [] },{ id: '9001', name: 'BLUE WIDGETS - SPRING/SUMMER', section: 'Home', uom: 'Each', notes: '', rm1: 1234, ad1: 0, bins: Array.from({ length: 20 }, (_, i) => bin(i + 1, 100 - i)) },
     { id: '9002', name: 'RED WIDGETS', section: 'Shoes', uom: 'Pallet', notes: 'Singles', rm1: 12, ad1: 3, bins: [bin(30, 12), bin(1, 3, 'AD1')] },
     { id: '9005', name: 'EMPTY WIDGETS', section: 'Shoes', uom: 'Each', notes: '', rm1: 0, ad1: 0, bins: [] },
     { id: '9003', name: 'NEW <b>GADGETS</b>', section: null, uom: null, notes: '', rm1: 40, ad1: 0, bins: [bin(40, 40)] },
-    { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] }],
+    { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] }]
+    .map(i => { const b = PROC[i.id] || []; return { ...i, proc: b.reduce((t, x) => t + x[1], 0), procBins: b.map(([n, q]) => ['RM1-Wholesale', n, 'Room 2', q, '2026-12-21T16:05']) }; }),
   sections: ['Shoes', 'Home'], units: ['Each', 'Pallet', 'Case', 'Truck', 'Lot'],
   reserved: { at: new Date().toISOString(), items: { 9001: { name: 'BLUE WIDGETS - SPRING/SUMMER', reserved: 300, physical: 2000 }, 9002: { name: 'RED WIDGETS', reserved: 2, physical: 20 } } },
   // SAP: 9001 has enough, 9002 is 8 pallets short, 9003 is counted in cases there (and has no unit here), 9004 is not in SAP, 7777 is not on the page.
@@ -129,8 +133,17 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
     eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 20, `[${t}] then all of them`);
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] nothing scrolls sideways`);
     if (phone) eq(await p.evaluate(() => [...document.querySelectorAll('#page-ats button, #page-ats select')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 40).map(x => x.textContent.trim().slice(0, 20))), [], `[${t}] every control is at least 40px tall`);
+    check(/also has RM1 stock in 2B_Shoes, 2E racks, OUT <i>\. The ATS sheet leaves them out too\./.test(await text(p, '#ats-legend')), `[${t}] stock in bins that don't count is named`);
+    await p.click('[data-ats-view="proc"]');
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => [r.dataset.atsId, r.querySelector('td.lead').lastChild.textContent])), [['9002', '6'], ['9001', '534'], ['9006', '88'], ['9004', '70']], `[${t}] ATS Processing: only what is in processing, by section, an unsorted item too`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['534', '6', '2'], `[${t}] its own tiles: units, pallets, items with no section`);
+    check(/^In processing at RM1.* at 6:02 AM \(today\)$/.test(await text(p, '#ats-sub')) && /^4 items in processing\. 2 aren't/.test(await text(p, '#ats-status')), `[${t}] and its own export time and count: ${await text(p, '#ats-sub')} | ${await text(p, '#ats-status')}`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('.ats-bins > span:nth-child(4n+1)')].map(x => x.textContent)), ['Bin', 'RM1-ABC_Processing', 'RM1-Packing'], `[${t}] an open item shows its processing bins here`);
+    check(/the same ones as the ATS sheet: RM1-ABC_Processing, RM1-Packing <i>\. ATS FG/.test(await text(p, '#ats-legend')), `[${t}] the bins it counts are named`);
+    check(await p.evaluate(() => !/Committed|SAP|Over by/.test(document.querySelector('#ats-view').textContent + document.querySelector('#ats-legend').textContent) && !document.getElementById('ats-com-w').offsetParent), `[${t}] nothing about SAP on this tab`);
+    check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] processing: nothing scrolls sideways`);
     await p.waitForTimeout(400);
-    for (const v of ['fg', 'reserved']) {
+    for (const v of ['fg', 'proc', 'reserved']) {
       await p.click(`[data-ats-view="${v}"]`); await p.waitForTimeout(400);
       const rows = await p.evaluate(CONTRAST), bad = rows.filter(r => r[0] < 4.5);
       check(rows.length > 25 && !bad.length, `[${t}] ${v}: every text ≥ 4.5:1 (${rows.length}, worst ${Math.min(...rows.map(r => r[0]))}) ${JSON.stringify(bad.slice(0, 5))}`);
@@ -188,6 +201,17 @@ jobs.push(section('4 AD1 missing, check fails', { who: who('admin'), data: answe
   check(/last good ones/.test(await text(p, '#ats-notes')) && await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length === 5 && !document.getElementById('ats-refresh').disabled), 'a failed check says so, keeps the numbers, and can be tried again');
 }));
 
+jobs.push(section('4 racks only so far', { who: who('admin'), data: answer({ processing: null, items: answer().items.filter(i => i.id !== '9006').map(({ proc, procBins, ...i }) => i) }) }, async p => {
+  await go(p); eq(await p.evaluate(() => [!!document.getElementById('ats-t-proc').offsetParent, document.querySelectorAll('#ats-view tr.item').length]), [false, 5], 'until an export of every bin there is no ATS Processing tab, and an older server half still draws ATS FG');
+}));
+jobs.push(section('4 old processing', { who: who('admin'), data: answer({ processing: { job: 400, completedAt: etDay(5) + 'T12:02', rows: 5, bins: ['RM1-Packing'] } }) }, async p => {
+  await go(p); check(!/No newer export/.test(await text(p, '#ats-notes')), "old processing numbers are not ATS FG's problem");
+  await p.click('[data-ats-view="proc"]'); check(/No newer export of every bin has been run/.test(await text(p, '#ats-notes')), 'but their own tab says so');
+  await p.uncheck('#ats-hide'); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => r.dataset.atsId)), ['9002', '9005', '9001', '9006', '9004'], 'showing empty ones adds the sorted items, not every unsorted rack item');
+  await p.click('#ats-view tr.item[data-ats-id="9006"] .ats-open'); await p.selectOption('[data-ats-form="9006"] [data-ats-field="section"]', 'Home'); await p.click('[data-ats-save="9006"]'); await p.waitForTimeout(200);
+  check(await p.evaluate(() => [...document.querySelectorAll('#ats-view .ats-panel')].find(x => x.querySelector('h2').textContent === 'Home').textContent.includes('PROC ONLY')), 'an item can be sorted from here');
+}));
+
 // ── 5. SAP's half missing or old ─────────────────────────────────────────────
 jobs.push(section('5 no SAP', { who: who('admin'), data: answer({ committed: null }) }, async p => {
   await go(p); eq(await p.evaluate(() => [document.querySelectorAll('#ats-s0 th').length, /Committed|SAP/.test(document.querySelector('#ats-view').textContent), !!document.getElementById('ats-com-w').offsetParent]), [6, false, false], 'with nothing from SAP there is no column and no filter');
@@ -195,7 +219,7 @@ jobs.push(section('5 no SAP', { who: who('admin'), data: answer({ committed: nul
 jobs.push(section('5 old SAP', { who: who('admin'), data: answer({ committed: { ...answer().committed, loadedAt: new Date(Date.now() - 3 * 36e5).toISOString(), status: { ok: false, error: 'no <i>route</i>' } } }) }, async p => {
   await go(p); const n = await text(p, '#ats-notes');
   check(/committed numbers are from .* The last check: no <i>route<\/i>\./.test(n), 'SAP numbers over an hour old say so, and why: ' + n);
-  check(/committed an item that isn't on this page: 7777 \(2\)/.test(await text(p, '#ats-legend')), 'an item SAP has committed that is not on the page is named');
+  check(/committed an item that isn't in this list: 7777 \(2\)/.test(await text(p, '#ats-legend')), 'an item SAP has committed that is not on the page is named');
 }));
 
 await Promise.all(jobs);

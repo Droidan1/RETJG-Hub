@@ -25863,7 +25863,9 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
 // here starts an export. The section, unit and note of each item are the Hub's own (ats_items).
 //
 // Three KV records, each rewritten whole and each rebuildable from Sellercloud:
-//   ats:export    the last GOOD file: its job, when it finished, and every item's bins
+//   ats:export    the last GOOD file: its job, when it finished, and every item's bins, sorted by ATS_BINS into the racks
+//                 (ATS FG) and `proc` (ATS Processing). proc carries its OWN job and time: the morning export covers the
+//                 racks only, so it leaves the last processing numbers standing instead of emptying them.
 //   ats:reserved  quantities reserved for orders in RM1-Wholesale and AD1 (shown beside ATS, never subtracted)
 //   ats:status    the last check: when, whether it worked, and a newer file that was not used and why
 // And one from SAP, through the retjg-paisley worker (paisley/): ats:committed, the last whole reading of what SAP has
@@ -25874,6 +25876,18 @@ const ATS_JOB_TYPES = [616];                     // "Export Product Warehouse Bi
 const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status", ATS_COMMITTED_KEY = "ats:committed";
 const ATS_WAREHOUSES = [["rm1", "RM1-Wholesale"], ["ad1", "AD1"]];
 const ATS_COLUMNS = ["WarehouseName", "BinName", "ProductID", "QtyAvailable"];
+// Which bins count (2026-12-22): the ones in the ATS sheet's two tabs, so an export of EVERY bin gives the same ATS FG as
+// the morning's racks-only one. This repo is public, so customers are matched by shape, never named: the sheet's processing
+// bins are the ones named with three-letter customer codes (one or two), Packing and Induction, and it leaves out the ones
+// spelled out in words. ATS_EXCLUDED covers the list the person who runs the morning export gave of what they leave out:
+// eight RM1 "..._Processing" and "..._Staging" bins. Their files leave out a good deal more (receiving, storage, picking,
+// the 2B_Shoes bin, the 2E racks), so the files are the rule, and any other bin with stock is left out AND named on the
+// page (`left.other`).
+const ATS_BINS = {
+  fg: { "RM1-Wholesale": /^\d+[A-D]\d+$/, AD1: /^(AD_\d+|AD1-[A-Z]{3}_Processing)$/ },
+  proc: { "RM1-Wholesale": /^RM1-(?!WIP_)(([A-Z]{3}_){1,2}Processing|Packing|Induction)$/ },
+};
+const ATS_EXCLUDED = /^RM1-\w+_(Processing|Staging)$/;
 const ATS_UNITS = ["Each", "Pallet", "Case", "Truck", "Lot"];
 const ATS_SECTIONS = ["Shoes", "Apparel", "Accessories", "Seasonal", "Home", "Other"];   // until the list says otherwise
 const ATS_SYNC_BUDGET = 60;                      // calls per run; a run with a new file and reserved needs ~15
@@ -25900,24 +25914,39 @@ function atsWhen(v) {
   }
   return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.replace(" ", "T").slice(0, 16) : null;
 }
-// The file's rows → every item's bins. Columns are found by NAME: this file's order is not the sheet's.
+// The file's rows → every item's bins, in the racks and in processing (ATS_BINS). Columns are found by NAME: this file's
+// order is not the sheet's. An empty bin (quantity 0) is no row at all: an export of every bin has thousands of them,
+// and counting them would make the next morning's file look small. `proc` is null when the file has no processing bins.
 function atsParse(rows) {
   const head = (rows[0] || []).map(h => String(h ?? "").trim()), at = (n) => head.indexOf(n);
   const missing = ATS_COLUMNS.filter(c => at(c) < 0);
   if (missing.length) return { error: "missing columns: " + missing.join(", ") };
   const [w, b, p, q] = ATS_COLUMNS.map(at), n = at("ProductName"), r = at("RegionName"), u = at("LastUpdatedOn");
-  const items = {}, names = {}, warehouses = new Set();
-  let count = 0;
+  const part = { fg: { rows: 0, items: {}, names: {} }, proc: { rows: 0, items: {}, names: {} } };
+  const warehouses = new Set(), other = {}, main = ATS_WAREHOUSES[0][1];
+  let left = 0, mainRows = 0;
   for (const row of rows.slice(1)) {
     const id = String(row[p] ?? "").trim().replace(/\.0$/, ""), qty = Number(String(row[q] ?? "").replace(/,/g, ""));
     if (!id || !Number.isFinite(qty)) continue;
-    const wh = String(row[w] ?? "").trim();
-    count++; warehouses.add(wh);
-    (items[id] || (items[id] = [])).push([wh, String(row[b] ?? "").trim(), r < 0 ? "" : String(row[r] ?? "").trim(), qty, u < 0 ? null : atsWhen(row[u])]);
-    if (n >= 0 && !names[id]) names[id] = String(row[n] ?? "").trim();
+    const wh = String(row[w] ?? "").trim(), bin = String(row[b] ?? "").trim();
+    warehouses.add(wh);
+    if (!qty) continue;
+    const kind = Object.keys(ATS_BINS).find(k => ATS_BINS[k][wh] && ATS_BINS[k][wh].test(bin));
+    if (!kind) {
+      left++;
+      if (wh === main && !ATS_EXCLUDED.test(bin)) {   // one name for a numbered run: "2E racks", "OUT", "RM1-Storage"
+        const rack = bin.match(/^(\d+[A-Z])\d+$/), name = rack ? rack[1] + " racks" : bin.replace(/[-_]?\d+$/, "");
+        other[name] = (other[name] || 0) + qty;
+      }
+      continue;
+    }
+    const to = part[kind];
+    to.rows++; if (kind === "fg" && wh === main) mainRows++;
+    (to.items[id] || (to.items[id] = [])).push([wh, bin, r < 0 ? "" : String(row[r] ?? "").trim(), qty, u < 0 ? null : atsWhen(row[u])]);
+    if (n >= 0 && !to.names[id]) to.names[id] = String(row[n] ?? "").trim();
   }
-  if (!warehouses.has(ATS_WAREHOUSES[0][1])) return { error: `no ${ATS_WAREHOUSES[0][1]} rows` };
-  return { rows: count, warehouses: [...warehouses], items, names };
+  if (!mainRows) return { error: `no ${main} rack bins` };
+  return { ...part.fg, warehouses: [...warehouses], left: { rows: left, other: Object.keys(other).sort((a, b) => other[b] - other[a]) }, proc: part.proc.rows ? part.proc : null };
 }
 // Reserved quantities per item, both warehouses together. Null unless every page of both was read: half a
 // list would read as "nothing reserved" for the items that are missing.
@@ -25980,7 +26009,8 @@ async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
         if (!out.skipped || out.skipped.job < id) out.skipped = { job: id, completedAt: String(j.CompletedOn).slice(0, 16), rows: file.rows ?? null, reason: small ? "small" : "columns", detail: file.error || null };
         continue;
       }
-      await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ job: id, completedAt: String(j.CompletedOn).slice(0, 16), fetchedAt: at, ...file }));
+      const from = { job: id, completedAt: String(j.CompletedOn).slice(0, 16) };
+      await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ ...from, fetchedAt: at, ...file, proc: file.proc ? { ...from, ...file.proc } : (prev && prev.proc) || null }));
       out.stored = id;
       if (out.skipped && out.skipped.job < id) out.skipped = null;
       break;
@@ -26023,15 +26053,18 @@ async function atsAnswer(env) {
   const [exp, resv, status, sap, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_COMMITTED_KEY),
     env.DB.prepare("SELECT item_id, name, section, uom, notes FROM ats_items ORDER BY sort, item_id").all()]);
   const listed = list.results || [], known = new Set(listed.map(r => r.item_id));
-  const bins = (exp && exp.items) || {}, names = (exp && exp.names) || {};
-  const rows = [...listed, ...Object.keys(bins).filter(id => !known.has(id)).map(id => ({ item_id: id, name: "", section: null, uom: null, notes: "" }))];
+  const proc = (exp && exp.proc) || null, bins = (exp && exp.items) || {}, pbins = (proc && proc.items) || {};
+  const names = { ...(proc && proc.names), ...(exp && exp.names) };
+  const rows = [...listed, ...[...new Set([...Object.keys(bins), ...Object.keys(pbins)])].filter(id => !known.has(id)).map(id => ({ item_id: id, name: "", section: null, uom: null, notes: "" }))];
   const has = Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, !!exp && exp.warehouses.includes(name)]));
   // A warehouse the file does not cover is null (unknown), never 0.
   const qty = (id, k, name) => has[k] ? (bins[id] || []).reduce((t, b) => t + (b[0] === name ? b[3] : 0), 0) : null;
   const items = rows.map(r => ({ id: r.item_id, name: names[r.item_id] || r.name || "", section: r.section || null, uom: r.uom || null, notes: r.notes || "",
-    ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [] }));
+    ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [],
+    proc: proc ? (pbins[r.item_id] || []).reduce((t, b) => t + b[3], 0) : null, procBins: pbins[r.item_id] || [] }));
   const sections = [...new Set(listed.map(r => r.section).filter(Boolean))];
-  return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses },
+  return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses, left: exp.left || null },
+    processing: proc && { job: proc.job, completedAt: proc.completedAt, rows: proc.rows, bins: [...new Set(Object.values(pbins).flat().map(b => b[1]))].sort() },
     items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status,
     committed: sap && sap.items ? { loadedAt: sap.loadedAt, items: sap.items, status: sap.status } : null };
 }

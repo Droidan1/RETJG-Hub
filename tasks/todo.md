@@ -1,3 +1,25 @@
+# ATS page: sort every bin, and the ATS Processing tab (2026-12-22) — PR open, worker not deployed
+
+**Ask (Brian):** have the Hub sort the bins itself, so one SkuStack export of every bin can update ATS FG and fill ATS
+Processing. Paused until the person who runs the morning export said what they leave out; they named eight RM1 bins, all
+"..._Processing" or "..._Staging".
+
+- [x] Checked that list against their files. The files leave out far more than the eight: receiving, storage, picking, the
+      2B_Shoes bin, the 2E racks. Leaving out only the eight would have raised RM1's units by well over a third, so the rule
+      is what the files hold (RM1 racks A-D; AD1's racks and its processing bin) and the page names everything else it left out.
+- [x] Worker `ATS_BINS`: racks → ATS FG, RM1's processing bins → ATS Processing, the rest in neither. Processing keeps its own
+      job and time, so a racks-only export never empties it. Empty bins are dropped, or the next racks-only file would look
+      too small and be held back. Customers are matched by shape, not named: this repo is public.
+- [x] Page: an ATS Processing tab, shown once an export of every bin has arrived, with its own time, tiles and bins. Pallet
+      count stays blank, as on the sheet. The empty page no longer names the wrong export. Cache v388.
+- [x] The sheet's own export tabs, mixed with every uncounted bin, through the real worker: ATS FG identical item for item, and
+      ATS Processing equal to the sheet on every item it lists.
+- [x] test-ats, browser-ats (four themes, phone), 15 deliberate breaks all caught, full suite.
+- [x] New suite test-page-scripts-parse: a stray quote stopped the whole page from loading while every other suite passed.
+- [ ] Brian: deploy the worker, then merge. Nobody runs Export To Excel on every bin before the worker is live: the old one
+      would count all of it.
+- [ ] After that: try the export once from Brian's login, and check the live page.
+- [ ] Ask whether the 2B_Shoes bin and the 2E racks are left out on purpose; the reply did not mention them.
 # Website › Analytics: the deals sign-up page (2026-12-22) — BUILT, preview with Brian, not deployed
 
 **Ask (Brian):** "Add the Cloudflare visit counter to bargainlane.com/deals and show the page on the Hub's Website Analytics."
@@ -12,7 +34,7 @@
 - [ ] Brian's OK on the preview. Then the Hub's worker, the site, and the Hub's page, in that order. 🛑 `WA_DEALS_FROM` must be
       the day the site goes live.
 
-# ATS page: what SAP has committed, beside RM1 (2026-12-22) — BUILT, not deployed
+# ATS page: what SAP has committed, beside RM1 (2026-12-22) — LIVE (#513 89e9044, reader 78466a11, worker 6b5080fe, cache v385)
 
 **Ask (Brian):** a true Committed column on the ATS page, from Paisley's copy of SAP's stock (`item_inventory`). Its team gave
 a login that can read and not write, and says the table reloads every 15 minutes and is best read at :05/:20/:35/:50,
@@ -30,8 +52,11 @@ which is when the ATS check already runs.
 - [x] test-ats, test-paisley-reader (new), browser-ats; the SQL also run on a real Postgres engine with a read-only role.
 - [x] Brian created the Hyperdrive configuration `paisley` and typed the login there (it is never in the repo). Its id,
       not a secret, is in paisley/wrangler.toml.
-- [ ] 🛑 Deploy order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
-- [ ] Live check: the numbers equal SAP's table, and the "Over by" items are real.
+- [x] Deployed by Brian in order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
+      www.retjghub.com `/` and `/sw.js` byte-identical to the build of main, 3/3.
+- [x] Live check, signed in: the first automatic read was clean and every committed item equals a direct read of SAP's table
+      an hour earlier. All rows on the page equal the worker's answer; the filter, "Over by" and SAP's own units show right.
+- [ ] Five committed items have no unit in the Hub, so they cannot be flagged until somebody sets one on the page.
 
 # ATS page: RM1 available to sell, in every business (2026-12-22) — LIVE (#510 6a4062c, worker 24d3bfbe, cache v383)
 
