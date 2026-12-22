@@ -70,6 +70,9 @@ function answer(range, extra = {}) {
     vitals: { samples: views - 20, lcpMs: 940, inpMs: 64, cls: 0 },
     // Deals email signups (2026-12-15): the first-visit box against the /deals page.
     signups: { box: { asked: 1400, confirmed: 9, welcomed: 7 }, page: { asked: 5, confirmed: 3, welcomed: 2 }, askedPartial: range === '90d' },
+    // The Jobs page (2026-12-22): views, and taps by job and button.
+    jobs: { views: 64, visits: 21, taps: { total: 30, list: 9, notify: 2, jobs: [{ id: '9001', title: 'Retail Associate, Part Time (Evenings & Weekends)', store: 'Coliseum', taps: 12 },
+      { id: '9002', title: 'Retail Lead', store: 'Dupont', taps: 6 }, { id: '9003', title: '<b>Host</b>', store: 'Indy East', taps: 1 }] } },
     ...extra,
   };
 }
@@ -189,6 +192,14 @@ for (const dark of [true, false]) {
         return p && { at: ps.indexOf(p), head: [...p.querySelectorAll('th')].map(x => x.textContent), rows: [...p.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent)), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
       eq(su, { at: 1, head: ['Where', 'Asked', 'Confirmed', 'New on the list'], rows: [['Pop-up box', '1,400', '9', '7'], ['Deals page', '5', '3', '2']], note: 'Where people signed up' },
         `[${t}] deals email signups: under Visits by day, the pop-up box against the Deals page`);
+      // The Jobs page (2026-12-22): under the signups; three numbers, then each job and button by name.
+      const jp = await page.evaluate(() => { const ps = [...document.querySelectorAll('#wa-root .wa-panel')], p = ps.find(x => x.querySelector('h2').textContent === 'Jobs page');
+        return p && { at: ps.indexOf(p), nums: [...p.querySelectorAll('.wa-trio > div')].map(d => [d.querySelector('.wa-kpi-l').textContent, d.querySelector('.wa-vital-v').textContent]),
+          rows: [...p.querySelectorAll('tbody tr')].map(r => [r.cells[0].firstChild.textContent, r.cells[0].querySelector('small')?.textContent, r.cells[2].textContent]),
+          oneRow: new Set([...p.querySelectorAll('.wa-trio > div')].map(d => Math.round(d.getBoundingClientRect().top))).size === 1 }; });
+      eq(jp, { at: 2, nums: [['Page views', '64'], ['Landed here', '21'], ['Taps', '30']], rows: [['Retail Associate, Part Time (Evenings & Weekends)', 'Coliseum', '12'],
+        ['Retail Lead', 'Dupont', '6'], ['<b>Host</b>', 'Indy East', '1'], ['See open jobs button', 'The full list on Paylocity', '9'], ['Hear about new jobs button', "Paylocity's sign-up form", '2']], oneRow: true },
+        `[${t}] the Jobs page: views, arrivals and taps side by side, then every job and button (a title is text, never HTML)`);
       eq(tables['How people found the site'].slice(-1), ['Other (2 sites)'], `[${t}] sources, the small ones as Other`);
       eq(tables['Top pages'].slice(-1), ['Other addresses and bots'], `[${t}] top pages, then other addresses`);
       eq(await page.evaluate(() => [...document.querySelectorAll('#wa-root .wa-chip')].map(c => c.textContent.trim())), ['Good', 'Good', 'Good'], `[${t}] site speed: three Good chips, each with a word`);
@@ -267,6 +278,14 @@ await section('3 states', async () => {
   await page.evaluate(() => { window.__answers['today'] = { ...window.__answers['today'], signups: null }; });
   await page.click('#wa-root button[data-wa-range="today"]'); await settle(page);
   check(await page.evaluate(() => ![...document.querySelectorAll('#wa-root .wa-panel h2')].some(h => h.textContent === 'Deals email signups')), 'signups that could not be read: no panel, never zeros');
+  // The Jobs page: taps that couldn't be read are a dash, none is said in words, and an older worker has no panel.
+  const jobsText = async (r, jobs) => { await page.evaluate(([r, jobs]) => { window.__answers[r] = { ...window.__answers[r], jobs }; }, [r, jobs]);
+    await page.click(`#wa-root button[data-wa-range="${r}"]`); await settle(page);
+    return page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Jobs page');
+      return p ? [p.querySelector('.wa-trio > div:last-child .wa-vital-v').textContent, p.querySelector('.wa-body > .wa-dim')?.textContent, p.querySelectorAll('table').length] : null; }); };
+  eq(await jobsText('7d', undefined), null, 'a worker without them yet: no Jobs page panel');
+  eq(await jobsText('30d', { views: 5, visits: 1, taps: null }), ['—', "The taps couldn't be read just now. Try again in a minute.", 0], 'job taps that could not be read: a dash and why, never 0');
+  eq(await jobsText('90d', { views: 5, visits: 1, taps: { total: 0, list: 0, notify: 0, jobs: [] } }), ['0', 'No taps in this range.', 0], 'no job taps: says so');
   // A store with taps but no views yet (just after midnight, its page opened before): the card never names it (review).
   await page.evaluate(() => { window.__answers['7d'] = { ...window.__answers['7d'], stores: [{ slug: 'dupont', name: 'Dupont', views: 0, visits: 0, directions: 2 }],
     directions: { total: 2, stores: { dupont: 2 } } }; });

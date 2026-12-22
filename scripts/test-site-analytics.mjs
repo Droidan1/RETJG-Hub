@@ -59,6 +59,8 @@ add('2026-12-03T21:00:00Z', '/', '', 'mobile', 'iOS', 4);
 add('2026-12-03T21:15:00Z', '/stores/battle-creek', 'm.facebook.com', 'tablet', 'iOS');
 add('2026-12-04T13:00:00Z', '/wp-json/oembed/1.0/embed', '', 'desktop', 'Linux');
 add('2026-12-04T13:30:00Z', '/products/old-thing', 'l.facebook.com', 'mobile', 'Android');
+add('2026-12-05T15:00:00Z', '/jobs', 'www.indeed.com', 'mobile', 'iOS');
+add('2026-12-05T15:10:00Z', '/jobs', 'bargainlane.com', 'mobile', 'iOS', 2);
 add('2026-12-05T16:00:00Z', '/rewards', 'www.mlive.com', 'mobile', 'iOS');
 // A store address the site doesn't have (South Bend is deliberately not on it): the not-found page, never a store row.
 add('2026-12-05T17:00:00Z', '/stores/south-bend', '', 'mobile', 'iOS');
@@ -77,11 +79,25 @@ let calls = [], sampleNext = 0, failNext = null, inpNull = false;
 const TAPS = [['2026-12-07T15:00:00Z', 'dupont'], ['2026-12-07T15:05:00Z', 'dupont'], ['2026-12-05T18:00:00Z', 'coliseum'],
   ['2026-12-05T18:30:00Z', 'south-bend'], ['2026-11-20T18:00:00Z', 'dupont']];
 const SQL_URL = 'https://api.cloudflare.com/client/v4/accounts/9a0cbd2e181e46f35f173cfd2ea2037b/analytics_engine/sql';
-let sqlCalls = [], sqlFail = null;
+// Jobs page taps (2026-12-22): [utc, job number | list | notify, store, title]. 9001 was renamed; 9002 is another store's.
+const JOB_TAPS = [['2026-12-05T18:00:00Z', '9001', 'Dupont', 'Retail Lead (old name)'], ['2026-12-07T15:00:00Z', '9001', 'Dupont', 'Retail Lead'],
+  ['2026-12-06T18:00:00Z', '9002', 'Coliseum', 'Retail Lead'], ['2026-12-07T16:00:00Z', '9002', 'Coliseum', 'Retail Lead'], ['2026-12-07T16:01:00Z', '9002', 'Coliseum', 'Retail Lead'],
+  ['2026-12-07T16:05:00Z', 'list', '', ''], ['2026-12-05T18:10:00Z', 'notify', '', ''], ['2026-12-05T18:11:00Z', 'nonsense', '', ''],
+  ['2026-11-20T18:00:00Z', '9001', 'Dupont', 'Retail Lead (old name)']];
+let sqlCalls = [], jobCalls = [], sqlFail = null, jobFail = null;
 const groupBy = (rows, key) => { const m = new Map(); for (const e of rows) { const k = key(e); const o = m.get(k) || { count: 0, visits: 0 }; o.count++; o.visits += e.visit ? 1 : 0; m.set(k, o); } return m; };
 globalThis.fetch = async (url, init = {}) => {
   if (String(url) === SQL_URL) {
     const sql = String(init.body);
+    if (/blob1 = 'job'/.test(sql)) {
+      jobCalls.push({ auth: (init.headers || {}).authorization, sql, method: init.method });
+      if (jobFail) { jobFail = null; return new Response('Unknown function', { status: 400 }); }
+      const [lo, hi] = [...sql.matchAll(/toDateTime\((\d+)\)/g)].map(m => Number(m[1]) * 1000), by = new Map();
+      for (const [t, job, store, title] of JOB_TAPS) { const ms = Date.parse(t); if (ms < lo || ms > hi) continue;
+        const k = [job, store, title].join('|'), o = by.get(k) || { job, store, title, last: '', taps: 0 };
+        o.taps++; const at = t.replace('T', ' ').replace('Z', ''); if (at > o.last) o.last = at; by.set(k, o); }
+      return new Response(JSON.stringify({ meta: [], data: [...by.values()].map(o => ({ ...o, taps: String(o.taps) })), rows: by.size }), { status: 200 });
+    }
     sqlCalls.push({ auth: (init.headers || {}).authorization, sql, method: init.method });
     if (sqlFail) { const f = sqlFail; sqlFail = null; if (f === 'throw') throw new TypeError('network down');
       if (f === 'text') return new Response('Unknown function toDateTimeX', { status: 400 });   // a rejection in plain text
@@ -120,7 +136,7 @@ async function call({ user = 'u-admin', range, method = 'GET', e = env, secret }
   let json = null; try { json = JSON.parse(text); } catch (_) {}
   return { status: r.status, body: json, text };
 }
-const fresh = () => { env.SALES_SNAPSHOTS = kvNamespace(); calls = []; sqlCalls = []; };
+const fresh = () => { env.SALES_SNAPSHOTS = kvNamespace(); calls = []; sqlCalls = []; jobCalls = []; };
 const inRange = (lo, hi = NOW) => E.filter(e => e.t >= Date.parse(lo) && e.t <= hi);
 
 await section('who may read it', async () => {
@@ -322,6 +338,33 @@ await section('Directions taps, from the site\'s Analytics Engine points', async
   finally { console.error = realError; }
   ok(logged.some(l => /site_analytics_directions_error/.test(l) && /Unknown function toDateTimeX/.test(l)), `and the log says why, from the answer's text (${JSON.stringify(logged)})`);
   ok(!(await call({ range: 'today' })).text.includes(TOKEN), 'the token never reaches the page');
+});
+
+// The Jobs page (Brian, 2026-12-22): its views, and the taps on its links to Paylocity.
+await section('the Jobs page: views, and taps by job', async () => {
+  fresh();
+  const b = (await call({ range: '7d' })).body, J = (id, title, store, taps) => ({ id, title, store, taps });
+  eq(jobCalls.length, 1, 'one SQL call');
+  const q = jobCalls[0];
+  eq([q.method, q.auth], ['POST', `Bearer ${TOKEN}`], 'POSTed with the same read-only token');
+  ok(/^SELECT blob2 AS job, blob3 AS store, blob4 AS title, MAX\(timestamp\) AS last, SUM\(_sample_interval\) AS taps FROM bargainlane_site_events WHERE blob1 = 'job' AND .* GROUP BY job, store, title FORMAT JSON$/.test(q.sql), `job taps only, by job (${q.sql})`);
+  eq([...q.sql.matchAll(/toDateTime\((\d+)\)/g)].map(m => new Date(Number(m[1]) * 1000).toISOString()),
+    [ET_MIDNIGHT['2026-12-01'], new Date(Math.floor(NOW / 1000) * 1000).toISOString()], 'over the same range');
+  eq(b.jobs, { views: 3, visits: 1, taps: { total: 7, list: 1, notify: 1, jobs: [J('9002', 'Retail Lead', 'Coliseum', 3), J('9001', 'Retail Lead', 'Dupont', 2)] } },
+    "views, arrivals, and taps: a renamed job is one row under its latest name, two stores' same title stay apart, an unknown word is left out");
+  ok(b.pages.some(p => p.path === '/jobs' && p.name === 'Jobs' && p.views === 3), 'and Top pages names it');
+  eq(b.directions.total, 3, 'the Directions taps are as they were');
+  eq((await call({ range: 'today' })).body.jobs, { views: 0, visits: 0, taps: { total: 4, list: 1, notify: 0, jobs: [J('9002', 'Retail Lead', 'Coliseum', 2), J('9001', 'Retail Lead', 'Dupont', 1)] } }, 'today: its own range');
+  fresh(); jobFail = true;
+  const logged = [], realError = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  let r;
+  try { r = await call({ range: '7d' }); } finally { console.error = realError; }
+  eq([r.status, r.body.jobs, r.body.directions && r.body.directions.total], [200, { views: 3, visits: 1, taps: null }, 3], 'the job taps failing: unknown (null, never 0), the views and Directions as usual');
+  ok(logged.some(l => /site_analytics_jobs_error/.test(l) && /Unknown function/.test(l)), 'and the log says why');
+  NOW += 61e3;
+  eq((await call({ range: '7d' })).body.jobs.taps.total, 7, 'kept a minute, then asked again');
+  NOW -= 61e3;
 });
 
 // Deals email signups (Brian, 2026-12-15: "so I can see if the popup is working"): from the Hub's own marketing_signups,

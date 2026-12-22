@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v383';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v384';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -7058,6 +7058,8 @@
         #page-site-analytics .wa-fill{display:block;height:100%;background:var(--wa-fill);border-radius:999px}
         #page-site-analytics tr.wa-muted td{color:var(--wa-dim)}
         #page-site-analytics .wa-vitals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+        #page-site-analytics .wa-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
+        #page-site-analytics td small{display:block;font-size:12px;color:var(--wa-dim)}
         #page-site-analytics .wa-vital-v{margin:4px 0 6px;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
         #page-site-analytics .wa-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px 2px 6px;border-radius:999px;
           border:1px solid var(--wa-border);color:var(--wa-ink);margin-bottom:6px;white-space:nowrap}
@@ -24666,6 +24668,19 @@
         '<span title="Added by this signup (new, or back after unsubscribing): the welcome email went">New on the list</span>'],
       [suRow('Pop-up box', su.box), suRow('Deals page', su.page)])
       + '<p class="wa-dim wa-note">People, not emails. Asked: got the confirm email. Confirmed: tapped Confirm in it. New on the list: added by this signup (new, or back after unsubscribing), counted by the welcome email that went.</p>', 'wa-gap') : '';
+    // The Jobs page (Brian, 2026-12-22): its views, and taps on its links to Paylocity, by job (worker.js saJobTaps).
+    // Absent on an older worker; "—" when the taps couldn't be read.
+    const jp = d.jobs, jt = jp && jp.taps;
+    const jobRow = (name, store, n) => `<tr><td>${waEsc(name)}${store ? `<small>${waEsc(store)}</small>` : ''}</td><td class="wa-share">${bar(n, jobMax)}</td><td>${waN(n)}</td></tr>`;
+    const jobMax = jt ? Math.max(jt.list, jt.notify, ...jt.jobs.map(j => j.taps)) : 0;
+    const trio = (l, v, s) => `<div><p class="wa-kpi-l">${l}</p><p class="wa-vital-v">${v}</p><p class="wa-dim">${s}</p></div>`;
+    const jobsPanel = jp ? panel('Jobs page', 'bargainlane.com/jobs', `<div class="wa-trio">${[
+      trio('Page views', waN(jp.views), 'times it was opened'), trio('Landed here', waN(jp.visits), 'came straight to it'),
+      trio('Taps', jt ? waN(jt.total) : '—', 'on its links to Paylocity')].join('')}</div>`
+      + (!jt ? '<p class="wa-dim">The taps couldn\'t be read just now. Try again in a minute.</p>'
+        : !jt.total ? '<p class="wa-dim">No taps in this range.</p>'
+        : table(['Tapped', 'Share', 'Taps'], [...jt.jobs.map(j => jobRow(j.title || `Job ${j.id}`, j.store, j.taps)),
+          jt.list ? jobRow('See open jobs button', 'The full list on Paylocity', jt.list) : '', jt.notify ? jobRow('Hear about new jobs button', 'Paylocity\'s sign-up form', jt.notify) : ''])), 'wa-gap') : '';
     // Store pages and sources.
     const stores = d.stores || [], maxStore = stores.length ? stores[0].views : 0;
     // + Directions taps (2026-12-07): each store's taps on its page's Directions button; "—" when they couldn't be read.
@@ -24702,8 +24717,8 @@
       vital('Responds to a tap', v.inpMs == null ? '—' : `${Math.round(v.inpMs)} ms`, grade(v.inpMs, 200, 500), 'Good is under 200 ms'),
       vital('Content jumping while loading', v.cls == null ? '—' : Number(v.cls).toFixed(2), grade(v.cls, 0.1, 0.25), 'Good is under 0.10'),
     ].join('')}</div>`, 'wa-gap') : '';
-    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out. Directions taps are counted since December 2026, when counting began; Firefox and some ad blockers don\'t send them. Deals email signups come from the Hub\'s own records; pop-up box signups made before the Hub began counting them apart (December 2026) are under Deals page.</p>';
-    return kpis + byDay + signupPanel + `<div class="wa-two">${storePanel}${srcPanel}</div><div class="wa-two">${pagePanel}${devPanel}</div>` + hourPanel + speed + note;
+    const note = '<p class="wa-dim wa-note">From Cloudflare Web Analytics: no cookies, nothing about who a visitor is. A visit is someone arriving from outside the site; moving between its pages adds page views, not visits. Visitors who block analytics aren\'t counted, and our own automated checks are left out. Directions taps are counted since December 2026, when counting began; Firefox and some ad blockers don\'t send them. Jobs page taps are counted the same way, since December 22, 2026; a tap opens the job on Paylocity, it isn\'t an application. Deals email signups come from the Hub\'s own records; pop-up box signups made before the Hub began counting them apart (December 2026) are under Deals page.</p>';
+    return kpis + byDay + signupPanel + jobsPanel + `<div class="wa-two">${storePanel}${srcPanel}</div><div class="wa-two">${pagePanel}${devPanel}</div>` + hourPanel + speed + note;
   }
 
   function initHomeSlides() {
