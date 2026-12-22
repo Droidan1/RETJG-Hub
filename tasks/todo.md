@@ -1,3 +1,20 @@
+# ATS export bot: the all-bins export at 12 PM and 8 PM, weekdays (2026-12-22) — script built, not scheduled anywhere
+
+**Ask (Brian):** a bot on the Mac mini that runs SkuStack's all-bins export at 12 PM and 8 PM, not on Saturdays or Sundays.
+Temporary, until Sellercloud can schedule it. Plan: docs/plans/ats-export-bot.md.
+
+- [x] `ats-bot/bot.mjs`: its own signed-in Chrome window. Checks the warehouses, other filters, the row count and the selection
+      before it clicks; clicks Export To Excel once per slot and never again, whatever the page says. No password is stored.
+      Sellercloud's API can read this export but not start it, which is why it is a browser.
+- [x] `ats-bot/setup.sh`: installs it on a Mac with ten weekday starts, or uninstalls it with its sign-in. The script checks the
+      day itself too: macOS runs a missed start on waking, so a Friday evening one could land on Saturday.
+- [x] test-ats-bot, browser-ats-bot (a pretend SkuStack that counts exports), 15 deliberate breaks all caught, full suite.
+- [x] Practice run and one real export from Brian's laptop. The practice run caught a wrong button lookup that the pretend page
+      had copied from the script.
+- [ ] Does the sign-in last overnight? A practice run the next day says, before anyone sets up the mini.
+- [ ] A missed-run alert in the Hub (12:35 and 8:35 PM, weekdays). Needs a worker deploy.
+- [ ] Set up the mini, then six clean scheduled runs.
+
 # ATS page: sort every bin, and the ATS Processing tab (2026-12-22) — LIVE (#516 e8df73a, worker c883c677, cache v388)
 
 **Ask (Brian):** have the Hub sort the bins itself, so one SkuStack export of every bin can update ATS FG and fill ATS

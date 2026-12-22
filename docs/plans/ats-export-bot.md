@@ -31,7 +31,7 @@ Processing) is current by about 12:06 and 8:06. Jessica's morning export stays a
 2. It opens SkuStack › Bins › Product Warehouse Bins, filtered to RM1-Wholesale and AD1.
 3. It checks before it clicks. It stops if any of these is wrong:
    - it is signed in, and both warehouses show in the filter
-   - the page lists at least 4,000 rows (6,455 on Dec 22)
+   - the page lists at least 4,000 rows
    - "Select all N items" and "N selected" match the page's own total
 4. It clicks Export To Excel once, and waits for SkuStack's "Job # …" message.
 5. It writes one line to a log, closes Chrome, and is done in about a minute.
