@@ -1,4 +1,4 @@
-# Bin Dump: a quantity in the PO column is asked about at the scan (2026-12-22) — built, not deployed
+# Bin Dump: a quantity in the PO column is asked about at the scan (2026-12-22) — LIVE (#521 30cbeaa, worker 438feae4)
 
 **Ask (follow-up to BOL 7930):** Bin Dump reads tags with Inventory Receiver's reader and nothing checks the result. Flag a quantity that slipped
 into PO / WO, or a PO that slipped into # of units, so a person fixes it at the scan. No past row changed.
@@ -19,7 +19,8 @@ anyway, so a mark on the form is not enough: Submit has to ask.
 - [x] test-bin-dump-quantity (failed before the change), browser-bin-dump section 14 (light, dark and pure black at 390 px, with
       the real worker's answers), 7 deliberate breaks caught, the receiver's own check, full suite. Cache v393 (v392 is taken by
       claude/sticker-other-printer).
-- [ ] Deploy the worker (it changes nothing until the page uses it), then merge.
+- [x] Worker deployed first, then #521 merged. The live worker has the check, and the live page (v393) matches main on 3 passes.
+- [ ] Not seen yet: a live scan of a tag with a text WO.
 - [ ] The past rows: the list went to Brian. The Log tab only goes back 8 weeks, so the oldest can't be opened there.
 
 **Review:** pallets typed by hand and edits are not asked about: the question is about a reading, and a person has read those.
