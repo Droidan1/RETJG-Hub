@@ -10719,7 +10719,7 @@ const SITE_ANALYTICS_BOTS = ['ChromeHeadless', 'BingBot', 'Googlebot'];
 // step when a store goes on the site). Anything else the beacon saw was the "not found" page, which carries it too: old
 // WordPress / Shopify addresses, scanners, a store that isn't on the site (South Bend): one line, "Other addresses".
 const SITE_ANALYTICS_STORES = { coliseum: 'Coliseum', dupont: 'Dupont', 'battle-creek': 'Battle Creek', 'indy-east': 'Indy East' };
-const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards',
+const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards', '/jobs': 'Jobs',
   '/about': 'About us', '/faqs': 'FAQs', '/return-policy': 'Return policy', '/gift-cards': 'Gift cards', '/terms': 'Terms', '/privacy': 'Privacy' };
 const SITE_ANALYTICS_QUERY = (vitals) => `query($a:String!,$f:AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject${vitals ? ',$v:AccountRumWebVitalsEventsAdaptiveGroupsFilter_InputObject' : ''}){viewer{accounts(filter:{accountTag:$a}){
 total:rumPageloadEventsAdaptiveGroups(filter:$f,limit:1){count sum{visits} avg{sampleInterval}}
@@ -10778,9 +10778,9 @@ function saMerge(accs) {
 // with the same read-only token through the Analytics Engine SQL API; a dataset nobody has written to yet answers no
 // rows. Counted with _sample_interval (Analytics Engine samples heavy writers); a store not on the site is left out.
 const SITE_ANALYTICS_EVENTS = 'bargainlane_site_events';
-async function saDirections(env, token, sinceMs, now) {
-  const sql = `SELECT blob2 AS store, SUM(_sample_interval) AS taps FROM ${SITE_ANALYTICS_EVENTS} WHERE blob1 = 'directions'`
-    + ` AND timestamp >= toDateTime(${Math.floor(sinceMs / 1000)}) AND timestamp <= toDateTime(${Math.floor(now / 1000)}) GROUP BY store FORMAT JSON`;
+async function saEvents(env, token, select, kind, groupBy, sinceMs, now) {
+  const sql = `SELECT ${select}, SUM(_sample_interval) AS taps FROM ${SITE_ANALYTICS_EVENTS} WHERE blob1 = '${kind}'`
+    + ` AND timestamp >= toDateTime(${Math.floor(sinceMs / 1000)}) AND timestamp <= toDateTime(${Math.floor(now / 1000)}) GROUP BY ${groupBy} FORMAT JSON`;
   const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT}/analytics_engine/sql`,
     { method: 'POST', signal: AbortSignal.timeout(10000), headers: { authorization: `Bearer ${token}` }, body: sql });
   // Its errors can come back as plain text: kept whole in the log, so the reason isn't lost (fresh-eyes review).
@@ -10788,15 +10788,36 @@ async function saDirections(env, token, sinceMs, now) {
   let j = null;
   try { j = JSON.parse(text); } catch (_) { /* not JSON: an error in words */ }
   if (!r.ok || !j || !Array.isArray(j.data)) throw new Error(`HTTP ${r.status}: ${text.slice(0, 300)}`);
+  return j.data;
+}
+async function saDirections(env, token, sinceMs, now) {
   const stores = {};
-  for (const row of j.data) {
+  for (const row of await saEvents(env, token, 'blob2 AS store', 'directions', 'store', sinceMs, now)) {
     const slug = String(row && row.store || ''), n = Number(row && row.taps) || 0;   // UInt64 comes back quoted
     if (Object.hasOwn(SITE_ANALYTICS_STORES, slug) && n > 0) stores[slug] = (stores[slug] || 0) + n;
   }
   return { total: Object.values(stores).reduce((a, b) => a + b, 0), stores };
 }
+// Taps on the site's Jobs page (Brian, 2026-12-22), the same way: every link there to Paylocity, blobs ["job", what, store,
+// title] (bargainlane-site countJobTap), what = the job's number, "list" (See open jobs) or "notify" (Hear about new jobs).
+// A job renamed or moved in the range is one row, under its latest name.
+async function saJobTaps(env, token, sinceMs, now) {
+  const rows = await saEvents(env, token, 'blob2 AS job, blob3 AS store, blob4 AS title, MAX(timestamp) AS last', 'job', 'job, store, title', sinceMs, now);
+  const out = { total: 0, list: 0, notify: 0, jobs: [] }, byId = new Map();
+  for (const row of rows.sort((a, b) => String(b.last || '').localeCompare(String(a.last || '')))) {
+    const id = String(row.job || ''), n = Number(row.taps) || 0;
+    if (n <= 0) continue;
+    if (id === 'list' || id === 'notify') out[id] += n;
+    else if (byId.has(id)) byId.get(id).taps += n;
+    else if (/^\d+$/.test(id)) byId.set(id, { id, title: String(row.title || ''), store: String(row.store || ''), taps: n });
+    else continue;
+    out.total += n;
+  }
+  out.jobs = [...byId.values()].sort((a, b) => b.taps - a.taps || a.title.localeCompare(b.title) || a.store.localeCompare(b.store));
+  return out;
+}
 
-function siteAnalyticsView(acc, { today, days, directions = null }) {
+function siteAnalyticsView(acc, { today, days, directions = null, jobTaps = null }) {
   const rows = k => (Array.isArray(acc && acc[k]) ? acc[k] : []);
   const t = rows('total')[0] || {}, views = Number(t.count) || 0, visits = Number(t.sum && t.sum.visits) || 0;
   const dayList = Array.from({ length: days }, (_, i) => saDayAdd(today, i - days + 1));
@@ -10825,6 +10846,8 @@ function siteAnalyticsView(acc, { today, days, directions = null }) {
   for (const x of stores) x.directions = directions ? (directions.stores[x.slug] || 0) : null;
   const rank = (a, b) => b.views - a.views || b.visits - a.visits || a.name.localeCompare(b.name);   // ties: a fixed order
   stores.sort(rank); pages.sort(rank);
+  // The Jobs page: its views, and its links' taps (null: they couldn't be read, never 0).
+  const jobsPage = pages.find(p => p.path === '/jobs') || { views: 0, visits: 0 };
   const src = new Map();
   for (const r of rows('refs')) {
     const vis = Number(r.sum && r.sum.visits) || 0;
@@ -10851,6 +10874,7 @@ function siteAnalyticsView(acc, { today, days, directions = null }) {
     days: dayList.map(d => byDay[d]),
     hours,
     stores, finder, directions,
+    jobs: { views: jobsPage.views, visits: jobsPage.visits, taps: jobTaps },
     sources,
     pages, otherViews,
     devices: dev,
@@ -10894,9 +10918,9 @@ async function siteAnalyticsAnswer(env, url) {
   if (!Object.hasOwn(SITE_ANALYTICS_RANGES, range)) return { status: 400, body: { ok: false, error: 'BAD_RANGE', message: 'range must be today, 7d, 30d or 90d' } };
   const token = typeof env.CF_ANALYTICS_TOKEN === 'string' ? env.CF_ANALYTICS_TOKEN.trim() : '', site = String(env.SITE_ANALYTICS_SITE_TAG || '').trim();
   if (!token || !site) return { status: 503, body: { ok: false, error: 'NOT_CONFIGURED', message: 'Website analytics is not set up yet.' } };
-  // v2 (2026-12-07): the answer carries Directions taps; v3 (2026-12-15) the deals signups. An older copy would show
-  // neither for up to 10 minutes after the deploy.
-  const key = `site-analytics:v3:${range}`, kv = env.SALES_SNAPSHOTS;
+  // v2 (2026-12-07): the answer carries Directions taps; v3 (2026-12-15) the deals signups; v4 (2026-12-22) the Jobs page.
+  // An older copy would show none of them for up to 10 minutes after the deploy.
+  const key = `site-analytics:v4:${range}`, kv = env.SALES_SNAPSHOTS;
   if (kv) { try { const hit = await kv.get(key, 'json'); if (hit && hit.ok) return { status: 200, body: { ...hit, cached: true } }; } catch (_) { /* a cache miss */ } }
   const now = Date.now(), today = saEt(now).day, days = SITE_ANALYTICS_RANGES[range];
   const sinceMs = saEtMidnight(saDayAdd(today, 1 - days));
@@ -10916,11 +10940,12 @@ async function siteAnalyticsAnswer(env, url) {
     if (!acc) throw new Error('no account in the answer');
     return acc;
   };
-  // The Directions taps, alongside: their failing never fails the page (the taps read as unknown, and it's kept a minute).
-  const tapsP = saDirections(env, token, sinceMs, now).catch(e => {
-    console.error(JSON.stringify({ site_analytics_directions_error: String(e && e.message || e).slice(0, 300), range }));
+  // The Directions and Jobs page taps, alongside: their failing never fails the page (they read as unknown, and it's kept a minute).
+  const taps = (read, name) => read(env, token, sinceMs, now).catch(e => {
+    console.error(JSON.stringify({ [`site_analytics_${name}_error`]: String(e && e.message || e).slice(0, 300), range }));
     return null;
   });
+  const tapsP = Promise.all([taps(saDirections, 'directions'), taps(saJobTaps, 'jobs')]);
   let accs;
   // A week with a sampled part is asked once more (Cloudflare's own sampling comes and goes).
   const week = async (f, vitals) => { const a = await ask(f, vitals); return saSampled(a) ? ask(f, vitals) : a; };
@@ -10929,15 +10954,15 @@ async function siteAnalyticsAnswer(env, url) {
     console.error(JSON.stringify({ site_analytics_error: String(e && e.message || e).slice(0, 400), range }));
     return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
   }
-  const directions = await tapsP;
+  const [directions, jobTaps] = await tapsP;
   // The deals signups in the same window, by form (D1, no Cloudflare): like the taps, failing never fails the page.
   const signups = await saSignups(env, sinceMs, now, days).catch(e => {
     console.error(JSON.stringify({ site_analytics_signups_error: String(e && e.message || e).slice(0, 300), range }));
     return null;
   });
   const body = { ok: true, range, since: new Date(sinceMs).toISOString(), until: new Date(now).toISOString(), generatedAt: new Date(now).toISOString(),
-    ...siteAnalyticsView(saMerge(accs), { today, days, directions }), signups };
-  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || !directions || !signups ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
+    ...siteAnalyticsView(saMerge(accs), { today, days, directions, jobTaps }), signups };
+  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || !directions || !jobTaps || !signups ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
   return { status: 200, body: { ...body, cached: false } };
 }
 

@@ -2319,6 +2319,13 @@ per store and chain, any range; gross or net basis; total/day/week/month; histog
 - Verify: tests fail on main; after deploy, a live call for one store-week vs get_item_sales totals.
 - Deploy (Brian): worker, then retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI. No migration.
 
+## 2026-12-22: Jobs page visits and taps on Website › Analytics (Brian: "Count visits to /jobs and taps on the job links")
+
+- [x] Site (bargainlane-site, branch `jobs-tap-count`): every link to Paylocity on `/jobs` carries `ping="/t/jobs/<job number | list | notify>"`; the site counts a real tap on the live page as one Analytics Engine point, `["job", what, store, title]`, title and store from its own list. Privacy page says so.
+- [x] Worker: `saJobTaps`, answer `jobs: { views, visits, taps }`, `/jobs` named in Top pages (it was in "Other addresses"), cache key v4. Taps that can't be read are null, never 0.
+- [x] Page: a "Jobs page" panel under Deals email signups; absent on an older worker. Cache v384.
+- [ ] Brian reviews the preview → PRs → worker deploy, merge, site deploy.
+
 ## Review
 - `test-ticket-sizes.mjs` 62 / 0: every rule has a ticket built to break it (exactly $75, bins-only, XMAS buttons
   mapped and not, gift card, refunded line, fully refunded ticket, exchange, Custom Sales, unmapped, split tender,
