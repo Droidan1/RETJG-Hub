@@ -8,6 +8,8 @@
 //   - A bad, much smaller or refused fetch never replaces the last good numbers, and says so.
 //   - Every Sellercloud call is a GET. Reserved is all pages or nothing.
 //   - A saved section survives the next export; an item nobody sorted is Unassigned (section null).
+//   - An export of EVERY bin gives the same ATS FG as a racks-only one, bin for bin, plus ATS Processing. A racks-only
+//     export leaves the last processing numbers standing. A bin in neither list is never counted.
 //   - SAP's committed numbers are only replaced by a WHOLE table: not one being refilled, not one that lost rows, not an
 //     error. SAP being down never fails a check for a new export, and the export failing never stops SAP's.
 // Item names here are made up: this repo is public.
@@ -166,6 +168,44 @@ sap = new Error('down'); { const r = await post('ats-refresh', {}); eq([r.s, r.b
 await env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({ loginRefused: true })); sap = load('14:47', 604, 9);
 eq((await tick()).items['9001'].committed, 9, 'and Sellercloud refusing the login does not stop SAP\'s');
 for (const user of ['u-mgr1', 'u-exec', 'u-staff']) ok(!(await call('ats', { user })).t.includes('committed'), `${user} is not shown it`);
+
+// ── 8. an export of every bin: sorted into racks and processing ──────────────
+await env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({}));
+const RM = (bin, qty, id, name) => row('RM1-Wholesale', bin, qty, id, name), AD = (bin, qty, id, name) => row('AD1', bin, qty, id, name);
+const RACKS = [RM('1A1', 100, '9001', 'BLUE WIDGETS'), RM('1C43', 25, '9001', 'BLUE WIDGETS'), RM('2B34', 7, '9002', 'RED WIDGETS'), RM('9D5', 40, '9003', 'NEW GADGETS'), AD('AD_2', 9, '9002', 'RED WIDGETS'), AD('AD1-ABC_Processing', 4, '9001', 'BLUE WIDGETS')];
+const PROC = [RM('RM1-ABC_Processing', 50, '9001', 'BLUE WIDGETS'), RM('RM1-XYZ_Processing', 3, '9001', 'BLUE WIDGETS'), RM('RM1-XYZ_ABC_Processing', 2, '9002', 'RED WIDGETS'), RM('RM1-Packing', 6, '9002', 'RED WIDGETS'), RM('RM1-Induction', 11, '9020', 'PROC ONLY WIDGETS')];
+// The bins the person who runs the export says they leave out (two of the eight are ATS Processing's), then bins only their files leave out.
+const EIGHT = ['RM1-XYZ_Processing', 'RM1-ABC_Processing', 'RM1-Residual_Processing', 'RM1-Widgetco_Processing', 'RM1-XYZ_Staging', 'RM1-ABC_Staging', 'RM1-Res_Staging', 'RM1-Packing_Staging'];
+const UNSAID = ['2B_Shoes', 'FG_Staging', 'R3_Staging', 'PickingBin-Warehouse-114', 'RM1-Storage_14', 'RM1-Storage_9', 'RM1-WIP_ABC_Processing', 'RM1-WIP_Induction', 'RM1-Processing', 'IN-6', 'OUT-19', 'RM1_Door3', '2E01', '2E02', '4F1'];
+const LEFT = [...EIGHT.slice(2), ...UNSAID].map(b => RM(b, b === '2B_Shoes' ? 90000 : 1000, '9001', 'BLUE WIDGETS'))
+  .concat([AD('AD1-ABC_WIP', 1000, '9001', 'BLUE WIDGETS'), AD('AD1-Receiving', 1000, '9001', 'BLUE WIDGETS'), row('FW2-Wholesale', '1A1', 1000, '9001', 'BLUE WIDGETS'), RM('RM1-Receiving', 1000, '9030', 'STAGED ONLY WIDGETS')]);
+const EMPTY = Array.from({ length: 60 }, (_, i) => RM('1A' + (i + 1), 0, '90' + (40 + i), 'OLD WIDGETS')).concat([RM('RM1-Packing', 0, '9098', 'OLD WIDGETS')]);
+const shape = (b) => b.items.map(i => [i.id, i.name, i.rm1, i.ad1, i.bins]);
+files[701] = xlsx([HEAD, ...RACKS]); jobs = [job(701)];
+const racksOnly = (await post('ats-refresh', { useJob: 701 })).b;
+eq([racksOnly.export.rows, racksOnly.export.left, racksOnly.processing, item(racksOnly, '9001').proc], [6, { rows: 0, other: [] }, null, null], 'a racks-only export counts every row, and processing is unknown, not 0');
+files[702] = xlsx([HEAD, ...EMPTY, ...PROC, ...LEFT, ...RACKS]); jobs = [job(702, { CompletedOn: '2026-12-22T12:02:00' }), job(701)];
+{
+  const { b } = await post('ats-refresh', {}), only = item(b, '9020');
+  eq(shape({ items: b.items.filter(i => i.id !== '9020') }), shape(racksOnly), 'every bin: ATS FG is the racks-only answer, item for item and bin for bin');
+  ok(b.items.every(i => i.bins.every(x => !EIGHT.includes(x[1]))), 'none of the eight bins on the list is in ATS FG');
+  eq([b.export.job, b.export.rows, b.export.left.rows, b.export.left.other[0]], [702, 6, 25, '2B_Shoes'], 'only counted rows are counted, and the largest bin nobody mentioned is named first');
+  eq([...b.export.left.other].sort(), ['2B_Shoes', '2E racks', '4F racks', 'FG_Staging', 'IN', 'OUT', 'PickingBin-Warehouse', 'R3_Staging', 'RM1-Processing', 'RM1-Receiving', 'RM1-Storage', 'RM1-WIP_Induction', 'RM1_Door'], 'every other RM1 bin with stock is named, numbered runs once, the eight never');
+  eq(b.processing, { job: 702, completedAt: '2026-12-22T12:02', rows: 5, bins: ['RM1-ABC_Processing', 'RM1-Induction', 'RM1-Packing', 'RM1-XYZ_ABC_Processing', 'RM1-XYZ_Processing'] }, 'processing: its own job and time, and the bins it counts');
+  eq(['9001', '9002', '9003', '9020'].map(id => item(b, id).proc), [53, 8, 0, 11], 'each item adds up the five processing bins');
+  eq(item(b, '9001').procBins.map(x => [x[1], x[3]]), [['RM1-ABC_Processing', 50], ['RM1-XYZ_Processing', 3]], 'and lists them');
+  eq([only.name, only.section, only.rm1, only.bins], ['PROC ONLY WIDGETS', null, 0, []], 'an item only in processing is there, with nothing in the racks');
+  ok(!b.items.some(i => ['9030', '9040', '9098'].includes(i.id)), 'an item only in bins that do not count, or only in empty ones, is not');
+}
+files[703] = xlsx([HEAD, ...RACKS.slice(0, 5), RM('1A1', 1, '9003', 'NEW GADGETS')]); jobs = [job(703, { CompletedOn: '2026-12-23T07:04:00' }), job(702)];
+{
+  const { b } = await post('ats-refresh', {});
+  eq([b.export.job, b.status.skipped, item(b, '9003').rm1], [703, null, 41], 'the next racks-only export is used: 5,000 empty rows before it do not make it small');
+  eq([b.processing.job, b.processing.completedAt, item(b, '9001').proc, item(b, '9020').name], [702, '2026-12-22T12:02', 53, 'PROC ONLY WIDGETS'], 'and leaves the processing numbers, with the time they are from');
+}
+files[704] = xlsx([HEAD, ...PROC]); jobs = [job(704), job(703)];
+{ const { b } = await post('ats-refresh', {}); eq([b.export.job, b.status.skipped.detail, item(b, '9001').proc], [703, 'no RM1-Wholesale rack bins', 53], 'an export with no racks in it is kept out'); }
+{ const r = await post('ats-item-save', { id: '9020', section: 'Home', uom: 'Each' }); eq([r.s, r.b.item.section, r.b.item.proc], [200, 'Home', 11], 'an item only in processing can be sorted'); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
