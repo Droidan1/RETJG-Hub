@@ -25865,7 +25865,8 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
 // Three KV records, each rewritten whole and each rebuildable from Sellercloud:
 //   ats:export    the last GOOD file: its job, when it finished, and every item's bins, sorted by ATS_BINS into the racks
 //                 (ATS FG) and `proc` (ATS Processing). proc carries its OWN job and time: the morning export covers the
-//                 racks only, so it leaves the last processing numbers standing instead of emptying them.
+//                 racks only, so it leaves the last processing numbers standing instead of emptying them. `kept` names the
+//                 ATS_KEPT bins it left standing the same way, inside ATS FG.
 //   ats:reserved  quantities reserved for orders in RM1-Wholesale and AD1 (shown beside ATS, never subtracted)
 //   ats:status    the last check: when, whether it worked, and a newer file that was not used and why
 //   ats:alert     the last 12 PM or 8 PM export looked for, and how many in a row have not arrived (alertMissedAtsExport)
@@ -25881,13 +25882,16 @@ const ATS_COLUMNS = ["WarehouseName", "BinName", "ProductID", "QtyAvailable"];
 // the morning's racks-only one. This repo is public, so customers are matched by shape, never named: the sheet's processing
 // bins are the ones named with three-letter customer codes (one or two), Packing and Induction, and it leaves out the ones
 // spelled out in words. ATS_EXCLUDED covers the list the person who runs the morning export gave of what they leave out:
-// eight RM1 "..._Processing" and "..._Staging" bins. Their files leave out a good deal more (receiving, storage, picking,
-// the 2B_Shoes bin, the 2E racks), so the files are the rule, and any other bin with stock is left out AND named on the
-// page (`left.other`).
+// eight RM1 "..._Processing" and "..._Staging" bins. Their files leave out a good deal more (receiving, storage, picking),
+// so the files are the rule, and any other bin with stock is left out AND named on the page (`left.other`).
+// Two exceptions, both confirmed as ATS by the same person (2026-12-22) though their files leave them out too: the 2B_Shoes
+// bin and the 2E racks. ATS_KEPT is for them: a file that says nothing about one keeps its last counts, or RM1 would drop
+// every morning and come back with the next export of every bin.
 const ATS_BINS = {
-  fg: { "RM1-Wholesale": /^\d+[A-D]\d+$/, AD1: /^(AD_\d+|AD1-[A-Z]{3}_Processing)$/ },
+  fg: { "RM1-Wholesale": /^(\d+[A-D]\d+|2E\d+|2B_Shoes)$/, AD1: /^(AD_\d+|AD1-[A-Z]{3}_Processing)$/ },
   proc: { "RM1-Wholesale": /^RM1-(?!WIP_)(([A-Z]{3}_){1,2}Processing|Packing|Induction)$/ },
 };
+const ATS_KEPT = { "2B_Shoes": /^2B_Shoes$/, "2E racks": /^2E\d+$/ };
 const ATS_EXCLUDED = /^RM1-\w+_(Processing|Staging)$/;
 const ATS_UNITS = ["Each", "Pallet", "Case", "Truck", "Lot"];
 const ATS_SECTIONS = ["Shoes", "Apparel", "Accessories", "Seasonal", "Home", "Other"];   // until the list says otherwise
@@ -25918,19 +25922,21 @@ function atsWhen(v) {
 // The file's rows → every item's bins, in the racks and in processing (ATS_BINS). Columns are found by NAME: this file's
 // order is not the sheet's. An empty bin (quantity 0) is no row at all: an export of every bin has thousands of them,
 // and counting them would make the next morning's file look small. `proc` is null when the file has no processing bins.
+// `absent`: the ATS_KEPT bins it has no row for, not even an empty one. None in an export of every bin (one with processing).
 function atsParse(rows) {
   const head = (rows[0] || []).map(h => String(h ?? "").trim()), at = (n) => head.indexOf(n);
   const missing = ATS_COLUMNS.filter(c => at(c) < 0);
   if (missing.length) return { error: "missing columns: " + missing.join(", ") };
   const [w, b, p, q] = ATS_COLUMNS.map(at), n = at("ProductName"), r = at("RegionName"), u = at("LastUpdatedOn");
   const part = { fg: { rows: 0, items: {}, names: {} }, proc: { rows: 0, items: {}, names: {} } };
-  const warehouses = new Set(), other = {}, main = ATS_WAREHOUSES[0][1];
+  const warehouses = new Set(), other = {}, main = ATS_WAREHOUSES[0][1], absent = new Set(Object.keys(ATS_KEPT));
   let left = 0, mainRows = 0;
   for (const row of rows.slice(1)) {
     const id = String(row[p] ?? "").trim().replace(/\.0$/, ""), qty = Number(String(row[q] ?? "").replace(/,/g, ""));
     if (!id || !Number.isFinite(qty)) continue;
     const wh = String(row[w] ?? "").trim(), bin = String(row[b] ?? "").trim();
     warehouses.add(wh);
+    if (wh === main) for (const k of absent) if (ATS_KEPT[k].test(bin)) absent.delete(k);
     if (!qty) continue;
     const kind = Object.keys(ATS_BINS).find(k => ATS_BINS[k][wh] && ATS_BINS[k][wh].test(bin));
     if (!kind) {
@@ -25947,7 +25953,22 @@ function atsParse(rows) {
     if (n >= 0 && !to.names[id]) to.names[id] = String(row[n] ?? "").trim();
   }
   if (!mainRows) return { error: `no ${main} rack bins` };
-  return { ...part.fg, warehouses: [...warehouses], left: { rows: left, other: Object.keys(other).sort((a, b) => other[b] - other[a]) }, proc: part.proc.rows ? part.proc : null };
+  return { ...part.fg, warehouses: [...warehouses], left: { rows: left, other: Object.keys(other).sort((a, b) => other[b] - other[a]) }, proc: part.proc.rows ? part.proc : null, absent: part.proc.rows ? [] : [...absent] };
+}
+// Puts the last counts of the bins this file is silent about (`absent`) back into it. → [{ name, job, completedAt }], the
+// export each is from.
+function atsKeep(file, prev) {
+  const kept = [];
+  for (const name of (prev && file.absent) || []) {
+    let found = false;
+    for (const [id, bins] of Object.entries(prev.items)) for (const b of bins) {
+      if (b[0] !== ATS_WAREHOUSES[0][1] || !ATS_KEPT[name].test(b[1])) continue;
+      (file.items[id] || (file.items[id] = [])).push(b); found = true;
+      if (!file.names[id]) file.names[id] = (prev.names && prev.names[id]) || "";
+    }
+    if (found) kept.push((prev.kept || []).find(k => k.name === name) || { name, job: prev.job, completedAt: prev.completedAt });
+  }
+  return kept;
 }
 // Reserved quantities per item, both warehouses together. Null unless every page of both was read: half a
 // list would read as "nothing reserved" for the items that are missing.
@@ -26011,8 +26032,8 @@ async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
         if (!out.skipped || out.skipped.job < id) out.skipped = { job: id, completedAt: String(j.CompletedOn).slice(0, 16), rows: file.rows ?? null, reason: small ? "small" : "columns", detail: file.error || null };
         continue;
       }
-      const from = { job: id, completedAt: String(j.CompletedOn).slice(0, 16) };
-      await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ ...from, fetchedAt: at, ...file, proc: file.proc ? { ...from, ...file.proc } : (prev && prev.proc) || null }));
+      const from = { job: id, completedAt: String(j.CompletedOn).slice(0, 16) }, kept = atsKeep(file, prev);
+      await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ ...from, fetchedAt: at, ...file, absent: undefined, kept, proc: file.proc ? { ...from, ...file.proc } : (prev && prev.proc) || null }));
       out.stored = id;
       if (file.proc) out.procAt = from.completedAt;
       if (out.skipped && out.skipped.job < id) out.skipped = null;
@@ -26095,7 +26116,7 @@ async function atsAnswer(env) {
     ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [],
     proc: proc ? (pbins[r.item_id] || []).reduce((t, b) => t + b[3], 0) : null, procBins: pbins[r.item_id] || [] }));
   const sections = [...new Set(listed.map(r => r.section).filter(Boolean))];
-  return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses, left: exp.left || null },
+  return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses, left: exp.left || null, kept: exp.kept || [] },
     processing: proc && { job: proc.job, completedAt: proc.completedAt, rows: proc.rows, bins: [...new Set(Object.values(pbins).flat().map(b => b[1]))].sort() },
     items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status,
     committed: sap && sap.items ? { loadedAt: sap.loadedAt, items: sap.items, status: sap.status } : null };
