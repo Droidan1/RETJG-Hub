@@ -12,7 +12,7 @@
 - [ ] Brian's OK on the preview. Then the Hub's worker, the site, and the Hub's page, in that order. 🛑 `WA_DEALS_FROM` must be
       the day the site goes live.
 
-# ATS page: what SAP has committed, beside RM1 (2026-12-22) — BUILT, not deployed
+# ATS page: what SAP has committed, beside RM1 (2026-12-22) — LIVE (#513 89e9044, reader 78466a11, worker 6b5080fe, cache v385)
 
 **Ask (Brian):** a true Committed column on the ATS page, from Paisley's copy of SAP's stock (`item_inventory`). Its team gave
 a login that can read and not write, and says the table reloads every 15 minutes and is best read at :05/:20/:35/:50,
@@ -30,8 +30,11 @@ which is when the ATS check already runs.
 - [x] test-ats, test-paisley-reader (new), browser-ats; the SQL also run on a real Postgres engine with a read-only role.
 - [x] Brian created the Hyperdrive configuration `paisley` and typed the login there (it is never in the repo). Its id,
       not a secret, is in paisley/wrangler.toml.
-- [ ] 🛑 Deploy order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
-- [ ] Live check: the numbers equal SAP's table, and the "Over by" items are real.
+- [x] Deployed by Brian in order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
+      www.retjghub.com `/` and `/sw.js` byte-identical to the build of main, 3/3.
+- [x] Live check, signed in: the first automatic read was clean and every committed item equals a direct read of SAP's table
+      an hour earlier. All rows on the page equal the worker's answer; the filter, "Over by" and SAP's own units show right.
+- [ ] Five committed items have no unit in the Hub, so they cannot be flagged until somebody sets one on the page.
 
 # ATS page: RM1 available to sell, in every business (2026-12-22) — LIVE (#510 6a4062c, worker 24d3bfbe, cache v383)
 
