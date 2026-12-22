@@ -10722,7 +10722,7 @@ const SITE_ANALYTICS_BOTS = ['ChromeHeadless', 'BingBot', 'Googlebot'];
 // step when a store goes on the site). Anything else the beacon saw was the "not found" page, which carries it too: old
 // WordPress / Shopify addresses, scanners, a store that isn't on the site (South Bend): one line, "Other addresses".
 const SITE_ANALYTICS_STORES = { coliseum: 'Coliseum', dupont: 'Dupont', 'battle-creek': 'Battle Creek', 'indy-east': 'Indy East' };
-const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards', '/jobs': 'Jobs',
+const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards', '/jobs': 'Jobs', '/deals': 'Deals page',
   '/about': 'About us', '/faqs': 'FAQs', '/return-policy': 'Return policy', '/gift-cards': 'Gift cards', '/terms': 'Terms', '/privacy': 'Privacy' };
 const SITE_ANALYTICS_QUERY = (vitals) => `query($a:String!,$f:AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject${vitals ? ',$v:AccountRumWebVitalsEventsAdaptiveGroupsFilter_InputObject' : ''}){viewer{accounts(filter:{accountTag:$a}){
 hours:rumPageloadEventsAdaptiveGroups(filter:$f,limit:10000,orderBy:[datetimeHour_ASC]){count avg{sampleInterval} sum{visits} dimensions{datetimeHour}}

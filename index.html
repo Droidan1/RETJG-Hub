@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v385';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v387';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -24573,6 +24573,7 @@
   // weeks so nothing is sampled, cached 10 min). Read-only, the same people as Home Slides. The sections are the preview
   // Brian reviewed: the five numbers, visits by day, store pages, sources, top pages, devices, busiest hours, site speed.
   const wa = { range: '7d', seq: 0, byRange: {}, err: null, code: null, loading: false, wired: false };
+  const WA_DEALS_FROM = '2026-12-22';   // the first day bargainlane.com/deals carried the visit counter
   const WA_RANGES = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days']];
   const waEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const waN = n => Number(n || 0).toLocaleString('en-US');
@@ -24688,14 +24689,17 @@
     const byDay = panel('Visits by day', 'Striped: today so far', cols);
     // Deals emails signups (Brian, 2026-12-15: "so I can see if the popup is working"): the site's first-visit box against
     // the /deals page, from the Hub's own records (worker.js saSignups). Absent when they couldn't be read.
-    const su = d.signups;
+    // + the /deals page's own views (2026-12-22), beside its signups; the site counts them from WA_DEALS_FROM only.
+    const su = d.signups, dp = (d.pages || []).find(p => p.path === '/deals'), dealsLate = dp && days.length && days[0].day < WA_DEALS_FROM;
+    const dealsName = `Deals page${dp ? `<small>${waN(dp.views)} page view${dp.views === 1 ? '' : 's'} · ${waN(dp.visits)} landed here</small>` : ''}`;
     const suRow = (label, x) => `<tr><td>${label}</td><td>${waN(x.asked)}</td><td>${waN(x.confirmed)}</td><td>${waN(x.welcomed)}</td></tr>`;
     const signupPanel = su ? panel('Deals email signups', su.askedPartial
       ? 'Requests never confirmed are deleted after 30 days, so “Asked” only counts confirmed ones before that'
       : 'Where people signed up', table(['Where', '<span title="A confirm email went to them">Asked</span>', '<span title="They tapped Confirm in that email">Confirmed</span>',
         '<span title="Added by this signup (new, or back after unsubscribing): the welcome email went">New on the list</span>'],
-      [suRow('Pop-up box', su.box), suRow('Deals page', su.page)])
-      + '<p class="wa-dim wa-note">People, not emails. Asked: got the confirm email. Confirmed: tapped Confirm in it. New on the list: added by this signup (new, or back after unsubscribing), counted by the welcome email that went.</p>', 'wa-gap') : '';
+      [suRow('Pop-up box', su.box), suRow(dealsName, su.page)])
+      + '<p class="wa-dim wa-note">People, not emails. Asked: got the confirm email. Confirmed: tapped Confirm in it. New on the list: added by this signup (new, or back after unsubscribing), counted by the welcome email that went.'
+        + `${dealsLate ? ` The Deals page's views are counted from ${waEsc(WA_SHORT.format(new Date(WA_DEALS_FROM + 'T12:00:00Z')))}.` : ''}</p>`, 'wa-gap') : '';
     // The Jobs page (Brian, 2026-12-22): its views, and taps on its links to Paylocity, by job (worker.js saJobTaps).
     // Absent on an older worker; "—" when the taps couldn't be read.
     const jp = d.jobs, jt = jp && jp.taps;

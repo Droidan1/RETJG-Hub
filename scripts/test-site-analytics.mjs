@@ -533,6 +533,12 @@ await section('the Jobs page: views, and taps by job', async () => {
   eq(b.jobs, { views: 3, visits: 1, taps: { total: 7, list: 1, notify: 1, jobs: [J('9002', 'Retail Lead', 'Coliseum', 3), J('9001', 'Retail Lead', 'Dupont', 2)] } },
     "views, arrivals, and taps: a renamed job is one row under its latest name, two stores' same title stay apart, an unknown word is left out");
   ok(b.pages.some(p => p.path === '/jobs' && p.name === 'Jobs' && p.views === 3), 'and Top pages names it');
+  // The deals sign-up page (Brian, 2026-12-22): a page of the site by name, not one of the "other addresses".
+  const was = E.length, other = b.otherViews;
+  add('2026-12-05T19:00:00Z', '/deals', 'www.google.com', 'mobile', 'iOS', 2); add('2026-12-05T19:05:00Z', '/deals', 'bargainlane.com');
+  fresh(); const dealsView = (await call({ range: '7d' })).body;
+  E.length = was;
+  eq([dealsView.pages.find(p => p.path === '/deals'), dealsView.otherViews], [{ path: '/deals', name: 'Deals page', views: 3, visits: 2 }, other], 'the deals page: its views and arrivals, by name');
   eq(b.directions.total, 3, 'the Directions taps are as they were');
   eq((await call({ range: 'today' })).body.jobs, { views: 0, visits: 0, taps: { total: 4, list: 1, notify: 0, jobs: [J('9002', 'Retail Lead', 'Coliseum', 2), J('9001', 'Retail Lead', 'Dupont', 1)] } }, 'today: its own range');
   fresh(); jobFail = true;
