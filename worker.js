@@ -25840,10 +25840,12 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
 //   ats:export    the last GOOD file: its job, when it finished, and every item's bins
 //   ats:reserved  quantities reserved for orders in RM1-Wholesale and AD1 (shown beside ATS, never subtracted)
 //   ats:status    the last check: when, whether it worked, and a newer file that was not used and why
+// And one from SAP, through the retjg-paisley worker (paisley/): ats:committed, the last whole reading of what SAP has
+// committed in RM1, with how the last check went. Shown beside ATS, never subtracted.
 // 🔑 A file that is much smaller than the last good one is NOT used: the same export run on a few products is
 // the same job type, and would empty the page. It is named on the page, where an admin can use it anyway.
 const ATS_JOB_TYPES = [616];                     // "Export Product Warehouse Bins"
-const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status";
+const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status", ATS_COMMITTED_KEY = "ats:committed";
 const ATS_WAREHOUSES = [["rm1", "RM1-Wholesale"], ["ad1", "AD1"]];
 const ATS_COLUMNS = ["WarehouseName", "BinName", "ProductID", "QtyAvailable"];
 const ATS_UNITS = ["Each", "Pallet", "Case", "Truck", "Lot"];
@@ -25851,8 +25853,11 @@ const ATS_SECTIONS = ["Shoes", "Apparel", "Accessories", "Seasonal", "Home", "Ot
 const ATS_SYNC_BUDGET = 60;                      // calls per run; a run with a new file and reserved needs ~15
 const ATS_RESERVED_EVERY_MS = 55 * 60e3;         // reserved is re-read about hourly, and with every new file
 const ATS_MIN_SHARE = 0.5;                       // a file with under half the last good file's rows is not used
+const SAP_SETTLE_MS = 60e3;                      // rows still arriving this recently: the table is being refilled
+const SAP_MIN_SHARE = 0.9;                       // a load this much smaller than the last good one waits for a second like it
 
-// Every 15 minutes, five past the orders sync so the two never share Sellercloud's rate limit.
+// Every 15 minutes, five past the orders sync so the two never share Sellercloud's rate limit. It suits SAP's table
+// too: Paisley reloads that at :00, :15, :30 and :45 and is done two minutes later (2026-12-22).
 const atsSyncDue = (ms) => new Date(ms).getUTCMinutes() % 15 === 5;
 async function atsKv(env, key) {
   try { return env.SALES_SNAPSHOTS ? JSON.parse((await env.SALES_SNAPSHOTS.get(key)) || "null") : null; } catch (_) { return null; }
@@ -25966,8 +25971,30 @@ async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
   return out;
 }
 
+// What SAP has committed in RM1. Paisley empties the table and refills it row by row, so a reading is only kept when
+// the table looks whole: rows have stopped arriving, and there are about as many as last time. Otherwise a missing
+// item would read as "nothing committed". A load that really is smaller is kept once a SECOND load agrees with it.
+async function syncAtsCommitted(env, { now = Date.now() } = {}) {
+  if (!env.PAISLEY) return null;
+  const at = new Date(now).toISOString(), prev = await atsKv(env, ATS_COMMITTED_KEY);
+  const good = prev && prev.items ? { loadedAt: prev.loadedAt, rows: prev.rows, items: prev.items } : {};
+  const save = async (o, status) => { await env.SALES_SNAPSHOTS.put(ATS_COMMITTED_KEY, JSON.stringify({ ...o, status: { at, ok: false, error: null, held: null, ...status } })); return { ok: !!status.ok, error: status.error || null, rows: o.rows ?? null, held: status.held || null }; };
+  let r;
+  try {
+    const res = await env.PAISLEY.fetch("https://paisley/committed", { signal: AbortSignal.timeout(25e3) });
+    r = await res.json();
+    if (!res.ok || !r || !r.ok) throw new Error((r && r.error) || `the reader answered ${res.status}`);
+  } catch (e) { return save(good, { error: String((e && e.message) || e).slice(0, 200) }); }
+  const held = { rows: r.rows, loadedAt: r.loadedAt }, before = prev && prev.status && prev.status.held;
+  if (!r.rows || !r.loadedAt || Date.parse(r.readAt) - Date.parse(r.loadedAt) < SAP_SETTLE_MS) return save(good, { error: "SAP's table was being refilled", held: null });
+  if (!Object.keys(r.items || {}).length) return save(good, { error: "SAP's table has no RM1 rows", held });
+  const agrees = before && before.loadedAt !== r.loadedAt && Math.abs(before.rows - r.rows) <= r.rows * (1 - SAP_MIN_SHARE);
+  if (good.rows && r.rows < good.rows * SAP_MIN_SHARE && !agrees) return save(good, { error: `SAP's table had only ${r.rows} rows, against ${good.rows} before`, held });
+  return save({ loadedAt: r.loadedAt, rows: r.rows, items: r.items }, { ok: true });
+}
+
 async function atsAnswer(env) {
-  const [exp, resv, status, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY),
+  const [exp, resv, status, sap, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_COMMITTED_KEY),
     env.DB.prepare("SELECT item_id, name, section, uom, notes FROM ats_items ORDER BY sort, item_id").all()]);
   const listed = list.results || [], known = new Set(listed.map(r => r.item_id));
   const bins = (exp && exp.items) || {}, names = (exp && exp.names) || {};
@@ -25979,7 +26006,8 @@ async function atsAnswer(env) {
     ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [] }));
   const sections = [...new Set(listed.map(r => r.section).filter(Boolean))];
   return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses },
-    items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status };
+    items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status,
+    committed: sap && sap.items ? { loadedAt: sap.loadedAt, items: sap.items, status: sap.status } : null };
 }
 
 // GET ?action=ats · POST ats-item-save { id, section, uom, notes } · POST ats-refresh { useJob? }
@@ -25999,7 +26027,8 @@ async function handleAtsAction(request, env, url, currentUser, corsJson) {
     if (action === "ats-refresh") {
       if (b.useJob != null && !(Number.isInteger(b.useJob) && b.useJob > 0)) return J({ error: "useJob must be a job number", code: "BAD_JOB" }, 400);
       if (!sellercloudReady(env)) return J({ error: "Sellercloud isn't connected on this server", code: "NOT_CONNECTED" }, 503);
-      const r = await syncAts(env, { useJob: b.useJob ?? null });
+      // SAP being down must not fail a check for a new export: its own record says how it went.
+      const [r] = await Promise.all([syncAts(env, { useJob: b.useJob ?? null }), syncAtsCommitted(env).catch(e => console.error("ats-committed threw:", (e && e.stack) || e))]);
       if (!r.ok) return J({ error: r.error, code: "SYNC_FAILED" }, 502);
       return J({ ...(await atsAnswer(env)), stored: r.stored });
     }
@@ -43773,6 +43802,12 @@ export default {
         ctx.waitUntil(syncSellercloud(env, scWindow)
           .then(r => console.log("sellercloud-sync:", JSON.stringify({ ...r, errors: r.errors && r.errors.length })))
           .catch(e => console.error("sellercloud-sync threw:", (e && e.stack) || e)));
+      }
+      // ATS: what SAP has committed, read through the retjg-paisley worker.
+      if (env.PAISLEY && atsSyncDue(Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now())) {
+        ctx.waitUntil(syncAtsCommitted(env)
+          .then(r => { if (r && !r.ok) console.log("ats-committed:", JSON.stringify(r)); })
+          .catch(e => console.error("ats-committed threw:", (e && e.stack) || e)));
       }
       // ATS: the newest SkuStack bin export, if somebody has run one. Its own waitUntil, like the rest.
       if (atsSyncDue(Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now()) && sellercloudReady(env)) {

@@ -40,6 +40,8 @@ const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay()
     { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] }],
   sections: ['Shoes', 'Home'], units: ['Each', 'Pallet', 'Case', 'Truck', 'Lot'],
   reserved: { at: new Date().toISOString(), items: { 9001: { name: 'BLUE WIDGETS - SPRING/SUMMER', reserved: 300, physical: 2000 }, 9002: { name: 'RED WIDGETS', reserved: 2, physical: 20 } } },
+  // SAP: 9001 has enough, 9002 is 8 pallets short, 9003 is counted in cases there (and has no unit here), 9004 is not in SAP, 7777 is not on the page.
+  committed: { loadedAt: new Date(Date.now() - 4 * 60e3).toISOString(), status: { ok: true, error: null }, items: { 9001: { committed: 300, uom: 'Each' }, 9002: { committed: 20, uom: 'Pallet' }, 9003: { committed: 900, uom: 'Case' }, 9005: { committed: 0, uom: 'Each' }, 7777: { committed: 2, uom: 'Each' } } },
   status: { at: new Date().toISOString(), ok: true, lastOkAt: new Date().toISOString(), error: null, reservedError: null, skipped: null }, ...o });
 
 function mocks({ who, theme, biz, data }) {
@@ -116,9 +118,11 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
     await go(p);
     check(/Exported .* at 7:15 AM \(today\)$/.test(await text(p, '#ats-sub')), `[${t}] says when it was exported: ${await text(p, '#ats-sub')}`);
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view h2')].map(h => h.textContent)), ['Shoes', 'Home', 'Unassigned'], `[${t}] sections in the list's order, Unassigned last`);
-    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,234', '15', '2'], `[${t}] tiles: units, pallets, items with no section`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,234', '15', '2', '1'], `[${t}] tiles: units, pallets, items with no section, items over-committed`);
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-un tr.item')].map(r => r.dataset.atsId)), ['9004', '9003'], `[${t}] Unassigned, largest first`);
     check(await p.evaluate(() => !document.querySelector('#ats-view b, #ats-tiles span b') && document.querySelector('#ats-un').textContent.includes('NEW <b>GADGETS</b>')), `[${t}] a name with markup in it is text`);
+    eq(await p.evaluate(() => ['9001', '9002', '9003', '9004', '9005'].map(id => { const c = document.querySelector(`tr.item[data-ats-id="${id}"] td:nth-child(6)`).cloneNode(true); c.querySelector('.ph')?.remove(); return c.textContent.trim(); })), ['300', 'Over by 820', '900 cases', '—', '0'], `[${t}] committed beside ATS: flagged only when short in the SAME unit, SAP's unit written when it differs`);
+    eq(await p.evaluate(() => document.querySelector('tr.item[data-ats-id="9001"] td.lead').lastChild.textContent), '1,234', `[${t}] and not subtracted from RM1`);
     await p.click('#ats-view tr.item[data-ats-id="9001"] .ats-open');
     eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 12, `[${t}] opening an item shows its 12 largest bins`);
     await p.click('[data-ats-all]');
@@ -159,7 +163,11 @@ jobs.push(section('3 save', { who: who('admin') }, async p => {
   await p.fill('#ats-q', 'zzz'); check(/No items match “zzz”/.test(await text(p, '#ats-view')), 'and says when nothing matches');
   await p.fill('#ats-q', ''); await p.check('#ats-hide');
   check(await p.evaluate(() => !document.querySelector('tr.item[data-ats-id="9005"]')), 'hiding empty items hides the one with no stock');
+  await p.uncheck('#ats-hide'); await p.check('#ats-com');
+  eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => r.dataset.atsId).sort()), ['9001', '9002', '9003'], 'only the items SAP has committed');
+  await p.uncheck('#ats-com');
   await p.click('[data-ats-view="reserved"]');
+  check(await p.evaluate(() => !document.getElementById('ats-com-w').offsetParent), 'the committed filter is not offered on the Reserved tab');
   eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tbody tr')].map(r => [...r.querySelectorAll('.num')].map(c => c.lastChild.textContent))), [['300', '2,000', '1,234'], ['2', '20', '15']], 'reserved: reserved, in the warehouse and ATS FG side by side, nothing subtracted');
 }));
 
@@ -178,6 +186,16 @@ jobs.push(section('4 AD1 missing, check fails', { who: who('admin'), data: answe
   await p.evaluate(() => { window.__fail['ats-refresh'] = { status: 502, body: { error: 'Sellercloud token → 500', code: 'SYNC_FAILED' } }; });
   await p.click('#ats-refresh'); await p.waitForTimeout(300);
   check(/last good ones/.test(await text(p, '#ats-notes')) && await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length === 5 && !document.getElementById('ats-refresh').disabled), 'a failed check says so, keeps the numbers, and can be tried again');
+}));
+
+// ── 5. SAP's half missing or old ─────────────────────────────────────────────
+jobs.push(section('5 no SAP', { who: who('admin'), data: answer({ committed: null }) }, async p => {
+  await go(p); eq(await p.evaluate(() => [document.querySelectorAll('#ats-s0 th').length, /Committed|SAP/.test(document.querySelector('#ats-view').textContent), !!document.getElementById('ats-com-w').offsetParent]), [6, false, false], 'with nothing from SAP there is no column and no filter');
+}));
+jobs.push(section('5 old SAP', { who: who('admin'), data: answer({ committed: { ...answer().committed, loadedAt: new Date(Date.now() - 3 * 36e5).toISOString(), status: { ok: false, error: 'no <i>route</i>' } } }) }, async p => {
+  await go(p); const n = await text(p, '#ats-notes');
+  check(/committed numbers are from .* The last check: no <i>route<\/i>\./.test(n), 'SAP numbers over an hour old say so, and why: ' + n);
+  check(/committed an item that isn't on this page: 7777 \(2\)/.test(await text(p, '#ats-legend')), 'an item SAP has committed that is not on the page is named');
 }));
 
 await Promise.all(jobs);

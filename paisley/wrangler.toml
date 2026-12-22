@@ -1,0 +1,26 @@
+# retjg-paisley — reads SAP's committed quantities out of Paisley's database for the Hub's ATS page.
+# Read-only: the database login can read and not write, and every read runs in a READ ONLY transaction.
+# Deployed on its own, BEFORE the main worker (whose PAISLEY binding needs it to exist):
+#   npx wrangler deploy -c <repo>/paisley/wrangler.toml
+# 🛑 Never a bare `npx wrangler deploy` from the repo root: that is the MAIN worker.
+#
+# The database login is NOT here and not a Worker secret: it is typed into the Hyperdrive configuration in the
+# Cloudflare dashboard (Storage & Databases › Hyperdrive), which keeps it encrypted. The id below is not a secret.
+name = "retjg-paisley"
+main = "worker.mjs"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+# No public address: the Hub's worker is the only caller, through a service binding.
+workers_dev = false
+preview_urls = false
+
+# 🛑 Deploy guard, the same one as the main worker's wrangler.toml. See scripts/predeploy-check.sh.
+[build]
+command = 'bash "$(git rev-parse --show-toplevel)/scripts/predeploy-check.sh"'
+
+[observability]
+enabled = true
+
+[[hyperdrive]]
+binding = "PAISLEY_DB"
+id = "PASTE_HYPERDRIVE_ID"

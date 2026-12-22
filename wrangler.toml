@@ -92,6 +92,13 @@ SIGNUP_FROM = "The Bargain Lane <deals@news.bargainlane.com>"
 binding = "SALES_SNAPSHOTS"
 id = "8f6062a726fd4fd2afcffc0512790884"
 
+# The retjg-paisley worker (paisley/): SAP's committed quantities for the ATS page, read-only.
+# 🛑 It must be deployed BEFORE this worker: a binding to a worker that does not exist fails the deploy.
+# Production only: staging has no binding, and the page then leaves the Committed column out.
+[[services]]
+binding = "PAISLEY"
+service = "retjg-paisley"
+
 # D1 database for structured historical sales data
 # Create with: npx wrangler d1 create labor-dashboard-db
 # Then replace the database_id below with the generated ID

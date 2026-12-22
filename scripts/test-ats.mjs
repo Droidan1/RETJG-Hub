@@ -8,6 +8,8 @@
 //   - A bad, much smaller or refused fetch never replaces the last good numbers, and says so.
 //   - Every Sellercloud call is a GET. Reserved is all pages or nothing.
 //   - A saved section survives the next export; an item nobody sorted is Unassigned (section null).
+//   - SAP's committed numbers are only replaced by a WHOLE table: not one being refilled, not one that lost rows, not an
+//     error. SAP being down never fails a check for a new export, and the export failing never stops SAP's.
 // Item names here are made up: this repo is public.
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -137,6 +139,33 @@ inventoryShort = false; jobs = [job(608)];
 await env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({ loginRefused: true })); calls = [];
 { const r = await post('ats-refresh', {}); ok(r.s === 502 && /refusing/.test(r.b.error) && calls.length === 0, 'while Sellercloud is refusing the login, ATS adds no tries'); }
 eq((await post('ats-refresh', { useJob: '502' })).b.code, 'BAD_JOB', 'useJob must be a number');
+
+// ── 7. what SAP has committed, through the retjg-paisley worker ──────────────
+await env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({})); jobs = [job(607)];
+eq((await call('ats')).b.committed, null, 'with no reader connected there is no committed column');
+await quiet(() => cron('2026-12-22T13:05:00Z')); eq(await env.SALES_SNAPSHOTS.get('ats:committed'), null, 'and nothing is stored for it');
+let sap, asked = [];
+const load = (hhmm, rows, committed, o = {}) => ({ ok: true, loadedAt: `2026-12-22T${hhmm}:00.000Z`, readAt: `2026-12-22T${hhmm}:00.000Z`.replace(/T(\d+):(\d+)/, (_, h, m) => `T${h}:${String(Number(m) + 3).padStart(2, '0')}`), rows, items: { 9001: { committed, uom: 'Each' }, 9002: { committed: 0, uom: 'Pallet' } }, ...o });
+env.PAISLEY = { fetch: async (u, i = {}) => { asked.push([i.method || 'GET', String(u)]); if (sap instanceof Error) throw sap; return sap instanceof Response ? sap : json(sap); } };
+const tick = async () => { await quiet(() => cron('2026-12-22T13:20:00Z')); return (await call('ats')).b.committed; };
+sap = load('13:02', 1000, 70);
+await quiet(() => cron('2026-12-22T13:15:00Z')); eq(asked.length, 0, 'not on the minute Paisley starts refilling the table');
+{ const c = await tick(); eq([c.items['9001'], c.items['9002'], c.loadedAt, c.status.ok], [{ committed: 70, uom: 'Each' }, { committed: 0, uom: 'Pallet' }, '2026-12-22T13:02:00.000Z', true], 'committed per item, with SAP\'s unit and when SAP loaded'); eq(asked, [['GET', 'https://paisley/committed']], 'one GET to the reader'); }
+sap = { ...load('13:17', 1000, 1), readAt: '2026-12-22T13:17:40.000Z' };
+{ const c = await tick(); eq([c.items['9001'].committed, c.status.ok, c.status.error], [70, false, "SAP's table was being refilled"], 'rows still arriving: the last whole reading stays'); }
+sap = { ok: true, loadedAt: null, readAt: null, rows: 0, items: {} };
+{ const c = await tick(); eq([c.items['9001'].committed, c.status.error], [70, "SAP's table was being refilled"], 'an emptied table is not "nothing committed"'); }
+sap = load('13:32', 899, 5);
+{ const c = await tick(); eq([c.items['9001'].committed, c.status.held.rows], [70, 899], 'a load that lost over a tenth of its rows is held back'); eq((await tick()).items['9001'].committed, 70, 'and seeing the SAME load again does not confirm it'); }
+sap = load('13:47', 1000, 71); eq((await tick()).items['9001'].committed, 71, 'the next whole load is used');
+sap = load('14:02', 600, 6); await tick(); sap = load('14:17', 605, 7);
+{ const c = await tick(); eq([c.items['9001'].committed, c.status.ok, c.status.held], [7, true, null], 'a table that really shrank is used once a second load agrees'); }
+sap = load('14:32', 600, 8, { items: {} }); eq([(await tick()).items['9001'].committed, (await tick()).status.error], [7, "SAP's table has no RM1 rows"], 'no RM1 rows is a fault, not zeros');
+for (const [bad, want] of [[new Error('no route'), 'no route'], [json({ ok: false, error: "Paisley's database didn't answer (28P01)" }, 502), "Paisley's database didn't answer (28P01)"]]) { sap = bad; const c = await tick(); eq([c.items['9001'].committed, c.status.error], [7, want], 'an error keeps the last reading and is recorded: ' + want); }
+sap = new Error('down'); { const r = await post('ats-refresh', {}); eq([r.s, r.b.committed.items['9001'].committed], [200, 7], 'SAP down does not fail a check for a new export'); }
+await env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({ loginRefused: true })); sap = load('14:47', 604, 9);
+eq((await tick()).items['9001'].committed, 9, 'and Sellercloud refusing the login does not stop SAP\'s');
+for (const user of ['u-mgr1', 'u-exec', 'u-staff']) ok(!(await call('ats', { user })).t.includes('committed'), `${user} is not shown it`);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
