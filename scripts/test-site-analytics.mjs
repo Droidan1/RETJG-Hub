@@ -74,7 +74,10 @@ add('2026-10-01T17:00:00Z', '/stores/dupont', 'www.google.com', 'mobile', 'iOS',
 add('2026-09-08T17:00:00Z', '/', 'www.google.com', 'mobile', 'iOS', 7);   // the day before the 90-day range
 
 // ── Cloudflare's GraphQL API, faked over E. ─────────────────────────────────
-let calls = [], sampleNext = 0, failNext = null, inpNull = false;
+// `sampling(f, part, nth)`: how coarsely it samples that part of that question (1 = every visit, 10 = 1 in 10, 0 = no rows at
+// all), as measured 2026-12-22. nth: how many differently worded questions it had been asked before about the same times;
+// the SAME question always gets the same answer.
+let calls = [], sampling = null, asked = new Map(), failNext = null, failFrom = 0, inpNull = false;
 // Directions taps (2026-12-07): the site's Analytics Engine points, [utc, store slug], read through its SQL API.
 const TAPS = [['2026-12-07T15:00:00Z', 'dupont'], ['2026-12-07T15:05:00Z', 'dupont'], ['2026-12-05T18:00:00Z', 'coliseum'],
   ['2026-12-05T18:30:00Z', 'south-bend'], ['2026-11-20T18:00:00Z', 'dupont']];
@@ -112,18 +115,24 @@ globalThis.fetch = async (url, init = {}) => {
   if (String(url) !== 'https://api.cloudflare.com/client/v4/graphql') throw new Error('unexpected fetch ' + url);
   const body = JSON.parse(init.body), f = body.variables.f, v = body.variables.v;
   calls.push({ auth: (init.headers || {}).authorization, f, v: v || null, query: body.query, account: body.variables.a });
+  if (failFrom && calls.length >= failFrom) return new Response('oops', { status: 500 });
   if (failNext === 'throw') { failNext = null; throw new TypeError('network down'); }
   if (failNext === 'errors') { failNext = null; return new Response(JSON.stringify({ data: null, errors: [{ message: 'rate limited' }] }), { status: 200 }); }
   if (failNext === '500') { failNext = null; return new Response('oops', { status: 500 }); }
   const lo = Date.parse(f.datetime_geq), hi = Date.parse(f.datetime_leq);
   const rows = E.filter(e => e.t >= lo && e.t <= hi);
-  const si = sampleNext > 0 ? (sampleNext--, 10) : 1;
-  const grp = (key, dim) => [...groupBy(rows, key)].map(([k, o]) => ({ count: o.count, sum: { visits: o.visits }, avg: { sampleInterval: si }, dimensions: { [dim]: k } }));
+  const times = f.datetime_geq + f.datetime_leq, words = JSON.stringify(f), before = asked.get(times) || [];
+  if (!before.includes(words)) asked.set(times, [...before, words]);
+  const nth = asked.get(times).indexOf(words), rate = part => (sampling ? sampling(f, part, nth) : 1);
+  // 1 in 10: counts come in tens, and a group of under 5 isn't there at all.
+  const thin = (part, list) => { const si = rate(part); return !si ? [] : list.map(g => { const c = si < 2 ? g.count : Math.round(g.count / si) * si, x = { ...g, count: c, avg: { sampleInterval: si } };
+    if (g.sum) x.sum = { visits: si < 2 ? g.sum.visits : Math.round(g.sum.visits / si) * si }; return x; }).filter(g => g.count > 0); };
+  const grp = (part, key, dim) => thin(part, [...groupBy(rows, key)].map(([k, o]) => ({ count: o.count, sum: { visits: o.visits }, dimensions: { [dim]: k } })));
   const hourOf = e => new Date(Math.floor(e.t / 3600e3) * 3600e3).toISOString().replace('.000Z', 'Z');
   const acc = {
-    total: rows.length ? [{ count: rows.length, sum: { visits: rows.filter(e => e.visit).length }, avg: { sampleInterval: 1 } }] : [],
-    hours: grp(hourOf, 'datetimeHour'), paths: grp(e => e.p, 'requestPath'), refs: grp(e => e.ref, 'refererHost'),
-    devices: grp(e => e.dev, 'deviceType'), os: grp(e => e.os, 'userAgentOS'),
+    total: rows.length ? thin('total', [{ count: rows.length, sum: { visits: rows.filter(e => e.visit).length } }]) : [],
+    hours: grp('hours', hourOf, 'datetimeHour'), paths: grp('paths', e => e.p, 'requestPath'), refs: grp('refs', e => e.ref, 'refererHost'),
+    devices: grp('devices', e => e.dev, 'deviceType'), os: grp('os', e => e.os, 'userAgentOS'),
   };
   if (v) { const vr = E.filter(e => e.t >= Date.parse(v.datetime_geq) && e.t <= Date.parse(v.datetime_leq));
     acc.vitals = vr.length ? [{ count: vr.length, quantiles: { largestContentfulPaintP75: 932000, interactionToNextPaintP75: inpNull ? null : 64000, cumulativeLayoutShiftP75: 0.02 } }] : []; }
@@ -136,7 +145,7 @@ async function call({ user = 'u-admin', range, method = 'GET', e = env, secret }
   let json = null; try { json = JSON.parse(text); } catch (_) {}
   return { status: r.status, body: json, text };
 }
-const fresh = () => { env.SALES_SNAPSHOTS = kvNamespace(); calls = []; sqlCalls = []; jobCalls = []; };
+const fresh = () => { env.SALES_SNAPSHOTS = kvNamespace(); calls = []; sqlCalls = []; jobCalls = []; sampling = null; asked = new Map(); failFrom = 0; };
 const inRange = (lo, hi = NOW) => E.filter(e => e.t >= Date.parse(lo) && e.t <= hi);
 
 await section('who may read it', async () => {
@@ -249,7 +258,10 @@ await section('today, 30 and 90 days: Eastern weeks of at most 7 days, added up'
   for (const [range, n, from, days] of [['today', 1, ET_MIDNIGHT['2026-12-07'], 1], ['30d', 5, ET_MIDNIGHT['2026-11-08'], 30], ['90d', 13, ET_MIDNIGHT['2026-09-09'], 90]]) {
     fresh();
     const r = await call({ range }), b = r.body;
-    eq([r.status, calls.length], [200, n], `${range}: ${n} call(s)`);
+    // A week with no visits at all is asked once more: "no rows" can also be Cloudflare's sampling.
+    const empty = calls.filter(c => !inRange(c.f.datetime_geq, Date.parse(c.f.datetime_leq)).length).length / 2;
+    calls = calls.filter((c, i) => calls.findIndex(x => x.f.datetime_geq === c.f.datetime_geq) === i).sort((x, y) => (x.f.datetime_geq < y.f.datetime_geq ? -1 : 1));
+    eq([r.status, calls.length, Number.isInteger(empty)], [200, n, true], `${range}: ${n} week(s) asked for`);
     eq(calls[0].f.datetime_geq, from, `${range}: from midnight Eastern, ${days - 1} days ago`);
     eq(calls[calls.length - 1].f.datetime_leq, new Date(NOW).toISOString(), `${range}: to now`);
     ok(calls.every((c, i) => !i || Date.parse(c.f.datetime_geq) === Date.parse(calls[i - 1].f.datetime_leq) + 1), `${range}: the weeks meet, with no gap and no overlap`);
@@ -276,26 +288,121 @@ await section('cached 10 minutes a range', async () => {
   eq([(await call({ range: '7d' })).body.cached, calls.length], [true, 1], 'five minutes later: still the cache (10 minutes, not one)');
   NOW -= 300e3;
   await call({ range: '30d' });
-  eq(calls.length, 6, 'another range is its own entry');
+  const n = calls.length;
+  ok(n > 5, 'another range is its own entry');
   NOW += 601e3;
   await call({ range: '7d' });
-  eq(calls.length, 7, 'after 10 minutes: asked again');
+  eq(calls.length, n + 1, 'after 10 minutes: asked again');
   NOW -= 601e3;
 });
 
-await section('sampled answers', async () => {
-  fresh(); sampleNext = 1;
+await section('sampled answers: asked again in other words, the best of each part kept', async () => {
+  const JOBS = { views: 3, visits: 1 }, jobsOf = b => ({ views: b.jobs.views, visits: b.jobs.visits }), exactTotals = async () => { fresh(); return (await call({ range: '7d' })).body.totals; };
+  const T = await exactTotals();
+  // The pages 1 in 10: a page with 3 views isn't in the answer at all, and read 0.
+  fresh(); sampling = (f, part, nth) => (part === 'paths' && nth === 0 ? 10 : 1);
   let b = (await call({ range: '7d' })).body;
-  eq([calls.length, b.sampled], [2, false], 'a sampled week is asked once more; the exact answer is used');
-  fresh(); sampleNext = 2;
+  eq([jobsOf(b), b.sampled, calls.length], [JOBS, false, 2], "the pages sampled: asked again, and the Jobs page's views are right");
+  const [q1, q2] = calls.map(c => c.f);
+  eq([q2.datetime_geq, q2.datetime_leq, q2.siteTag], [q1.datetime_geq, q1.datetime_leq, q1.siteTag], 'the second question is about the same visits');
+  ok(q2.userAgentBrowser_notin.length === 4 && q1.userAgentBrowser_notin.every(x => q2.userAgentBrowser_notin.includes(x)), `in other words: one more name left out that no browser has (${q2.userAgentBrowser_notin})`);
+  eq([!!calls[0].v, !!calls[1].v, b.vitals.lcpMs], [true, false, 932], 'site speed is asked once and kept');
+  // No rows for one part (seen 2026-12-22: today's total empty, its hours and pages full).
+  fresh(); sampling = (f, part, nth) => (part === 'total' && nth === 0 ? 0 : 1);
   b = (await call({ range: '7d' })).body;
-  eq([calls.length, b.sampled], [2, true], 'still sampled: marked sampled (the page says "estimated")');
+  eq([b.totals, b.sampled, calls.length], [T, false, 2], 'a total with no rows is not 0 visits: asked again');
+  fresh(); sampling = (f, part) => (part === 'total' ? 0 : 1);
+  b = (await call({ range: '7d' })).body;
+  eq([b.sampled, calls.length], [true, 4], 'still no rows after four asks: marked estimated, never a plain 0');
+  fresh(); sampling = (f, part, nth) => (nth === 0 ? 0 : 1);
+  b = (await call({ range: '7d' })).body;
+  eq([b.totals, calls.length], [T, 2], 'every part empty: asked again too');
+  // Each answer has another part sampled: the good parts of both.
+  fresh(); sampling = (f, part, nth) => (part === ['paths', 'total'][nth] ? 100 : 1);
+  b = (await call({ range: '7d' })).body;
+  eq([jobsOf(b), b.totals, b.sampled, calls.length], [JOBS, T, false, 2], 'the best of each part, from two answers');
+  // Some days read 1.02 however often they are asked.
+  fresh(); sampling = () => 1.02;
+  b = (await call({ range: '7d' })).body;
+  eq([b.sampled, b.totals, calls.length], [false, T, 1], 'a handful of visits estimated: near enough exact, not asked again');
+  // Asking again fails: what we have stands.
+  fresh(); sampling = (f, part) => (part === 'os' ? 10 : 1); failFrom = 2;
+  let r = await call({ range: '7d' });
+  eq([r.status, r.body.sampled, r.body.totals, calls.length], [200, true, T, 2], 'the second ask failing: the first answer, marked estimated');
+  // Never better: marked, kept a minute.
+  fresh(); sampling = () => 10;
+  b = (await call({ range: '7d' })).body;
+  eq([calls.length, b.sampled], [4, true], 'still sampled after four asks: marked sampled (the page says "estimated")');
   await call({ range: '7d' });
-  eq(calls.length, 2, 'kept a minute');
-  NOW += 61e3;
+  eq(calls.length, 4, 'kept a minute');
+  NOW += 61e3; sampling = null;
   b = (await call({ range: '7d' })).body;
-  eq([calls.length, b.sampled], [3, false], 'after a minute: asked again, exact now');
+  eq([calls.length, b.sampled], [5, false], 'after a minute: asked again, exact now');
   NOW -= 61e3;
+});
+
+// Cloudflare keeps every visit about 8 days, then 1 in 10 for good. So each finished day is saved in time.
+await section('finished days, saved while they are exact', async () => {
+  const now0 = NOW, quiet = [console.log, console.error];
+  const thinned = f => (NOW - Date.parse(f.datetime_leq) > 8.4 * 864e5 ? 10 : 1);
+  const morning = async (e = env) => { const waits = [], said = []; console.log = console.error = (...a) => said.push(a.join(' '));
+    try { await worker.scheduled({ cron: '30 10 * * *', scheduledTime: NOW }, e, { waitUntil: p => waits.push(Promise.resolve(p).catch(() => {})) }); await Promise.all(waits); }
+    finally { [console.log, console.error] = quiet; }
+    const l = said.find(x => /^site-analytics-days:/.test(x)); return l ? JSON.parse(l.slice(l.indexOf('{'))) : said.filter(x => /site-analytics-days/.test(x)); };
+  const saved = async () => (await env.SALES_SNAPSHOTS.list({ prefix: 'site-analytics:day:' })).keys.map(k => k.name.slice(-10)).sort();
+  const jobs30 = async () => { const b = (await call({ range: '30d' })).body; return { views: b.jobs.views, visits: b.jobs.visits }; };
+  try {
+    fresh(); sampling = thinned; NOW = Date.parse('2026-12-20T17:00:00Z');
+    eq(await jobs30(), { views: 0, visits: 0 }, 'two weeks on, nothing saved: Cloudflare has thinned the Jobs page to nothing (the bug)');
+
+    fresh(); sampling = thinned; NOW = Date.parse('2026-12-08T10:30:00Z');
+    const first = await morning(), had = [...new Set(E.filter(e => e.t >= Date.parse('2026-11-30T05:00:00Z') && e.t < Date.parse('2026-12-08T05:00:00Z')).map(e => new Date(e.t - 5 * 3600e3).toISOString().slice(0, 10)))].sort();
+    eq([await saved(), first.ok, first.errors], [had, true, []], `the morning after: every finished day with visits, up to 8 back (${had.length})`);
+    const d5 = JSON.parse(await env.SALES_SNAPSHOTS.get('site-analytics:day:v1:2026-12-05'));
+    eq([Object.keys(d5), d5.paths.find(p => p.dimensions.requestPath === '/jobs').count], [['total', 'hours', 'paths', 'refs', 'devices', 'os'], 3], 'a day holds the six counts, nothing else');
+
+    calls = []; NOW = Date.parse('2026-12-20T17:00:00Z');
+    eq(await jobs30(), { views: 3, visits: 1 }, 'two weeks on: 30 days still has every view of the Jobs page');
+    const inSaved = c => had.some(d => Date.parse(c.f.datetime_geq) <= Date.parse(d + 'T12:00:00-05:00') && Date.parse(c.f.datetime_leq) >= Date.parse(d + 'T12:00:00-05:00'));
+    ok(calls.length && !calls.some(inSaved), 'a saved day is not asked for again');
+    ok(calls.every(c => Date.parse(c.f.datetime_leq) - Date.parse(c.f.datetime_geq) <= 7 * 864e5 - 1), 'and no question is longer than 7 days');
+    eq(calls.filter(c => c.v).length, 1, 'site speed still asked once, over the whole range');
+
+    NOW = Date.parse('2026-12-08T17:00:00Z'); calls = []; asked = new Map();
+    const b = (await call({ range: '7d' })).body, rows = E.filter(e => e.t >= Date.parse('2026-12-02T05:00:00Z') && e.t <= NOW);
+    eq([b.totals, b.days.reduce((s, d) => s + d.views, 0), b.sampled], [{ visits: rows.filter(e => e.visit).length, views: rows.length }, rows.length, false], 'saved days and today add up, no visit twice');
+
+    // Written once: never changed, whatever Cloudflare says later.
+    NOW = Date.parse('2026-12-09T10:30:00Z');
+    const before = await env.SALES_SNAPSHOTS.get('site-analytics:day:v1:2026-12-05'); calls = [];
+    E.push({ ...E[0], t: Date.parse('2026-12-05T20:00:00Z') });
+    try { await morning(); } finally { E.pop(); }
+    eq(await env.SALES_SNAPSHOTS.get('site-analytics:day:v1:2026-12-05'), before, 'a saved day is never written again');
+
+    // Only an exact day is saved; the next morning tries again.
+    fresh(); NOW = Date.parse('2026-12-08T10:30:00Z'); sampling = f => (f.datetime_geq === '2026-12-05T05:00:00.000Z' ? 10 : 1);
+    const part = await morning();
+    ok(!(await saved()).includes('2026-12-05') && part.notExact.includes('2026-12-05') && (await saved()).includes('2026-12-04'), 'a day Cloudflare only estimates is not saved, the others are');
+    NOW += 864e5; sampling = null; await morning();
+    ok((await saved()).includes('2026-12-05'), 'and is picked up the next morning');
+
+    fresh(); NOW = Date.parse('2026-12-07T19:00:00Z'); await morning();
+    ok(!(await saved()).includes('2026-12-07') && (await saved()).includes('2026-12-05'), 'never the day still going, though it has visits');
+
+    // Failing: said, nothing half written, and it doesn't stop the job.
+    fresh(); NOW = Date.parse('2026-12-08T10:30:00Z'); failNext = '500';
+    const f = await morning();
+    ok(!f.error, 'one bad morning is no alert: six more follow');
+    ok(f.ok === false && f.errors.length === 1 && !(await saved()).includes('2026-12-07') && (await saved()).includes('2026-12-05'), 'one day failing: reported, the other days saved');
+    fresh(); failFrom = 1;
+    const down = await morning();
+    ok(/^2026-\d\d-\d\d: HTTP 500/.test(down.error || '') && !(await saved()).length, `a day still unsaved on its third morning: superviseCronJob is given an error to alert on (${down.error})`);
+    fresh(); eq([(await morning({ ...env, CF_ANALYTICS_TOKEN: '' })).skipped, calls.length], ['not configured', 0], 'no Cloudflare token (staging): nothing asked');
+
+    // November's clock change: that Eastern day is 25 hours.
+    fresh(); NOW = Date.parse('2026-11-03T10:30:00Z'); await morning();
+    ok(calls.some(c => c.f.datetime_geq === '2026-11-01T04:00:00.000Z' && c.f.datetime_leq === '2026-11-02T04:59:59.999Z'), 'Nov 1 is asked for whole, 25 hours');
+  } finally { NOW = now0; sampling = null; }
 });
 
 await section('a speed figure Cloudflare has no value for', async () => {

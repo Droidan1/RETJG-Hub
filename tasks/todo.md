@@ -2319,12 +2319,23 @@ per store and chain, any range; gross or net basis; total/day/week/month; histog
 - Verify: tests fail on main; after deploy, a live call for one store-week vs get_item_sales totals.
 - Deploy (Brian): worker, then retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI. No migration.
 
+## 2026-12-22: Website › Analytics, exact counts for small pages (Brian: "Fix the low Jobs page views when it says Estimated")
+
+Why it read low, measured against Cloudflare (read-only):
+- About 1 part of an answer in 50 comes back sampled 1 in 10 or coarser, or with no rows at all (shown as a plain 0). The same question gets the same answer again, so "asked once more" did nothing for finished weeks.
+- Cloudflare keeps every visit about 8 days, then 1 in 10 for good. A page with a few views then reads 0 however it is asked.
+
+- [x] `saBest`: ask again in other words (an extra name left out that no browser has) and keep the best of each part; up to 4 asks for the last 7 days, 2 for older. No rows where another part has some counts as sampled, never 0.
+- [x] `saveSiteAnalyticsDays`, on the `30 10 * * *` cron: each finished day's exact counts in KV, `site-analytics:day:v1:<day>`, written once, never changed, only when exact; 8 days of catch-up; alerts from a day's third failed morning. The ranges read those days instead of asking.
+- [x] Tests: the fake Cloudflare samples the way the real one was measured to; ten broken versions of the fix (the old code among them) each fail.
+- [ ] Worker deploy (no page change, no migration). Days before the first save stay estimated, so 30 and 90 days keep saying "Estimated" until those fall out of the range.
+
 ## 2026-12-22: Jobs page visits and taps on Website › Analytics (Brian: "Count visits to /jobs and taps on the job links")
 
 - [x] Site (bargainlane-site, branch `jobs-tap-count`): every link to Paylocity on `/jobs` carries `ping="/t/jobs/<job number | list | notify>"`; the site counts a real tap on the live page as one Analytics Engine point, `["job", what, store, title]`, title and store from its own list. Privacy page says so.
 - [x] Worker: `saJobTaps`, answer `jobs: { views, visits, taps }`, `/jobs` named in Top pages (it was in "Other addresses"), cache key v4. Taps that can't be read are null, never 0.
 - [x] Page: a "Jobs page" panel under Deals email signups; absent on an older worker. Cache v384.
-- [ ] Brian reviews the preview → PRs → worker deploy, merge, site deploy.
+- [x] LIVE 2026-12-22: Hub #511 (worker f589563e, cache v384), site #55 (version 3ee83f3a). One test tap sent with Brian's OK, seen on the Hub within a minute.
 
 ## Review
 - `test-ticket-sizes.mjs` 62 / 0: every rule has a ticket built to break it (exactly $75, bins-only, XMAS buttons
