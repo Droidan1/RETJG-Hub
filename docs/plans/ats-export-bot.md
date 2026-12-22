@@ -1,6 +1,6 @@
 # ATS export bot (Mac mini)
 
-Status: script built and tested on a pretend SkuStack (2026-12-22); real runs next. The alert and the mini are not started. Temporary, until Sellercloud can schedule this export.
+Status: script built and tested, one real export made from Brian's laptop (2026-12-22). The alert and the mini are not started. Temporary, until Sellercloud can schedule this export.
 
 ## Goal
 
@@ -54,8 +54,8 @@ Parts 1 and 2 don't depend on each other.
 **Part 1: the script (Claude, from the laptop)**
 - [x] Write it (`ats-bot/`), with a pretend SkuStack page to test each way it can go wrong: signed out, one warehouse missing, counts that
       don't match, no Export button, no job message.
-- [ ] Practice run on real SkuStack that stops just before the export click.
-- [ ] One real run from the laptop; confirm the Hub shows the new time.
+- [x] Practice run on real SkuStack that stops just before the export click.
+- [x] One real run from the laptop (about 8 seconds); confirm the Hub shows the new time.
 
 **Part 2: the alert (Claude builds, Brian deploys the worker)**
 - [ ] Add the check to the existing ATS schedule, with tests for: ran, missed, late, three misses, clock changes.
@@ -75,10 +75,10 @@ Parts 1 and 2 don't depend on each other.
 ## Not known until tested
 
 1. **How long SkuStack stays signed in.** If it signs out daily, the bot isn't worth it, and a person should run the export.
-2. **Whether signing in on the mini signs the laptop out.**
+2. ~~Whether a second sign-in signs the first one out.~~ It doesn't: the bot's window and everyday Chrome were both signed in.
 3. **Whether SkuStack asks for a code on a new computer.** That only matters if it asks again later.
 
-Part 3 answers all three within a day or two.
+A practice run from the laptop the next day answers 1 before anyone sets up the mini: `node ats-bot/bot.mjs practice`.
 
 ## Defaults unless Brian says otherwise
 

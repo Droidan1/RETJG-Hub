@@ -58,7 +58,7 @@ export async function exportOnce(page, { site = SITE, practice = false, minRows 
 
   const seen = async (sel, what) => { const l = page.locator(sel).filter({ visible: true }).first(); await l.waitFor({ timeout: step }).catch(() => { throw new BotError(`${what} did not appear`); }); return l; };
   await (await seen('#check-all', 'the tick box for every row')).click();
-  const all = await seen('.select-all-btn', '"Select all items"'), offered = num(((await all.textContent()).match(/([\d,]+)\s+items/) || [])[1]);
+  const all = await seen('#select-all-btn', '"Select all items"'), offered = num(((await all.textContent()).match(/([\d,]+)\s+items/) || [])[1]);
   if (offered !== rows) throw new BotError(`the page lists ${rows} rows but offers to select ${offered}`);
   await all.click();
   const picked = page.locator('.manage-entity-slected-items').filter({ hasText: new RegExp(`^\\s*${rows.toLocaleString('en-US')} selected\\s*$`), visible: true });

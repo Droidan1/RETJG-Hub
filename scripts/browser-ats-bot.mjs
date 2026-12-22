@@ -22,14 +22,14 @@ async function fake(o = {}) {
       ${o.filter ? `<button id="fbtnQty" class="btn btn-applied">Bin Qty 1 - 50</button>` : '<button id="fbtnQty" class="btn">Bin Qty</button>'}
       <span id="grid-header-results-summary"></span>
       <table style="display:none"><tr><td><input type="checkbox" id="check-all" class="check-all"></td></tr></table><input type="checkbox" id="check-all" class="check-all">
-      <div id="bar" style="display:none"><button class="select-all-btn">Select all ${n(o.offers ?? rows)} items</button></div>
+      <div id="bar" style="display:none"><button id="select-all-btn" class="btn btn-no-bg sc-blue">Select all ${n(o.offers ?? rows)} items</button></div>
       <div class="manage-entity" style="display:none"><div class="manage-entity-slected-items"></div><button class="action-button-primary">+</button>
         <ul class="action-list" style="display:none"><li class="action-list-section-title">Actions</li>${(o.actions ?? ['Export To Excel']).map(a => `<li><a><span></span>${a}<label>☆</label></a></li>`).join('')}</ul></div>
       <div id="toast"></div>
       <script>const $ = x => document.querySelector(x), ent = $('.manage-entity');
         setTimeout(() => $('#grid-header-results-summary').textContent = '${n(listed)} results', 400);
         document.querySelectorAll('#check-all')[1].onclick = () => { $('#bar').style.display = ent.style.display = 'block'; $('.manage-entity-slected-items').textContent = '50 selected'; };
-        $('.select-all-btn').onclick = () => setTimeout(() => $('.manage-entity-slected-items').textContent = '${n(o.selects ?? rows)} selected', 200);
+        $('#select-all-btn').onclick = () => setTimeout(() => $('.manage-entity-slected-items').textContent = '${n(o.selects ?? rows)} selected', 200);
         $('.action-button-primary').onclick = () => $('.action-list').style.display = 'block';
         document.querySelectorAll('.action-list a').forEach(a => a.onclick = async () => { if (a.textContent.replace('☆', '') !== 'Export To Excel') { fetch('/export'); fetch('/export'); return; }
           ${o.refuse ? `$('#toast').textContent = 'You do not have permissions. Please contact your client admin.'; return;` : ''}
