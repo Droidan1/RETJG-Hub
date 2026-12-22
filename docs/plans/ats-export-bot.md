@@ -1,6 +1,6 @@
 # ATS export bot (Mac mini)
 
-Status: script built and tested, one real export made from Brian's laptop (2026-12-22). The alert and the mini are not started. Temporary, until Sellercloud can schedule this export.
+Status: script built and tested, one real export made from Brian's laptop, and the alert built (2026-12-22). The mini is not started. Temporary, until Sellercloud can schedule this export.
 
 ## Goal
 
@@ -43,9 +43,15 @@ The only button it can press that does anything is Export To Excel, which change
 
 ## Missed-run alert (in the Hub, not on the mini)
 
-A mini that is off cannot report itself, so the Hub watches. At 12:35 and 8:35 PM on weekdays it checks whether an all-bins export
-finished since noon or 8 PM. If not, it sends a phone notification to superusers: "ATS export didn't run at 12 PM."
-It stops after three misses in a row, so retiring the bot needs no further change.
+A mini that is off cannot report itself, so the Hub watches. At 12:35 and 8:35 PM on weekdays, right after its normal check, it
+looks for an export of every bin that finished since noon or 8 PM. If there is none, superusers get a phone notification:
+"The 12 PM ATS export didn't arrive." Tapping it opens the ATS page.
+
+- The racks-only morning export never counts, whenever it is run.
+- If the export came but was held back, or the Hub couldn't reach Sellercloud, the notification says that instead.
+- **It starts watching with the first export that arrives on time, and stops after three misses in a row.** So it is quiet until
+  the mini is set up and after the bot is retired, with nothing to switch. It also means the mini's very first scheduled run is
+  not watched: check that one by eye.
 
 ## Steps
 
@@ -58,7 +64,7 @@ Parts 1 and 2 don't depend on each other.
 - [x] One real run from the laptop (about 8 seconds); confirm the Hub shows the new time.
 
 **Part 2: the alert (Claude builds, Brian deploys the worker)**
-- [ ] Add the check to the existing ATS schedule, with tests for: ran, missed, late, three misses, clock changes.
+- [x] Add the check to the existing ATS schedule, with tests for: ran, missed, late, three misses, clock changes.
 - [ ] PR, worker deploy, merge.
 
 **Part 3: the mini (Brian, at the mini)**
@@ -66,7 +72,7 @@ Parts 1 and 2 don't depend on each other.
 - [ ] Time zone set to Eastern, Chrome installed, and the Mac left logged in (a locked screen is fine).
 - [ ] Run `bash ats-bot/setup.sh` from a copy of the Hub repo. It installs what the script needs and the weekday start times.
 - [ ] Sign in to SkuStack once, in the Chrome window that `node ~/ats-bot/bot.mjs signin` opens. Claude never sees or types the password.
-- [ ] One practice run and one real run.
+- [ ] One practice run and one real run. Then look at the ATS page after the first scheduled run: that one turns the alert on.
 
 **Part 4: prove it**
 - [ ] Switch the schedule off for one run and confirm the alert arrives.

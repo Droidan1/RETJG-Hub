@@ -25868,6 +25868,7 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
 //                 racks only, so it leaves the last processing numbers standing instead of emptying them.
 //   ats:reserved  quantities reserved for orders in RM1-Wholesale and AD1 (shown beside ATS, never subtracted)
 //   ats:status    the last check: when, whether it worked, and a newer file that was not used and why
+//   ats:alert     the last 12 PM or 8 PM export looked for, and how many in a row have not arrived (alertMissedAtsExport)
 // And one from SAP, through the retjg-paisley worker (paisley/): ats:committed, the last whole reading of what SAP has
 // committed in RM1, with how the last check went. Shown beside ATS, never subtracted.
 // 🔑 A file that is much smaller than the last good one is NOT used: the same export run on a few products is
@@ -25978,7 +25979,8 @@ async function atsReserved(sc, at) {
 async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
   const at = new Date(now).toISOString(), msg = (e) => String((e && e.message) || e).slice(0, 200);
   const [prev, last, resv] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_RESERVED_KEY)]);
-  const out = { at, ok: false, stored: null, skipped: useJob == null ? (last && last.skipped) || null : null, error: null, reservedError: null };
+  const out = { at, ok: false, stored: null, skipped: useJob == null ? (last && last.skipped) || null : null, error: null, reservedError: null,
+    procAt: (prev && prev.proc && prev.proc.completedAt) || null };   // when the last export of EVERY bin finished
   try {
     // The orders sync shares this login. If Sellercloud is refusing it, do not add tries to a lockout.
     const orders = await atsKv(env, "ecom:sync");
@@ -26012,6 +26014,7 @@ async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
       const from = { job: id, completedAt: String(j.CompletedOn).slice(0, 16) };
       await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ ...from, fetchedAt: at, ...file, proc: file.proc ? { ...from, ...file.proc } : (prev && prev.proc) || null }));
       out.stored = id;
+      if (file.proc) out.procAt = from.completedAt;
       if (out.skipped && out.skipped.job < id) out.skipped = null;
       break;
     }
@@ -26025,6 +26028,35 @@ async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
   await env.SALES_SNAPSHOTS.put(ATS_STATUS_KEY, JSON.stringify({ at, ok: out.ok, lastOkAt: out.ok ? at : (last && last.lastOkAt) || null,
     error: out.error, reservedError: out.reservedError, skipped: out.skipped }));
   return out;
+}
+
+// The missed-export alert (Brian, 2026-12-22). A bot on a Mac (ats-bot/, docs/plans/ats-export-bot.md) runs the export of
+// every bin at 12 PM and 8 PM Eastern, Monday to Friday. A Mac that is off cannot say so, so the check 35 minutes later
+// also looks for that export, and tells superusers by push when it is not there.
+// It starts watching with the first export that arrives on time and stops after three misses in a row, so it is quiet
+// before the bot is set up and after it is retired, with nothing to switch on or off.
+const ATS_ALERT_KEY = "ats:alert", ATS_ALERT_HOURS = [12, 20], ATS_ALERT_MINUTE = 35, ATS_ALERT_MAX = 3;
+// The start of the slot this check is for, in Eastern wall time like an export's completedAt ("2026-12-22T12:00"), or null.
+function atsExportSlot(ms) {
+  const hour = etHourSlot(ms), dow = new Date(hour.slice(0, 10) + "T12:00:00Z").getUTCDay();
+  return new Date(ms).getUTCMinutes() === ATS_ALERT_MINUTE && dow >= 1 && dow <= 5 && ATS_ALERT_HOURS.includes(Number(hour.slice(11))) ? hour + ":00" : null;
+}
+async function alertMissedAtsExport(env, slot, sync) {
+  // Not atsKv: a record that cannot be read must fail loudly here, not look like "not watching".
+  const seen = JSON.parse((await env.SALES_SNAPSHOTS.get(ATS_ALERT_KEY)) || "null");
+  const save = (misses) => env.SALES_SNAPSHOTS.put(ATS_ALERT_KEY, JSON.stringify({ slot, misses }));
+  if (sync.procAt && sync.procAt >= slot) { await save(0); return { slot, arrived: true }; }
+  if (!seen || seen.misses >= ATS_ALERT_MAX || seen.slot === slot) return { slot, arrived: false, sent: 0 };
+  // The one before this was only late, so it does not count towards three in a row.
+  const misses = (sync.procAt && sync.procAt >= seen.slot ? 0 : seen.misses) + 1;
+  const which = `${slot.slice(11, 13) === "12" ? "12 PM" : "8 PM"} ATS export`, unused = sync.skipped && sync.skipped.completedAt >= slot ? sync.skipped : null;
+  const [title, why] = !sync.ok ? [`Can't tell if the ${which} ran`, `The Hub couldn't check Sellercloud: ${sync.error}.`]
+    : unused ? [`The ${which} wasn't used`, unused.reason === "small" ? `Export ${unused.job} has far fewer rows than the last one.` : `Export ${unused.job}: ${unused.detail}.`]
+    : [`The ${which} didn't arrive`, "Check the Mac that runs it, or run the export in SkuStack."];
+  const { sent } = await pushSuperusers(env, { title: `⚠️ ${title}`, body: why + (misses === ATS_ALERT_MAX ? " That's three in a row, so these alerts stop until one arrives on time." : ""),
+    tag: "ats-export", url: "/index.html#ats" });
+  await save(misses);
+  return { slot, arrived: false, misses, sent };
 }
 
 // What SAP has committed in RM1. Paisley empties the table and refills it row by row, so a reading is only kept when
@@ -43869,8 +43901,12 @@ export default {
           .catch(e => console.error("ats-committed threw:", (e && e.stack) || e)));
       }
       // ATS: the newest SkuStack bin export, if somebody has run one. Its own waitUntil, like the rest.
-      if (atsSyncDue(Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now()) && sellercloudReady(env)) {
-        ctx.waitUntil(syncAts(env)
+      // Twice a weekday the same check also says whether the bot's export arrived (alertMissedAtsExport).
+      const atsAt = Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now();
+      if (atsSyncDue(atsAt) && sellercloudReady(env)) {
+        const sync = syncAts(env), slot = atsExportSlot(atsAt);
+        if (slot) ctx.waitUntil(superviseCronJob(env, "ats-export-alert", sync.then(r => alertMissedAtsExport(env, slot, r))));
+        ctx.waitUntil(sync
           .then(r => { if (r.stored || !r.ok || r.reservedError) console.log("ats-sync:", JSON.stringify(r)); })
           .catch(e => console.error("ats-sync threw:", (e && e.stack) || e)));
       }
