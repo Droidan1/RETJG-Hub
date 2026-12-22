@@ -57,7 +57,7 @@ Processing. Paused until the person who runs the morning export said what they l
 - [ ] Who or what runs that export at 12 PM and 8 PM. Until then only the morning's racks-only export runs, and it does not
       update ATS Processing.
 - [ ] Ask whether the 2B_Shoes bin and the 2E racks are left out on purpose; the reply did not mention them.
-# Website › Analytics: the deals sign-up page (2026-12-22) — BUILT, preview with Brian, not deployed
+# Website › Analytics: the deals sign-up page (2026-12-22) — LIVE (#515 e71eaef, worker 3d2304d8, site #56, cache v387)
 
 **Ask (Brian):** "Add the Cloudflare visit counter to bargainlane.com/deals and show the page on the Hub's Website Analytics."
 
@@ -68,8 +68,10 @@ Processing. Paused until the person who runs the morning export said what they l
 - [x] Hub page: its views and arrivals under "Deals page" in Deals email signups; a range that starts before the counter says
       since when (`WA_DEALS_FROM`). Cache v387 (v386 is taken by `claude/ats-bin-rule`).
 - [x] test-site-analytics, browser-site-analytics; the site's signup tests.
-- [ ] Brian's OK on the preview. Then the Hub's worker, the site, and the Hub's page, in that order. 🛑 `WA_DEALS_FROM` must be
-      the day the site goes live.
+- [x] LIVE 2026-12-22: the Hub's worker, the site (version b346420e), then the Hub's page. `WA_DEALS_FROM` is that day. Checked
+      live: `/deals` has the counter, and the sent, confirm and unsubscribe pages don't. A real visit by Brian showed on the
+      Hub, exact in Today and 7 days; a headless test visit was left out. A visit takes up to about 12 minutes to show
+      (Cloudflare about 2, the Hub's saved answer 10), and 30 and 90 days are estimates, so a small count can be off.
 
 # ATS page: what SAP has committed, beside RM1 (2026-12-22) — LIVE (#513 89e9044, reader 78466a11, worker 6b5080fe, cache v385)
 
@@ -2428,7 +2430,7 @@ Why it read low, measured against Cloudflare (read-only):
 - [x] LIVE 2026-12-22 (#512, worker 55501edc). Checked: 40 fresh answers of 40 exact, Jobs page views the same as Cloudflare's in all four ranges.
 - [x] Found in that check: site speed is sampled the same way (none at all for 7 days, 20 times of 20) and `saBest` left it out, so an empty figure was kept 10 minutes. It is now asked again and the best kept, and a missing one is kept 1 minute.
 - [x] Found live after that: left alone for some minutes, Cloudflare takes 8 to 11 s over its first answers, most of them sampled. `saBest` waited for one before asking the next and ran out of time, so 7 days read 0 views. A slow recent question is now asked again alongside (after 2.5 s, up to 4), 25 s at most; the total is the hours added up; a recent part still missing is an error, not a 0.
-- [ ] Worker deploy for site speed and slow answers (#514; no page change, no migration). Days before the first save stay estimated, so 30 and 90 days keep saying "Estimated" until those fall out of the range.
+- [x] LIVE 2026-12-22 (#514 2cbaabc, worker bc0af178): site speed and slow answers. Checked after 11 idle minutes: 7 days complete and exact in 14 s, no false 0. Days before the first save stay estimated, so 30 and 90 days keep saying "Estimated" until those fall out of the range.
 
 ## 2026-12-22: Jobs page visits and taps on Website › Analytics (Brian: "Count visits to /jobs and taps on the job links")
 
