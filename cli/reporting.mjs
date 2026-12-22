@@ -408,13 +408,14 @@ function shapeBinDumps(b, a) {
 // List rows carry what tells trucks apart; addresses and edit stamps stay in get_truck,
 // or a default listing of 100 uses most of one answer.
 const TRUCK_LIST_FIELDS = ['id', 'store', 'bol_no', 'ship_from', 'bol_date', 'carrier', 'trailer_no', 'seal_no', 'pro_no',
-  'pallet_count', 'received', 'units', 'opened_by', 'opened_at', 'closed_by', 'closed_at', 'close_note',
+  'pallet_count', 'received', 'units', 'units_unverified', 'pallets_unverified', 'pallets_no_units', 'opened_by', 'opened_at', 'closed_by', 'closed_at', 'close_note',
   'dup_approved_by', 'dup_reason', 'dup_approved', 'has_photo', 'month'];
 function shapeTrucks(b, a) {
   const rows = b.rows || [];
   const byStore = totalsBy(rows, 'store', {
     trucks: () => 1, onDock: r => (r.closed_at ? 0 : 1), palletsReceived: r => num(r.received),
-    units: r => num(r.units),
+    // units leaves out what nobody has confirmed (a quantity the tag does not support); unitsUnverified is that.
+    units: r => num(r.units), unitsUnverified: r => num(r.units_unverified), palletsUnverified: r => num(r.pallets_unverified),
     // Two different approvals: a repeated BOL let through (on the truck), and a repeated
     // pallet tag let through (on its pallets, counted by the server as dup_approved).
     bolDuplicatesApproved: r => (r.dup_approved_by ? 1 : 0), palletDuplicatesApproved: r => num(r.dup_approved),
@@ -429,10 +430,13 @@ function shapeTrucks(b, a) {
 function shapeTruck(b, a) {
   if (!b.truck) return { store: upper(a.storeId), truck: null, note: 'No truck is open at this store.' };
   const pallets = (b.pallets || []).map(dropMedia);
+  // The server's totals, never a sum here: units leaves out a quantity nobody has confirmed (qty_check on the pallet).
+  const t = b.totals || {};   // a worker without them: null, unknown, never 0
   return {
     truck: dropMedia(b.truck),
-    palletsReceived: pallets.length, units: pallets.reduce((s, p) => s + num(p.units), 0),
-    pallets,
+    palletsReceived: pallets.length, units: t.units ?? null, unitsUnverified: t.units_unverified ?? null,
+    palletsUnverified: t.pallets_unverified ?? null, palletsNoQuantity: t.pallets_no_units ?? null,
+    pallets, ...(b.history ? { history: b.history } : {}),
   };
 }
 
@@ -933,7 +937,8 @@ export const QUERIES = [
   {
     name: 'get_trucks', cli: 'trucks', title: 'Trucks received',
     description: 'Inventory Receiver › Trucks: trucks per store, newest first (BOL, ship from, carrier, pallets the '
-      + 'BOL claims vs received, units, opened and taken down by whom, duplicate approvals), plus per-store totals.',
+      + 'BOL claims vs received, units, opened and taken down by whom, duplicate approvals), plus per-store totals. '
+      + 'units leaves out quantities a tag does not support and nobody has confirmed; those are in units_unverified.',
     args: [opt('storeId'), opt('truckMonths'), opt('limit')],
     request: (a) => ({ action: 'truck-list', store: upper(a.storeId) || 'ALL', months: a.truckMonths || 6, limit: 2000 }),
     shape: shapeTrucks,
@@ -941,7 +946,8 @@ export const QUERIES = [
   {
     name: 'get_truck', cli: 'truck', title: 'One truck and its pallets',
     description: "One truck's BOL and every pallet received off it: give truckId (from get_trucks), or storeId for "
-      + 'the truck open on that dock now.',
+      + 'the truck open on that dock now. units is the confirmed total; unitsUnverified is what is left out of it, '
+      + 'and qty_check on a pallet says why. history lists corrections (truckId only).',
     args: [opt('truckId'), opt('storeId')],
     check: (a) => { if ((a.truckId == null) === (a.storeId == null)) throw new UsageError('give exactly one of truckId (CLI --truck) or storeId (CLI --store)'); },
     request: (a) => (a.truckId != null ? { action: 'truck-detail', id: a.truckId } : { action: 'truck-current', store: upper(a.storeId) }),

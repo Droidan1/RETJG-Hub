@@ -15542,6 +15542,11 @@ const BIN_TAG_PROMPT = [
   "- created_by_tag: pairs with 'Created By:'. A person's name, exactly as printed.",
   "- truck_no: pairs with 'Truck #:'. Absent on some tags.",
   "",
+  "FEWER VALUES THAN LABELS means one is hidden: a fold, glare, a curl, or shrink wrap.",
+  "Then DO NOT pair by order, because everything after the hidden one slips. Give a",
+  "value to a label only when you can see where it belongs, and use null for the",
+  "rest. A PO or WO number is never the units, and the units are never the PO.",
+  "",
   "CHECK YOURSELF BEFORE ANSWERING. created_by_tag must be a PERSON'S NAME and units",
   "must be a COUNT. If you have ended up with a name in units, or a bare number where",
   "a name belongs, your pairing has slipped by one — go back and match the Nth value",
@@ -15584,9 +15589,11 @@ function palletTagFields(raw) {
   const units = (() => {
     const v = raw?.units;
     if (v === null || v === undefined || String(v).trim() === "") return null;
-    // "1,240" and "240 units" both appear on tags; keep the digits, drop the rest.
-    const n = parseInt(String(v).replace(/[^\d]/g, ""), 10);
-    return Number.isInteger(n) && n >= 0 ? n : null;
+    // "1,240", "240 units" and "Qty: 240" are all counts. Anything else is not: keeping whatever digits a string
+    // held turned a WO of "RM1 - TJX" into 1 unit, and 12.5 into 125.
+    const m = /^(?:(?:qty|units?|count)\b[\s:.]*)?(\d[\d,]*)(?:\.0+)?\s*[a-z. ]*$/i.exec(String(v).trim());
+    const n = m ? parseInt(m[1].replace(/,/g, ""), 10) : NaN;
+    return Number.isSafeInteger(n) ? n : null;
   })();
   return {
     barcode: tagText(raw?.barcode, 60),
@@ -17266,6 +17273,182 @@ const TRUCK_BOL_FIELDS = ["bol_no", "ship_from", "ship_from_addr", "ship_to", "b
 // large — shorten it. Do not remove the guard.
 const TRUCK_BARCODE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
+// ── Inventory Receiver: is this quantity the one on the tag? (2026-12-22, BOL 7930) ─────────────
+//
+// A creased tag hid "# of Units", so the reader's order-pairing put the PO, 5267, in units and left the PO blank.
+// Every total on the page, the PDF and the email added it. So a LARGE quantity the tag does not support is saved,
+// shown and named, but left out of the units total until a person who can see the tag confirms it.
+//
+// 🔑 NEVER A REFUSAL. The pallet is on the dock whatever its tag says; how many pallets came off is a separate
+// question and is untouched by any of this.
+// 🔑 LARGE IS NOT WRONG. A big quantity beside its own, different PO is supported, so it is counted ("look": named
+// in the review email, no more). Real tags do run to thousands.
+// 🔑 JUDGED ON EVERY READ, never stored: a truck received before this existed is judged like any other, and its
+// row is not rewritten to do it.
+const TRUCK_UNITS_BIG = 1000;     // below this a slipped field is not worth stopping for: POs run to four and five digits
+const TRUCK_UNITS_HUGE = 10000;   // from here on, a person confirms it whatever else the tag says
+
+// `poTwins`: how many OTHER pallets on the truck have this quantity as their PO. `confirmed`: { by, at } or null.
+// Returns null for an ordinary quantity, else { level: hold | look | blank, counted, why, units, confirmed_by, confirmed_at }.
+function truckQtyCheck(p, poTwins = 0, confirmed = null) {
+  const digits = (v) => (/^\d+$/.test(String(v ?? "").trim()) ? String(Number(v)) : null);
+  const po = digits(p.po), smallPo = po !== null && po.length <= 3;
+  const answer = (level, counted, why) => ({ level, counted, why, units: p.units ?? null,
+    confirmed_by: confirmed ? confirmed.by : null, confirmed_at: confirmed ? confirmed.at : null });
+  if (p.units == null) {
+    return answer("blank", false, smallPo
+      ? `No quantity was read. PO / WO reads ${p.po}, which may be the quantity.` : "No quantity was read.");
+  }
+  const units = Number(p.units), s = String(units);
+  if (units < TRUCK_UNITS_BIG) return null;
+  const n = units.toLocaleString("en-US");
+  const codeTruck = (/^[A-Za-z]+-(\d+)-\d+$/.exec(p.barcode || "") || [])[1];
+  const why = po === s ? `${n} is also this tag's PO / WO.`
+    : poTwins ? `${n} is the PO / WO on ${poTwins} other ${poTwins === 1 ? "pallet" : "pallets"} on this truck.`
+    : digits(p.item_no) === s ? `${n} is also this tag's item number.`
+    : digits(p.truck_no) === s || codeTruck === s ? `${n} is also this tag's truck number.`
+    : !p.po ? "No PO / WO was read, so this number may be the PO / WO."
+    : smallPo || /^\$/.test(p.po) ? `PO / WO reads ${p.po}, so the two may have been swapped.`
+    : units >= TRUCK_UNITS_HUGE ? "10,000 or more on one pallet always needs a second look."
+    : null;
+  return why ? answer("hold", !!confirmed, why)
+    : answer("look", true, "Large, but the tag has its own PO / WO, so it is counted.");
+}
+
+// The fields a pallet's tag should have and this row does not. sup_ref and truck_no are not here: each is on only
+// one of the tag formats, so its absence is the format, not a failed read.
+function truckTagMissing(p) {
+  return [[p.barcode, "barcode"], [p.item_no, "item #"], [p.po, "PO"], [p.units, "unit count"]]
+    .filter(([v]) => v == null || v === "").map(([, l]) => l);
+}
+
+// Who confirmed each pallet's quantity: pallet id → { by, at, units }. The NEWEST event decides, so an edit that
+// changed the quantity, or unticked it, ends an older confirmation. (SQLite takes the bare columns from MAX's row.)
+async function truckQtyConfirmed(env, ids) {
+  if (!ids.length) return new Map();
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT pallet_id, units, confirmed_by, confirmed_at, MAX(id) AS id FROM truck_pallet_events
+        WHERE pallet_id IN (SELECT value FROM json_each(?)) GROUP BY pallet_id`
+    ).bind(JSON.stringify(ids)).all();
+    return new Map((results || []).filter(r => r.confirmed_by)
+      .map(r => [r.pallet_id, { by: r.confirmed_by, at: r.confirmed_at, units: r.units }]));
+  } catch (e) {
+    // Before migration-118 nothing has been confirmed, which is the answer that counts nothing doubtful.
+    if (!truckNoHistory(e)) throw e;
+    return new Map();
+  }
+}
+const truckNoHistory = (e) => /no such table: \S*truck_pallet_events/i.test(String((e && e.message) || e));
+
+// One truck's pallets, each with its `qty_check` and `missing`, and the totals every screen and report uses.
+// 🛑 THE ONLY WAY A UNITS TOTAL IS MADE for one truck. A sum over `units` anywhere else counts what this holds back.
+async function truckPallets(env, truckId, order = "DESC") {
+  const { results } = await env.DB.prepare(
+    `SELECT id, barcode, item_no, pallet_name, sup_ref, po, units, created_by_tag, truck_no,
+            r2_key, logged_by, logged_at, dup_approved_by, dup_reason, edited_by, edited_at
+       FROM truck_pallets WHERE truck_id = ? ORDER BY logged_at ${order === "ASC" ? "ASC, id ASC" : "DESC"}`
+  ).bind(truckId).all();
+  const rows = results || [];
+  const conf = await truckQtyConfirmed(env, rows.filter(p => p.units >= TRUCK_UNITS_BIG).map(p => p.id));
+  const pallets = rows.map(p => {
+    const twins = rows.filter(o => o.id !== p.id && o.po === String(p.units)).length;
+    const c = conf.get(p.id);
+    return { ...p, r2_key: undefined, has_photo: !!p.r2_key, missing: truckTagMissing(p),
+      qty_check: truckQtyCheck(p, twins, c && c.units === p.units ? c : null) };
+  });
+  const held = pallets.filter(truckHeld);
+  const sum = (l) => l.reduce((n, p) => n + (Number(p.units) || 0), 0);
+  return { pallets, totals: {
+    units: sum(pallets) - sum(held), units_unverified: sum(held), pallets_unverified: held.length,
+    pallets_no_units: pallets.filter(p => p.units == null).length,
+  } };
+}
+// Has a quantity, and it is not counted.
+const truckHeld = (p) => !!p.qty_check && !p.qty_check.counted && p.units != null;
+
+// How one pallet reads now, for the answer to a save. The save has happened, so a failure here is not an error.
+async function truckPalletCheckNow(env, truckId, id) {
+  try { return (await truckPallets(env, truckId)).pallets.find(p => p.id === id)?.qty_check ?? null; }
+  catch (e) { console.error("Truck pallet check unread after a save:", (e && e.message) || e); return null; }
+}
+
+// The same judgement over many trucks (truck-list): truck id → { units, pallets } held back. Only pallets big
+// enough to be held are read, however long the list is.
+async function truckHeldByTruck(env, truckIds) {
+  const out = new Map();
+  if (!truckIds.length) return out;
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.truck_id, p.barcode, p.item_no, p.po, p.units, p.truck_no,
+            (SELECT COUNT(*) FROM truck_pallets o
+              WHERE o.truck_id = p.truck_id AND o.id <> p.id AND o.po = CAST(p.units AS TEXT)) AS po_twins
+       FROM truck_pallets p
+      WHERE p.units >= ${TRUCK_UNITS_BIG} AND p.truck_id IN (SELECT value FROM json_each(?))`
+  ).bind(JSON.stringify(truckIds)).all();
+  const conf = await truckQtyConfirmed(env, (results || []).map(p => p.id));
+  for (const p of results || []) {
+    const c = conf.get(p.id);
+    const qty_check = truckQtyCheck(p, p.po_twins, c && c.units === p.units ? c : null);
+    if (!truckHeld({ ...p, qty_check })) continue;
+    const t = out.get(p.truck_id) || { units: 0, pallets: 0 };
+    out.set(p.truck_id, { units: t.units + p.units, pallets: t.pallets + 1 });
+  }
+  return out;
+}
+
+// ── The history of a pallet (migration-118) ──
+const TRUCK_SCAN_RAW_MAX = 2000;
+const TRUCK_PALLET_JSON = `json_object(${PALLET_TAG_FIELDS.map(k => `'${k}', p.${k}`).join(", ")})`;
+// One event, to run in the SAME batch as the change it records, so the two land together or not at all.
+//   received  AFTER the INSERT: no `id`, it is the row just added.
+//   edited, removed  BEFORE the change, so `before` is read from the row inside the transaction.
+function truckPalletEvent(env, { kind, id = null, actor, at, after = null, units = null, confirmed = null, scanRaw = null }) {
+  const fresh = kind === "received";
+  return env.DB.prepare(
+    `INSERT INTO truck_pallet_events (pallet_id, truck_id, store, kind, actor, at, units, confirmed_by, confirmed_at, before_json, after_json, scan_raw)
+     SELECT p.id, p.truck_id, p.store, ?, ?, ?, ${fresh ? "p.units" : "?"}, ?, ?, ${fresh ? `NULL, ${TRUCK_PALLET_JSON}` : `${TRUCK_PALLET_JSON}, ?`}, ?
+       FROM truck_pallets p WHERE p.id = ${fresh ? "last_insert_rowid()" : "?"}`
+  ).bind(kind, actor, at, ...(fresh ? [] : [units]), confirmed ? confirmed.by : null, confirmed ? confirmed.at : null,
+    ...(fresh ? [scanRaw] : [after ? JSON.stringify(after) : null, scanRaw, id]));
+}
+function truckHistoryMissing(corsJson) {
+  return new Response(JSON.stringify({
+    error: "Corrections can't be saved yet: the history they are recorded in is not set up (migration-118 not applied).",
+    code: "NOT_MIGRATED",
+  }), { status: 503, headers: corsJson });
+}
+
+// What changed on this truck's pallets, newest first, as from → to. A pallet received as the reader read it adds
+// nothing; one fixed in the popup shows the reading against what was saved.
+async function truckHistory(env, truckId) {
+  let rows;
+  try {
+    ({ results: rows } = await env.DB.prepare(
+      `SELECT pallet_id, kind, actor, at, confirmed_by, confirmed_at, before_json, after_json, scan_raw
+         FROM truck_pallet_events WHERE truck_id = ? ORDER BY id DESC LIMIT 1000`
+    ).bind(truckId).all());
+  } catch (e) {
+    if (truckNoHistory(e)) return [];
+    throw e;
+  }
+  const parse = (t) => { try { const j = JSON.parse(t); return j && typeof j === "object" ? j : null; } catch (_) { return null; } };
+  const out = [];
+  for (const r of rows || []) {
+    const after = parse(r.after_json);
+    const read = r.kind === "received" ? parse(r.scan_raw) : null;
+    const before = r.kind === "received" ? (read && palletTagFields(read)) : parse(r.before_json);
+    const changes = before && after ? PALLET_TAG_FIELDS
+      .filter(k => (before[k] ?? null) !== (after[k] ?? null))
+      .map(k => ({ field: k, from: before[k] ?? null, to: after[k] ?? null })) : [];
+    // `confirmed`: this is the change that confirmed the quantity, not a later one that kept it.
+    const confirmed = !!r.confirmed_by && r.confirmed_by === r.actor && r.confirmed_at === r.at;
+    if (r.kind === "received" && !changes.length && !confirmed) continue;
+    out.push({ pallet_id: r.pallet_id, kind: r.kind, by: r.actor, at: r.at, confirmed,
+      barcode: (after || before || {}).barcode ?? null, pallet_name: (after || before || {}).pallet_name ?? null, changes });
+  }
+  return out;
+}
+
 // The month a truck belongs to, anchored to the STORE's day rather than UTC, exactly as
 // binDumpWeekOf anchors a week. A truck opened 9pm ET on the 30th is 01:00 UTC on the
 // 1st, so a UTC month files it under a month the store had not begun working — and at a
@@ -17949,7 +18132,7 @@ function truckDockTime(openedAt, closedAt) {
 }
 
 // The three-page review sheet: exceptions and tiles, every pallet, then the BOL.
-function buildTruckSheetPdf({ truck, pallets, exceptions, image }) {
+function buildTruckSheetPdf({ truck, pallets, totals, exceptions, image }) {
   const COLS = truckSheetColumns();
   const T = {                                   // the email's slate, as PDF 0-1 RGB
     ink: [0.08, 0.09, 0.13], dim: [0.42, 0.45, 0.50], rule: [0.85, 0.86, 0.88],
@@ -17959,7 +18142,6 @@ function buildTruckSheetPdf({ truck, pallets, exceptions, image }) {
   const pages = [], images = [];
   const store = truck.store;
   const title = `Truck Received - BOL ${truck.bol_no || truck.id}`;
-  const units = pallets.reduce((n, p) => n + (Number(p.units) || 0), 0);
   const dock = truckDockTime(truck.opened_at, truck.closed_at);
   const dups = pallets.filter(p => p.dup_approved_by).length + (truck.dup_approved_by ? 1 : 0);
   const generated = etDateLong(new Date().toISOString());
@@ -18014,11 +18196,12 @@ function buildTruckSheetPdf({ truck, pallets, exceptions, image }) {
 
       const tiles = [
         ["RECEIVED", truck.pallet_count == null ? String(pallets.length) : `${pallets.length} / ${truck.pallet_count}`],
-        ["UNITS", units.toLocaleString("en-US")],
+        ["UNITS", totals.units.toLocaleString("en-US")],
+        ...(totals.pallets_unverified ? [["NOT CONFIRMED", totals.units_unverified.toLocaleString("en-US")]] : []),
         ["ON THE DOCK", dock || "-"],
         ["DUPLICATES", dups ? `${dups} approved` : "none"],
       ];
-      const tw = (PDF_PAGE_W - PDF_MARGIN * 2 - 18) / 4;
+      const tw = (PDF_PAGE_W - PDF_MARGIN * 2 - 6 * (tiles.length - 1)) / tiles.length;
       tiles.forEach(([cap, val], i) => {
         const x = PDF_MARGIN + i * (tw + 6);
         page.fill(...T.zebra).rect(x, y - 38, tw, 38);
@@ -18049,7 +18232,9 @@ function buildTruckSheetPdf({ truck, pallets, exceptions, image }) {
   }
   pallets.forEach((p, i) => {
     if (y < PDF_MARGIN + 46) { footer(); header(false); }
-    if (p.dup_approved_by) page.fill(...T.warnBg).rect(PDF_MARGIN - 4, y - 4, PDF_PAGE_W - PDF_MARGIN * 2 + 8, ROW);
+    // A quantity held back outranks the duplicate's mark: its number is in this row and not in the total above.
+    const flagText = truckHeld(p) ? "CHECK" : p.dup_approved_by ? "DUP OK" : null;
+    if (flagText) page.fill(...T.warnBg).rect(PDF_MARGIN - 4, y - 4, PDF_PAGE_W - PDF_MARGIN * 2 + 8, ROW);
     else if (i % 2) page.fill(...T.zebra).rect(PDF_MARGIN - 4, y - 4, PDF_PAGE_W - PDF_MARGIN * 2 + 8, ROW);
     for (const c of COLS) {
       if (c.k === "flag") continue;
@@ -18067,9 +18252,9 @@ function buildTruckSheetPdf({ truck, pallets, exceptions, image }) {
       if (c.right) page.textRight(c.x + c.w, y, s, FS, bold);
       else page.text(c.x, y, s, FS, bold);
     }
-    if (p.dup_approved_by) {
+    if (flagText) {
       const flag = COLS[COLS.length - 1];
-      page.fill(...T.warn).textRight(flag.x + flag.w, y, "DUP OK", 6.5, true);
+      page.fill(...T.warn).textRight(flag.x + flag.w, y, flagText, 6.5, true);
     }
     y -= ROW;
   });
@@ -18093,7 +18278,7 @@ function buildTruckSheetPdf({ truck, pallets, exceptions, image }) {
 
 // ─── Truck review email: what needs a look ───────────────────────────────────
 //
-// The five kinds Brian signed off (2026-09-16). Each entry carries `lead` (the
+// The five kinds Brian signed off (2026-09-16), and three about a quantity (2026-12-22, truckQtyCheck). Each entry carries `lead` (the
 // bolded phrase) and `rest` separately so the SAME list renders into HTML and
 // into the PDF without either medium's markup leaking into the other. `n` is how
 // many underlying rows the entry stands for — the summarised ones stand for many.
@@ -18128,6 +18313,20 @@ function truckExceptions(truck, pallets) {
       rest: `than the ${expected} on the Bill of Lading.` });
   }
 
+  // A quantity the tag does not support, first of the pallet lines: it is the one that changes a total.
+  // `pallets` come from truckPallets, so qty_check is on each.
+  const at = (p) => `on ${p.barcode || p.pallet_name || `pallet #${p.id}`}`;
+  const n = (v) => Number(v).toLocaleString("en-US");
+  const held = pallets.filter(truckHeld);
+  if (held.length > 3) {
+    out.push({ kind: "units_hold", n: held.length, units: held.reduce((a, p) => a + p.units, 0),
+      lead: `${n(held.reduce((a, p) => a + p.units, 0))} units not confirmed`,
+      rest: `on ${held.length} pallets, marked CHECK in the attached sheet. Not in the total.` });
+  } else {
+    for (const p of held) out.push({ kind: "units_hold", n: 1, units: p.units,
+      lead: `${n(p.units)} units not confirmed`, rest: `${at(p)}. ${p.qty_check.why} Not in the total.` });
+  }
+
   if (truck.dup_approved_by) {
     out.push({ kind: "dup_bol", n: 1,
       lead: `Duplicate Bill of Lading${truck.bol_no ? ` ${truck.bol_no}` : ""}`,
@@ -18140,22 +18339,26 @@ function truckExceptions(truck, pallets) {
       rest: approvedTail(p.dup_approved_by, p.dup_reason) });
   }
 
+  // Counted, and still named: one a person vouched for, and one that is only large.
+  const counted = pallets.filter(p => p.qty_check && p.qty_check.counted);
+  for (const p of counted.filter(p => p.qty_check.level === "hold")) out.push({ kind: "units_confirmed", n: 1,
+    lead: `${n(p.units)} units confirmed by ${p.qty_check.confirmed_by}`, rest: `${at(p)}. ${p.qty_check.why}` });
+  const large = counted.filter(p => p.qty_check.level === "look" && !p.qty_check.confirmed_by);
+  if (large.length > 3) {
+    out.push({ kind: "units_look", n: large.length, lead: `${large.length} pallets of ${n(TRUCK_UNITS_BIG)} units or more`,
+      rest: "each with its own PO / WO on the tag, so they are counted." });
+  } else {
+    for (const p of large) out.push({ kind: "units_look", n: 1,
+      lead: `${n(p.units)} units on one pallet`, rest: `${at(p)}. ${p.qty_check.why}` });
+  }
+
   // A tag that came back with holes in it. Summarised past three, because the
   // body is meant to be read at a glance and the attached sheet already dashes
   // every missing field — an email that lists thirty of these hides the one
   // duplicate sitting above them.
   //
-  // 🔑 `sup_ref` and `truck_no` are NOT checked: each appears on only one of the
-  // two tag formats, so their absence is the format, not a failed read.
   const holes = [];
-  for (const p of pallets) {
-    const miss = [];
-    if (!p.barcode) miss.push("no barcode");
-    if (!p.item_no) miss.push("no item #");
-    if (!p.po) miss.push("no PO");
-    if (p.units == null) miss.push("no unit count");
-    if (miss.length) holes.push({ p, miss });
-  }
+  for (const p of pallets) if (p.missing.length) holes.push({ p, miss: p.missing.map(f => `no ${f}`) });
   if (holes.length > 3) {
     out.push({ kind: "partial", n: holes.length,
       lead: `${holes.length} tags did not fully read`,
@@ -18164,7 +18367,8 @@ function truckExceptions(truck, pallets) {
     for (const { p, miss } of holes) {
       out.push({ kind: "partial", n: 1,
         lead: "A tag did not fully read",
-        rest: `on ${p.barcode || p.pallet_name || `pallet #${p.id}`} \u2014 ${miss.join(", ")}.` });
+        rest: `${at(p)} \u2014 ${miss.join(", ")}.`
+          + (p.units == null && p.qty_check.why !== "No quantity was read." ? ` ${p.qty_check.why.replace("No quantity was read. ", "")}` : "") });
     }
   }
   return out;
@@ -18333,6 +18537,8 @@ function truckReviewSubject(truck, pallets, exceptions) {
     if (e.kind === "over") parts.push(`${e.n} over`);
     if (e.kind === "no_count") parts.push(`${pallets.length} pallets, no count on the BOL`);
   }
+  const held = exceptions.filter(e => e.kind === "units_hold").reduce((n, e) => n + e.units, 0);
+  if (held) parts.push(`${held.toLocaleString("en-US")} units not confirmed`);
   if (dups) parts.push(dups === 1 ? "1 duplicate approved" : `${dups} duplicates approved`);
   if (holes) parts.push(holes === 1 ? "1 tag incomplete" : `${holes} tags incomplete`);
   const tail = parts.length ? parts.join(", ") : `${pallets.length} pallets, all accounted for`;
@@ -18346,12 +18552,15 @@ function truckReviewSubject(truck, pallets, exceptions) {
 //
 // 🔑 Layout is TABLES, not flex. The supply-request template uses display:flex,
 // which Outlook ignores outright — the tiles would stack full-width there.
-function buildTruckReviewEmailHtml({ truck, pallets, exceptions, pdfName, bol, sheetFailed, origin }) {
+function buildTruckReviewEmailHtml({ truck, pallets, totals, exceptions, pdfName, bol, sheetFailed, origin }) {
   const C = { page: "#0f172a", head: "#1e3a5f", body: "#1e293b", line: "#334155",
               ink: "#e2e8f0", dim: "#94a3b8", dimmer: "#64748b", accent: "#93c5fd", warn: "#d97706" };
   const where = STORE_LABELS[truck.store] || truck.store;
   const received = pallets.length;
-  const units = pallets.reduce((n, p) => n + (Number(p.units) || 0), 0);
+  const unitsNote = [
+    totals.pallets_unverified ? `<span style="color:#fbbf24;">${totals.units_unverified.toLocaleString("en-US")} more not confirmed</span>` : null,
+    totals.pallets_no_units ? `${totals.pallets_no_units} ${totals.pallets_no_units === 1 ? "pallet has" : "pallets have"} no quantity` : null,
+  ].filter(Boolean).join("<br>") || "on those pallets";
   const dock = truckDockTime(truck.opened_at, truck.closed_at);
   const mono = "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;";
 
@@ -18418,7 +18627,7 @@ function buildTruckReviewEmailHtml({ truck, pallets, exceptions, pdfName, bol, s
             truck.pallet_count == null ? String(received) : `${received}${received < truck.pallet_count ? ` <span style="font-size:15px;color:${C.dim};">/ ${truck.pallet_count}</span>` : ""}`,
             truck.pallet_count == null ? "pallets scanned" : "pallets",
             (truck.pallet_count != null && received !== truck.pallet_count) ? "#fbbf24" : C.ink)}
-        ${tile("Units", units.toLocaleString("en-US"), "on those pallets", C.ink)}
+        ${tile("Units", totals.units.toLocaleString("en-US"), unitsNote, C.ink)}
         ${tile("On the dock", dock || "&mdash;",
             etClock(truck.opened_at) && etClock(truck.closed_at) ? `${_esc(etClock(truck.opened_at))} &rarr; ${_esc(etClock(truck.closed_at))}` : "&nbsp;", C.ink)}
       </tr>
@@ -18480,12 +18689,7 @@ async function notifyTruckDown(env, { truckId }) {
 
   // 🔑 ASCENDING, unlike truck-current's newest-first list: the sheet is read as
   // the order the trailer came off, and a printed page cannot be re-sorted.
-  const { results } = await env.DB.prepare(
-    `SELECT id, barcode, item_no, pallet_name, sup_ref, po, units, created_by_tag, truck_no,
-            logged_by, logged_at, dup_approved_by, dup_reason
-       FROM truck_pallets WHERE truck_id = ? ORDER BY logged_at ASC, id ASC`
-  ).bind(truckId).all();
-  const pallets = results || [];
+  const { pallets, totals } = await truckPallets(env, truckId, "ASC");
 
   const recipients = await truckReviewRecipients(env, truck.store);
   if (!recipients.length) {
@@ -18507,7 +18711,7 @@ async function notifyTruckDown(env, { truckId }) {
   // A sheet that will not build must not take the email down with it — the
   // exceptions in the body are the part that cannot wait.
   let pdf = null;
-  try { pdf = buildTruckSheetPdf({ truck, pallets, exceptions, image }); }
+  try { pdf = buildTruckSheetPdf({ truck, pallets, totals, exceptions, image }); }
   catch (e) { console.error("Truck sheet PDF failed:", String((e && e.message) || e)); }
 
   const safe = String(truck.bol_no || truck.id).replace(/[^A-Za-z0-9._-]/g, "") || String(truck.id);
@@ -18527,7 +18731,7 @@ async function notifyTruckDown(env, { truckId }) {
   }
 
   const html = buildTruckReviewEmailHtml({
-    truck, pallets, exceptions, pdfName, sheetFailed: !pdf, origin: appOrigin(env),
+    truck, pallets, totals, exceptions, pdfName, sheetFailed: !pdf, origin: appOrigin(env),
     bol: pdfCanEmbed(image) ? "in-sheet" : image ? "loose" : imageTooBig ? "too-big" : "none",
   });
   const subject = truckReviewSubject(truck, pallets, exceptions);
@@ -38993,15 +39197,10 @@ export default {
         "SELECT * FROM trucks WHERE store = ? AND closed_at IS NULL"
       ).bind(store).first();
       if (!truck) return new Response(JSON.stringify({ ok: true, truck: null, pallets: [] }), { headers: corsJson });
-      const { results } = await env.DB.prepare(
-        `SELECT id, barcode, item_no, pallet_name, sup_ref, po, units, created_by_tag, truck_no,
-                r2_key, logged_by, logged_at, dup_approved_by, dup_reason, edited_by, edited_at
-           FROM truck_pallets WHERE truck_id = ? ORDER BY logged_at DESC`
-      ).bind(truck.id).all();
       return new Response(JSON.stringify({
         ok: true,
         truck: { ...truck, r2_key: undefined, has_photo: !!truck.r2_key, month: truckMonthOf(truck.opened_at) },
-        pallets: (results || []).map(r => ({ ...r, r2_key: undefined, has_photo: !!r.r2_key })),
+        ...(await truckPallets(env, truck.id)),
       }), { headers: corsJson });
     }
 
@@ -39034,16 +39233,12 @@ export default {
       if (!truck) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
       const denied = storeActionGuard(truck.store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
       if (denied) return denied;
-      // Column-for-column what truck-current selects, so one client function draws both.
-      const { results } = await env.DB.prepare(
-        `SELECT id, barcode, item_no, pallet_name, sup_ref, po, units, created_by_tag, truck_no,
-                r2_key, logged_by, logged_at, dup_approved_by, dup_reason, edited_by, edited_at
-           FROM truck_pallets WHERE truck_id = ? ORDER BY logged_at DESC`
-      ).bind(id).all();
+      // The same pallets and totals truck-current answers with, so one client function draws both.
       return new Response(JSON.stringify({
         ok: true,
         truck: { ...truck, r2_key: undefined, has_photo: !!truck.r2_key, month: truckMonthOf(truck.opened_at) },
-        pallets: (results || []).map(r => ({ ...r, r2_key: undefined, has_photo: !!r.r2_key })),
+        ...(await truckPallets(env, id)),
+        history: await truckHistory(env, id),
       }), { headers: corsJson });
     }
 
@@ -39064,7 +39259,7 @@ export default {
         const mt = ["image/jpeg", "image/png", "image/webp"].includes(body?.media_type) ? body.media_type : "image/jpeg";
 
         const t0 = Date.now();
-        let ok = false, got = {}, status = null;
+        let ok = false, got = {}, status = null, raw = null;
         try {
           const vis = await fetch("https://api.anthropic.com/v1/messages", {
             method: "POST",
@@ -39089,6 +39284,7 @@ export default {
           if (ok) {
             const vj = await vis.json();
             const txt = (vj.content || []).filter(c => c.type === "text").map(c => c.text).join("");
+            raw = txt.slice(0, TRUCK_SCAN_RAW_MAX);
             try { got = JSON.parse((txt.match(/\{[\s\S]*\}/) || ["{}"])[0]); } catch (_) { got = {}; }
           } else {
             const err = await vis.text().catch(() => "");
@@ -39105,9 +39301,25 @@ export default {
         }
         const fields = palletTagFields(got);
         const read = PALLET_TAG_FIELDS.filter(k => fields[k] !== null).length;
+        // How many pallets already on this truck have the quantity just read as their PO. Only for a truck the
+        // caller may see, and never at the cost of a read that is already paid for.
+        let twins = 0;
+        const truckId = parseInt(body?.truck_id, 10);
+        if (fields.units >= TRUCK_UNITS_BIG && Number.isInteger(truckId) && env.DB) {
+          try {
+            const t = await env.DB.prepare("SELECT store FROM trucks WHERE id = ?").bind(truckId).first();
+            if (t && (isAdminSecret || canAccessStore(currentUser, t.store))) {
+              twins = (await env.DB.prepare("SELECT COUNT(*) AS n FROM truck_pallets WHERE truck_id = ? AND po = ?")
+                .bind(truckId, String(fields.units)).first())?.n || 0;
+            }
+          } catch (e) { console.error("Truck pallet scan: sibling POs unread:", (e && e.message) || e); }
+        }
         return new Response(JSON.stringify({
           ok: true, fields, read, of: PALLET_TAG_FIELDS.length,
           truck_hint: palletTagTruckHint(fields),
+          qty_check: truckQtyCheck(fields, twins),
+          // The reader's own words. The page sends them back with the pallet, and its history keeps them.
+          raw,
         }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: corsJson });
@@ -39195,19 +39407,32 @@ export default {
           await env.MEDIA.put(key, Uint8Array.from(atob(b64), c => c.charCodeAt(0)), { httpMetadata: { contentType: ctype } });
         }
 
-        const at = new Date().toISOString();
-        const res = await env.DB.prepare(
+        const at = new Date().toISOString(), actor = actorLabel(currentUser);
+        const insert = env.DB.prepare(
           `INSERT INTO truck_pallets (truck_id, store, barcode, item_no, pallet_name, sup_ref, po,
              units, created_by_tag, truck_no, r2_key, content_type, logged_by, logged_at,
              dup_approved_by, dup_approved_at, dup_reason)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
         ).bind(truck.id, truck.store, fields.barcode, fields.item_no, fields.pallet_name, fields.sup_ref,
                fields.po, fields.units, fields.created_by_tag, fields.truck_no, key, ctype,
-               actorLabel(currentUser), at, approvedBy, approvedBy ? at : null, approvedReason).run();
-
+               actor, at, approvedBy, approvedBy ? at : null, approvedReason);
+        // A person who can see the tag says this is its quantity. Strictly `true`: nothing else confirms.
+        const confirmed = body?.units_confirmed === true && fields.units !== null ? { by: actor, at } : null;
+        let res;
+        try {
+          [res] = await env.DB.batch([insert, truckPalletEvent(env, { kind: "received", actor, at, confirmed,
+            scanRaw: typeof body?.scan_raw === "string" ? body.scan_raw.slice(0, TRUCK_SCAN_RAW_MAX) || null : null })]);
+        } catch (e) {
+          // 🛑 A worker ahead of its migration must not stop a truck: the batch rolled back, so receive the pallet
+          // without its history. A large quantity then simply stays unconfirmed.
+          if (!truckNoHistory(e)) throw e;
+          console.error("truck_pallet_events is missing (migration-118): pallet received with no history");
+          res = await insert.run();
+        }
+        const id = res.meta?.last_row_id ?? null;
         return new Response(JSON.stringify({
-          ok: true, id: res.meta?.last_row_id ?? null, truck_id: truck.id, logged_at: at,
-          dup_approved_by: approvedBy,
+          ok: true, id, truck_id: truck.id, logged_at: at,
+          dup_approved_by: approvedBy, qty_check: await truckPalletCheckNow(env, truck.id, id),
         }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
@@ -39233,8 +39458,7 @@ export default {
         const at = new Date().toISOString();
         await env.DB.prepare("UPDATE trucks SET closed_by = ?, closed_at = ?, close_note = ? WHERE id = ?")
           .bind(actorLabel(currentUser), at, tagText(body?.note, 200), id).run();
-        const got = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(units),0) AS u FROM truck_pallets WHERE truck_id = ?")
-          .bind(id).first();
+        const got = await truckPallets(env, id);
         // The review email: superusers, this store's managers and Admin › Truck emails' list.
         //
         // 🛑 AFTER the UPDATE and in waitUntil, not before and not awaited. Building
@@ -39244,7 +39468,7 @@ export default {
         ctx.waitUntil(notifyTruckDown(env, { truckId: id }).catch(e =>
           console.error("Truck review email failed:", String((e && e.message) || e))));
         return new Response(JSON.stringify({
-          ok: true, id, closed_at: at, received: got?.n ?? 0, units: got?.u ?? 0,
+          ok: true, id, closed_at: at, received: got.pallets.length, ...got.totals,
           // What the BOL claimed, so the caller can say "28 short" without a second read.
           expected: truck.pallet_count ?? null,
         }), { headers: corsJson });
@@ -39288,15 +39512,20 @@ export default {
       // 🛑 limit + 1 is the only honest way to report truncation: a length check alone
       // cannot tell "there were exactly limit rows" from "there were more".
       const { results } = await env.DB.prepare(
-        `SELECT t.*, COUNT(p.id) AS received, COALESCE(SUM(p.units),0) AS units,
+        `SELECT t.*, COUNT(p.id) AS received, COALESCE(SUM(p.units),0) AS units, COUNT(p.id) - COUNT(p.units) AS pallets_no_units,
                 SUM(CASE WHEN p.dup_approved_by IS NOT NULL THEN 1 ELSE 0 END) AS dup_approved
            FROM trucks t LEFT JOIN truck_pallets p ON p.truck_id = t.id
            ${where} GROUP BY t.id ORDER BY t.opened_at DESC LIMIT ?`
       ).bind(...binds, limit + 1).all();
       const found = results || [];
-      const rows = found.slice(0, limit).map(r => ({
-        ...r, r2_key: undefined, has_photo: !!r.r2_key, month: truckMonthOf(r.opened_at),
-      }));
+      // The SQL sum holds every quantity; what is not confirmed comes back out, as truckPallets does for one truck.
+      const shown = found.slice(0, limit);
+      const held = await truckHeldByTruck(env, shown.map(r => r.id));
+      const rows = shown.map(r => {
+        const h = held.get(r.id) || { units: 0, pallets: 0 };
+        return { ...r, r2_key: undefined, has_photo: !!r.r2_key, month: truckMonthOf(r.opened_at),
+          units: r.units - h.units, units_unverified: h.units, pallets_unverified: h.pallets };
+      });
       return new Response(JSON.stringify({
         ok: true, rows, months: monthsRaw, truncated: found.length > limit,
       }), { headers: corsJson });
@@ -39314,7 +39543,7 @@ export default {
         const id = parseInt(body?.id, 10);
         if (!Number.isInteger(id)) return new Response(JSON.stringify({ error: "Invalid id" }), { status: 400, headers: corsJson });
         const row = await env.DB.prepare(
-          `SELECT p.id, p.store, t.closed_at
+          `SELECT p.id, p.truck_id, p.store, p.units, t.closed_at
              FROM truck_pallets p JOIN trucks t ON t.id = p.truck_id
             WHERE p.id = ?`
         ).bind(id).first();
@@ -39355,16 +39584,28 @@ export default {
           approvedBy = appr.label;
           approvedReason = tagText(body?.approval?.reason, 200);
         }
-        const at = new Date().toISOString();
-        await env.DB.prepare(
+        const at = new Date().toISOString(), actor = actorLabel(currentUser);
+        // An edit that leaves the quantity alone keeps its confirmation, and whose it was, unless it is unticked.
+        const was = (await truckQtyConfirmed(env, [id])).get(id);
+        const confirmed = fields.units === null || body?.units_confirmed === false ? null
+          : was && was.units === row.units && row.units === fields.units ? { by: was.by, at: was.at }
+          : body?.units_confirmed === true ? { by: actor, at } : null;
+        const update = env.DB.prepare(
           `UPDATE truck_pallets SET barcode = ?, item_no = ?, pallet_name = ?, sup_ref = ?, po = ?,
              units = ?, created_by_tag = ?, truck_no = ?, edited_by = ?, edited_at = ?
              ${approvedBy ? ", dup_approved_by = ?, dup_approved_at = ?, dup_reason = ?" : ""}
            WHERE id = ?`
         ).bind(fields.barcode, fields.item_no, fields.pallet_name, fields.sup_ref, fields.po,
-               fields.units, fields.created_by_tag, fields.truck_no, actorLabel(currentUser), at,
-               ...(approvedBy ? [approvedBy, at, approvedReason] : []), id).run();
-        return new Response(JSON.stringify({ ok: true, id, edited_at: at }), { headers: corsJson });
+               fields.units, fields.created_by_tag, fields.truck_no, actor, at,
+               ...(approvedBy ? [approvedBy, at, approvedReason] : []), id);
+        try {
+          await env.DB.batch([truckPalletEvent(env, { kind: "edited", id, actor, at, after: fields, units: fields.units, confirmed }), update]);
+        } catch (e) {
+          // 🛑 No record of the old values, no correction: an edit nobody can trace is what this history is for.
+          if (truckNoHistory(e)) return truckHistoryMissing(corsJson);
+          throw e;
+        }
+        return new Response(JSON.stringify({ ok: true, id, edited_at: at, qty_check: await truckPalletCheckNow(env, row.truck_id, id) }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 500, headers: corsJson });
       }
@@ -39389,7 +39630,15 @@ export default {
         // allowClosed so a closed store's history stays correctable.
         const denied = storeActionGuard(row.store, currentUser, isAdminSecret, corsJson, { allowClosed: true });
         if (denied) return denied;
-        await env.DB.prepare("DELETE FROM truck_pallets WHERE id = ?").bind(id).run();
+        try {
+          await env.DB.batch([
+            truckPalletEvent(env, { kind: "removed", id, actor: actorLabel(currentUser), at: new Date().toISOString() }),
+            env.DB.prepare("DELETE FROM truck_pallets WHERE id = ?").bind(id),
+          ]);
+        } catch (e) {
+          if (truckNoHistory(e)) return truckHistoryMissing(corsJson);
+          throw e;
+        }
         if (row.r2_key && env.MEDIA) await env.MEDIA.delete(row.r2_key).catch(() => {});
         return new Response(JSON.stringify({ ok: true, id }), { headers: corsJson });
       } catch (e) {

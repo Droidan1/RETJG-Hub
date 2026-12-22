@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v388';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v389';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -4560,6 +4560,15 @@
         .dark table.ir-tbl th.stick{background:rgb(var(--op-panelHi))}
         table.ir-tbl tr.dup td,table.ir-tbl tr.dup .stick{background:rgba(245,158,11,.16)}
         .dark table.ir-tbl tr.dup td,.dark table.ir-tbl tr.dup .stick{background:rgba(245,158,11,.14)}
+        .ir-badge + .ir-badge{margin-left:4px}
+        /* A pallet's changes, under the read-back's table */
+        .ir-hist{padding:4px 15px 13px;font-size:12.5px;line-height:1.55}
+        .ir-hist > div{padding:9px 0;border-top:1px solid rgba(20,16,8,.10);overflow-wrap:anywhere}
+        .dark .ir-hist > div{border-top-color:rgba(255,255,255,.09)}
+        .ir-hist > div:first-child{border-top:0}
+        .ir-hist b{font-weight:600}
+        .ir-hist span{color:#6b6453}
+        .dark .ir-hist span{color:rgb(var(--op-inkDim))}
         .ir-row-btn{background:transparent;border:1px solid rgba(20,16,8,.18);border-radius:6px;
           color:#6b6453;font:inherit;font-size:11px;font-weight:600;padding:3px 8px;
           cursor:pointer;}
@@ -4594,6 +4603,7 @@
           table.ir-tbl .ir-c-f{order:4}
           table.ir-tbl .ir-c-act{order:9;margin-left:auto;align-self:center}
           .ir-row-btn{min-height:40px;min-width:60px;padding:0 14px;font-size:12.5px}
+          .ir-mo-meta{white-space:normal}
           table.ir-tbl tr.dup{background:rgba(245,158,11,.16)}
           .dark table.ir-tbl tr.dup{background:rgba(245,158,11,.14)}
           table.ir-tbl tr.dup td,table.ir-tbl tr.dup .stick,
@@ -4614,6 +4624,13 @@
         .ir-in.key{font-size:19px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.02em}
         .ir-in.miss{border-color:rgba(192,57,43,.40);background:rgba(192,57,43,.10)}
         .dark .ir-in.miss{border-color:rgba(239,68,68,.42);background:rgba(239,68,68,.12)}
+        /* A quantity to check: the field, and the box above the fields that asks */
+        .ir-in.chk{border-color:rgba(180,83,9,.45);background:rgba(245,158,11,.16)}
+        .dark .ir-in.chk{border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.14)}
+        .ir-status.ir-qty{display:block;margin:0 0 12px;line-height:1.5}
+        .ir-tick{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:600;cursor:pointer}
+        .ir-tick input{width:20px;height:20px;flex-shrink:0;accent-color:#166534}
+        .dark .ir-tick input{accent-color:rgb(var(--accent-green))}
         .ir-f-hint{font-size:11px;color:#6b6453}
         .dark .ir-f-hint{color:rgb(var(--op-inkDim))}
         .ir-f-hint.miss{color:#c0392b}
@@ -4720,7 +4737,7 @@
             <div class="ir-tile">
               <div class="ir-tile-cap">Units</div>
               <div class="ir-tile-n" id="ir-tile-units">—</div>
-              <div class="ir-tile-s">on those pallets</div>
+              <div class="ir-tile-s" id="ir-tile-units-s">on those pallets</div>
             </div>
           </div>
 
@@ -4738,7 +4755,7 @@
             <div id="ir-pallets" class="mt-2"></div>
             <div class="ir-legend">
               <span><span class="ir-sw ir-sw-plain"></span>Received clean</span>
-              <span><span class="ir-sw ir-sw-dup"></span>Duplicate barcode, added by a manager</span>
+              <span><span class="ir-sw ir-sw-dup"></span>A quantity to check, or a duplicate barcode added by a manager</span>
             </div>
           </div>
         </div>
@@ -4757,7 +4774,7 @@
           <div id="ir-months" class="mt-2"></div>
           <div class="ir-legend">
             <span><span class="ir-sw ir-sw-open"></span>Still on the dock</span>
-            <span><span class="ir-sw ir-sw-dup"></span>Carries an approved duplicate, or came up short</span>
+            <span><span class="ir-sw ir-sw-dup"></span>Has a quantity to check or an approved duplicate, or came up short</span>
             <span><span class="ir-sw ir-sw-plain"></span>Received clean and taken down</span>
           </div>
         </div>
@@ -4789,6 +4806,11 @@
                  #ir-m-shot, which is hidden when there is no photo, so a typed entry would
                  otherwise open with no instructions at all. -->
             <div class="ir-note" id="ir-m-manual" style="margin:0 0 12px" hidden></div>
+            <!-- The worker doubts the quantity read (qty_check). Above the fields, so it is on screen when the form opens. -->
+            <div class="ir-status warn ir-qty" id="ir-m-qty" hidden>
+              <div id="ir-m-qty-t"></div>
+              <label class="ir-tick" id="ir-m-qty-l"><input type="checkbox" id="ir-m-qty-ok"><span id="ir-m-qty-s"></span></label>
+            </div>
             <div id="ir-m-fields"></div>
             <div id="ir-m-warn" class="ir-status err" style="margin:0 0 11px" hidden></div>
           </div>
@@ -4854,8 +4876,9 @@
           <div id="ir-det-pallets" class="mt-2"></div>
           <div class="ir-legend">
             <span><span class="ir-sw ir-sw-plain"></span>Received clean</span>
-            <span><span class="ir-sw ir-sw-dup"></span>Duplicate barcode, added by a manager</span>
+            <span><span class="ir-sw ir-sw-dup"></span>A quantity to check, or a duplicate barcode added by a manager</span>
           </div>
+          <div id="ir-det-history"></div>
         </div>
       </div>
 
@@ -39462,6 +39485,7 @@
   const irState = {
     store: null, mode: null, busy: false, seeded: false,
     truck: null, pallets: [], trucks: [],
+    raw: null, qty: null,           // the reader's own words, and the worker's doubt about the quantity (irQtyDraw)
     detailId: null, detail: null,   // the truck the read-back modal is showing, and its payload
     // 🛑 Which SCREEN the pallet operation in flight belongs to — an add, a correction or
     // a delete — so the right one refreshes after and the right truck is written to.
@@ -39702,8 +39726,10 @@
       // cancelled too through AbortSignal.any, which Safari has only from 17.4.
       read.ctl = (typeof AbortController === 'function') ? new AbortController() : null;
       if (read.ctl) timer = setTimeout(() => { read.why = 'timeout'; read.ctl.abort(new DOMException('The read timed out', 'TimeoutError')); }, IR_READ_TIMEOUT_MS);
+      // The truck, so the worker can see that a quantity is really the PO on the pallets already received.
+      const onTruck = detail ? (irState.detail && irState.detail.truck) : irState.truck;
       const j = await irPost(isBol ? 'truck-bol-scan' : 'truck-pallet-scan',
-        { image_b64: b64, media_type: 'image/jpeg' }, read.ctl ? read.ctl.signal : undefined);
+        { image_b64: b64, media_type: 'image/jpeg', ...(isBol ? {} : { truck_id: onTruck && onTruck.id }) }, read.ctl ? read.ctl.signal : undefined);
       if (gen !== irState.readGen) return;          // cancelled or abandoned: it answered late
       // Both readers answer ok:true on every 200, "could not read it" included, so a 200
       // without it is a body that never arrived — the `{}` of an abort mid-body among them —
@@ -39718,7 +39744,8 @@
       // would not open, the form comes back exactly as it was.
       if (read.before) {
         const why = read.why === 'timeout' ? 'The reader took too long' : `Couldn't read it — ${(e && e.message) || e}`;
-        if (irState.photo) irOpenVerify({ fields: read.before.fields, read: 0, of: list.length }, `${why}. The fields are as they were.`);
+        const was = (read.before.shown && read.before.shown.j) || {};
+        if (irState.photo) irOpenVerify({ fields: read.before.fields, read: 0, of: list.length, qty_check: was.qty_check, raw: was.raw }, `${why}. The fields are as they were.`);
         else irRestoreForm(read.before, `${why}. The form is as it was.`);
         return;
       }
@@ -39802,7 +39829,7 @@
       : (f.hint ? `<span class="ir-f-hint">${irEsc(f.hint)}</span>` : '');
     return `<div class="ir-f">
       <label class="ir-f-l" for="ir-f-${f.k}">${irEsc(f.l)}</label>
-      <input class="${cls}" type="text" id="ir-f-${f.k}" value="${irEsc(empty ? '' : v)}"
+      <input class="${cls}" type="text" id="ir-f-${f.k}" value="${irEsc(empty ? '' : v)}"${f.k === 'units' ? ' oninput="irQtyDraw()"' : ''}
              placeholder="${missing ? 'not on the paperwork' : ''}">
       ${hint}</div>`;
   }
@@ -39830,6 +39857,10 @@
       leading.map(f => irFieldRow(f, irState.fields[f.k], manual)).join('')
       + (halves.length ? `<div class="ir-grid2">${halves.map(f => irFieldRow(f, irState.fields[f.k], manual)).join('')}</div>` : '')
       + trailing.map(f => irFieldRow(f, irState.fields[f.k], manual)).join('');
+    irState.raw = (j && j.raw) || null;
+    irState.qty = isBol ? null : (j && j.qty_check) || null;
+    el('ir-m-qty-ok').checked = !!(irState.qty && irState.qty.confirmed_by);
+    irQtyDraw();
     el('ir-m-read').textContent = `Read ${(j && j.read) || 0} of ${(j && j.of) || list.length} fields`;
     el('ir-m-readsub').textContent = isBol
       ? 'Check the BOL number and who it shipped from — those two identify the truck.'
@@ -39857,6 +39888,40 @@
     // "Retake" describes an action that never happened on a form that never had a photo.
     el('ir-m-retake').textContent = irState.photo ? 'Retake' : 'Take Photo';
     el('ir-modal').style.display = 'flex';
+  }
+
+  // ── A quantity to check ───────────────────────────────────────────────────
+  // 🔑 The WORKER decides which quantities these are (truckQtyCheck) and says why; the page shows it and carries the
+  // answer back. The box is about ONE number: type a different one and it goes, and the worker judges that at the save.
+  function irQtyDraw() {
+    const q = irState.qty, f = el('ir-f-units');
+    const typed = f ? f.value.replace(/,/g, '').trim() : '';
+    const on = !!(q && f && typed === String(q.units == null ? '' : q.units)
+      // "Not read" is already said on the field itself; the box is for when the worker knows more.
+      && !(q.level === 'blank' && q.why === 'No quantity was read.'));
+    el('ir-m-qty').hidden = !on;
+    if (f) f.classList.toggle('chk', on && q.units != null);
+    if (!on) return;
+    el('ir-m-qty-l').hidden = q.units == null;
+    el('ir-m-qty-t').textContent = q.confirmed_by ? `Quantity confirmed by ${q.confirmed_by}. ${q.why}`
+      : q.level === 'hold' ? `Check the quantity. ${q.why} It is not counted until you correct it or tick this.`
+      : q.why;
+    el('ir-m-qty-s').textContent = q.units == null ? '' : `The tag says ${q.units.toLocaleString()} units`;
+  }
+  window.irQtyDraw = irQtyDraw;
+  // What goes with a save: an answer only when the question is on screen.
+  const irQtyAnswer = () => (el('ir-m-qty').hidden || el('ir-m-qty-l').hidden ? {} : { units_confirmed: el('ir-m-qty-ok').checked });
+
+  // Has a quantity, and the worker is not counting it. With an older worker there is no qty_check: everything counts.
+  const irHeld = p => !!p.qty_check && !p.qty_check.counted && p.units != null;
+  // What the pallets on screen add up to: counted, held back, and how many have no quantity at all.
+  function irUnits(pallets) {
+    const sum = l => l.reduce((a, p) => a + (p.units || 0), 0), held = pallets.filter(irHeld);
+    return { units: sum(pallets) - sum(held), held: sum(held), heldN: held.length, none: pallets.filter(p => p.units == null).length };
+  }
+  function irUnitsText(u) {
+    return `${u.units.toLocaleString()} units${u.held ? ` · ${u.held.toLocaleString()} more not confirmed` : ''}${
+      u.none ? ` · ${u.none} pallet${u.none === 1 ? '' : 's'} with no quantity` : ''}`;
   }
 
   function irCloseModal() { el('ir-modal').style.display = 'none'; }
@@ -39894,8 +39959,8 @@
       const payload = isBol
         ? { ...v, store: irScanStore(), image_b64: irState.photo, media_type: irState.mediaType }
         : irState.editId
-          ? { ...v, id: irState.editId }
-          : { ...v, truck_id: onTruck && onTruck.id, image_b64: irState.photo, media_type: irState.mediaType };
+          ? { ...v, ...irQtyAnswer(), id: irState.editId }
+          : { ...v, ...irQtyAnswer(), scan_raw: irState.raw, truck_id: onTruck && onTruck.id, image_b64: irState.photo, media_type: irState.mediaType };
       const action = isBol ? 'truck-open' : irState.editId ? 'truck-pallet-update' : 'truck-pallet-log';
       await irSend(action, payload);
     } catch (e) {
@@ -39928,6 +39993,10 @@
 
   async function irAfterSend(action, j) {
     const fromDetail = irState.opFrom === 'detail';
+    // Saved, and its units are waiting: said here, where the person is still beside the pallet.
+    const q = j && j.qty_check;
+    const wait = q && !q.counted && q.units != null
+      ? ` Its ${q.units.toLocaleString()} units are not counted until someone checks the tag: tap Edit on it to correct or confirm them.` : '';
     irCloseModal();
     irState.photo = null; irState.editId = null; irState.opFrom = null; irState.manual = false;
     // A correction made in the read-back refreshes the READ-BACK. Falling through to
@@ -39937,10 +40006,10 @@
       const dockTruckId = irState.truck && irState.truck.id;
       await irOpenTruck(irState.detailId);
       const added = action === 'truck-pallet-log';
-      irSetDetStatus(j && j.dup_approved_by
+      irSetDetStatus((j && j.dup_approved_by
         ? `${added ? 'Added' : 'Corrected'} — duplicate approved by ${j.dup_approved_by}.`
-        : added ? 'Pallet added to this truck.' : 'Pallet corrected.',
-        j && j.dup_approved_by ? 'warn' : 'ok');
+        : added ? 'Pallet added to this truck.' : 'Pallet corrected.') + wait,
+        wait || (j && j.dup_approved_by) ? 'warn' : 'ok');
       // The read-back can be showing the truck that is ALSO on the dock. Refreshing only
       // this modal would leave the Receive tab quoting counts that are one pallet stale.
       if (dockTruckId && dockTruckId === irState.detailId) irLoadCurrent();
@@ -39949,9 +40018,9 @@
     if (action === 'truck-open') {
       irSetStatus(`Truck open — BOL ${j.id ? (el('ir-f-bol_no') && el('ir-f-bol_no').value) || j.id : ''}`.trim(), 'ok');
     } else if (j && j.dup_approved_by) {
-      irSetStatus(`Added — approved by ${j.dup_approved_by}.`, 'warn');
+      irSetStatus(`Added — approved by ${j.dup_approved_by}.${wait}`, 'warn');
     } else {
-      irSetStatus('Pallet received.', 'ok');
+      irSetStatus('Pallet received.' + wait, wait ? 'warn' : 'ok');
     }
     irLoadCurrent();
   }
@@ -40076,9 +40145,10 @@
        </div>`;
 
     const n = irState.pallets.length;
-    const units = irState.pallets.reduce((a, p) => a + (p.units || 0), 0);
+    const u = irUnits(irState.pallets);
     el('ir-tile-pallets').textContent = n;
-    el('ir-tile-units').textContent = units.toLocaleString();
+    el('ir-tile-units').textContent = u.units.toLocaleString();
+    el('ir-tile-units-s').textContent = u.held ? `${u.held.toLocaleString()} more not confirmed` : 'on those pallets';
     // 🔑 The bar only appears when the BOL actually printed a pallet count. With no
     // claim to measure against, "12 of —" is noise, so the bar is hidden rather than
     // shown empty.
@@ -40091,7 +40161,7 @@
       el('ir-prog-fill').style.width = Math.min(100, expect ? (n / expect) * 100 : 0) + '%';
     }
     el('ir-pallets-sub').textContent = n
-      ? `${n} pallet${n === 1 ? '' : 's'} · ${units.toLocaleString()} units · newest first`
+      ? `${n} pallet${n === 1 ? '' : 's'} · ${irUnitsText(u)} · newest first`
       : 'No pallets yet. Scan the first tag off the trailer.';
     irRenderPallets();
   }
@@ -40129,10 +40199,12 @@
         <th class="stick">Barcode</th><th>Pallet</th><th>Item #</th><th>PO / WO</th>
         <th>Sup. Ref</th><th class="num">Units</th><th>Built by</th><th>Received</th>${edit ? '<th></th>' : ''}
       </tr></thead><tbody>${pallets.map(p => `
-        <tr class="${p.dup_approved_by ? 'dup' : ''}">
+        <tr class="${p.dup_approved_by || irHeld(p) ? 'dup' : ''}">
           <td class="stick ir-c-code" style="font-weight:600">${irEsc(p.barcode || '—')}${
             p.dup_approved_by ? ` <span class="ir-badge" title="Approved by ${irEsc(p.dup_approved_by)}${
-              p.dup_reason ? ' — ' + irEsc(p.dup_reason) : ''}">dup ok</span>` : ''}</td>
+              p.dup_reason ? ' — ' + irEsc(p.dup_reason) : ''}">dup ok</span>` : ''}${
+            irHeld(p) ? ` <span class="ir-badge" title="${irEsc(p.qty_check.why)}">units not counted</span>` : ''}${
+            (p.missing || []).length ? ` <span class="ir-badge">no ${p.missing.map(irEsc).join(', no ')}</span>` : ''}</td>
           <td class="ir-c-name${p.pallet_name ? '' : ' nil'}">${irEsc(p.pallet_name || '—')}</td>
           ${irFact('ir-c-item', 'Item #', p.item_no)}
           ${irFact('ir-c-po', 'PO / WO', p.po)}
@@ -40168,7 +40240,7 @@
     irState.editId = id;
     irState.opFrom = detail ? 'detail' : 'dock';
     irState.photo = null; irState.manual = false;
-    irOpenVerify({ fields: p, read: IR_TAG_FIELDS.filter(f => p[f.k] != null).length, of: IR_TAG_FIELDS.length }, null);
+    irOpenVerify({ fields: p, qty_check: p.qty_check, read: IR_TAG_FIELDS.filter(f => p[f.k] != null).length, of: IR_TAG_FIELDS.length }, null);
   }
   window.irEditPallet = irEditPallet;
 
@@ -40213,6 +40285,7 @@
     const n = irState.pallets.length;
     const expect = t.pallet_count;
     const short = expect && n < expect ? expect - n : 0;
+    const u = irUnits(irState.pallets);
     const msg = (short
       ? `The BOL says ${expect} pallets. You've received ${n}.\n\nTaking it down now records the truck as ${short} short.`
       : `${n} pallet${n === 1 ? '' : 's'} received.\n\nTaking it down frees the dock for the next truck.`)
@@ -40221,12 +40294,13 @@
       // finished should know that now rather than read about it in their inbox.
       // 🛑 It names no recipients: who gets it is Admin › Truck emails' to change
       // (2026-12-10), and "the managers and admins" stopped being true that day.
+      + (u.held ? `\n\n${u.held.toLocaleString()} units on ${u.heldN} pallet${u.heldN === 1 ? '' : 's'} are not confirmed, so they are left out of the total. Check the tag${u.heldN === 1 ? '' : 's'} first if you can.` : '')
       + `\n\nA review email naming anything short or flagged goes out as soon as it's down.`;
     const go = await uiConfirm(msg, { title: `Take BOL ${t.bol_no || t.id} down?`, okText: 'Truck Down' });
     if (!go) return;
     try {
       const j = await irPost('truck-down', { truck_id: t.id });
-      irSetStatus(`Truck down — ${j.received} pallet${j.received === 1 ? '' : 's'}, ${(j.units || 0).toLocaleString()} units.`
+      irSetStatus(`Truck down — ${j.received} pallet${j.received === 1 ? '' : 's'}, ${(j.units || 0).toLocaleString()} units${j.units_unverified ? `, ${j.units_unverified.toLocaleString()} more not confirmed` : ''}.`
         + (j.expected && j.received < j.expected ? ` ${j.expected - j.received} short of the BOL.` : '')
         // 🛑 "on its way", never "sent". The send is fire-and-forget in waitUntil, so
         // this response cannot know what Resend said — notification_log is where that
@@ -40279,13 +40353,14 @@
       const rows = byMonth.get(k);
       const pallets = rows.reduce((a, t) => a + (t.received || 0), 0);
       const units = rows.reduce((a, t) => a + (t.units || 0), 0);
+      const held = rows.reduce((a, t) => a + (t.units_unverified || 0), 0);
       const open = rows.filter(t => !t.closed_at).length;
       return `<div class="ir-mo${i === 0 ? ' open' : ''}">
         <button type="button" class="ir-mo-head" onclick="irToggleMonth(this)">
           <span class="ir-caret"></span>
           <span class="ir-mo-name">${irEsc(irMonthLabel(k))}</span>
           ${open ? `<span class="ir-pill"><span class="ir-dot"></span>${open} OPEN</span>` : ''}
-          <span class="ir-mo-meta">${rows.length} truck${rows.length === 1 ? '' : 's'} · ${pallets} pallets · ${units.toLocaleString()} units</span>
+          <span class="ir-mo-meta">${rows.length} truck${rows.length === 1 ? '' : 's'} · ${pallets} pallets · ${units.toLocaleString()} units${held ? ` · ${held.toLocaleString()} not confirmed` : ''}</span>
         </button>
         <div class="ir-mo-body"><div><div class="ir-scroll"><table class="ir-tbl"><thead><tr>
           <th class="stick">BOL #</th><th>Ship from</th><th>Carrier</th><th>Trailer</th>
@@ -40301,20 +40376,22 @@
     const short = t.pallet_count && t.received < t.pallet_count ? t.pallet_count - t.received : 0;
     if (!t.closed_at) return '<span class="ir-pill"><span class="ir-dot"></span>OPEN</span>';
     if (short) return `<span class="ir-badge">${short} short</span>`;
+    if (t.pallets_unverified) return `<span class="ir-badge">${t.pallets_unverified} to check</span>`;
     if (t.dup_approved) return `<span class="ir-badge">${t.dup_approved} dup approved</span>`;
     return '<span class="ir-pill down">DOWN</span>';
   }
 
   function irTruckRow(t) {
     const short = t.pallet_count && t.received < t.pallet_count ? t.pallet_count - t.received : 0;
-    const flagged = short || t.dup_approved;
+    const flagged = short || t.dup_approved || t.pallets_unverified;
     return `<tr class="${flagged && t.closed_at ? 'dup' : ''}">
       <td class="stick ir-c-code" style="font-weight:600"><span class="ir-ph">BOL </span>${irEsc(t.bol_no || t.id)}</td>
       ${irFact('ir-c-from', 'From', t.ship_from, false)}
       ${irFact('ir-c-carrier', 'Carrier', t.carrier)}
       ${irFact('ir-c-trailer', 'Trailer', t.trailer_no)}
       <td class="num ir-c-f">${t.received}${t.pallet_count ? `<span class="dim"> / ${t.pallet_count}</span>` : ''}<span class="ir-ph"> pallets</span></td>
-      <td class="num ir-c-f">${(t.units || 0).toLocaleString()}<span class="ir-ph"> units</span></td>
+      <td class="num ir-c-f">${(t.units || 0).toLocaleString()}<span class="ir-ph"> units</span>${
+        t.units_unverified ? ` <span class="ir-badge">+${t.units_unverified.toLocaleString()} not confirmed</span>` : ''}</td>
       <td class="dim ir-c-f"><span class="ir-ph">Opened </span>${irWhen(t.opened_at, true)}</td>
       <td class="dim ir-c-f${t.closed_at ? '' : ' nil'}"><span class="ir-ph">Down </span>${irWhen(t.closed_at, true)}</td>
       <td class="ir-c-status">${irTruckStatusHtml(t)}</td>
@@ -40341,6 +40418,7 @@
     el('ir-det-prog').innerHTML = '';
     el('ir-det-facts').innerHTML = '';
     el('ir-det-pallets').innerHTML = '';
+    el('ir-det-history').innerHTML = '';
     el('ir-det-sub').textContent = 'Loading…';
     irSetDetStatus(null);
     el('ir-det').style.display = 'flex';
@@ -40370,7 +40448,7 @@
 
   function irRenderDetail(t, pallets) {
     const n = pallets.length;
-    const units = pallets.reduce((a, p) => a + (p.units || 0), 0);
+    const u = irUnits(pallets);
     const dup = pallets.filter(p => p.dup_approved_by).length;
     const expect = t.pallet_count;
     const short = expect && n < expect ? expect - n : 0;
@@ -40379,7 +40457,7 @@
     // 🔑 received and dup_approved are recomputed from the rows ON SCREEN rather than
     // carried over from the list that produced the id, so the pill cannot claim a
     // shortfall the table underneath it does not show.
-    el('ir-det-pill').innerHTML = irTruckStatusHtml({ ...t, received: n, dup_approved: dup });
+    el('ir-det-pill').innerHTML = irTruckStatusHtml({ ...t, received: n, dup_approved: dup, pallets_unverified: u.heldN });
 
     el('ir-det-head').innerHTML =
       `<div><div class="ir-bol-cap">Bill of Lading</div><div class="ir-bol">${irEsc(t.bol_no || '—')}</div></div>
@@ -40434,7 +40512,7 @@
         v === null || v === undefined || v === '' ? '—' : irEsc(v)}</div></div>`).join('');
 
     el('ir-det-sub').textContent = n
-      ? `${n} pallet${n === 1 ? '' : 's'} · ${units.toLocaleString()} units · newest first`
+      ? `${n} pallet${n === 1 ? '' : 's'} · ${irUnitsText(u)} · newest first`
       : 'No pallets were scanned onto this truck.';
     // 🔑 WHO GETS Edit HERE (Brian, 2026-09-18, reversing the read-only call in #254).
     // A truck that is DOWN is a manager's to correct: the review email naming what it came
@@ -40452,6 +40530,22 @@
     el('ir-det-pallets').innerHTML = n
       ? irPalletTableHtml(pallets, { withDate: true, edit: mayEdit, from: 'detail' })
       : '';
+    el('ir-det-history').innerHTML = irHistoryHtml((irState.detail && irState.detail.history) || []);
+  }
+
+  // What was changed on this truck's pallets, and by whom: the old value beside the new, newest first.
+  function irHistoryHtml(list) {
+    if (!list.length) return '';
+    const label = Object.fromEntries(IR_TAG_FIELDS.map(f => [f.k, f.l]));
+    const val = v => v === null || v === undefined || v === '' ? '—' : typeof v === 'number' ? v.toLocaleString() : irEsc(v);
+    const what = h => h.kind === 'removed' ? 'Removed by'
+      : h.changes.length ? (h.kind === 'received' ? 'Changed from the tag reading by' : 'Corrected by')
+      : h.confirmed ? 'Quantity confirmed by' : 'Saved with no field changed by';
+    return `<div class="ir-bar" style="border-top:1px solid rgba(20,16,8,.10)"><span class="ir-lbl">Changes to pallets</span></div>
+      <div class="ir-hist">${list.map(h => `<div><b>${irEsc(h.barcode || h.pallet_name || 'Pallet ' + h.pallet_id)}</b>
+        <span>${what(h)} ${irEsc(h.by)} · ${irWhen(h.at, true)}</span>${
+        h.changes.length ? `<br>${h.changes.map(c => `${irEsc(label[c.field] || c.field)}: ${val(c.from)} → <b>${val(c.to)}</b>`).join(' · ')}` : ''}${
+        h.confirmed && h.changes.length ? ' <span>(quantity confirmed)</span>' : ''}</div>`).join('')}</div>`;
   }
 
   // ── Export ────────────────────────────────────────────────────────────────
@@ -40477,11 +40571,14 @@
         rows = rows.filter(t => t.month === now);
       }
       const head = ['BOL', 'Store', 'Ship from', 'Ship to', 'Carrier', 'Trailer', 'Seal', 'BOL date',
-                    'Pallets on BOL', 'Pallets received', 'Units', 'Opened', 'Opened by', 'Down', 'Down by', 'Note'];
+                    'Pallets on BOL', 'Pallets received', 'Units', 'Opened', 'Opened by', 'Down', 'Down by', 'Note',
+                    // Last, so a sheet already built on this file keeps its columns.
+                    'Units not confirmed (not in Units)', 'Pallets with no quantity'];
       const cell = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
       const csv = [head.map(cell).join(',')].concat(rows.map(t => [
         t.bol_no, t.store, t.ship_from, t.ship_to, t.carrier, t.trailer_no, t.seal_no, t.bol_date,
         t.pallet_count, t.received, t.units, t.opened_at, t.opened_by, t.closed_at, t.closed_by, t.close_note,
+        t.units_unverified, t.pallets_no_units,
       ].map(cell).join(','))).join('\n');
       // 🔑 UTF-8 BOM, like downloadWrsAsCsv. Without it Excel renders an en-dash in a
       // carrier name as mojibake, which reads as bad data rather than a bad encoding.
