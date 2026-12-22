@@ -10731,7 +10731,7 @@ paths:rumPageloadEventsAdaptiveGroups(filter:$f,limit:500,orderBy:[count_DESC]){
 refs:rumPageloadEventsAdaptiveGroups(filter:$f,limit:500,orderBy:[count_DESC]){count avg{sampleInterval} sum{visits} dimensions{refererHost}}
 devices:rumPageloadEventsAdaptiveGroups(filter:$f,limit:10,orderBy:[count_DESC]){count avg{sampleInterval} dimensions{deviceType}}
 os:rumPageloadEventsAdaptiveGroups(filter:$f,limit:20,orderBy:[count_DESC]){count avg{sampleInterval} dimensions{userAgentOS}}
-${vitals ? 'vitals:rumWebVitalsEventsAdaptiveGroups(filter:$v,limit:1){count quantiles{largestContentfulPaintP75 interactionToNextPaintP75 cumulativeLayoutShiftP75}}' : ''}
+${vitals ? 'vitals:rumWebVitalsEventsAdaptiveGroups(filter:$v,limit:1){count avg{sampleInterval} quantiles{largestContentfulPaintP75 interactionToNextPaintP75 cumulativeLayoutShiftP75}}' : ''}
 }}}`;
 
 // Eastern wall clock: "YYYY-MM-DD" and the hour, for an instant; and the instant a given Eastern day starts.
@@ -10912,14 +10912,19 @@ async function saAsk(env, token, f, v) {
 // The best answer Cloudflare gives for one filter: while a part is coarser than it need be, or missing, ask again and keep
 // the better of each part. `exact`: recent enough that every visit is still there (up to 4 asks); older is 1 in 10 at best
 // (2 asks). An extra name no browser has, among those left out, makes it a new question about the same visits.
-async function saBest(env, token, f, { exact, v } = {}) {
-  const t0 = Date.now(), best = { ...(await saAsk(env, token, f, v)) }, limit = exact ? SA_EXACT : 10.5;
-  const poor = () => SA_PARTS.some(k => !saRows(best, k).length || saRate(best, k) > limit);
-  for (let n = 1; n < (exact ? 4 : 2) && poor() && Date.now() - t0 < 8000; n++) {
+// Site speed (`v`) is sampled as wildly (2026-12-22: none for 7 days 20 times of 20; "5.0 s" from 3 loads, where every load
+// said 1.3 s): up to 4 asks for it too, `vExact` when its whole range is recent.
+async function saBest(env, token, f, { exact, v, vExact } = {}) {
+  const t0 = Date.now(), best = { ...(await saAsk(env, token, f, v)) };
+  const poor = (k, full) => !saRows(best, k).length || saRate(best, k) > (full ? SA_EXACT : 10.5);
+  for (let n = 1; n < 4 && Date.now() - t0 < 8000; n++) {
+    const speed = !!v && poor('vitals', vExact);
+    if (!speed && !(n < (exact ? 4 : 2) && SA_PARTS.some(k => poor(k, exact)))) break;
+    const reword = x => ({ ...x, userAgentBrowser_notin: [...x.userAgentBrowser_notin, `again-${t0}-${n}`] });
     let again;
-    try { again = await saAsk(env, token, { ...f, userAgentBrowser_notin: [...f.userAgentBrowser_notin, `again-${t0}-${n}`] }); }
+    try { again = await saAsk(env, token, reword(f), speed ? reword(v) : null); }
     catch (_) { break; }   // what we have still stands
-    for (const k of SA_PARTS) if (saRows(again, k).length && (!saRows(best, k).length || saRate(again, k) < saRate(best, k))) best[k] = again[k];
+    for (const k of [...SA_PARTS, 'vitals']) if (saRows(again, k).length && (!saRows(best, k).length || saRate(again, k) < saRate(best, k))) best[k] = again[k];
   }
   return best;
 }
@@ -11011,7 +11016,7 @@ async function siteAnalyticsAnswer(env, url) {
   });
   const tapsP = Promise.all([taps(saDirections, 'directions'), taps(saJobTaps, 'jobs')]);
   let accs;
-  try { accs = [...saved.values(), ...await Promise.all(pieces.map(({ f, exact }, i) => saBest(env, token, f, { exact, v: i === 0 ? saFilter(site, sinceMs, now) : null })))]; }
+  try { accs = [...saved.values(), ...await Promise.all(pieces.map(({ f, exact }, i) => saBest(env, token, f, { exact, v: i === 0 ? saFilter(site, sinceMs, now) : null, vExact: days <= 7 })))]; }
   catch (e) {
     console.error(JSON.stringify({ site_analytics_error: String(e && e.message || e).slice(0, 400), range }));
     return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
@@ -11024,7 +11029,8 @@ async function siteAnalyticsAnswer(env, url) {
   });
   const body = { ok: true, range, since: new Date(sinceMs).toISOString(), until: new Date(now).toISOString(), generatedAt: new Date(now).toISOString(),
     ...siteAnalyticsView(saMerge(accs), { today, days, directions, jobTaps }), signups };
-  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || !directions || !jobTaps || !signups ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
+  const noSpeed = body.totals.views > 0 && !body.vitals.samples;   // visits but no speed: Cloudflare's sampling, so not for long
+  if (kv) { try { await kv.put(key, JSON.stringify(body), { expirationTtl: body.sampled || noSpeed || !directions || !jobTaps || !signups ? 60 : SITE_ANALYTICS_TTL }); } catch (_) { /* uncached is fine */ } }
   return { status: 200, body: { ...body, cached: false } };
 }
 

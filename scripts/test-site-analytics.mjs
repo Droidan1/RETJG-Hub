@@ -135,7 +135,8 @@ globalThis.fetch = async (url, init = {}) => {
     devices: grp('devices', e => e.dev, 'deviceType'), os: grp('os', e => e.os, 'userAgentOS'),
   };
   if (v) { const vr = E.filter(e => e.t >= Date.parse(v.datetime_geq) && e.t <= Date.parse(v.datetime_leq));
-    acc.vitals = vr.length ? [{ count: vr.length, quantiles: { largestContentfulPaintP75: 932000, interactionToNextPaintP75: inpNull ? null : 64000, cumulativeLayoutShiftP75: 0.02 } }] : []; }
+    const vi = sampling ? sampling(f, 'vitals', nth) : 1;   // a coarse sample's speed is off: 5 s for 0.9
+    acc.vitals = vr.length && vi ? [{ count: vr.length, avg: { sampleInterval: vi }, quantiles: { largestContentfulPaintP75: vi > 10 ? 5008000 : 932000, interactionToNextPaintP75: inpNull ? null : 64000, cumulativeLayoutShiftP75: 0.02 } }] : []; }
   return new Response(JSON.stringify({ data: { viewer: { accounts: [acc] } }, errors: null }), { status: 200, headers: { 'content-type': 'application/json' } });
 };
 
@@ -325,6 +326,25 @@ await section('sampled answers: asked again in other words, the best of each par
   fresh(); sampling = () => 1.02;
   b = (await call({ range: '7d' })).body;
   eq([b.sampled, b.totals, calls.length], [false, T, 1], 'a handful of visits estimated: near enough exact, not asked again');
+  // Site speed is sampled too: none at all, or a figure from a handful of loads.
+  for (const [what, si] of [['no speed at all', 0], ['speed from 1 load in 1,000', 1000]]) {
+    fresh(); sampling = (f, part, nth) => (part === 'vitals' && nth < 2 ? si : 1);
+    b = (await call({ range: '7d' })).body;
+    eq([b.vitals.lcpMs, b.totals, b.sampled, calls.length, calls.filter(c => c.v).length], [932, T, false, 3, 3], `${what}: asked again until it is right`);
+    ok(new Set(calls.map(c => JSON.stringify(c.v))).size === 3 && new Set(calls.map(c => c.v.datetime_geq + c.v.datetime_leq)).size === 1, `${what}: each time in other words, about the same loads`);
+  }
+  fresh(); sampling = (f, part, nth) => (part === 'paths' && nth === 0 ? 10 : 1);
+  await call({ range: '7d' });
+  eq(calls.filter(c => c.v).length, 1, 'speed that is right already is not asked for again');
+  fresh(); sampling = (f, part) => (part === 'vitals' ? 10 : 1);
+  b = (await call({ range: '30d' })).body;
+  eq([b.vitals.lcpMs, calls.filter(c => c.v).length], [932, 1], '30 days: 1 load in 10 is the best there is, asked once');
+  fresh(); sampling = (f, part) => (part === 'vitals' ? 0 : 1);
+  b = (await call({ range: '7d' })).body;
+  eq([b.vitals.lcpMs, b.totals, b.sampled, calls.length], [null, T, false, 4], 'never any speed: no figure, the counts stand');
+  NOW += 61e3; sampling = null;
+  eq((await call({ range: '7d' })).body.vitals.lcpMs, 932, 'and kept a minute only, not ten');
+  NOW -= 61e3;
   // Asking again fails: what we have stands.
   fresh(); sampling = (f, part) => (part === 'os' ? 10 : 1); failFrom = 2;
   let r = await call({ range: '7d' });
