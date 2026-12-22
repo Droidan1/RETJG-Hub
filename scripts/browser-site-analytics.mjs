@@ -62,7 +62,7 @@ function answer(range, extra = {}) {
       { name: 'Instagram', visits: 1 }, { name: 'Other', visits: 2, more: ['reddit.com', 'duckduckgo.com'] }],
     pages: [{ path: '/', name: 'Home', views: Math.round(views * 0.47), visits: Math.round(visits * 0.84) }, { path: '/stores', name: 'Find your store', views: 97, visits: 12 },
       { path: '/bargain-bins', name: 'Bargain Bins', views: 70, visits: 10 }, { path: '/stores/coliseum', name: 'Coliseum store page', views: 61, visits: 9 },
-      { path: '/rewards', name: 'Rewards', views: 18, visits: 2 }, { path: '/privacy', name: 'Privacy', views: 1, visits: 1 }],
+      { path: '/deals', name: 'Deals page', views: 1240, visits: 310 }, { path: '/rewards', name: 'Rewards', views: 18, visits: 2 }, { path: '/privacy', name: 'Privacy', views: 1, visits: 1 }],
     otherViews: 6,
     devices: { phone: Math.round(views * 0.8), computer: views - Math.round(views * 0.8) - 2, tablet: 2 },
     os: [{ name: 'iPhone / iPad', views: Math.round(views * 0.54) }, { name: 'Android', views: Math.round(views * 0.26) }, { name: 'Windows', views: Math.round(views * 0.09) },
@@ -190,8 +190,8 @@ for (const dark of [true, false]) {
       // Deals email signups (2026-12-15): right under the visits, the box first, its three numbers each.
       const su = await page.evaluate(() => { const ps = [...document.querySelectorAll('#wa-root .wa-panel')], p = ps.find(x => x.querySelector('h2').textContent === 'Deals email signups');
         return p && { at: ps.indexOf(p), head: [...p.querySelectorAll('th')].map(x => x.textContent), rows: [...p.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent)), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
-      eq(su, { at: 1, head: ['Where', 'Asked', 'Confirmed', 'New on the list'], rows: [['Pop-up box', '1,400', '9', '7'], ['Deals page', '5', '3', '2']], note: 'Where people signed up' },
-        `[${t}] deals email signups: under Visits by day, the pop-up box against the Deals page`);
+      eq(su, { at: 1, head: ['Where', 'Asked', 'Confirmed', 'New on the list'], rows: [['Pop-up box', '1,400', '9', '7'], ['Deals page1,240 page views · 310 landed here', '5', '3', '2']], note: 'Where people signed up' },
+        `[${t}] deals email signups: under Visits by day, the pop-up box against the Deals page and its views`);
       // The Jobs page (2026-12-22): under the signups; three numbers, then each job and button by name.
       const jp = await page.evaluate(() => { const ps = [...document.querySelectorAll('#wa-root .wa-panel')], p = ps.find(x => x.querySelector('h2').textContent === 'Jobs page');
         return p && { at: ps.indexOf(p), nums: [...p.querySelectorAll('.wa-trio > div')].map(d => [d.querySelector('.wa-kpi-l').textContent, d.querySelector('.wa-vital-v').textContent]),
@@ -271,6 +271,16 @@ await section('3 states', async () => {
   const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
     return { taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
   eq([sp.taps, sp.note], [['—', '—', '—', '—'], '97 views of Find your store'], 'taps that could not be read: a dash, never 0, and no total');
+  // The deals page's views (2026-12-22): from when they are counted, said only while the range starts before that; none
+  // without the page in the answer (an older worker, or nobody opened it).
+  const dealsText = async (r, change) => { await page.evaluate(([r, c]) => { const a = window.__answers[r]; window.__answers[r] = { ...a, ...(c.pages ? { pages: a.pages.filter(p => p.path !== '/deals').concat(c.pages) } : {}), ...(c.days ? { days: c.days } : {}) }; }, [r, change]);
+    // Away and back: a range seen before shows its old answer at once, then the new one.
+    for (const k of ['today', r]) { await page.click(`#wa-root button[data-wa-range="${k}"]`); await settle(page); await page.waitForTimeout(200); }
+    return page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Deals email signups');
+      return [p.querySelectorAll('tbody tr')[1].firstElementChild.innerText.replace(/\s+/g, ' '), /views are counted from Dec 22\./.test(p.querySelector('.wa-note').textContent)]; }); };
+  eq(await dealsText('30d', {}), ['Deals page 1,240 page views · 310 landed here', true], 'the deals page: its views, and since when, in a range that starts before');
+  eq(await dealsText('30d', { days: dayList(30, '2027-01-20').map(day => ({ day, visits: 1, views: 1 })), pages: [{ path: '/deals', name: 'Deals page', views: 1, visits: 0 }] }), ['Deals page 1 page view · 0 landed here', false], 'a range that starts on the first counted day: no "counted from"');
+  eq(await dealsText('30d', { pages: [] }), ['Deals page', false], 'no deals page in the answer: its signups only');
   // Signups past 30 days: the note says "Asked" is partial. Signups that could not be read: no panel, never zeros.
   await page.click('#wa-root button[data-wa-range="90d"]'); await settle(page);
   check(/deleted after 30 days/.test(await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Deals email signups'); return p ? p.querySelector('.wa-bar .wa-dim').textContent : ''; })),

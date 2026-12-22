@@ -1,3 +1,17 @@
+# Website › Analytics: the deals sign-up page (2026-12-22) — BUILT, preview with Brian, not deployed
+
+**Ask (Brian):** "Add the Cloudflare visit counter to bargainlane.com/deals and show the page on the Hub's Website Analytics."
+
+- [x] Site (branch `deals-visit-counter`): the plain live `/deals` form carries the counter. Never the confirm, unsubscribe or
+      redrawn pages: their addresses are tokens, or they hold what was typed. Checked in Chrome with Cloudflare's real script,
+      its report caught before it left: the same as another page's.
+- [x] Hub worker: `/deals` is "Deals page" in Top pages, not one of the "Other addresses".
+- [x] Hub page: its views and arrivals under "Deals page" in Deals email signups; a range that starts before the counter says
+      since when (`WA_DEALS_FROM`). Cache v387 (v386 is taken by `claude/ats-bin-rule`).
+- [x] test-site-analytics, browser-site-analytics; the site's signup tests.
+- [ ] Brian's OK on the preview. Then the Hub's worker, the site, and the Hub's page, in that order. 🛑 `WA_DEALS_FROM` must be
+      the day the site goes live.
+
 # ATS page: what SAP has committed, beside RM1 (2026-12-22) — BUILT, not deployed
 
 **Ask (Brian):** a true Committed column on the ATS page, from Paisley's copy of SAP's stock (`item_inventory`). Its team gave
