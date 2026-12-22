@@ -10725,7 +10725,6 @@ const SITE_ANALYTICS_STORES = { coliseum: 'Coliseum', dupont: 'Dupont', 'battle-
 const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards', '/jobs': 'Jobs',
   '/about': 'About us', '/faqs': 'FAQs', '/return-policy': 'Return policy', '/gift-cards': 'Gift cards', '/terms': 'Terms', '/privacy': 'Privacy' };
 const SITE_ANALYTICS_QUERY = (vitals) => `query($a:String!,$f:AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject${vitals ? ',$v:AccountRumWebVitalsEventsAdaptiveGroupsFilter_InputObject' : ''}){viewer{accounts(filter:{accountTag:$a}){
-total:rumPageloadEventsAdaptiveGroups(filter:$f,limit:1){count sum{visits} avg{sampleInterval}}
 hours:rumPageloadEventsAdaptiveGroups(filter:$f,limit:10000,orderBy:[datetimeHour_ASC]){count avg{sampleInterval} sum{visits} dimensions{datetimeHour}}
 paths:rumPageloadEventsAdaptiveGroups(filter:$f,limit:500,orderBy:[count_DESC]){count avg{sampleInterval} sum{visits} dimensions{requestPath}}
 refs:rumPageloadEventsAdaptiveGroups(filter:$f,limit:500,orderBy:[count_DESC]){count avg{sampleInterval} sum{visits} dimensions{refererHost}}
@@ -10762,7 +10761,7 @@ function saSource(host) {
 
 // One answer from the weeks' answers: counts added up by key; hourly rows simply follow each other; site speed from the
 // one answer that carries it.
-const SA_PARTS = ['total', 'hours', 'paths', 'refs', 'devices', 'os'];
+const SA_PARTS = ['hours', 'paths', 'refs', 'devices', 'os'];   // no total: it is the hours added up, so the two can't disagree
 const saRows = (acc, k) => (Array.isArray(acc && acc[k]) ? acc[k] : []);
 // How coarsely Cloudflare sampled one part: 1 = every visit, 10 = 1 in 10; Infinity = no rows while another part has some.
 function saRate(acc, k) {
@@ -10780,7 +10779,7 @@ function saMerge(accs) {
       const key = dim ? String(r.dimensions && r.dimensions[dim] || '') : '', o = m.get(key) || { count: 0, sum: { visits: 0 }, dimensions: dim ? { [dim]: key } : {} };
       o.count += Number(r.count) || 0; o.sum.visits += Number(r.sum && r.sum.visits) || 0; m.set(key, o); }
     return [...m.values()].sort((x, y) => y.count - x.count); };
-  return { total: sum('total'), hours: accs.flatMap(a => (Array.isArray(a && a.hours) ? a.hours : [])), paths: sum('paths', 'requestPath'),
+  return { hours: accs.flatMap(a => (Array.isArray(a && a.hours) ? a.hours : [])), paths: sum('paths', 'requestPath'),
     refs: sum('refs', 'refererHost'), devices: sum('devices', 'deviceType'), os: sum('os', 'userAgentOS'),
     vitals: (accs.find(a => a && Array.isArray(a.vitals)) || {}).vitals || [],
     sampled: accs.some(saSampled) };
@@ -10832,7 +10831,7 @@ async function saJobTaps(env, token, sinceMs, now) {
 
 function siteAnalyticsView(acc, { today, days, directions = null, jobTaps = null }) {
   const rows = k => (Array.isArray(acc && acc[k]) ? acc[k] : []);
-  const t = rows('total')[0] || {}, views = Number(t.count) || 0, visits = Number(t.sum && t.sum.visits) || 0;
+  const views = rows('hours').reduce((n, r) => n + (Number(r.count) || 0), 0), visits = rows('hours').reduce((n, r) => n + (Number(r.sum && r.sum.visits) || 0), 0);
   const dayList = Array.from({ length: days }, (_, i) => saDayAdd(today, i - days + 1));
   const byDay = Object.fromEntries(dayList.map(d => [d, { day: d, visits: 0, views: 0 }])), hours = Array(24).fill(0);
   for (const r of rows('hours')) {
@@ -10899,8 +10898,8 @@ function siteAnalyticsView(acc, { today, days, directions = null, jobTaps = null
 
 const saFilter = (site, from, to) => ({ siteTag: site, datetime_geq: new Date(from).toISOString(), datetime_leq: new Date(to).toISOString(), userAgentBrowser_notin: SITE_ANALYTICS_BOTS });
 // One GraphQL answer for one filter (`v`: site speed's own filter, or none).
-async function saAsk(env, token, f, v) {
-  const r = await fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', signal: AbortSignal.timeout(10000),
+async function saAsk(env, token, f, v, signal) {
+  const r = await fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', signal,
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ query: SITE_ANALYTICS_QUERY(!!v), variables: { a: env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT, f, ...(v ? { v } : {}) } }) });
   const res = await r.json().catch(() => null);
@@ -10914,18 +10913,37 @@ async function saAsk(env, token, f, v) {
 // (2 asks). An extra name no browser has, among those left out, makes it a new question about the same visits.
 // Site speed (`v`) is sampled as wildly (2026-12-22: none for 7 days 20 times of 20; "5.0 s" from 3 loads, where every load
 // said 1.3 s): up to 4 asks for it too, `vExact` when its whole range is recent.
+// 🛑 Left alone for some minutes, Cloudflare takes 8 to 11 s over its first answers, most of them sampled (2026-12-22), so
+// waiting for one before asking the next runs out of time: 7 days read 0 views. A recent question with no good answer after
+// SA_SLOW is asked again alongside; SA_WAIT is the longest a page waits.
+const SA_SLOW = 2500, SA_WAIT = 25000;
 async function saBest(env, token, f, { exact, v, vExact } = {}) {
-  const t0 = Date.now(), best = { ...(await saAsk(env, token, f, v)) };
+  const tag = Date.now(), best = {}, open = new Set(), stop = new AbortController();
+  let asked = 0, answers = 0, failed = null, late = false;
   const poor = (k, full) => !saRows(best, k).length || saRate(best, k) > (full ? SA_EXACT : 10.5);
-  for (let n = 1; n < 4 && Date.now() - t0 < 8000; n++) {
-    const speed = !!v && poor('vitals', vExact);
-    if (!speed && !(n < (exact ? 4 : 2) && SA_PARTS.some(k => poor(k, exact)))) break;
-    const reword = x => ({ ...x, userAgentBrowser_notin: [...x.userAgentBrowser_notin, `again-${t0}-${n}`] });
-    let again;
-    try { again = await saAsk(env, token, reword(f), speed ? reword(v) : null); }
-    catch (_) { break; }   // what we have still stands
-    for (const k of [...SA_PARTS, 'vitals']) if (saRows(again, k).length && (!saRows(best, k).length || saRate(again, k) < saRate(best, k))) best[k] = again[k];
+  const poorSpeed = () => !!v && poor('vitals', vExact), poorCounts = () => SA_PARTS.some(k => poor(k, exact));
+  const ask = () => {
+    const n = asked++, reword = x => (n ? { ...x, userAgentBrowser_notin: [...x.userAgentBrowser_notin, `again-${tag}-${n}`] } : x);
+    const p = saAsk(env, token, reword(f), poorSpeed() ? reword(v) : null, stop.signal).then(acc => {
+      answers++;
+      for (const k of [...SA_PARTS, 'vitals']) if (saRows(acc, k).length && (!saRows(best, k).length || saRate(acc, k) < saRate(best, k))) best[k] = acc[k];
+    }, e => { failed = e; }).finally(() => open.delete(p));
+    open.add(p);
+  };
+  const end = setTimeout(() => { late = true; stop.abort(new Error(`no answer in ${SA_WAIT / 1000} s`)); }, SA_WAIT);
+  ask();
+  while (!late && (poorSpeed() || poorCounts())) {
+    const more = !failed && asked < 4 && (poorSpeed() || asked < (exact ? 4 : 2));   // it failed: don't press it, what we have stands
+    if (!open.size) { if (!more) break; ask(); }
+    let slow;
+    const quiet = more && exact ? new Promise(done => { slow = setTimeout(done, SA_SLOW, true); }) : null;
+    const waited = await Promise.race([...open, ...(quiet ? [quiet] : [])]);
+    clearTimeout(slow);
+    if (waited === true && asked < 4) ask();
   }
+  clearTimeout(end);
+  stop.abort();   // whatever is still on its way isn't needed
+  if (!answers) throw failed || new Error('no answer');
   return best;
 }
 // Finished Eastern days, kept while Cloudflare still has every visit (see 🛑 above): one KV key a day, written once, never
@@ -10941,7 +10959,7 @@ async function saveSiteAnalyticsDays(env, now) {
     try {
       if (await kv.get(saDayKey(day))) continue;
       const acc = await saBest(env, token, saFilter(site, saEtMidnight(day), saEtMidnight(saDayAdd(day, 1)) - 1), { exact: true });
-      if (!saRows(acc, 'total').length || saSampled(acc)) { out.notExact.push(day); continue; }
+      if (!saRows(acc, 'hours').length || saSampled(acc)) { out.notExact.push(day); continue; }
       await kv.put(saDayKey(day), JSON.stringify(Object.fromEntries(SA_PARTS.map(k => [k, acc[k]]))));
       out.saved.push(day);
     } catch (e) {
@@ -11016,7 +11034,9 @@ async function siteAnalyticsAnswer(env, url) {
   });
   const tapsP = Promise.all([taps(saDirections, 'directions'), taps(saJobTaps, 'jobs')]);
   let accs;
-  try { accs = [...saved.values(), ...await Promise.all(pieces.map(({ f, exact }, i) => saBest(env, token, f, { exact, v: i === 0 ? saFilter(site, sinceMs, now) : null, vExact: days <= 7 })))]; }
+  try { accs = [...saved.values(), ...await Promise.all(pieces.map(({ f, exact }, i) => saBest(env, token, f, { exact, v: i === 0 ? saFilter(site, sinceMs, now) : null, vExact: days <= 7 })))];
+    // Recent days with a part still missing, where another has rows: an error, not a page that says 0.
+    pieces.forEach(({ exact }, i) => { const k = exact && SA_PARTS.find(p => saRate(accs[saved.size + i], p) === Infinity); if (k) throw new Error(`no ${k} in the answer`); }); }
   catch (e) {
     console.error(JSON.stringify({ site_analytics_error: String(e && e.message || e).slice(0, 400), range }));
     return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
