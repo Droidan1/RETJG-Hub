@@ -1,4 +1,4 @@
-# Inventory Receiver: a PO read as the quantity (2026-12-22, BOL 7930) — built, not deployed
+# Inventory Receiver: a PO read as the quantity (2026-12-22, BOL 7930) — LIVE (#520 eac650e, worker c838d813, MCP da22f3cc)
 
 **Ask (Brian):** find why pallet PRM-10780-5 was received with 5,267 units, stop it happening quietly, let a person correct it
 with a history, and check past receipts. No production data changed without approval; verify the tag first.
@@ -17,9 +17,10 @@ added it.
 - [x] The units parser takes a number or nothing ("RM1 - TJX" used to become 1), and the tag prompt no longer pairs by order when
       a value is hidden.
 - [x] test-receiver-quantity, browser-receiver-quantity (the real worker behind the real page), deliberate breaks all caught.
-- [x] migration-118 applied. Worker 25d8fea7 deployed: the check is live, and the BOL 7930 pallet is held.
-- [ ] Deploy the worker again from this branch. 25d8fea7 was built before #519 merged and replaced its worker, so `ATS_KEPT` is
-      off until then: the deploy guard compares with main, not with what is live. Then merge the page, then the MCP worker.
+- [x] migration-118, the worker, the page (v391) and the MCP worker are live; the BOL 7930 pallet is held out of the total.
+      The first worker deploy (25d8fea7) was built before #519 merged and replaced its worker for 15 minutes: the deploy guard
+      compares with main, not with what is live. Check for a live, unmerged worker before handing over a deploy.
+- [x] Four past receipts corrected through the page, from their photos; the old values are in each truck's history.
 - [ ] Look at the physical tag of PRM-10780-5, then correct BOL 7930. The photo cannot settle it.
 - [ ] The prompt change is not measured on the live reader: that needs paid reads. The checks do not depend on it.
 
