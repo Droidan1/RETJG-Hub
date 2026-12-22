@@ -10707,10 +10707,13 @@ async function siteSlideList(env, nowIso) {
 // views as 50), so counts are asked for in pieces of at most 7 days, in parallel, and added up; site speed is a
 // 75th percentile, which can't be added up, so it is one query over the whole range.
 // 🛑 Cloudflare also samples now and then on its own, part of one answer at a time (seen 2026-12-07: today's total at
-// 1 in 100 while its pages in the same answer were exact; the same query exact a minute later). So every part asks for
-// avg.sampleInterval; a week with any part sampled is asked once more; one still sampled marks the answer `sampled`
-// (the page says "estimated") and is kept 60 s instead of 10 min. Our own browser checks run headless and some search
-// bots run the beacon: both are left out (SITE_ANALYTICS_BOTS).
+// 1 in 100 while its pages in the same answer were exact), down to no rows at all, which must never read as 0. Measured
+// 2026-12-22 (Brian: "Fix the low Jobs page views"): about 1 part in 50; the SAME question gets the same answer again,
+// so a repeat must be worded differently; and Cloudflare keeps every visit only about 8 days, then 1 in 10 for good,
+// where a page with a few views reads 0. So: saBest asks again, reworded, and keeps the best of each part; and every
+// morning saveSiteAnalyticsDays keeps the finished days' exact counts, which the ranges read instead of asking. What is
+// still sampled marks the answer `sampled` (the page says "estimated") and is kept 60 s instead of 10 min. Our own
+// browser checks run headless and some search bots run the beacon: both are left out (SITE_ANALYTICS_BOTS).
 const SITE_ANALYTICS_RANGES = { today: 1, '7d': 7, '30d': 30, '90d': 90 };   // days, today included
 const SITE_ANALYTICS_TTL = 600;
 const SITE_ANALYTICS_ACCOUNT = '9a0cbd2e181e46f35f173cfd2ea2037b';
@@ -10760,7 +10763,17 @@ function saSource(host) {
 // One answer from the weeks' answers: counts added up by key; hourly rows simply follow each other; site speed from the
 // one answer that carries it.
 const SA_PARTS = ['total', 'hours', 'paths', 'refs', 'devices', 'os'];
-const saSampled = acc => SA_PARTS.some(k => (Array.isArray(acc && acc[k]) ? acc[k] : []).some(r => Number(r.avg && r.avg.sampleInterval) > 1));
+const saRows = (acc, k) => (Array.isArray(acc && acc[k]) ? acc[k] : []);
+// How coarsely Cloudflare sampled one part: 1 = every visit, 10 = 1 in 10; Infinity = no rows while another part has some.
+function saRate(acc, k) {
+  const rows = saRows(acc, k);
+  if (!rows.length) return SA_PARTS.some(p => saRows(acc, p).length) ? Infinity : 1;
+  let count = 0, read = 0;
+  for (const r of rows) { const n = Number(r.count) || 0; count += n; read += n / Math.max(1, Number(r.avg && r.avg.sampleInterval) || 1); }
+  return read ? count / read : 1;
+}
+const SA_EXACT = 1.1;   // some days read 1.02 however often they are asked (Dec 17, 2026): every visit but a handful
+const saSampled = acc => SA_PARTS.some(k => saRate(acc, k) > SA_EXACT);
 function saMerge(accs) {
   const sum = (k, dim) => { const m = new Map();
     for (const a of accs) for (const r of (Array.isArray(a && a[k]) ? a[k] : [])) {
@@ -10884,6 +10897,56 @@ function siteAnalyticsView(acc, { today, days, directions = null, jobTaps = null
   };
 }
 
+const saFilter = (site, from, to) => ({ siteTag: site, datetime_geq: new Date(from).toISOString(), datetime_leq: new Date(to).toISOString(), userAgentBrowser_notin: SITE_ANALYTICS_BOTS });
+// One GraphQL answer for one filter (`v`: site speed's own filter, or none).
+async function saAsk(env, token, f, v) {
+  const r = await fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', signal: AbortSignal.timeout(10000),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query: SITE_ANALYTICS_QUERY(!!v), variables: { a: env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT, f, ...(v ? { v } : {}) } }) });
+  const res = await r.json().catch(() => null);
+  if (!r.ok || !res || res.errors || !res.data) throw new Error(`HTTP ${r.status}: ${JSON.stringify(res && res.errors || '').slice(0, 300)}`);
+  const acc = res.data.viewer && res.data.viewer.accounts && res.data.viewer.accounts[0];
+  if (!acc) throw new Error('no account in the answer');
+  return acc;
+}
+// The best answer Cloudflare gives for one filter: while a part is coarser than it need be, or missing, ask again and keep
+// the better of each part. `exact`: recent enough that every visit is still there (up to 4 asks); older is 1 in 10 at best
+// (2 asks). An extra name no browser has, among those left out, makes it a new question about the same visits.
+async function saBest(env, token, f, { exact, v } = {}) {
+  const t0 = Date.now(), best = { ...(await saAsk(env, token, f, v)) }, limit = exact ? SA_EXACT : 10.5;
+  const poor = () => SA_PARTS.some(k => !saRows(best, k).length || saRate(best, k) > limit);
+  for (let n = 1; n < (exact ? 4 : 2) && poor() && Date.now() - t0 < 8000; n++) {
+    let again;
+    try { again = await saAsk(env, token, { ...f, userAgentBrowser_notin: [...f.userAgentBrowser_notin, `again-${t0}-${n}`] }); }
+    catch (_) { break; }   // what we have still stands
+    for (const k of SA_PARTS) if (saRows(again, k).length && (!saRows(best, k).length || saRate(again, k) < saRate(best, k))) best[k] = again[k];
+  }
+  return best;
+}
+// Finished Eastern days, kept while Cloudflare still has every visit (see 🛑 above): one KV key a day, written once, never
+// changed, only when every part is exact. Counts by hour, page, referring site, device and system; nothing about a visitor.
+// Run every morning; a day it misses is picked up by the next runs, up to 8 days back.
+const saDayKey = day => `site-analytics:day:v1:${day}`;
+async function saveSiteAnalyticsDays(env, now) {
+  const token = typeof env.CF_ANALYTICS_TOKEN === 'string' ? env.CF_ANALYTICS_TOKEN.trim() : '', site = String(env.SITE_ANALYTICS_SITE_TAG || '').trim(), kv = env.SALES_SNAPSHOTS;
+  if (!token || !site || !kv) return { ok: true, skipped: 'not configured' };
+  const today = saEt(now).day, out = { ok: true, saved: [], notExact: [], errors: [] };
+  for (let i = 1; i <= 8; i++) {
+    const day = saDayAdd(today, -i);
+    try {
+      if (await kv.get(saDayKey(day))) continue;
+      const acc = await saBest(env, token, saFilter(site, saEtMidnight(day), saEtMidnight(saDayAdd(day, 1)) - 1), { exact: true });
+      if (!saRows(acc, 'total').length || saSampled(acc)) { out.notExact.push(day); continue; }
+      await kv.put(saDayKey(day), JSON.stringify(Object.fromEntries(SA_PARTS.map(k => [k, acc[k]]))));
+      out.saved.push(day);
+    } catch (e) {
+      const why = `${day}: ${String(e && e.message || e).slice(0, 200)}`;
+      out.ok = false; out.errors.push(why);
+      if (i >= 3) out.error = why;   // its third morning: superviseCronJob alerts, with days left before it is lost
+    }
+  }
+  return out;
+}
 // The answer for one range: from KV if it's there, else from Cloudflare (then kept 10 min, or 60 s if sampled).
 // The deals emails signups (migration-113) asked for in [sinceMs, now], split by the form they came from (the site's
 // first-visit box, or the /deals page and anything older), counted as PEOPLE (distinct inboxes: one inbox may get up to
@@ -10923,23 +10986,24 @@ async function siteAnalyticsAnswer(env, url) {
   const key = `site-analytics:v4:${range}`, kv = env.SALES_SNAPSHOTS;
   if (kv) { try { const hit = await kv.get(key, 'json'); if (hit && hit.ok) return { status: 200, body: { ...hit, cached: true } }; } catch (_) { /* a cache miss */ } }
   const now = Date.now(), today = saEt(now).day, days = SITE_ANALYTICS_RANGES[range];
-  const sinceMs = saEtMidnight(saDayAdd(today, 1 - days));
-  const filter = (from, to) => ({ siteTag: site, datetime_geq: new Date(from).toISOString(), datetime_leq: new Date(to).toISOString(), userAgentBrowser_notin: SITE_ANALYTICS_BOTS });
-  // Pieces of exactly 7 days from the range's first midnight (see 🛑 above), the last ending now; the first also asks for
-  // the range's site speed. 🛑 Not Eastern midnight to midnight: the week holding November's clock change is 169 hours,
-  // over the 7 days Cloudflare samples at (fresh-eyes review, 2026-12-07). Days are sorted out from the hourly rows anyway.
-  const WEEK = 7 * 864e5, weeks = [];
-  for (let from = sinceMs; from <= now; from += WEEK) weeks.push(filter(from, Math.min(from + WEEK - 1, now)));
-  const ask = async (f, vitals) => {
-    const r = await fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', signal: AbortSignal.timeout(10000),
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ query: SITE_ANALYTICS_QUERY(vitals), variables: { a: env.SITE_ANALYTICS_ACCOUNT || SITE_ANALYTICS_ACCOUNT, f, ...(vitals ? { v: filter(sinceMs, now) } : {}) } }) });
-    const res = await r.json().catch(() => null);
-    if (!r.ok || !res || res.errors || !res.data) throw new Error(`HTTP ${r.status}: ${JSON.stringify(res && res.errors || '').slice(0, 300)}`);
-    const acc = res.data.viewer && res.data.viewer.accounts && res.data.viewer.accounts[0];
-    if (!acc) throw new Error('no account in the answer');
-    return acc;
-  };
+  const sinceMs = saEtMidnight(saDayAdd(today, 1 - days)), dayList = Array.from({ length: days }, (_, i) => saDayAdd(today, i + 1 - days));
+  // The finished days we saved, whole; the rest is asked for in runs of days, the last 7 days (still exact) apart from older.
+  const saved = new Map();
+  if (kv) await Promise.all(dayList.slice(0, -1).map(async day => {
+    try { const a = await kv.get(saDayKey(day), 'json'); if (SA_PARTS.every(k => saRows(a, k).length)) saved.set(day, a); } catch (_) { /* asked for instead */ }
+  }));
+  const runs = [];
+  let run = null;
+  dayList.forEach((day, i) => {
+    if (saved.has(day)) { run = null; return; }
+    const exact = i >= days - 7, to = day === today ? now : saEtMidnight(saDayAdd(day, 1)) - 1;
+    if (run && run.exact === exact) run.to = to; else runs.push(run = { from: saEtMidnight(day), to, exact });
+  });
+  // In pieces of exactly 7 days (see 🛑 above); the first also asks for the range's site speed. 🛑 Not Eastern midnight to
+  // midnight: the week holding November's clock change is 169 hours, over the 7 days Cloudflare samples at (fresh-eyes
+  // review, 2026-12-07). Days are sorted out from the hourly rows anyway.
+  const WEEK = 7 * 864e5, pieces = [];
+  for (const { from, to, exact } of runs) for (let at = from; at <= to; at += WEEK) pieces.push({ f: saFilter(site, at, Math.min(at + WEEK - 1, to)), exact });
   // The Directions and Jobs page taps, alongside: their failing never fails the page (they read as unknown, and it's kept a minute).
   const taps = (read, name) => read(env, token, sinceMs, now).catch(e => {
     console.error(JSON.stringify({ [`site_analytics_${name}_error`]: String(e && e.message || e).slice(0, 300), range }));
@@ -10947,9 +11011,7 @@ async function siteAnalyticsAnswer(env, url) {
   });
   const tapsP = Promise.all([taps(saDirections, 'directions'), taps(saJobTaps, 'jobs')]);
   let accs;
-  // A week with a sampled part is asked once more (Cloudflare's own sampling comes and goes).
-  const week = async (f, vitals) => { const a = await ask(f, vitals); return saSampled(a) ? ask(f, vitals) : a; };
-  try { accs = await Promise.all(weeks.map((f, i) => week(f, i === 0))); }
+  try { accs = [...saved.values(), ...await Promise.all(pieces.map(({ f, exact }, i) => saBest(env, token, f, { exact, v: i === 0 ? saFilter(site, sinceMs, now) : null })))]; }
   catch (e) {
     console.error(JSON.stringify({ site_analytics_error: String(e && e.message || e).slice(0, 400), range }));
     return { status: 502, body: { ok: false, error: 'UPSTREAM', message: "Cloudflare didn't answer. Try again in a minute." } };
@@ -43745,6 +43807,8 @@ export default {
       // Deals email send rows 180 days after a campaign ends, webhook ids after 30 (Klaviyo Phase 3a). The same: here
       // because staging runs this cron, and repeat-safe.
       ctx.waitUntil(superviseCronJob(env, "campaign-purge", purgeCampaignData(env, Date.now())));
+      // Website › Analytics: the finished days' exact counts, before Cloudflare thins them to 1 in 10 (after about 8 days).
+      ctx.waitUntil(superviseCronJob(env, "site-analytics-days", saveSiteAnalyticsDays(env, Date.now())));
       return;
     }
 
