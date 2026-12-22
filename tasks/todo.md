@@ -1,4 +1,4 @@
-# ATS page: RM1 available to sell, in every business (2026-12-22) — BUILT, not deployed
+# ATS page: RM1 available to sell, in every business (2026-12-22) — LIVE (#510 6a4062c, worker 24d3bfbe, cache v383)
 
 **Ask (Brian):** "Start building the ATS page in the Hub using Jessica's morning export (job type 616), with ATS FG
 updating once a day for now. Go over the preview questions with me first." Answers: admins and superusers sort new
@@ -15,7 +15,11 @@ superusers only, in every business. Kept from the preview: the export's own bins
 - [x] Page `ats` + sidebar item (NAV_BUSINESS null; phone Menu section "Warehouse"). Sections, search, bins per item,
       the item form, Reserved for orders, notices for old numbers / a skipped export / a failed check. Cache v383.
 - [x] test-ats (worker), browser-ats (four themes, phone, who sees it), browser-mobile-menu updated.
-- [ ] Deploy (Brian): migration-117 → item list → worker → merge. Then check the numbers against Sellercloud's file.
+- [x] Deployed (Brian, 2026-12-22): migration-117, the 147-item list, worker 24d3bfbe (guard ok, 1887.99 KiB = dry run),
+      merged as #510. www.retjghub.com `/` and `/sw.js` byte-identical to the build of main, 3/3 (v383).
+- [x] Live check, signed in: that morning's export loaded, and its rows and totals per warehouse equal the same file read
+      by the jobs probe. ATS opens in all three businesses. Search, bins, Reserved and a saved section work. The first
+      automatic run (13:50Z) was clean.
 - [ ] Later: ATS Processing and the 12 PM / 8 PM updates, once a bot or a schedule can run the all-bins export.
 
 # Labor › Hours: flagged hours were unreadable in dark mode (2026-12-21)
