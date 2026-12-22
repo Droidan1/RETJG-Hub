@@ -88,7 +88,7 @@ added it.
 **Review:** the check runs on every read, so trucks received before it are judged without rewriting a row. Without migration-118
 pallets are still received (no history kept), and a correction or removal is refused rather than made untraceably.
 
-# ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — built, not deployed
+# ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — LIVE (#519 28dfac5, worker c838d813 with #520, cache v391)
 
 **Ask (Brian):** the person who runs the morning export answered: both should be in ATS.
 
@@ -100,8 +100,12 @@ pallets are still received (no history kept), and a correction or removal is ref
       (v389 is taken by claude/pallet-qty-check).
 - [x] The real export of every bin, then the real morning file, through the real worker: the racks are exactly the file's own,
       and both bins are kept. test-ats section 8b, browser-ats, 16 deliberate breaks caught, full suite.
-- [ ] Deploy the worker, then merge.
-- [ ] Re-read the last export of every bin (`ats-refresh` with `useJob`): the stored one was sorted by the old rule.
+- [x] Deployed, then merged. The first deploy (5569e36c) was live for 74 seconds: the pallet-quantity worker went out next from a
+      branch without this change and replaced it. predeploy-check only asks that a branch contains main, so it cannot see a live
+      worker from a branch that isn't merged yet. Redeployed from main once both were merged.
+- [x] Re-read the last export of every bin. RM1 rose by exactly what the two bins hold, item for item; AD1 and ATS Processing
+      did not move.
+- [ ] The next morning export: RM1 keeps both bins and the page says when they were counted.
 - [ ] Ask for both bins to be added to the morning export. The Google Sheet is short by them until then.
 
 # ATS export bot: the missed-run alert (2026-12-22) — LIVE (#518 a9fc92d, worker 29dbdfea)
