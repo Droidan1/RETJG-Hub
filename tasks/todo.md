@@ -2349,7 +2349,10 @@ Why it read low, measured against Cloudflare (read-only):
 - [x] `saBest`: ask again in other words (an extra name left out that no browser has) and keep the best of each part; up to 4 asks for the last 7 days, 2 for older. No rows where another part has some counts as sampled, never 0.
 - [x] `saveSiteAnalyticsDays`, on the `30 10 * * *` cron: each finished day's exact counts in KV, `site-analytics:day:v1:<day>`, written once, never changed, only when exact; 8 days of catch-up; alerts from a day's third failed morning. The ranges read those days instead of asking.
 - [x] Tests: the fake Cloudflare samples the way the real one was measured to; ten broken versions of the fix (the old code among them) each fail.
-- [ ] Worker deploy (no page change, no migration). Days before the first save stay estimated, so 30 and 90 days keep saying "Estimated" until those fall out of the range.
+- [x] LIVE 2026-12-22 (#512, worker 55501edc). Checked: 40 fresh answers of 40 exact, Jobs page views the same as Cloudflare's in all four ranges.
+- [x] Found in that check: site speed is sampled the same way (none at all for 7 days, 20 times of 20) and `saBest` left it out, so an empty figure was kept 10 minutes. It is now asked again and the best kept, and a missing one is kept 1 minute.
+- [x] Found live after that: left alone for some minutes, Cloudflare takes 8 to 11 s over its first answers, most of them sampled. `saBest` waited for one before asking the next and ran out of time, so 7 days read 0 views. A slow recent question is now asked again alongside (after 2.5 s, up to 4), 25 s at most; the total is the hours added up; a recent part still missing is an error, not a 0.
+- [ ] Worker deploy for site speed and slow answers (#514; no page change, no migration). Days before the first save stay estimated, so 30 and 90 days keep saying "Estimated" until those fall out of the range.
 
 ## 2026-12-22: Jobs page visits and taps on Website › Analytics (Brian: "Count visits to /jobs and taps on the job links")
 
