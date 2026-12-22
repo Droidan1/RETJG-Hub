@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v382';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v383';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1907,6 +1907,12 @@
         <div id="nav-supply-request" class="hidden nav-item" data-page="supply-request" data-menu-section="Store" onclick="navigateToPage('supply-request')">
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/><line x1="9" y1="9" x2="10" y2="9"/></svg></span>
           <span class="nav-label">Supply Request</span>
+        </div>
+        <!-- ATS (2026-12-22): one warehouse page for every business, so NAV_BUSINESS says null and no business hides it.
+             Admins and superusers (applyRoleUI). -->
+        <div id="nav-ats" class="hidden nav-item" data-page="ats" data-menu-section="Warehouse" onclick="navigateToPage('ats')">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><rect x="7" y="13" width="4" height="4"/><rect x="13" y="13" width="4" height="4"/><path d="M7 21v-4h10v4"/></svg></span>
+          <span class="nav-label">ATS</span>
         </div>
       </nav>
       <!-- Admin's own sidebar (Brian, 2026-11-19): on Admin the business's items give way to the
@@ -7076,6 +7082,131 @@
         <div id="wa-root"></div>
       </div>
     </div><!-- end #page-site-analytics -->
+
+    <!-- ATS, available to sell (Brian, 2026-12-22): the RM1 ATS sheet as a page in every business. -->
+    <div id="page-ats" class="hidden">
+      <style>
+        /* The page-scoped token set Website Analytics uses (light literals = opl-*, dark = op-*), set on the page so
+           nothing inherits a colour (DESIGN.md §4.8 trap 3). Panels, bars and legend are §4.8's. */
+        #page-ats{--ats-panel:#ffffff;--ats-hi:#fafaf6;--ats-ink:#14110a;--ats-dim:#6b6453;--ats-hair:rgba(20,16,8,.10);--ats-line:rgba(20,16,8,.18);
+          --ats-acc:#166534;--ats-accWash:rgba(34,197,94,.12);--ats-warn:#92400e;--ats-warnWash:rgba(245,158,11,.14);--ats-warnLine:rgba(146,64,14,.45);
+          --ats-bad:#a93226;--ats-badWash:rgba(192,57,43,.08);color:var(--ats-ink);color-scheme:light}
+        .dark #page-ats{--ats-panel:rgb(var(--op-panel));--ats-hi:rgb(var(--op-panelHi));--ats-ink:rgb(var(--op-ink));--ats-dim:rgb(var(--op-inkDim));
+          --ats-hair:rgba(255,255,255,.09);--ats-line:rgba(255,255,255,.16);--ats-acc:rgb(var(--accent-green));--ats-accWash:rgb(var(--accent-green) / .10);
+          --ats-warn:#f59e0b;--ats-warnWash:rgba(245,158,11,.14);--ats-warnLine:rgba(245,158,11,.5);--ats-bad:#f87171;--ats-badWash:rgba(239,68,68,.12);color-scheme:dark}
+        #page-ats .hidden{display:none!important}
+        #ats-body{display:flex;flex-direction:column;gap:16px;font-variant-numeric:tabular-nums}
+        #page-ats button,#page-ats input,#page-ats select{font:inherit;color:inherit}
+        #page-ats :is(button,input,select,a):focus-visible{outline:2px solid rgb(var(--accent-green) / .7);outline-offset:2px}
+        #page-ats .ats-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+        #page-ats .ats-tab,#page-ats .ats-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--ats-line);background:transparent;font-size:13px;font-weight:500;color:var(--ats-dim);cursor:pointer;transition:background-color .28s,color .28s,border-color .28s}
+        #page-ats .ats-tab[aria-selected=true]{background:var(--ats-accWash);border-color:var(--ats-acc);color:var(--ats-acc)}
+        #page-ats .ats-btn{color:var(--ats-ink);background:var(--ats-panel)}
+        #page-ats .ats-btn.go{background:rgb(var(--accent-green));border-color:transparent;color:#06210f;font-weight:600}
+        #page-ats .ats-btn:disabled{opacity:.6;cursor:default}
+        #page-ats .ats-panel{background:var(--ats-panel);border:1px solid var(--ats-hair);border-radius:14px;overflow:hidden}
+        #page-ats .ats-bar{background:var(--ats-hi);border-bottom:1px solid var(--ats-hair);padding:13px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+        #page-ats .ats-lbl{margin:0;font-size:13px;font-weight:600}
+        #page-ats .ats-cnt,#page-ats .ats-right{font-size:12px;font-weight:500;color:var(--ats-dim)}
+        #page-ats .ats-right{margin-left:auto;text-align:right}
+        #page-ats .ats-q{height:40px;width:260px;max-width:100%;padding:0 12px;font-size:16px;border-radius:10px;border:1px solid var(--ats-line);background:var(--ats-panel)}
+        #page-ats .ats-q::placeholder{color:var(--ats-dim);opacity:1}
+        #page-ats .ats-chk{display:inline-flex;align-items:center;gap:8px;min-height:40px;font-size:13px;font-weight:500;cursor:pointer}
+        #page-ats .ats-chk input{width:18px;height:18px;margin:0;accent-color:rgb(var(--accent-green))}
+        #page-ats .ats-status{margin:0;padding:10px 18px;font-size:13px;line-height:1.5;color:var(--ats-dim)}
+        #page-ats .ats-jump{display:flex;flex-wrap:wrap;gap:6px;padding:0 18px 12px}
+        #page-ats .ats-jump:empty{display:none}
+        #page-ats .ats-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--ats-line);background:transparent;font-size:12px;font-weight:500;cursor:pointer}
+        #page-ats .ats-chip span{color:var(--ats-dim)}
+        #page-ats .ats-chip.warn{border-color:var(--ats-warnLine)}
+        #page-ats .ats-note{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 18px;border-radius:14px;border:1px solid var(--ats-warnLine);background:var(--ats-warnWash);font-size:13px;line-height:1.5}
+        #page-ats .ats-note.bad{border-color:var(--ats-bad);background:var(--ats-badWash)}
+        #page-ats .ats-note p{margin:0;flex:1 1 280px}
+        #page-ats .ats-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+        #page-ats .ats-tiles:empty{display:none}
+        #page-ats .ats-tile{background:var(--ats-panel);border:1px solid var(--ats-hair);border-radius:10px;padding:14px 16px}
+        #page-ats .ats-tile b{display:block;font-size:24px;font-weight:600;line-height:1.15}
+        #page-ats .ats-tile span{display:block;margin-top:3px;font-size:12px;color:var(--ats-dim)}
+        #page-ats .ats-tile.warn{border-color:var(--ats-warnLine);background:var(--ats-warnWash)}
+        #page-ats .ats-tile.warn b{color:var(--ats-warn)}
+        #ats-view{display:flex;flex-direction:column;gap:16px}
+        #page-ats .ats-tw{overflow-x:auto}
+        #page-ats table{width:100%;min-width:680px;border-collapse:collapse;font-size:14px}
+        #page-ats th{height:34px;padding:0 10px;background:var(--ats-hi);border-bottom:1px solid var(--ats-hair);font-size:11px;font-weight:600;color:var(--ats-dim);text-align:left;white-space:nowrap}
+        #page-ats td{height:42px;padding:0 10px;border-bottom:1px solid var(--ats-hair)}
+        #page-ats tbody tr:last-child td{border-bottom:0}
+        #page-ats .num{text-align:right}
+        #page-ats td.dim,#page-ats .zero{color:var(--ats-dim)}
+        #page-ats td.id{width:104px;white-space:nowrap;font-weight:600}
+        #page-ats .ats-open{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0;border:0;background:none;font-weight:600;cursor:pointer}
+        #page-ats .ats-open svg{width:14px;height:14px;color:var(--ats-dim);transition:transform .28s}
+        #page-ats tr.open .ats-open svg{transform:rotate(90deg)}
+        #page-ats tr.item{cursor:pointer}
+        #page-ats tr.item:hover td{background:var(--ats-hi)}
+        #page-ats .ats-badge{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--ats-warnLine);background:var(--ats-warnWash);color:var(--ats-warn);font-size:11px;font-weight:600}
+        #page-ats .ph{display:none}
+        #page-ats td.ats-more{height:auto;padding:14px 18px 16px 34px;background:var(--ats-hi)}
+        #page-ats .ats-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin-bottom:14px}
+        #page-ats .ats-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:500;color:var(--ats-dim)}
+        #page-ats .ats-form select,#page-ats .ats-form input{height:40px;min-width:140px;padding:0 10px;font-size:16px;border-radius:10px;border:1px solid var(--ats-line);background:var(--ats-panel);color:var(--ats-ink)}
+        #page-ats .ats-form .wide{flex:1 1 200px}
+        #page-ats .ats-form .changed{background:var(--ats-warnWash);border-color:var(--ats-warnLine)}
+        #page-ats .ats-err{flex-basis:100%;margin:0;font-size:13px;color:var(--ats-bad)}
+        #page-ats .ats-bins{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr);gap:0 12px;max-width:640px;font-size:13px}
+        #page-ats .ats-bins>*{padding:5px 0;border-bottom:1px solid var(--ats-hair);overflow-wrap:anywhere}
+        #page-ats .ats-bins .h{font-size:11px;font-weight:600;color:var(--ats-dim)}
+        #page-ats .ats-legend{padding:12px 18px;display:grid;gap:6px;font-size:13px;line-height:1.5;color:var(--ats-dim)}
+        #page-ats .ats-legend b{font-weight:600;color:var(--ats-ink)}
+        #page-ats .ats-empty{padding:22px 18px;font-size:13px;line-height:1.5;color:var(--ats-dim)}
+        /* One set of column widths, so the sections line up down the page. */
+        @media (min-width:768px){#page-ats .ats-fgt{table-layout:fixed} #page-ats .ats-fgt th:nth-child(1){width:112px} #page-ats .ats-fgt th:nth-child(3){width:84px}
+          #page-ats .ats-fgt th:nth-child(4){width:104px} #page-ats .ats-fgt th:nth-child(5){width:84px} #page-ats .ats-fgt th:nth-child(6){width:22%}}
+        /* Phone (§4.8 phone variant): rows stack, nothing scrolls sideways. */
+        @media (max-width:767px){
+          #page-ats .ats-tw{overflow-x:visible} #page-ats table{min-width:0} #page-ats table,#page-ats tbody{display:block} #page-ats thead{display:none}
+          #page-ats tr.item{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:8px 14px;border-bottom:1px solid var(--ats-hair)}
+          #page-ats tr.item td{display:block;height:auto;padding:0;border:0;background:none}
+          #page-ats tr.item td.id{width:auto;order:1} #page-ats tr.item td.lead{order:2;margin-left:auto;font-weight:600}
+          #page-ats tr.item td.desc{order:3;flex-basis:100%;font-weight:500} #page-ats tr.item td.f{order:4;font-size:13px;text-align:left;color:var(--ats-dim)}
+          #page-ats tr.item td.nil{display:none} #page-ats .ph{display:inline;font-weight:400;color:var(--ats-dim)}
+          #page-ats tr.more{display:block} #page-ats td.ats-more{display:block;padding:12px 14px}
+          #page-ats .ats-right{margin-left:0;flex-basis:100%;text-align:left} #page-ats .ats-q{width:100%}
+          #page-ats .ats-form label{flex:1 1 130px} #page-ats .ats-form select,#page-ats .ats-form input{width:100%;min-width:0} #page-ats .ats-form .ats-btn{flex:1 1 100%}
+        }
+        @media (prefers-reduced-motion:reduce){#page-ats *{transition:none!important}}
+      </style>
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-6xl mx-auto min-w-0">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">ATS</h1>
+              <p id="ats-sub" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Available to sell at RM1, from SkuStack</p>
+            </div>
+            <button type="button" id="ats-refresh" class="ats-btn">Check for a new export</button>
+          </div>
+          <div class="ats-tabs" role="tablist" aria-label="ATS views">
+            <button type="button" class="ats-tab" role="tab" id="ats-t-fg" data-ats-view="fg" aria-controls="ats-view" aria-selected="true">ATS FG</button>
+            <button type="button" class="ats-tab" role="tab" id="ats-t-reserved" data-ats-view="reserved" aria-controls="ats-view" aria-selected="false">Reserved for orders</button>
+          </div>
+        </div>
+      </div>
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        <div id="ats-body">
+          <div id="ats-notes" class="hidden"></div>
+          <section class="ats-panel" aria-label="Filters">
+            <div class="ats-bar">
+              <input type="search" id="ats-q" class="ats-q" placeholder="Search item # or description" aria-label="Search items" autocomplete="off">
+              <label class="ats-chk"><input type="checkbox" id="ats-hide"><span id="ats-hide-l">Hide items with none in stock</span></label>
+            </div>
+            <p class="ats-status" id="ats-status" aria-live="polite">Loading…</p>
+            <div class="ats-jump" id="ats-jump"></div>
+          </section>
+          <div class="ats-tiles" id="ats-tiles"></div>
+          <div id="ats-view" role="tabpanel" aria-labelledby="ats-t-fg"></div>
+          <section class="ats-panel" id="ats-legend-p"><div class="ats-bar"><h2 class="ats-lbl">What this shows</h2></div><div class="ats-legend" id="ats-legend"></div></section>
+        </div>
+      </div>
+    </div><!-- end #page-ats -->
 
     <div id="page-content" class="hidden">
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -16570,7 +16701,7 @@
         && !(page === 'supply-request' && pageLevel('supply-request') >= 1)) return;
 
     // Guard admin-only pages
-    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-analytics', 'store-settings'];
+    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-analytics', 'store-settings', 'ats'];
     // Store Preview (id bin-preview): the sidebar's rule exactly (admins, superusers, managers of a pilot store).
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
     // Bin Tickets: the sidebar's rule exactly (admins, superusers, managers of a ticket store).
@@ -16769,6 +16900,9 @@
     }
     if (page === 'site-analytics') {
       if (typeof initSiteAnalytics === 'function') initSiteAnalytics();
+    }
+    if (page === 'ats') {
+      if (typeof initAts === 'function') initAts();
     }
     if (page === 'bin-tickets') {
       if (typeof initBinTickets === 'function') initBinTickets();
@@ -24190,6 +24324,218 @@
   function sldTake(j) {
     sld.slides = j.slides || []; sld.stores = j.stores || {};
     sld.chainTz = j.chainTimezone || 'America/New_York'; sld.max = j.maxOnSite || 5;
+  }
+
+  // ── ATS, available to sell (Brian, 2026-12-22) ──
+  // The RM1 ATS sheet as a page, through ?action=ats (worker.js syncAts: the newest SkuStack bin export, checked every
+  // 15 minutes). Quantities are the export's; an item's section, unit and note are the Hub's and are edited here.
+  // The filter bar, tabs and app bar sit OUTSIDE what a render replaces, so typing never loses its box (trap 7).
+  const ats = { d: null, view: 'fg', q: '', hide: { fg: false, reserved: true }, open: new Set(), all: new Set(), draft: {}, err: {}, saving: null, seq: 0, busy: false, wired: false, fail: null };
+  const atsEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const atsN = n => Number(n || 0).toLocaleString('en-US');
+  const ATS_WORDS = { Each: ['each', 'each'], Pallet: ['pallet', 'pallets'], Case: ['case', 'cases'], Truck: ['truckload', 'truckloads'], Lot: ['lot', 'lots'] };
+  const atsWord = (u, n) => (ATS_WORDS[u] || ['with no unit', 'with no unit'])[n === 1 ? 0 : 1];
+  const ATS_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const ATS_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  const atsQty = it => (it.rm1 || 0) + (it.ad1 || 0);
+  // Sellercloud's times are Eastern wall time with no zone: shown as written, never shifted to the reader's zone.
+  const atsTime = iso => { const [h, m] = iso.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const atsDay = iso => ATS_DAY.format(new Date(iso.slice(0, 10) + 'T12:00:00Z'));
+  const atsEt = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) }; };
+  // How old the numbers are, in Eastern days. The export is run on weekday mornings, so a weekday past 10 AM with
+  // nothing from today is late, and more than 3 days is late on any day.
+  function atsAge(iso) {
+    const now = atsEt(), days = Math.round((Date.parse(now.day) - Date.parse(iso.slice(0, 10))) / 864e5), wd = new Date(now.day + 'T12:00:00Z').getUTCDay();
+    return { days, late: days > 3 || (days >= 1 && wd >= 1 && wd <= 5 && now.hour >= 10), word: days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago` };
+  }
+
+  function atsErr(j, r) {
+    switch (j && j.code) {
+      case 'UNCLASSIFIED_ACTION': return "ATS isn't switched on: the server half of this update is missing.";
+      case 'MIGRATION_PENDING':   return "ATS isn't set up yet: its item table is missing (migration-117).";
+      case 'ADMIN_ONLY':          return 'Only admins can see ATS.';
+      case 'NOT_CONNECTED':       return "Sellercloud isn't connected on this server.";
+      case 'SYNC_FAILED':         return `Sellercloud didn't give us the export: ${j.error}. The numbers below are the last good ones.`;
+      case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
+    }
+    if (r.status === 401) return 'Your session has expired. Sign in again.';
+    if (r.ok) return "The server's answer was cut off.";
+    return (j && (j.message || j.error)) || `The server answered ${r.status}.`;
+  }
+  async function atsApi(action, body) {
+    let r;
+    try {
+      r = await fetch(`${WORKER_BASE}?action=${action}`, body ? { method: 'POST', credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { credentials: 'include', cache: 'no-store' });
+    } catch (e) { return { err: "Couldn't reach the server." }; }
+    const j = await r.json().catch(() => null);
+    return r.ok && j && j.ok ? { j } : { err: atsErr(j, r) };
+  }
+
+  function initAts() {
+    const body = el('ats-body');
+    if (!body) return;
+    if (!ats.wired) {
+      ats.wired = true;
+      el('page-ats').addEventListener('click', atsClick);
+      el('ats-q').addEventListener('input', e => { ats.q = e.target.value; atsRender(); });
+      el('ats-hide').addEventListener('change', e => { ats.hide[ats.view] = e.target.checked; atsRender(); });
+      // An edit repaints nothing but its own box, so focus stays where it is.
+      const edit = e => {
+        const f = e.target.closest('[data-ats-field]');
+        if (!f) return;
+        const id = f.closest('[data-ats-form]').dataset.atsForm, it = ats.d.items.find(x => x.id === id);
+        (ats.draft[id] || (ats.draft[id] = {}))[f.dataset.atsField] = f.value;
+        f.classList.toggle('changed', f.value !== (it[f.dataset.atsField] || ''));
+      };
+      el('ats-view').addEventListener('input', edit);
+      el('ats-view').addEventListener('change', edit);
+      el('ats-view').addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target.matches('input[data-ats-field]')) { e.preventDefault(); atsSave(e.target.closest('[data-ats-form]').dataset.atsForm); }
+      });
+    }
+    atsLoad();
+  }
+  window.initAts = initAts;
+
+  async function atsLoad() {
+    const seq = ++ats.seq;
+    const { j, err } = await atsApi('ats');
+    if (seq !== ats.seq) return;
+    if (j) { ats.d = j; ats.fail = null; } else ats.fail = err;
+    atsRender();
+  }
+  async function atsRefresh(useJob) {
+    if (ats.busy) return;
+    ats.busy = true; ats.seq++;
+    const b = el('ats-refresh'), had = ats.d && ats.d.export && ats.d.export.job;
+    b.disabled = true; b.textContent = 'Checking…';
+    const { j, err } = await atsApi('ats-refresh', useJob ? { useJob } : {});
+    ats.busy = false; b.disabled = false; b.textContent = 'Check for a new export';
+    if (j) { ats.d = j; ats.fail = null; } else ats.fail = err;
+    atsRender();
+    if (j) atsSay(j.stored && j.stored !== had ? `New export loaded: ${atsDay(j.export.completedAt)} at ${atsTime(j.export.completedAt)}.` : 'No newer export yet.');
+  }
+  async function atsSave(id) {
+    if (ats.saving) return;
+    const it = ats.d.items.find(x => x.id === id), d = { section: it.section || '', uom: it.uom || '', notes: it.notes || '', ...ats.draft[id] };
+    ats.saving = id; delete ats.err[id]; atsRender();
+    const { j, err } = await atsApi('ats-item-save', { id, ...d });
+    ats.saving = null;
+    if (j) { Object.assign(it, j.item); delete ats.draft[id]; ats.open.delete(id); } else ats.err[id] = err;
+    atsRender();
+    if (j) atsSay(`Saved ${id}: ${j.item.section || 'Unassigned'}${j.item.uom ? ', ' + j.item.uom : ''}.`);
+  }
+  function atsSay(t) { const s = el('ats-status'); if (s) s.textContent = `${t} ${s.dataset.line || ''}`.trim(); }
+
+  function atsClick(e) {
+    const t = e.target, tab = t.closest('[data-ats-view]'), go = t.closest('[data-ats-go]'), save = t.closest('[data-ats-save]'), use = t.closest('[data-ats-use]'), all = t.closest('[data-ats-all]');
+    if (tab) { ats.view = tab.dataset.atsView; return atsRender(); }
+    if (t.closest('#ats-refresh')) return atsRefresh();
+    if (t.closest('[data-ats-retry]')) return atsLoad();
+    if (use) return atsRefresh(Number(use.dataset.atsUse));
+    if (go) return el(go.dataset.atsGo).scrollIntoView({ block: 'start' });
+    if (save) return atsSave(save.dataset.atsSave);
+    if (all) { ats.all.add(all.dataset.atsAll); return atsRender(); }
+    const row = t.closest('tr.item[data-ats-id]');
+    if (!row) return;
+    const id = row.dataset.atsId;
+    if (!ats.open.delete(id)) ats.open.add(id);
+    atsRender();
+    const again = [...document.querySelectorAll('#ats-view .ats-open')].find(b => b.dataset.atsBtn === id);
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  const atsUnits = items => { const t = {}; for (const i of items) t[i.uom || ''] = (t[i.uom || ''] || 0) + atsQty(i); return [...Object.keys(ATS_WORDS), ''].filter(u => t[u] > 0).map(u => [u, t[u]]); };
+  const atsCell = (n, cls, ph) => `<td class="${cls}${n ? '' : ' zero'}"><span class="ph">${ph} </span>${n == null ? '<span title="Not in this export">—</span>' : atsN(n)}</td>`;
+  const atsTile = (n, a, b, warn) => `<div class="ats-tile${warn ? ' warn' : ''}"><b>${atsN(n)}</b><span>${a}</span><span>${b}</span></div>`;
+
+  function atsMore(it) {
+    const d = { section: it.section || '', uom: it.uom || '', notes: it.notes || '', ...ats.draft[it.id] }, was = k => (d[k] !== (it[k] || '') ? ' class="changed"' : '');
+    const opts = (list, v, none) => `<option value="">${none}</option>` + list.map(x => `<option${x === v ? ' selected' : ''}>${atsEsc(x)}</option>`).join('');
+    const bins = [...it.bins].sort((a, b) => b[3] - a[3]), show = ats.all.has(it.id) ? bins : bins.slice(0, 12), busy = ats.saving === it.id;
+    return `<div class="ats-form" data-ats-form="${atsEsc(it.id)}">
+        <label>Section<select data-ats-field="section"${was('section')}>${opts(ats.d.sections, d.section, 'Unassigned')}</select></label>
+        <label>Unit<select data-ats-field="uom"${was('uom')}>${opts(ats.d.units, d.uom, 'Not set')}</select></label>
+        <label class="wide">Note<input type="text" maxlength="200" data-ats-field="notes"${was('notes')} value="${atsEsc(d.notes)}"></label>
+        <button type="button" class="ats-btn go" data-ats-save="${atsEsc(it.id)}"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'Save'}</button>
+        ${ats.err[it.id] ? `<p class="ats-err" role="alert">Not saved. ${atsEsc(ats.err[it.id])}</p>` : ''}</div>
+      ${bins.length ? `<div class="ats-bins"><span class="h">Bin</span><span class="h">Region</span><span class="h num">Quantity</span><span class="h">Last changed</span>${show.map(b =>
+        `<span>${atsEsc(b[1])}${b[0] === 'RM1-Wholesale' ? '' : ` (${atsEsc(b[0])})`}</span><span>${atsEsc(b[2] || '—')}</span><span class="num">${atsN(b[3])}</span><span>${b[4] ? atsDay(b[4]).replace(/^\w+, /, '') : '—'}</span>`).join('')}</div>` : '<span class="ats-cnt">No bins hold this item in this export.</span>'}
+      ${show.length < bins.length ? `<button type="button" class="ats-btn" style="margin-top:10px" data-ats-all="${atsEsc(it.id)}">Show all ${atsN(bins.length)} bins</button>` : ''}`;
+  }
+  function atsPanel(name, items, id, un) {
+    const rows = items.map(it => { const open = ats.open.has(it.id); return `<tr class="item${open ? ' open' : ''}" data-ats-id="${atsEsc(it.id)}">
+        <td class="id"><button type="button" class="ats-open" data-ats-btn="${atsEsc(it.id)}" aria-expanded="${open}" aria-label="Item ${atsEsc(it.id)}: bins, section and unit">${ATS_CHEV}${atsEsc(it.id)}</button></td>
+        <td class="desc">${atsEsc(it.name)}</td><td class="dim f${it.uom ? '' : ' nil'}">${atsEsc(it.uom || '—')}</td>
+        ${atsCell(it.rm1, 'num lead', 'RM1')}${atsCell(it.ad1, 'num f', 'AD1')}<td class="dim f${it.notes ? '' : ' nil'}">${atsEsc(it.notes)}</td></tr>${open ? `<tr class="more"><td class="ats-more" colspan="6">${atsMore(it)}</td></tr>` : ''}`; }).join('');
+    const totals = atsUnits(items).map(([u, n]) => `${atsN(n)} ${atsWord(u, n)}`).join(' · ');
+    return `<section class="ats-panel" id="${id}" aria-label="${atsEsc(name)}"><div class="ats-bar"><h2 class="ats-lbl">${atsEsc(name)}</h2>${un ? '<span class="ats-badge">Needs a section</span>' : ''}
+        <span class="ats-cnt">${atsN(items.length)} item${items.length === 1 ? '' : 's'}</span><span class="ats-right">${un ? 'Units differ, so no total' : totals || 'None in stock'}</span></div>
+      <div class="ats-tw"><table class="ats-fgt"><thead><tr><th>Item #</th><th>Description</th><th>Unit</th><th class="num">RM1</th><th class="num">AD1</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }
+
+  function atsRender() {
+    const d = ats.d, v = ats.view, view = el('ats-view'), notes = el('ats-notes'), set = (id, h) => { el(id).innerHTML = h; };
+    if (!view) return;
+    document.querySelectorAll('#page-ats .ats-tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.atsView === v)));
+    view.setAttribute('aria-labelledby', `ats-t-${v}`);
+    el('ats-hide').checked = ats.hide[v];
+    el('ats-hide-l').textContent = v === 'fg' ? 'Hide items with none in stock' : 'Only items with some reserved';
+    const st = (d && d.status) || {}, ex = d && d.export, note = [];
+    if (ats.fail) note.push(`<div class="ats-note bad" role="alert"><p>${atsEsc(ats.fail)}</p>${d ? '' : '<button type="button" class="ats-btn" data-ats-retry>Try again</button>'}</div>`);
+    else if (d && st.error) note.push(`<div class="ats-note bad"><p>The last check for a new export failed: ${atsEsc(st.error)}. ${ex ? 'These are the last good numbers.' : ''}</p></div>`);
+    if (ex) {
+      const age = atsAge(ex.completedAt);
+      el('ats-sub').textContent = `Available to sell at RM1, from SkuStack · Exported ${atsDay(ex.completedAt)} at ${atsTime(ex.completedAt)} (${age.word})`;
+      if (age.late) note.push(`<div class="ats-note"><p>These numbers are from ${atsDay(ex.completedAt)}. No newer export has been run in SkuStack, so today's stock may be different.</p></div>`);
+    }
+    if (d && st.skipped) note.push(`<div class="ats-note"><p>${st.skipped.reason === 'small'
+      ? `A newer export (${atsDay(st.skipped.completedAt)} at ${atsTime(st.skipped.completedAt)}) has only ${atsN(st.skipped.rows)} rows, against ${atsN(ex ? ex.rows : 0)} in the one shown, so it wasn't used.`
+      : `A newer export (${atsDay(st.skipped.completedAt)} at ${atsTime(st.skipped.completedAt)}) couldn't be read: ${atsEsc(st.skipped.detail)}.`}</p>${st.skipped.reason === 'small' ? `<button type="button" class="ats-btn" data-ats-use="${Number(st.skipped.job)}"${ats.busy ? ' disabled' : ''}>Use it anyway</button>` : ''}</div>`);
+    notes.classList.toggle('hidden', !note.length); notes.style.cssText = 'display:flex;flex-direction:column;gap:12px'; notes.innerHTML = note.join('');
+    const line = t => { const s = el('ats-status'); s.dataset.line = t; s.textContent = t; };
+    const blank = !d || (v === 'fg' ? !ex : !d.reserved);
+    el('ats-legend-p').classList.toggle('hidden', blank);
+    if (blank) {
+      set('ats-tiles', ''); set('ats-jump', '');
+      line(!d ? (ats.fail ? 'Nothing to show yet.' : 'Loading…') : v === 'fg' ? 'No export yet.' : 'No reserved quantities yet.');
+      view.innerHTML = !d ? '' : `<div class="ats-panel"><div class="ats-empty">${v === 'fg' ? 'The Hub checks for a new SkuStack export every 15 minutes. As soon as someone runs “Export Inventory Per Warehouse”, it shows here.' : 'Reserved quantities are read from Sellercloud with each check. None have been read yet.'}</div></div>`;
+      return;
+    }
+    const q = ats.q.trim().toLowerCase(), hit = i => !q || i.id.toLowerCase().includes(q) || i.name.toLowerCase().includes(q);
+    const none = `<div class="ats-panel"><div class="ats-empty">${q ? `No items match “${atsEsc(ats.q.trim())}”.` : 'Nothing to show with this filter on.'}</div></div>`;
+    if (v === 'fg') {
+      const stock = d.items.filter(i => atsQty(i) > 0), un = d.items.filter(i => !i.section), unStock = un.filter(i => atsQty(i) > 0).sort((a, b) => atsQty(b) - atsQty(a)), listed = d.items.filter(i => i.section);
+      const keep = i => hit(i) && (!ats.hide.fg || atsQty(i) > 0);
+      const secs = d.sections.map((n, k) => [n, listed.filter(i => i.section === n && keep(i)), `ats-s${k}`]).filter(x => x[1].length);
+      const loose = un.filter(keep).sort((a, b) => atsQty(b) - atsQty(a));
+      if (loose.length) secs.push(['Unassigned', loose, 'ats-un', true]);
+      line(`${atsN(stock.length)} items in stock. ${unStock.length ? `${atsN(unStock.length)} ${unStock.length === 1 ? "isn't" : "aren't"} in a section yet; open one to give it a section and unit.` : 'Every one is in a section.'}`);
+      set('ats-tiles', atsUnits(listed).map(([u, n]) => { const k = listed.filter(i => (i.uom || '') === u && atsQty(i) > 0).length; return atsTile(n, u === 'Each' ? 'units (each)' : atsWord(u, n), `in ${atsN(k)} item${k === 1 ? '' : 's'}`); }).join('')
+        + (unStock.length ? atsTile(unStock.length, `item${unStock.length === 1 ? '' : 's'} with no section`, `Largest: ${atsEsc(unStock[0].name)}, ${atsN(atsQty(unStock[0]))}`, true) : ''));
+      set('ats-jump', secs.map(([n, i, id, w]) => `<button type="button" class="ats-chip${w ? ' warn' : ''}" data-ats-go="${id}">${atsEsc(n)}<span>${atsN(i.length)}</span></button>`).join(''));
+      view.innerHTML = secs.map(([n, i, id, w]) => atsPanel(n, i, id, w)).join('') || none;
+      set('ats-legend', `<div><b>RM1</b> is the RM1-Wholesale warehouse and <b>AD1</b> is the AD1 warehouse: the quantity available, added up across the item's bins. — means the export didn't cover that warehouse.</div>
+        <div>Only the bins in the SkuStack export count, the same rule as the ATS sheet. Receiving, staging, storage, picking and processing bins are left out.</div>
+        <div>Quantities are in the item's unit: units, pallets, cases or truckloads. Different units are never added together.</div>
+        <div><span class="ats-badge">Needs a section</span> The item is in SkuStack but nobody has given it a section yet.</div>
+        <div>The Hub checks for a new export every 15 minutes. Orders are not subtracted; see Reserved for orders.</div>`);
+      return;
+    }
+    const by = Object.fromEntries(d.items.map(i => [i.id, i])), res = d.reserved.items;
+    const all = [...new Set([...Object.keys(res), ...(ats.hide.reserved ? [] : d.items.map(i => i.id))])].map(id => ({ id, name: (by[id] && by[id].name) || (res[id] && res[id].name) || '', uom: by[id] && by[id].uom, section: (by[id] && by[id].section) || 'Unassigned',
+      reserved: res[id] ? res[id].reserved : 0, physical: res[id] ? res[id].physical : null, ats: by[id] && ex ? atsQty(by[id]) : null })).sort((a, b) => b.reserved - a.reserved || a.id.localeCompare(b.id));
+    const rows = all.filter(hit), n = Object.keys(res).length, at = new Date(d.reserved.at);
+    line(`${atsN(n)} item${n === 1 ? ' has' : 's have'} some quantity reserved for orders. Read from Sellercloud ${at.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.${st.reservedError ? ' The last try to update it failed, so this is the reading before.' : ''}`);
+    set('ats-tiles', ''); set('ats-jump', '');
+    view.innerHTML = rows.length ? `<section class="ats-panel" aria-label="Reserved for orders"><div class="ats-bar"><h2 class="ats-lbl">Reserved for orders</h2><span class="ats-cnt">${atsN(rows.length)} item${rows.length === 1 ? '' : 's'}</span><span class="ats-right">RM1 and AD1 together</span></div>
+      <div class="ats-tw"><table><thead><tr><th>Item #</th><th>Description</th><th>Unit</th><th>Section</th><th class="num">Reserved</th><th class="num">In the warehouse</th><th class="num">ATS FG</th></tr></thead><tbody>${rows.map(r => `<tr class="item" style="cursor:default">
+        <td class="id">${atsEsc(r.id)}</td><td class="desc">${atsEsc(r.name)}</td><td class="dim f${r.uom ? '' : ' nil'}">${atsEsc(r.uom || '—')}</td><td class="dim f">${atsEsc(r.section)}</td>
+        ${atsCell(r.reserved, 'num lead', 'Reserved')}${atsCell(r.physical, `num f${r.physical == null ? ' nil' : ''}`, 'In the warehouse')}${atsCell(r.ats, `num f${r.ats == null ? ' nil' : ''}`, 'ATS FG')}</tr>`).join('')}</tbody></table></div></section>` : none;
+    set('ats-legend', `<div><b>Reserved</b> is what Sellercloud is holding for orders in RM1-Wholesale and AD1. It may not match SAP's committed number.</div>
+      <div><b>In the warehouse</b> is everything in those two warehouses, in every bin. <b>ATS FG</b> counts only the bins in the SkuStack export, so it is usually lower.</div>
+      <div>Nothing is subtracted from ATS FG.</div>`);
   }
 
   // ── Website › Analytics (Brian, 2026-12-07) ──
@@ -50228,6 +50574,7 @@
     'nav-merch-signs': 'bl',
     'nav-merch-products': 'bl',
     // Hub-level, not owned by any one business.
+    'nav-ats': null,
     'nav-settings': null,
     'nav-switch-business': null,
     'nav-report-problem': null,
@@ -50789,6 +51136,8 @@
     el('nav-home-slides').classList.toggle('hidden', !isAdmin);
     // Website › Analytics (2026-12-07): the same people as Home Slides (the worker asks the same isSiteReviewer).
     el('nav-site-analytics').classList.toggle('hidden', !isAdmin);
+    // ATS (2026-12-22): admins and superusers, in every business (handleAtsAction asks the same).
+    el('nav-ats').classList.toggle('hidden', !isAdmin);
     // Bin Tickets (T1): admins, superusers and managers of a ticket store (tkCanOpen, the router's rule).
     el('nav-bin-tickets').classList.toggle('hidden', !tkCanOpen(user));
     // Check in (T3): Bin Tickets' people, or anyone given the page (ckCanOpen, the router's rule). An associate's
