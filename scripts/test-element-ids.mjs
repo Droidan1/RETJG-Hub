@@ -25,6 +25,7 @@ const BUILT = {
   'sr-f-status': 'srRenderAllFilters: sel(id, …)',
   'sr-f-pri': 'srRenderAllFilters: sel(id, …)',
   'ir-f-bol_no': 'the Inventory Receiver form: id="ir-f-${f.k}" over its field list',
+  'ir-f-units': 'the same form (browser-receiver-quantity.mjs types in it)',
 };
 
 console.log('Element ids');

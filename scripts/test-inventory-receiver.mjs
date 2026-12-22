@@ -59,6 +59,7 @@ const TAG_B = {
 function env0() {
   const { db, env } = makeEnv(repo);
   db.exec(fs.readFileSync(path.join(repo, 'migration-065.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(repo, 'migration-118.sql'), 'utf8'));   // a correction is refused without its history
   db.exec(fs.readFileSync(path.join(repo, 'migration-058.sql'), 'utf8'));   // bin_dumps, for the separation test
   db.exec(`CREATE TABLE IF NOT EXISTS lookup_log (id INTEGER PRIMARY KEY AUTOINCREMENT,
     manifest_id INTEGER, line_id INTEGER, provider TEXT, detail TEXT, credits INTEGER,

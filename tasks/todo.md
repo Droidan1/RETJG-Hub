@@ -1,3 +1,31 @@
+# Inventory Receiver: a PO read as the quantity (2026-12-22, BOL 7930) — built, not deployed
+
+**Ask (Brian):** find why pallet PRM-10780-5 was received with 5,267 units, stop it happening quietly, let a person correct it
+with a history, and check past receipts. No production data changed without approval; verify the tag first.
+
+**Cause:** the tag is creased and "# of Units" is hidden in the fold. The reader saw five labels and four values and paired them
+in order, so the PO landed in units and the PO came back blank. Nothing checked it, the reading was thrown away, and every total
+added it.
+
+- [x] Read-only trace (photo, row, report) and an audit of every past receipt. The records to correct are in the report to Brian,
+      not here: this repo is public.
+- [x] `truckQtyCheck`: 1,000 or more units is held out of the total when it equals a PO, item or truck number, when the PO is
+      missing or looks like a quantity or a price, or from 10,000 up. Large with its own PO is counted, and named in the email.
+- [x] A person can confirm it ("The tag says 5,267 units"). Held units are shown apart on the page, the email, the PDF, the CSV
+      and the agent tools. Pallet counts are untouched.
+- [x] `migration-118.sql`: what the reader said, and every correction, confirmation and removal, with who and when.
+- [x] The units parser takes a number or nothing ("RM1 - TJX" used to become 1), and the tag prompt no longer pairs by order when
+      a value is hidden.
+- [x] test-receiver-quantity, browser-receiver-quantity (the real worker behind the real page), deliberate breaks all caught.
+- [x] migration-118 applied. Worker 25d8fea7 deployed: the check is live, and the BOL 7930 pallet is held.
+- [ ] Deploy the worker again from this branch. 25d8fea7 was built before #519 merged and replaced its worker, so `ATS_KEPT` is
+      off until then: the deploy guard compares with main, not with what is live. Then merge the page, then the MCP worker.
+- [ ] Look at the physical tag of PRM-10780-5, then correct BOL 7930. The photo cannot settle it.
+- [ ] The prompt change is not measured on the live reader: that needs paid reads. The checks do not depend on it.
+
+**Review:** the check runs on every read, so trucks received before it are judged without rewriting a row. Without migration-118
+pallets are still received (no history kept), and a correction or removal is refused rather than made untraceably.
+
 # ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — built, not deployed
 
 **Ask (Brian):** the person who runs the morning export answered: both should be in ATS.
