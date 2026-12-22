@@ -17290,14 +17290,19 @@ const TRUCK_UNITS_HUGE = 10000;   // from here on, a person confirms it whatever
 
 // `poTwins`: how many OTHER pallets on the truck have this quantity as their PO. `confirmed`: { by, at } or null.
 // Returns null for an ordinary quantity, else { level: hold | look | blank, counted, why, units, confirmed_by, confirmed_at }.
+// A blank one also has `in_po`: the number in PO / WO that may be the quantity, or null.
+//
+// 🔑 Bin Dump's scan asks this too (2026-12-22): same tag, same reader. There it is only a question on the form: Bin
+// Dump counts what is saved, so `counted` means nothing to it, and it does not ask about a "look".
 function truckQtyCheck(p, poTwins = 0, confirmed = null) {
   const digits = (v) => (/^\d+$/.test(String(v ?? "").trim()) ? String(Number(v)) : null);
   const po = digits(p.po), smallPo = po !== null && po.length <= 3;
   const answer = (level, counted, why) => ({ level, counted, why, units: p.units ?? null,
     confirmed_by: confirmed ? confirmed.by : null, confirmed_at: confirmed ? confirmed.at : null });
   if (p.units == null) {
-    return answer("blank", false, smallPo
-      ? `No quantity was read. PO / WO reads ${p.po}, which may be the quantity.` : "No quantity was read.");
+    return { ...answer("blank", false, smallPo
+      ? `No quantity was read. PO / WO reads ${p.po}, which may be the quantity.` : "No quantity was read."),
+      in_po: smallPo ? Number(po) : null };
   }
   const units = Number(p.units), s = String(units);
   if (units < TRUCK_UNITS_BIG) return null;
@@ -38695,6 +38700,8 @@ export default {
           ok: true, fields, read, of: PALLET_TAG_FIELDS.length,
           // A soft hint, never a refusal — see palletTagTruckHint.
           truck_hint: palletTagTruckHint(fields),
+          // Is a quantity sitting in PO / WO, or a PO in the quantity? The form asks; the save never refuses.
+          qty_check: truckQtyCheck(fields),
         }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: corsJson });

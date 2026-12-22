@@ -1,3 +1,30 @@
+# Bin Dump: a quantity in the PO column is asked about at the scan (2026-12-22) — built, not deployed
+
+**Ask (follow-up to BOL 7930):** Bin Dump reads tags with Inventory Receiver's reader and nothing checks the result. Flag a quantity that slipped
+into PO / WO, or a PO that slipped into # of units, so a person fixes it at the scan. No past row changed.
+
+**Cause:** not a damaged tag. On a tag with a text WO and nothing hidden, the reader moved the values up one label: the WO text
+into the pallet name or Sup. Ref, the quantity into PO / WO, units blank. The form said NOT FOUND and the pallet was logged
+anyway, so a mark on the form is not enough: Submit has to ask.
+
+- [x] Where units are used: the week tile, each week's header, the CSV and `get_bin_dumps` all add the column as saved, so a
+      blank counts as none. The place to fix it is the scan; no total changes.
+- [x] Worker: `bin-dump-scan` answers `truckQtyCheck(fields)`, the receiver's rule called and not copied. Its blank answer now
+      carries `in_po`, the number that may be the quantity. Nothing else in the worker changes: no migration, and the save never
+      refuses, so an app one release behind can still log a pallet.
+- [x] Page: a box above the fields says what is doubted, the field is marked CHECK, and "Use N as the quantity" moves it in one
+      tap. Submit with the question still open asks once more, with Go back as the default. A large quantity beside its own PO
+      asks nothing.
+- [x] Measured on every saved row, read-only: the rule picks out exactly the known slipped rows and no other scanned pallet.
+- [x] test-bin-dump-quantity (failed before the change), browser-bin-dump section 14 (light, dark and pure black at 390 px, with
+      the real worker's answers), 7 deliberate breaks caught, the receiver's own check, full suite. Cache v393 (v392 is taken by
+      claude/sticker-other-printer).
+- [ ] Deploy the worker (it changes nothing until the page uses it), then merge.
+- [ ] The past rows: the list went to Brian. The Log tab only goes back 8 weeks, so the oldest can't be opened there.
+
+**Review:** pallets typed by hand and edits are not asked about: the question is about a reading, and a person has read those.
+The prompt was left alone. Its order rule is what slips, but changing it needs paid reads to measure.
+
 # Inventory Receiver: a PO read as the quantity (2026-12-22, BOL 7930) — LIVE (#520 eac650e, worker c838d813, MCP da22f3cc)
 
 **Ask (Brian):** find why pallet PRM-10780-5 was received with 5,267 units, stop it happening quietly, let a person correct it

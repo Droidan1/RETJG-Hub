@@ -34,6 +34,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadWorker, makeEnv, ctx as wctx, req } from './lib/worker-harness.mjs';
 
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -121,6 +122,7 @@ function pageMocks({ who, theme }) {
         await wait(M.scanHang ? Infinity : M.scanDelay, M.scanIgnoresAbort ? null : o.signal);
         // The worker's own refusal when the vision call fails.
         if (M.scanFail) return J({ error: 'Could not read that photo — try again, or type the tag in by hand' }, 502);
+        if (M.scanReply) return J(M.scanReply);      // the real worker's answer (section 14)
         return J({ ok: true, fields: M.scan, read: Object.values(M.scan).filter(v => v != null).length, of: 8, truck_hint: null });
       case 'bin-dump-recent': {
         const bc = url.searchParams.get('barcode');
@@ -148,12 +150,25 @@ function pageMocks({ who, theme }) {
   };
 }
 
+// What the REAL worker answers for a reading, so section 14 checks the page against the worker and not against a copy
+// of its answer written beside the page.
+const worker = await loadWorker(repo), wenv = makeEnv(repo).env;
+wenv.ANTHROPIC_API_KEY = 'x';
+async function realScan(tag) {
+  globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(tag) }] }), { status: 200 });
+  const r = await worker.fetch(req('/?action=bin-dump-scan', { user: 'u-mgr1', method: 'POST', body: { image_b64: 'aGVsbG8=' } }), wenv, wctx);
+  return r.json();
+}
+
 const b = await chromium.launch({ executablePath: CHROME });
 // One section = one scenario. A wait that times out is a FAILED check, recorded, and the run
 // goes on — a crash would hide every check after it (found by mutation: reverting the dialog
 // fix stopped the run at its first wait).
 const live = new Set();
+// BD_ONLY='14.' runs the sections whose names start that way, so parts can run side by side (each with its own BD_PORT).
+const ONLY = (process.env.BD_ONLY || '').split(',').filter(Boolean);
 async function section(name, fn) {
+  if (ONLY.length && !ONLY.some(o => name.startsWith(o))) return;
   try { await fn(); }
   catch (e) { check(false, `${name}: stopped — ${String((e && e.message) || e).split('\n')[0]}`); }
   finally { for (const c of live) { try { await c.close(); } catch (e) {} } live.clear(); }
@@ -637,6 +652,121 @@ await section('13. confirmations (bin-dump-7)', async () => {
   check(await strip('#bd-status') === 'Changes saved.' && await own('bd-log-note') === null,
         '...so its confirmation goes under Begin, where it can be seen');
   await ctx.close();
+});
+
+// ── 14. A quantity in PO / WO, or a PO in the quantity (2026-12-22) ──
+// 🔑 The tag prints a WO of text, then the quantity; the reader moved both up one label. NOT FOUND did not stop anyone,
+// so the form says what it suspects, fixes it in one tap, and asks at Submit. `BD_SHOTS=folder` keeps the pictures.
+const T14 = { barcode: 'P-090126-700001', item_no: '50081', pallet_name: 'FG TEST GOODS', sup_ref: null, po: 'RM1 - TJX',
+  units: 140, created_by_tag: 'Sam R', truck_no: null };
+const SLIP14 = { ...T14, sup_ref: 'RM1 - TJX', po: '140', units: null };
+async function scan14(page, tag) {
+  await page.evaluate(a => { window.__bd.scanReply = a; }, await realScan(tag));
+  await pickPhoto(page, PHOTO);
+  await page.waitForFunction(() => document.getElementById('bd-modal').style.display === 'flex', null, { timeout: 8000 });
+}
+const closed14 = page => page.waitForFunction(() => document.getElementById('bd-modal').style.display === 'none', null, { timeout: 8000 });
+const text14 = (page, sel) => page.evaluate(q => (document.querySelector(q)?.innerText || '').replace(/\s+/g, ' ').trim(), sel);
+const badge14 = (page, k) => page.evaluate(x => document.querySelector(`#bd-f-${x}`).closest('.bd-fld').querySelector('.bd-tag')?.textContent || '', k);
+for (const theme of ['light', 'dark', 'oled']) await section(`14. quantity check [${theme}]`, async () => {
+  const { ctx, page, errs } = await open({ theme }), at = `[${theme}]`;
+  const shot = async n => { if (process.env.BD_SHOTS) await page.screenshot({ path: path.join(process.env.BD_SHOTS, `${theme}-${n}.png`) }); };
+  // An element's text colour over every background painted under it, blended down to an opaque one.
+  const readable = async (sel, what) => {
+    const p = await page.evaluate(q => { const e = document.querySelector(q), bgs = [];
+      for (let x = e; x; x = x.parentElement) bgs.push(getComputedStyle(x).backgroundColor);
+      return { fg: getComputedStyle(e).color, bgs }; }, sel);
+    const stack = []; for (const c of p.bgs.map(rgba)) { stack.push(c); if (c[3] === 1) break; }
+    let bg = stack.pop(); while (stack.length) bg = over(stack.pop(), bg);
+    const v = ratio(over(rgba(p.fg), bg), bg);
+    measured.push(`[${theme}] ${what}: ${v.toFixed(2)}:1`);
+    check(v >= 4.5, `${at} ${what} reads ${v.toFixed(2)}:1, needs 4.5:1`);
+  };
+
+  await scan14(page, { ...T14, barcode: 'P-090126-700002' });
+  check(!(await page.isVisible('#bd-m-qty')), `${at} a tag read right asks nothing`);
+  await page.click('#bd-m-submit'); await closed14(page);
+  check((await calls(page, 'bin-dump-log')).length === 1, `${at} ...and is logged at once`);
+
+  await scan14(page, SLIP14); await settle(page);
+  check(await text14(page, '#bd-m-qty-t') === 'Check the quantity. No quantity was read. PO / WO reads 140, which may be the quantity.',
+        `🔑 ${at} the form says what it suspects (${await text14(page, '#bd-m-qty-t')})`);
+  const g = await page.evaluate(() => { const r = document.getElementById('bd-m-qty').getBoundingClientRect(), f = document.getElementById('bd-m-qty-fix').getBoundingClientRect();
+    const p = document.querySelector('#bd-modal .bd-panel'); return { top: r.top, bottom: r.bottom, H: innerHeight, h: f.height, side: p.scrollWidth > p.clientWidth + 1 }; });
+  check(g.top >= 0 && g.bottom <= g.H && g.h >= 44 && !g.side, `${at} ...on screen without scrolling, with a thumb-sized button (${JSON.stringify(g)})`);
+  check(await badge14(page, 'po') === 'CHECK' && await badge14(page, 'units') === 'NOT FOUND', `${at} PO / WO is marked CHECK, # of units NOT FOUND`);
+  await readable('#bd-m-qty-t', 'quantity box'); await readable('#bd-m-qty-fix', 'quantity button');
+  await readable('.bd-fld.warn .bd-tag', 'CHECK badge'); await readable('#bd-f-po', 'doubted field');
+  await shot('1-form');
+
+  // Submit asks, and backing out is the default.
+  await page.click('#bd-m-submit'); await waitDialog(page, 'Check the quantity');
+  check(await dialogWith(page, 'Logged as it is, this pallet adds no units.'), `${at} Submit asks, and says what logging it would cost`);
+  check(await page.evaluate(() => document.activeElement.textContent.trim()) === 'Go back', `${at} "Go back" has the focus`);
+  await shot('2-submit');
+  await page.keyboard.press('Enter'); await settle(page);
+  check(await modalOpen(page) && (await calls(page, 'bin-dump-log')).length === 1, `🛑 ${at} a bare Enter goes back to the form: nothing is logged`);
+
+  // One tap puts it right.
+  await page.fill('#bd-f-item_no', '50082');
+  await page.click('#bd-m-qty-fix');
+  check(await page.inputValue('#bd-f-units') === '140' && await page.inputValue('#bd-f-po') === '', `🔑 ${at} one tap moves 140 to # of units`);
+  check(await page.inputValue('#bd-f-item_no') === '50082' && await page.inputValue('#bd-f-sup_ref') === 'RM1 - TJX', `${at} ...and keeps the rest of the form as typed`);
+  check(!(await page.isVisible('#bd-m-qty')) && await badge14(page, 'units') === '' && await badge14(page, 'po') === 'NOT FOUND', `${at} ...the question goes, and PO / WO is now the one to fill in`);
+  check(await page.evaluate(() => document.activeElement.id) === 'bd-m-submit', `${at} ...with the focus on Submit, so no keyboard opens`);
+  await shot('3-fixed');
+  await page.fill('#bd-f-po', 'RM1 - TJX');
+  await page.click('#bd-m-submit'); await closed14(page);
+  const sent = (await calls(page, 'bin-dump-log')).pop().body;
+  check(sent.units === '140' && sent.po === 'RM1 - TJX', `🔑 ${at} it is logged with the quantity as the quantity (${sent.units}, ${sent.po})`);
+
+  // A PO in the quantity.
+  await scan14(page, { ...T14, barcode: 'P-090126-700003', po: null, units: 14321 }); await settle(page);
+  check(await text14(page, '#bd-m-qty-t') === 'Check the quantity. # of units reads 14,321. No PO / WO was read, so this number may be the PO / WO.',
+        `🔑 ${at} a PO read as the quantity is named (${await text14(page, '#bd-m-qty-t')})`);
+  check(!(await page.isVisible('#bd-m-qty-fix')) && await badge14(page, 'units') === 'CHECK', `${at} ...# of units is marked CHECK; the quantity is on the tag, so nothing is offered`);
+  await shot('4-po-in-units');
+  await page.fill('#bd-f-po', '14321');
+  check(await page.isVisible('#bd-m-qty'), `🛑 ${at} filling in the PO alone does not answer it`);
+  await page.click('#bd-m-submit'); await waitDialog(page, 'this pallet adds 14,321 units');
+  await page.keyboard.press('Escape'); await settle(page);
+  await page.fill('#bd-f-units', '1');
+  check(!(await page.isVisible('#bd-m-qty')), `${at} ...the right quantity does`);
+  await page.click('#bd-m-submit'); await closed14(page);
+  check((await calls(page, 'bin-dump-log')).pop().body.units === '1', `${at} ...and it is logged`);
+  check(!errs.length, `${at} no page errors (${errs.slice(0, 2).join(' | ')})`);
+});
+await section('14b. the question stays with its own read', async () => {
+  const { page, errs } = await open();
+  // A retake that brings nothing back: the doubted number is still in the form, so the question is too.
+  await scan14(page, SLIP14);
+  await page.evaluate(() => { window.__bd.scanFail = true; });
+  await pickPhoto(page, PHOTO2, '#bd-m-retake');
+  await page.waitForFunction(() => document.getElementById('bd-modal').style.display === 'flex', null, { timeout: 8000 });
+  check(await page.isVisible('#bd-m-qty'), '🛑 a retake the reader fails on keeps the question with the fields');
+  await pickPhoto(page, BROKEN, '#bd-m-retake');
+  await page.waitForFunction(() => document.getElementById('bd-modal').style.display === 'flex', null, { timeout: 8000 });
+  check(await page.isVisible('#bd-m-qty'), '...and so does one that will not open');
+  await page.evaluate(() => { window.__bd.scanFail = false; });
+
+  // The tag may really say it: logged as it is, on purpose.
+  await page.click('#bd-m-submit'); await waitDialog(page, 'Check the quantity');
+  await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await closed14(page);
+  const sent = (await calls(page, 'bin-dump-log')).pop().body;
+  check(sent.po === '140' && sent.units === '', `"Log it as it is" logs it as it is (${JSON.stringify([sent.po, sent.units])})`);
+
+  // Cancelled, then the form opened for something else: the question must not follow.
+  await scan14(page, SLIP14); await page.click('#bd-m-cancel');
+  await page.click('#bd-manual'); await settle(page);
+  await page.fill('#bd-f-po', '140');
+  check(!(await page.isVisible('#bd-m-qty')), '🛑 a pallet typed by hand does not inherit the last scan\'s question');
+  await page.click('#bd-m-cancel');
+  await scan14(page, SLIP14); await page.click('#bd-m-cancel');
+  await page.click('#bd-tab-log'); await settle(page);
+  await page.locator('#bd-weeks .bd-wk.open .bd-when-btn').first().tap(); await settle(page);
+  await page.fill('#bd-f-units', ''); await page.fill('#bd-f-po', '140');
+  check(!(await page.isVisible('#bd-m-qty')), '🛑 ...nor does a logged pallet opened to edit');
+  check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 });
 
 await b.close();
