@@ -12,11 +12,14 @@
 //     export leaves the last processing numbers standing. A bin in neither list is never counted.
 //   - SAP's committed numbers are only replaced by a WHOLE table: not one being refilled, not one that lost rows, not an
 //     error. SAP being down never fails a check for a new export, and the export failing never stops SAP's.
+//   - The missed-export alert goes to superusers only, at 12:35 and 8:35 PM Eastern on weekdays, when no export of every
+//     bin finished since 12 or 8. It is silent until the first one arrives on time and after three misses in a row.
 // Item names here are made up: this repo is public.
 import path from 'node:path';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { webcrypto } from 'node:crypto';
 import { loadWorker, makeEnv, blockNetwork, req } from './lib/worker-harness.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,6 +27,8 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  FAIL: ' + m); } };
 const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}, expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
 
+// The worker spaces out its Sellercloud calls; nothing here is about that spacing, so its waits are skipped.
+const realTimeout = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, 0, ...a);
 const worker = await loadWorker(repo);
 blockNetwork();
 const { db, env } = makeEnv(repo);
@@ -48,9 +53,22 @@ const files = { 501: xlsx(FULL) };
 const job = (ID, o = {}) => ({ ID, QueuedJobType: 616, QueuedJobStatus: 3, CompanyID: '168', OutputFile: ID + '.xlsx', CompletedOn: '2026-12-21T07:15:00.4', SubmittedBy: 'secret-person@example.com', ...o });
 let jobs = [job(501)], calls = [], refuse = false, inventoryShort = false;
 const INV = { 114: [{ ID: '9001', ProductName: 'BLUE WIDGETS', PhysicalQty: 300, ReservedQty: 30 }, { ID: '9002', ProductName: 'RED WIDGETS', PhysicalQty: 7, ReservedQty: 0 }], 145: [{ ID: '9001', ProductName: 'BLUE WIDGETS', PhysicalQty: 5, ReservedQty: 2 }] };
+// Phones: the worker encrypts each push for one device, and this one reads it back (RFC 8291).
+const pushes = [], b64u = (b) => Buffer.from(b).toString('base64url'), EC = { name: 'ECDH', namedCurve: 'P-256' }, subtle = webcrypto.subtle;
+const phone = await subtle.generateKey(EC, true, ['deriveBits']), phonePub = Buffer.from(await subtle.exportKey('raw', phone.publicKey)), phoneAuth = Buffer.alloc(16, 7);
+const hkdf = async (key, salt, info, n) => Buffer.from(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await subtle.importKey('raw', key, 'HKDF', false, ['deriveBits']), n * 8));
+async function openPush(body) {
+  const b = Buffer.from(body), salt = b.subarray(0, 16), from = b.subarray(21, 21 + b[20]), text = b.subarray(21 + b[20]);
+  const shared = Buffer.from(await subtle.deriveBits({ name: 'ECDH', public: await subtle.importKey('raw', from, EC, false, []) }, phone.privateKey, 256));
+  const ikm = await hkdf(shared, phoneAuth, Buffer.concat([Buffer.from('WebPush: info\0'), phonePub, from]), 32);
+  const key = await subtle.importKey('raw', await hkdf(ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']);
+  const plain = Buffer.from(await subtle.decrypt({ name: 'AES-GCM', iv: await hkdf(ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12) }, key, text));
+  return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString());
+}
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
 globalThis.fetch = async (u, init = {}) => {
   const url = new URL(String(u)), p = url.pathname.replace('/rest/api', '');
+  if (url.host === 'push.example') { pushes.push({ to: url.pathname.slice(1), ...await openPush(init.body) }); return new Response('', { status: 201 }); }
   if (url.host !== 'jay.api.sellercloud.us') throw new Error('blocked ' + url.host);
   if (p === '/token') return refuse ? json({ Message: 'no' }, 401) : json({ access_token: 't', expires_in: 1800 });
   calls.push([init.method || 'GET', p, url.searchParams]);
@@ -206,6 +224,54 @@ files[703] = xlsx([HEAD, ...RACKS.slice(0, 5), RM('1A1', 1, '9003', 'NEW GADGETS
 files[704] = xlsx([HEAD, ...PROC]); jobs = [job(704), job(703)];
 { const { b } = await post('ats-refresh', {}); eq([b.export.job, b.status.skipped.detail, item(b, '9001').proc], [703, 'no RM1-Wholesale rack bins', 53], 'an export with no racks in it is kept out'); }
 { const r = await post('ats-item-save', { id: '9020', section: 'Home', uom: 'Each' }); eq([r.s, r.b.item.section, r.b.item.proc], [200, 'Home', 11], 'an item only in processing can be sorted'); }
+
+// ── 9. the missed-export alert ───────────────────────────────────────────────
+{
+  const vapid = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  Object.assign(env, { VAPID_PUBLIC_KEY: b64u(await subtle.exportKey('raw', vapid.publicKey)), VAPID_PRIVATE_KEY: (await subtle.exportKey('jwk', vapid.privateKey)).d, VAPID_SUBJECT: 'mailto:test@example.com' });
+  for (const id of ['u-su', 'u-admin', 'u-exec', 'u-mgr1']) db.prepare('INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth,created_at) VALUES (?,?,?,?,?,?)').run('p-' + id, id, 'https://push.example/' + id, b64u(phonePub), b64u(phoneAuth), 'x');
+  const KV = env.SALES_SNAPSHOTS, state = async () => JSON.parse(await KV.get('ats:alert')), ALL = [HEAD, ...PROC, ...RACKS];
+  let id = 800;
+  const arrives = (when, rows = ALL) => { files[++id] = xlsx(rows); jobs = [job(id, { CompletedOn: when }), ...jobs]; return id; };
+  const at = async (iso) => { const n = pushes.length; await quiet(() => cron(iso)); return pushes.slice(n); };
+  const reset = async (s) => { jobs = []; await KV.delete('ats:export'); await KV.delete('ats:status'); if (s) await KV.put('ats:alert', JSON.stringify(s)); else await KV.delete('ats:alert'); };
+  // Tue Dec 22 2026, Eastern = UTC-5: 12:35 PM = 17:35Z, 8:35 PM = 01:35Z the next day.
+  await reset();
+  eq([await at('2026-12-22T17:35:00Z'), await at('2026-12-23T01:35:00Z'), await state()], [[], [], null], 'before the bot is set up: no export, no alert');
+  arrives('2026-12-23T07:04:00', [HEAD, ...RACKS]); eq([await at('2026-12-23T17:35:00Z'), await state()], [[], null], 'the morning racks-only export does not start the watch');
+  arrives('2026-12-24T12:00:40'); eq([await at('2026-12-24T17:20:00Z'), await state()], [[], null], 'the ordinary checks watch nothing');
+  eq([await at('2026-12-24T17:35:00Z'), await state()], [[], { slot: '2026-12-24T12:00', misses: 0 }], 'an export of every bin at 12 PM: no alert, and the watch starts');
+  { const got = await at('2026-12-25T01:35:00Z');
+    eq(got, [{ to: 'u-su', title: "⚠️ The 8 PM ATS export didn't arrive", body: 'Check the Mac that runs it, or run the export in SkuStack.', tag: 'ats-export', url: '/index.html#ats' }], 'none at 8 PM: one push, to the superuser only, opening the ATS page');
+    eq([await at('2026-12-25T01:35:00Z'), (await state()).misses], [[], 1], 'the same check run twice says it once'); }
+  { arrives('2026-12-25T07:05:00', [HEAD, ...RACKS]); arrives('2026-12-25T12:20:00', [HEAD, ...RACKS]);
+    eq([(await at('2026-12-25T17:35:00Z')).map(p => p.title), (await state()).misses], [["⚠️ The 12 PM ATS export didn't arrive"], 2], 'a racks-only export after 12 is not the bot\'s'); }
+  { const got = await at('2026-12-26T01:35:00Z'); eq([got.length, /three in a row, so these alerts stop/.test(got[0].body)], [1, true], 'the third miss in a row says it is the last'); }
+  eq([await at('2026-12-28T17:35:00Z'), await at('2026-12-29T01:35:00Z')], [[], []], 'and then it is quiet');
+  arrives('2026-12-29T15:00:00'); eq(await at('2026-12-30T01:35:00Z'), [], 'an export somebody ran at another hour does not start it again');
+  arrives('2026-12-30T12:21:00'); eq([await at('2026-12-30T17:35:00Z'), (await state()).misses], [[], 0], 'one that arrives on time does');
+  // Weekends and other minutes, with the watch on: Sat Dec 26, Sun Dec 27 (8:35 PM Sunday is Monday in UTC), and Monday.
+  await reset({ slot: '2026-12-25T20:00', misses: 0 });
+  for (const t of ['2026-12-26T17:35:00Z', '2026-12-27T01:35:00Z', '2026-12-27T17:35:00Z', '2026-12-28T01:35:00Z']) eq(await at(t), [], `never on a weekend (${t})`);
+  for (const t of ['2026-12-28T16:35:00Z', '2026-12-28T17:05:00Z', '2026-12-28T17:20:00Z', '2026-12-28T17:50:00Z', '2026-12-28T18:35:00Z']) eq(await at(t), [], `not at ${t}`);
+  eq((await at('2026-12-28T17:35:00Z')).length, 1, 'Monday 12:35 PM is watched again');
+  // Summer: Eastern = UTC-4.
+  await reset({ slot: '2026-07-13T20:00', misses: 0 });
+  eq([(await at('2026-07-14T17:35:00Z')).length, (await at('2026-07-14T16:35:00Z')).length, (await at('2026-07-15T00:35:00Z')).length], [0, 1, 1], 'in summer it is still 12:35 and 8:35 by the Eastern clock');
+  // Late is not missed: the count starts over.
+  await reset({ slot: '2026-12-22T20:00', misses: 2 }); arrives('2026-12-22T21:10:00');
+  { const got = await at('2026-12-23T17:35:00Z'); eq([got.length, /three in a row/.test(got[0].body), (await state()).misses], [1, false, 1], 'an export that came late breaks the run of misses'); }
+  // Nothing arrived, but for a reason the Hub knows.
+  await reset({ slot: '2026-12-22T12:00', misses: 0 }); arrives('2026-12-22T12:01:00'); await at('2026-12-22T17:05:00Z'); arrives('2026-12-22T20:01:00', [HEAD, RM('1A1', 1, '9001', 'BLUE WIDGETS')]);
+  eq((await at('2026-12-23T01:35:00Z')).map(p => [p.title, p.body]), [["⚠️ The 8 PM ATS export wasn't used", `Export ${id} has far fewer rows than the last one.`]], 'an export that was held back is not called missing');
+  await KV.put('ecom:sync', JSON.stringify({ loginRefused: true }));
+  eq((await at('2026-12-23T17:35:00Z')).map(p => [p.title, p.body]), [["⚠️ Can't tell if the 12 PM ATS export ran", "The Hub couldn't check Sellercloud: Sellercloud is refusing the Hub's login."]], 'when Sellercloud cannot be read, it says that instead');
+  await reset({ slot: '2026-12-22T12:00', misses: 0 }); await KV.put('ecom:sync', '{}'); arrives('2026-12-22T20:01:00'); await at('2026-12-23T01:05:00Z'); await KV.put('ecom:sync', JSON.stringify({ loginRefused: true }));
+  eq([await at('2026-12-23T01:35:00Z'), (await state()).misses], [[], 0], 'an export already in the Hub counts even if this check fails');
+  await KV.put('ecom:sync', '{}');
+  { const get = KV.get; KV.get = async (k, ...a) => { if (k === 'ats:alert') throw new Error('KV is down'); return get.call(KV, k, ...a); };
+    const got = await at('2026-12-24T01:35:00Z'); KV.get = get; eq(got.map(p => [p.to, p.title, p.body]), [['u-su', '⚠️ Notification job failed', 'ats-export-alert: KV is down']], 'if the alert itself breaks, that is reported too'); }
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

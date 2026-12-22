@@ -1,3 +1,18 @@
+# ATS export bot: the missed-run alert (2026-12-22) — built, needs a worker deploy
+
+**Ask (Brian):** the Hub should say when the 12 PM or 8 PM all-bins export didn't arrive; a Mac that is off can't. Plan:
+docs/plans/ats-export-bot.md, part 2.
+
+- [x] Worker: the ATS check at 12:35 and 8:35 PM Eastern, Monday to Friday, also looks for an export of every bin finished since
+      12 or 8 (`atsExportSlot`, `alertMissedAtsExport`). None: one push to superusers, opening the ATS page. A held-back file or
+      Sellercloud being down is named as that. One new KV record, `ats:alert`; no migration, no page change.
+- [x] It starts with the first export that arrives on time and stops after three misses in a row, so it is quiet before the mini
+      is set up and after the bot is retired. A late run breaks the count.
+- [x] test-ats section 9 drives the real minute cron and decrypts the real push; 20 deliberate breaks caught; full suite. The
+      test no longer waits out the Sellercloud pacing (28 s to under 1 s).
+- [ ] Deploy the worker (before the merge), then check that the next 12:35 or 8:35 check logs `ats-export-alert`.
+- [ ] Part 4 of the plan: switch the schedule off for one run and see the notification arrive.
+
 # ATS export bot: the all-bins export at 12 PM and 8 PM, weekdays (2026-12-22) — script built, not scheduled anywhere
 
 **Ask (Brian):** a bot on the Mac mini that runs SkuStack's all-bins export at 12 PM and 8 PM, not on Saturdays or Sundays.
@@ -12,7 +27,7 @@ Temporary, until Sellercloud can schedule it. Plan: docs/plans/ats-export-bot.md
 - [x] Practice run and one real export from Brian's laptop. The practice run caught a wrong button lookup that the pretend page
       had copied from the script.
 - [ ] Does the sign-in last overnight? A practice run the next day says, before anyone sets up the mini.
-- [ ] A missed-run alert in the Hub (12:35 and 8:35 PM, weekdays). Needs a worker deploy.
+- [x] A missed-run alert in the Hub (12:35 and 8:35 PM, weekdays): the entry above.
 - [ ] Set up the mini, then six clean scheduled runs.
 
 # ATS page: sort every bin, and the ATS Processing tab (2026-12-22) — LIVE (#516 e8df73a, worker c883c677, cache v388)
