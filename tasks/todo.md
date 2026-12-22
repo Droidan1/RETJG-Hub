@@ -1,4 +1,4 @@
-# ATS page: sort every bin, and the ATS Processing tab (2026-12-22) — PR open, worker not deployed
+# ATS page: sort every bin, and the ATS Processing tab (2026-12-22) — LIVE (#516 e8df73a, worker c883c677, cache v388)
 
 **Ask (Brian):** have the Hub sort the bins itself, so one SkuStack export of every bin can update ATS FG and fill ATS
 Processing. Paused until the person who runs the morning export said what they leave out; they named eight RM1 bins, all
@@ -16,9 +16,14 @@ Processing. Paused until the person who runs the morning export said what they l
       ATS Processing equal to the sheet on every item it lists.
 - [x] test-ats, browser-ats (four themes, phone), 15 deliberate breaks all caught, full suite.
 - [x] New suite test-page-scripts-parse: a stray quote stopped the whole page from loading while every other suite passed.
-- [ ] Brian: deploy the worker, then merge. Nobody runs Export To Excel on every bin before the worker is live: the old one
+- [x] Deployed by Brian, then merged. Nobody was to run Export To Excel on every bin before the worker is live: the old one
       would count all of it.
-- [ ] After that: try the export once from Brian's login, and check the live page.
+- [x] Live test: Export To Excel on every RM1 and AD1 bin runs from Brian's login as job type 616, finished in under a minute,
+      and the Hub took it on the next check. Every counted bin fits the rule, AD1 equals SkuStack row for row, RM1 is in line
+      with a file from two hours earlier, and ATS Processing shows with its own time. Steps: SkuStack › Bins › Product
+      Warehouse Bins, warehouses RM1-Wholesale and AD1, tick all, "Select all N items", actions › Export To Excel.
+- [ ] Who or what runs that export at 12 PM and 8 PM. Until then only the morning's racks-only export runs, and it does not
+      update ATS Processing.
 - [ ] Ask whether the 2B_Shoes bin and the 2E racks are left out on purpose; the reply did not mention them.
 # Website › Analytics: the deals sign-up page (2026-12-22) — BUILT, preview with Brian, not deployed
 
