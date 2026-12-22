@@ -14,8 +14,8 @@ which is when the ATS check already runs.
       item in the same unit, otherwise SAP's unit beside the number; a filter for committed items; a note when SAP's
       numbers are over an hour old. No column at all until there is a reading. Cache v385.
 - [x] test-ats, test-paisley-reader (new), browser-ats; the SQL also run on a real Postgres engine with a read-only role.
-- [ ] Brian: create the Hyperdrive configuration (he types the login; it is never in the repo or a chat), then its id goes
-      in paisley/wrangler.toml.
+- [x] Brian created the Hyperdrive configuration `paisley` and typed the login there (it is never in the repo). Its id,
+      not a secret, is in paisley/wrangler.toml.
 - [ ] 🛑 Deploy order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
 - [ ] Live check: the numbers equal SAP's table, and the "Over by" items are real.
 
