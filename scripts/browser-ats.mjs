@@ -33,7 +33,7 @@ const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m} (go
 const etDay = (back = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - back * 864e5));
 const bin = (n, q, wh = 'RM1-Wholesale') => [wh, '1A' + n, 'Room 2', q, '2026-12-18T13:05'];
 const PROC = { 9001: [['RM1-ABC_Processing', 500], ['RM1-Packing', 34]], 9002: [['RM1-XYZ_Processing', 6]], 9004: [['RM1-Induction', 70]], 9006: [['RM1-ABC_Processing', 88]] };
-const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'], left: { rows: 9, other: ['2B_Shoes', '2E racks', 'OUT <i>'] } },
+const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'], left: { rows: 9, other: ['FG_Staging', '3E racks', 'OUT <i>'] }, kept: [] },
   processing: { job: 499, completedAt: etDay() + 'T06:02', rows: 5, bins: ['RM1-ABC_Processing', 'RM1-Packing <i>'] },
   // 9006 is only in processing, and nobody has sorted it: on that tab and not on ATS FG.
   items: [{ id: '9006', name: 'PROC ONLY GADGETS', section: null, uom: null, notes: '', rm1: 0, ad1: 0, bins: [] },{ id: '9001', name: 'BLUE WIDGETS - SPRING/SUMMER', section: 'Home', uom: 'Each', notes: '', rm1: 1234, ad1: 0, bins: Array.from({ length: 20 }, (_, i) => bin(i + 1, 100 - i)) },
@@ -133,7 +133,8 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
     eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 20, `[${t}] then all of them`);
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] nothing scrolls sideways`);
     if (phone) eq(await p.evaluate(() => [...document.querySelectorAll('#page-ats button, #page-ats select')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 40).map(x => x.textContent.trim().slice(0, 20))), [], `[${t}] every control is at least 40px tall`);
-    check(/also has RM1 stock in 2B_Shoes, 2E racks, OUT <i>\. The ATS sheet leaves them out too\./.test(await text(p, '#ats-legend')), `[${t}] stock in bins that don't count is named`);
+    check(/also has RM1 stock in FG_Staging, 3E racks, OUT <i>\. The ATS sheet leaves them out too\./.test(await text(p, '#ats-legend')), `[${t}] stock in bins that don't count is named`);
+    check(/plus the 2E racks and the 2B_Shoes bin/.test(await text(p, '#ats-legend')) && !/left out/.test(await text(p, '#ats-notes')), `[${t}] the two extra RM1 bins are explained, with no notice when the export has them`);
     await p.click('[data-ats-view="proc"]');
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => [r.dataset.atsId, r.querySelector('td.lead').lastChild.textContent])), [['9002', '6'], ['9001', '534'], ['9006', '88'], ['9004', '70']], `[${t}] ATS Processing: only what is in processing, by section, an unsorted item too`);
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['534', '6', '2'], `[${t}] its own tiles: units, pallets, items with no section`);
@@ -201,6 +202,13 @@ jobs.push(section('4 AD1 missing, check fails', { who: who('admin'), data: answe
   check(/last good ones/.test(await text(p, '#ats-notes')) && await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length === 5 && !document.getElementById('ats-refresh').disabled), 'a failed check says so, keeps the numbers, and can be tried again');
 }));
 
+jobs.push(section('4 bins kept from an older export', { who: who('admin'), data: answer({ export: { ...answer().export, kept: [{ name: '2B_Shoes', job: 499, completedAt: '2026-12-22T13:09' }, { name: '2E <i>racks', job: 499, completedAt: '2026-12-22T13:09' }] } }) }, async p => {
+  await go(p); check(/This export left out 2B_Shoes and 2E <i>racks, so RM1 uses the last count, from Tue, Dec 22 at 1:09 PM\./.test(await text(p, '#ats-notes')), 'bins the export left out are named, with the time their count is from: ' + await text(p, '#ats-notes'));
+  await p.click('[data-ats-view="proc"]'); check(!/left out/.test(await text(p, '#ats-notes')), 'on ATS FG only');
+}));
+jobs.push(section('4 kept from two exports', { who: who('admin'), data: answer({ export: { ...answer().export, kept: [{ name: '2B_Shoes', job: 499, completedAt: '2026-12-22T13:09' }, { name: '2E racks', job: 480, completedAt: '2026-12-21T20:01' }] } }) }, async p => {
+  await go(p); const n = await text(p, '#ats-notes'); check(/left out 2B_Shoes, so RM1 uses the last count, from Tue, Dec 22 at 1:09 PM\./.test(n) && /left out 2E racks, so RM1 uses the last count, from Mon, Dec 21 at 8:01 PM\./.test(n), 'two ages, two sentences: ' + n);
+}));
 jobs.push(section('4 racks only so far', { who: who('admin'), data: answer({ processing: null, items: answer().items.filter(i => i.id !== '9006').map(({ proc, procBins, ...i }) => i) }) }, async p => {
   await go(p); eq(await p.evaluate(() => [!!document.getElementById('ats-t-proc').offsetParent, document.querySelectorAll('#ats-view tr.item').length]), [false, 5], 'until an export of every bin there is no ATS Processing tab, and an older server half still draws ATS FG');
 }));
