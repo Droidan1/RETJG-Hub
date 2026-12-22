@@ -1,6 +1,6 @@
 # ATS export bot (Mac mini)
 
-Status: script built and tested, one real export made from Brian's laptop, and the alert built (2026-12-22). The mini is not started. Temporary, until Sellercloud can schedule this export.
+Status: script built and tested, one real export made from Brian's laptop, and the alert is live (#518, 2026-12-22). The mini is not started. Temporary, until Sellercloud can schedule this export.
 
 ## Goal
 
@@ -65,7 +65,7 @@ Parts 1 and 2 don't depend on each other.
 
 **Part 2: the alert (Claude builds, Brian deploys the worker)**
 - [x] Add the check to the existing ATS schedule, with tests for: ran, missed, late, three misses, clock changes.
-- [ ] PR, worker deploy, merge.
+- [x] PR, worker deploy, merge (#518).
 
 **Part 3: the mini (Brian, at the mini)**
 - [ ] System Settings › Energy: prevent sleep when the display is off; start up after a power failure.

@@ -1,4 +1,4 @@
-# ATS export bot: the missed-run alert (2026-12-22) — built, needs a worker deploy
+# ATS export bot: the missed-run alert (2026-12-22) — LIVE (#518 a9fc92d, worker 29dbdfea)
 
 **Ask (Brian):** the Hub should say when the 12 PM or 8 PM all-bins export didn't arrive; a Mac that is off can't. Plan:
 docs/plans/ats-export-bot.md, part 2.
@@ -10,7 +10,7 @@ docs/plans/ats-export-bot.md, part 2.
       is set up and after the bot is retired. A late run breaks the count.
 - [x] test-ats section 9 drives the real minute cron and decrypts the real push; 20 deliberate breaks caught; full suite. The
       test no longer waits out the Sellercloud pacing (28 s to under 1 s).
-- [ ] Deploy the worker (before the merge), then check that the next 12:35 or 8:35 check logs `ats-export-alert`.
+- [x] Worker 29dbdfea deployed, then merged. It stays quiet until the first all-bins export arrives on time.
 - [ ] Part 4 of the plan: switch the schedule off for one run and see the notification arrive.
 
 # ATS export bot: the all-bins export at 12 PM and 8 PM, weekdays (2026-12-22) — script built, not scheduled anywhere
