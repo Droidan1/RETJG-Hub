@@ -1,3 +1,19 @@
+# ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — built, not deployed
+
+**Ask (Brian):** the person who runs the morning export answered: both should be in ATS.
+
+- [x] Worker `ATS_BINS`: both are RM1 stock in ATS FG. No other E rack, and no other bin with "Shoes" in its name.
+- [x] The morning export leaves both out, so counting them alone would drop RM1 every morning until the next export of every
+      bin. `ATS_KEPT`: a file with no row for one of them keeps its last count, and remembers which export that is from. A bin
+      the file lists as empty is empty, and an export of every bin is always believed.
+- [x] Page: a notice names the kept bins and the time of their count; the explanation of what counts is updated. Cache v390
+      (v389 is taken by claude/pallet-qty-check).
+- [x] The real export of every bin, then the real morning file, through the real worker: the racks are exactly the file's own,
+      and both bins are kept. test-ats section 8b, browser-ats, 16 deliberate breaks caught, full suite.
+- [ ] Deploy the worker, then merge.
+- [ ] Re-read the last export of every bin (`ats-refresh` with `useJob`): the stored one was sorted by the old rule.
+- [ ] Ask for both bins to be added to the morning export. The Google Sheet is short by them until then.
+
 # ATS export bot: the missed-run alert (2026-12-22) — LIVE (#518 a9fc92d, worker 29dbdfea)
 
 **Ask (Brian):** the Hub should say when the 12 PM or 8 PM all-bins export didn't arrive; a Mac that is off can't. Plan:
@@ -56,7 +72,7 @@ Processing. Paused until the person who runs the morning export said what they l
       Warehouse Bins, warehouses RM1-Wholesale and AD1, tick all, "Select all N items", actions › Export To Excel.
 - [ ] Who or what runs that export at 12 PM and 8 PM. Until then only the morning's racks-only export runs, and it does not
       update ATS Processing.
-- [ ] Ask whether the 2B_Shoes bin and the 2E racks are left out on purpose; the reply did not mention them.
+- [x] Asked whether the 2B_Shoes bin and the 2E racks are left out on purpose. They are not: both count (the top entry).
 # Website › Analytics: the deals sign-up page (2026-12-22) — LIVE (#515 e71eaef, worker 3d2304d8, site #56, cache v387)
 
 **Ask (Brian):** "Add the Cloudflare visit counter to bargainlane.com/deals and show the page on the Hub's Website Analytics."

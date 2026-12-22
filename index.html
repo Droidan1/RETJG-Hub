@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v388';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v390';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -24521,6 +24521,9 @@
     if (d && st.skipped) note.push(`<div class="ats-note"><p>${st.skipped.reason === 'small'
       ? `A newer export (${atsDay(st.skipped.completedAt)} at ${atsTime(st.skipped.completedAt)}) has only ${atsN(st.skipped.rows)} rows, against ${atsN(ex ? ex.rows : 0)} in the one shown, so it wasn't used.`
       : `A newer export (${atsDay(st.skipped.completedAt)} at ${atsTime(st.skipped.completedAt)}) couldn't be read: ${atsEsc(st.skipped.detail)}.`}</p>${st.skipped.reason === 'small' ? `<button type="button" class="ats-btn" data-ats-use="${Number(st.skipped.job)}"${ats.busy ? ' disabled' : ''}>Use it anyway</button>` : ''}</div>`);
+    // Bins the export left out, so their counts are older than the rest (worker.js ATS_KEPT): one sentence per export they are from.
+    const kept = (v === 'fg' && ex && ex.kept) || [], when = [...new Set(kept.map(k => k.completedAt))];
+    if (kept.length) note.push(`<div class="ats-note"><p>${when.map(w => { const n = kept.filter(k => k.completedAt === w).map(k => atsEsc(k.name)); return `This export left out ${n.join(' and ')}, so RM1 uses the last count, from ${atsDay(w)} at ${atsTime(w)}.`; }).join(' ')}</p></div>`);
     const sap = d && d.committed;
     if (sap && v === 'fg' && Date.now() - Date.parse(sap.loadedAt) > 60 * 60e3) note.push(`<div class="ats-note"><p>The committed numbers are from ${atsStamp(sap.loadedAt)}. They normally update every 15 minutes, so SAP may have newer ones.${sap.status && sap.status.error ? ` The last check: ${atsEsc(sap.status.error)}.` : ''}</p></div>`);
     notes.classList.toggle('hidden', !note.length); notes.style.cssText = 'display:flex;flex-direction:column;gap:12px'; notes.innerHTML = note.join('');
@@ -24556,7 +24559,7 @@
         <div>Only an export of every bin updates this tab. The morning export covers the racks, so it changes ATS FG and leaves these numbers as they are.</div>
         <div><b>Pallet count</b> is blank, as it is on the sheet.</div>`
         : `<div><b>RM1</b> is the RM1-Wholesale warehouse and <b>AD1</b> is the AD1 warehouse: the quantity available, added up across the item's bins. — means the export didn't cover that warehouse.</div>
-        <div>RM1 counts its racks, A to D in every aisle. AD1 counts its AD racks and its processing bin. They are the same bins as the ATS sheet: receiving, staging, storage, picking and RM1's processing bins are left out.</div>
+        <div>RM1 counts its racks, A to D in every aisle, plus the 2E racks and the 2B_Shoes bin. AD1 counts its AD racks and its processing bin. Receiving, staging, storage, picking and RM1's processing bins are left out.</div>
         ${other.length ? `<div><b>Not counted:</b> this export also has RM1 stock in ${other.slice(0, 12).map(atsEsc).join(', ')}${other.length > 12 ? ` and ${atsN(other.length - 12)} more` : ''}. The ATS sheet leaves ${other.length === 1 ? 'it' : 'them'} out too.</div>` : ''}`) + `
         <div>Quantities are in the item's unit: units, pallets, cases or truckloads. Different units are never added together.</div>
         <div><span class="ats-badge">Needs a section</span> The item is in SkuStack but nobody has given it a section yet.</div>
@@ -24577,7 +24580,7 @@
         <td class="id">${atsEsc(r.id)}</td><td class="desc">${atsEsc(r.name)}</td><td class="dim f${r.uom ? '' : ' nil'}">${atsEsc(r.uom || '—')}</td><td class="dim f">${atsEsc(r.section)}</td>
         ${atsCell(r.reserved, 'num lead', 'Reserved')}${atsCell(r.physical, `num f${r.physical == null ? ' nil' : ''}`, 'In the warehouse')}${atsCell(r.ats, `num f${r.ats == null ? ' nil' : ''}`, 'ATS FG')}</tr>`).join('')}</tbody></table></div></section>` : none;
     set('ats-legend', `<div><b>Reserved</b> is what Sellercloud is holding for orders in RM1-Wholesale and AD1. It may not match SAP's committed number${sap ? ', which is on the ATS FG tab' : ''}.</div>
-      <div><b>In the warehouse</b> is everything in those two warehouses, in every bin. <b>ATS FG</b> counts only the racks, so it is usually lower.</div>
+      <div><b>In the warehouse</b> is everything in those two warehouses, in every bin. <b>ATS FG</b> leaves some bins out, so it is usually lower.</div>
       <div>Nothing is subtracted from ATS FG.</div>`);
   }
 
