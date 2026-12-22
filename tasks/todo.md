@@ -1,3 +1,24 @@
+# ATS page: what SAP has committed, beside RM1 (2026-12-22) — BUILT, not deployed
+
+**Ask (Brian):** a true Committed column on the ATS page, from Paisley's copy of SAP's stock (`item_inventory`). Its team gave
+a login that can read and not write, and says the table reloads every 15 minutes and is best read at :05/:20/:35/:50,
+which is when the ATS check already runs.
+
+- [x] `paisley/`: a small worker of its own (retjg-paisley) with no public address, because a Postgres driver needs
+      nodejs_compat and the Hub's worker does not run with it. One SELECT, in a transaction the database has confirmed is
+      read-only. Sends the Hub RM1's committed quantity and unit per item, nothing else.
+- [x] Worker `syncAtsCommitted` → `ats:committed`. The table is emptied and refilled row by row, so a reading is only kept
+      when rows have stopped arriving and it has not lost a tenth of them (or a second load agrees that it has). An error
+      keeps the last reading. Independent of Sellercloud, both ways.
+- [x] Page: a Committed (SAP) column, not subtracted; "Over by N" when SAP has committed more than RM1 has AND both count the
+      item in the same unit, otherwise SAP's unit beside the number; a filter for committed items; a note when SAP's
+      numbers are over an hour old. No column at all until there is a reading. Cache v385.
+- [x] test-ats, test-paisley-reader (new), browser-ats; the SQL also run on a real Postgres engine with a read-only role.
+- [x] Brian created the Hyperdrive configuration `paisley` and typed the login there (it is never in the repo). Its id,
+      not a secret, is in paisley/wrangler.toml.
+- [ ] 🛑 Deploy order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
+- [ ] Live check: the numbers equal SAP's table, and the "Over by" items are real.
+
 # ATS page: RM1 available to sell, in every business (2026-12-22) — LIVE (#510 6a4062c, worker 24d3bfbe, cache v383)
 
 **Ask (Brian):** "Start building the ATS page in the Hub using Jessica's morning export (job type 616), with ATS FG
