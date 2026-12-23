@@ -1,6 +1,6 @@
 // The rest of the Supply Request page for an agent (Brian, 2026-12-23: "add this page to MCP with
-// full read and write"): new requests, comments, orders, budgets, and deleting or clearing requests,
-// through the main worker's agent door (worker.js AGENT_WRITE_ACTIONS) and the page's own handlers,
+// full read and write"): new requests, comments, orders, budgets, deleting or clearing requests, and
+// the answer to an order match (confirm, or not this order), through the main worker's agent door (worker.js AGENT_WRITE_ACTIONS) and the page's own handlers,
 // as MCP_KEY_USER. update_supply_request (writes.mjs) keeps status and cost. The reads are
 // get_supply_* in cli/reporting.mjs.
 //
@@ -9,11 +9,12 @@
 // what it replaces). A write needs confirm: true and that token; the confirm reads again, and if
 // anything changed since, nothing is written.
 // 🛑 The handlers keep their own rules. The checks here only make a better preview.
-import { QUERIES, UsageError, QueryError, runQuery, argSpec } from '../cli/reporting.mjs';
+import { QUERIES, UsageError, QueryError, runQuery, argSpec, supplyMatchView } from '../cli/reporting.mjs';
 import { known, tokenOf, need, words, flag, confirmArgs } from './writes.mjs';
 
 export const SUPPLY_METHODS = {
   'supply-request-create': 'POST', 'supply-request-comment': 'POST', 'supply-order-save': 'POST', 'supply-order-remove': 'POST',
+  'supply-match': 'POST',
   'supply-budget-set': 'POST', 'supply-request-delete': 'DELETE', 'supply-requests-purge': 'DELETE',
 };
 // worker.js SUPPLY_LINES, pinned to it by scripts/test-agent-supply-orders.mjs.
@@ -155,6 +156,50 @@ const REMOVE_ORDER = {
   },
 };
 
+// ── The order matches ─────────────────────────────────────────────────────
+// The suggestion as it stands now, so only what the page would show can be answered.
+async function readMatch(id, read) {
+  const b = await read({ action: 'supply-matches' }), m = b.matches.find(x => x.request.id === id);
+  if (m) return m;
+  const r = await readRequest(id, read);
+  throw new QueryError(r.status === 'ordered' ? 'This request is already marked ordered.'
+    : b.checked ? 'No Amazon order seems to fill this request now. To link one yourself, use change_supply_order with requestIds.'
+      : 'This request could not be checked against the orders just now. Try again in a minute.');
+}
+const CONFIRM_MATCH = {
+  name: 'confirm_supply_match', title: 'Confirm a supply match',
+  description: 'Say yes to a suggestion in get_supply_matches: links its orders to the request, marks the whole request ordered and tells the '
+    + 'store, by push and email. If one of its orders is wrong, use reject_supply_match for that order first.' + PROTOCOL,
+  inputSchema: { type: 'object', properties: { requestId: { type: 'string', description: 'The suggestion\'s requestId, from get_supply_matches.' },
+    messageToStore: { type: 'string', maxLength: 500, description: 'What the store is told, e.g. "Arrives Friday". Default "Ordered from Amazon", with what is not in the order.' }, ...CONFIRM },
+    required: ['requestId'], additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  plan: async (a, read) => {
+    const id = reqId(a.requestId), m = await readMatch(id, read), some = (has) => m.items.filter(i => !!i.got.length === has).map(i => i.name), missing = some(false);
+    const message = a.messageToStore != null ? words(a.messageToStore, 'messageToStore', 500)
+      : missing.length ? `Ordered from Amazon: ${some(true).join(', ')}. Not in this order: ${missing.join(', ')}`.slice(0, 500) : undefined;   // cut as the Hub cuts it
+    return { write: ['supply-match', { request_id: id, order_ids: m.orders.map(o => o.id), ...(message && { message }) }], was: [m.items, m.orders],
+      show: { confirm: supplyMatchView(m), storeTold: `${m.request.store} (${m.request.user_email})`, messageToStore: message || 'Ordered from Amazon',
+        ...(missing.length && { notInAnOrder: missing, check: 'This marks the whole request ordered though some of it is in no order. Ask whether that is right.' }) },
+      done: async () => ({ after: requestView(await readRequest(id, read)) }) };
+  },
+};
+const REJECT_MATCH = {
+  name: 'reject_supply_match', title: 'Not this order',
+  description: 'Say no to one order of a suggestion in get_supply_matches: that order is not suggested for that request again. The request stays '
+    + 'open, nobody is told, and get_supply_matches may then suggest another order for it.' + PROTOCOL,
+  inputSchema: { type: 'object', properties: { requestId: { type: 'string', description: 'The suggestion\'s requestId, from get_supply_matches.' },
+    orderId: { type: 'string', description: 'The orderId in that suggestion that does not fill the request.' }, ...CONFIRM },
+    required: ['requestId', 'orderId'], additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  plan: async (a, read) => {
+    const id = reqId(a.requestId), oid = orderId(a.orderId), m = await readMatch(id, read), view = supplyMatchView(m), order = view.orders.find(o => o.orderId === oid);
+    if (!order) throw new QueryError('That order is not suggested for this request. Look again with get_supply_matches.');
+    return { write: ['supply-match', { request_id: id, order_ids: [oid], skip: true }], was: [m.items, m.orders],
+      show: { notThisOrder: order, request: view, check: 'There is no undo for a no, but the order can still be linked with change_supply_order.' } };
+  },
+};
+
 // ── Budgets ───────────────────────────────────────────────────────────────
 const SET_BUDGET = {
   name: 'set_supply_budget', title: 'Set a supply budget',
@@ -245,7 +290,7 @@ const CLEAR = {
   },
 };
 
-const ALL = [CREATE_REQUEST, COMMENT, ADD_ORDER, CHANGE_ORDER, REMOVE_ORDER, SET_BUDGET, DELETE_REQUEST, CLEAR];
+const ALL = [CREATE_REQUEST, COMMENT, CONFIRM_MATCH, REJECT_MATCH, ADD_ORDER, CHANGE_ORDER, REMOVE_ORDER, SET_BUDGET, DELETE_REQUEST, CLEAR];
 export const SUPPLY_TOOLS = ALL.map(({ plan, ...tool }) => tool);
 
 async function run(tool, args, { read, write }) {

@@ -36,7 +36,7 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.11.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.12.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
@@ -45,7 +45,7 @@ const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
 const INSTRUCTIONS = 'Sales, Retail Summary, labor, inventory and store supply data for the Bargain Lane stores in RETJG HUB, and what the Hub '
   + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides). '
   + 'Every tool only reads, except update_supply_request, the other supply writes (create_/comment_on_/delete_supply_request, '
-  + 'clear_supply_requests, add_/change_/remove_supply_order, set_supply_budget), create/update/delete_clover_item and the website writes '
+  + 'clear_supply_requests, confirm_/reject_supply_match, add_/change_/remove_supply_order, set_supply_budget), create/update/delete_clover_item and the website writes '
   + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s), '
   + 'upload_website_photo, create_website_photo_upload_link) where they are offered; '
   + 'all but update_supply_request only preview unless called with confirm true, which needs the user\'s yes first '

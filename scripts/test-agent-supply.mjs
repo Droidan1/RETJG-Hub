@@ -208,9 +208,9 @@ const keyed = async (q) => (await main.fetch(new Request('https://api.retjghub.c
     body: JSON.stringify({ jsonrpc: '2.0', id: id++, method: 'tools/list' }),
   }), env, ctx)).json();
   const tools = list.result?.tools || [];
-  const sup = ['get_supply_requests', 'get_supply_request', 'get_supply_budgets', 'get_supply_orders'];
-  ok(sup.every(n => tools.some(t => t.name === n)) && tools.filter(t => sup.includes(t.name)).every(t => t.annotations?.readOnlyHint === true), 'the four Supply tools are listed, read-only');
-  ok(!tools.some(t => /purge|clear|set_supply|create|add_|remove_/i.test(t.name)), 'and nothing that writes');
+  const sup = ['get_supply_requests', 'get_supply_request', 'get_supply_budgets', 'get_supply_orders', 'get_supply_matches'];
+  ok(sup.every(n => tools.some(t => t.name === n)) && tools.filter(t => sup.includes(t.name)).every(t => t.annotations?.readOnlyHint === true), 'the five Supply tools are listed, read-only');
+  ok(!tools.some(t => /purge|clear|set_supply|create|add_|remove_|confirm_|reject_/i.test(t.name)), 'and nothing that writes');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

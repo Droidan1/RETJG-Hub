@@ -507,6 +507,18 @@ function shapeSupplyOrders(pages, a) {
   };
 }
 
+// One suggestion, with the ids confirm_supply_match and reject_supply_match take (mcp/supply.mjs shows it too).
+export const supplyMatchView = ({ request: r, items, orders }) => ({
+  requestId: r.id, store: r.store, priority: r.priority, askedBy: r.user_email, sentIn: r.submitted_at,
+  items: items.map(i => ({ asked: `${i.name} (${i.quantity} ${i.unit})`, bought: i.got.map(g => g.name + (g.qty ? ` ×${g.qty}` : '')) })),
+  complete: items.every(i => i.got.length),
+  orders: orders.map(o => ({ orderId: o.id, orderNumber: o.order_number, orderedOn: o.ordered_on, counted: o.counted, alreadyFills: o.fills })),
+});
+const shapeSupplyMatches = (b) => ({
+  checked: b.checked, matches: b.matches.map(supplyMatchView),
+  ...(!b.checked && { note: 'Some new orders could not be checked against the open requests just now, which is not the same as no match. Try again in a minute.' }),
+});
+
 function shapeSupplyBudgets(b) {
   const budgets = b.budgets || [];
   const sum = (k) => round2(budgets.reduce((s, x) => s + (Number(x[k]) || 0), 0));
@@ -1010,6 +1022,16 @@ export const QUERIES = [
     request: (a) => ({ action: 'supply-orders', from: a.from, to: a.to, store: a.budgetLine, status: a.orderFilter, limit: 200, offset: 0 }),
     next: (b, p) => (p.offset + (b.orders || []).length < (b.total || 0) && (b.orders || []).length ? { ...p, offset: p.offset + 200 } : null),
     shape: shapeSupplyOrders,
+  },
+  {
+    name: 'get_supply_matches', cli: 'supply-matches', title: 'Supply requests an Amazon order seems to fill', superuser: true,
+    description: 'The supply requests not ordered yet that an Amazon order already placed seems to fill, as the cards on top of All Requests: '
+      + 'each item asked for with what was bought for it, and the orders. These are suggestions for a person to confirm, not facts. complete '
+      + 'false = something asked for is in no order yet. alreadyFills = how many other requests the order is linked to. checked false = '
+      + 'some orders could not be checked, which is not the same as no match.',
+    args: [],
+    request: () => ({ action: 'supply-matches' }),
+    shape: shapeSupplyMatches,
   },
   // ── Item sales (2026-10-16) ──
   {

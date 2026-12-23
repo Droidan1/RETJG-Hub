@@ -1,4 +1,26 @@
-# Supply Request: which request an arriving Amazon order fills, with one-tap Confirm (2026-12-23) — BUILT, not launched
+# MCP: the order match suggestions, with Confirm and Not this order (2026-12-23) — BUILT, not launched
+
+**Ask (Brian):** add the order match suggestions to the RETJG HUB MCP, with Confirm and Not this order.
+
+**Assumptions:**
+1. Three tools: `get_supply_matches` reads the cards; `confirm_supply_match` and `reject_supply_match` are the two buttons.
+2. Who gets them is as for the supply orders: the read is a superuser's only, and the two writes need the key Brian's connector uses.
+3. Both writes preview first and need a yes, like every other supply write. A changed suggestion since the preview writes nothing.
+4. The Hub's own code does the work, so the MCP can't match or confirm in a different way than the page. No page change, no migration.
+
+**Verify:** driven end to end (MCP worker, service binding, main worker, sqlite); new checks fail first; every suite.
+
+- [x] Worker: `supply-matches` for the reporting key, `supply-match` on the agent door.
+- [x] `get_supply_matches` (cli/reporting.mjs, so `retjg supply-matches` too) and the two writes (mcp/supply.mjs).
+- [x] Tests, ORIENT.
+- [ ] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge.
+
+**Review:** all 185 suites pass; the new checks failed first; 15 deliberate breaks were all caught. A request only partly filled says
+so in the preview and to the store, in the page's own words. "Couldn't be checked" is never shown as "no match". A note built from
+many item names was previewed longer than the Hub keeps it (500 characters): now cut the same way. ChatGPT and other sign-in
+connections stay read-only: a superuser's can read the suggestions, not answer them.
+
+# Supply Request: which request an arriving Amazon order fills, with one-tap Confirm (2026-12-23) — LIVE (#528, worker b6f86d28, cache v399)
 
 **Ask (Brian):** suggest which supply request an arriving Amazon order fills, with a one-tap Confirm.
 
@@ -16,7 +38,8 @@
 - [x] Worker: `supply-matches` (read) and `supply-match` (confirm or skip).
 - [x] Page: the cards. Cache v399.
 - [x] Tests, and the matching tried on real orders.
-- [ ] Launch: migration-121, worker, merge.
+- [x] Launch: migration-121, worker, merge.
+- [ ] Check the first real match: a store request, then an Amazon order placed after it.
 
 **Review:** the matching is worked out when an order email is read, so the cards are ready when the page opens. Claude only says
 which products fit which items; the store, the dates and earlier "no" answers are checked by the worker. If Claude can't be asked, the page
