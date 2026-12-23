@@ -26446,11 +26446,16 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
 //   ats:status    the last check: when, whether it worked, and a newer file that was not used and why
 //   ats:alert     the last 12 PM or 8 PM export looked for, and how many in a row have not arrived (alertMissedAtsExport)
 // And one from SAP, through the retjg-paisley worker (paisley/): ats:committed, the last whole reading of what SAP has
-// committed in RM1, with how the last check went. Shown beside ATS, never subtracted.
+// committed in RM1, with how the last check went. Shown beside ATS, never subtracted. And one from the WMS, the same way:
+// ats:types, each item's WMS type (syncAtsTypes), which decides what the page shows (ATS_TYPES).
 // 🔑 A file that is much smaller than the last good one is NOT used: the same export run on a few products is
 // the same job type, and would empty the page. It is named on the page, where an admin can use it anyway.
 const ATS_JOB_TYPES = [616];                     // "Export Product Warehouse Bins"
-const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status", ATS_COMMITTED_KEY = "ats:committed";
+const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status", ATS_COMMITTED_KEY = "ats:committed", ATS_TYPES_KEY = "ats:types";
+// Only items the WMS calls one of these are ATS (2026-12-23). The rest are marked `hidden`, not dropped: the
+// page says how many there are and lists them. The type comes from SAP, so that is where a wrong one is corrected.
+const ATS_TYPES = ["Finished Goods", "Store Priced"];
+const ATS_ITEM_ID = /^[A-Za-z0-9._-]{1,60}$/;
 const ATS_WAREHOUSES = [["rm1", "RM1-Wholesale"], ["ad1", "AD1"]];
 const ATS_COLUMNS = ["WarehouseName", "BinName", "ProductID", "QtyAvailable"];
 // Which bins count (2026-12-22): the ones in the ATS sheet's two tabs, so an export of EVERY bin gives the same ATS FG as
@@ -26575,7 +26580,7 @@ async function atsReserved(sc, at) {
 async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
   const at = new Date(now).toISOString(), msg = (e) => String((e && e.message) || e).slice(0, 200);
   const [prev, last, resv] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_RESERVED_KEY)]);
-  const out = { at, ok: false, stored: null, skipped: useJob == null ? (last && last.skipped) || null : null, error: null, reservedError: null,
+  const out = { at, ok: false, stored: null, storedIds: [], skipped: useJob == null ? (last && last.skipped) || null : null, error: null, reservedError: null,
     procAt: (prev && prev.proc && prev.proc.completedAt) || null };   // when the last export of EVERY bin finished
   try {
     // The orders sync shares this login. If Sellercloud is refusing it, do not add tries to a lockout.
@@ -26610,6 +26615,7 @@ async function syncAts(env, { now = Date.now(), useJob = null } = {}) {
       const from = { job: id, completedAt: String(j.CompletedOn).slice(0, 16) }, kept = atsKeep(file, prev);
       await env.SALES_SNAPSHOTS.put(ATS_EXPORT_KEY, JSON.stringify({ ...from, fetchedAt: at, ...file, absent: undefined, kept, proc: file.proc ? { ...from, ...file.proc } : (prev && prev.proc) || null }));
       out.stored = id;
+      out.storedIds = [...Object.keys(file.items), ...Object.keys((file.proc && file.proc.items) || {})];
       if (file.proc) out.procAt = from.completedAt;
       if (out.skipped && out.skipped.job < id) out.skipped = null;
       break;
@@ -26677,8 +26683,30 @@ async function syncAtsCommitted(env, { now = Date.now() } = {}) {
   return save({ loadedAt: r.loadedAt, rows: r.rows, items: r.items }, { ok: true });
 }
 
+// The WMS type of every item on the page, through the same reader. Run after syncAts, whose `storedIds` are the items of a file it
+// has just stored: that file may not be readable from KV yet. An answer with no type for ANY item is a fault, not a page
+// full of untyped items. When a check fails, the last reading stays.
+async function syncAtsTypes(env, storedIds = [], { now = Date.now() } = {}) {
+  if (!env.PAISLEY) return null;
+  // Not atsKv: with either of these unreadable, writing would lose the last reading or save half a one, so stop instead.
+  const kv = async (key) => JSON.parse((await env.SALES_SNAPSHOTS.get(key)) || "null");
+  const at = new Date(now).toISOString(), [prev, exp] = await Promise.all([kv(ATS_TYPES_KEY), kv(ATS_EXPORT_KEY)]);
+  let rec;
+  try {
+    const listed = (await env.DB.prepare("SELECT item_id FROM ats_items").all()).results || [];
+    const ids = [...new Set([...listed.map(r => r.item_id), ...Object.keys((exp && exp.items) || {}), ...Object.keys((exp && exp.proc && exp.proc.items) || {}), ...storedIds])].filter(id => ATS_ITEM_ID.test(id));
+    if (!ids.length) return null;
+    const res = await env.PAISLEY.fetch("https://paisley/types?items=" + ids.join(","), { signal: AbortSignal.timeout(25e3) }), r = await res.json();
+    if (!res.ok || !r || !r.ok) throw new Error((r && r.error) || `the reader answered ${res.status}`);
+    if (!Object.values(r.types).some(t => t.length)) throw new Error("the WMS had no type for any item");
+    rec = { readAt: at, items: r.types, error: null };
+  } catch (e) { rec = { readAt: (prev && prev.readAt) || null, items: (prev && prev.items) || null, error: String((e && e.message) || e).slice(0, 200) }; }
+  await env.SALES_SNAPSHOTS.put(ATS_TYPES_KEY, JSON.stringify({ ...rec, checkedAt: at }));
+  return { ok: !rec.error, error: rec.error };
+}
+
 async function atsAnswer(env) {
-  const [exp, resv, status, sap, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_COMMITTED_KEY),
+  const [exp, resv, status, sap, typ, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_COMMITTED_KEY), atsKv(env, ATS_TYPES_KEY),
     env.DB.prepare("SELECT item_id, name, section, uom, notes FROM ats_items ORDER BY sort, item_id").all()]);
   const listed = list.results || [], known = new Set(listed.map(r => r.item_id));
   const proc = (exp && exp.proc) || null, bins = (exp && exp.items) || {}, pbins = (proc && proc.items) || {};
@@ -26687,14 +26715,17 @@ async function atsAnswer(env) {
   const has = Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, !!exp && exp.warehouses.includes(name)]));
   // A warehouse the file does not cover is null (unknown), never 0.
   const qty = (id, k, name) => has[k] ? (bins[id] || []).reduce((t, b) => t + (b[0] === name ? b[3] : 0), 0) : null;
+  // type: null is an item the WMS has no type for, and no type at all is one not looked up yet. Both are shown.
+  const typed = (id) => { const t = typ && typ.items && typ.items[id]; return t ? { type: t.join(" / ") || null, hidden: t.length > 0 && !t.some(x => ATS_TYPES.includes(x)) } : {}; };
   const items = rows.map(r => ({ id: r.item_id, name: names[r.item_id] || r.name || "", section: r.section || null, uom: r.uom || null, notes: r.notes || "",
     ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [],
-    proc: proc ? (pbins[r.item_id] || []).reduce((t, b) => t + b[3], 0) : null, procBins: pbins[r.item_id] || [] }));
+    proc: proc ? (pbins[r.item_id] || []).reduce((t, b) => t + b[3], 0) : null, procBins: pbins[r.item_id] || [], ...typed(r.item_id) }));
   const sections = [...new Set(listed.map(r => r.section).filter(Boolean))];
   return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses, left: exp.left || null, kept: exp.kept || [] },
     processing: proc && { job: proc.job, completedAt: proc.completedAt, rows: proc.rows, bins: [...new Set(Object.values(pbins).flat().map(b => b[1]))].sort() },
     items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status,
-    committed: sap && sap.items ? { loadedAt: sap.loadedAt, items: sap.items, status: sap.status } : null };
+    committed: sap && sap.items ? { loadedAt: sap.loadedAt, items: sap.items, status: sap.status } : null,
+    types: typ ? { shown: ATS_TYPES, readAt: typ.readAt, error: typ.error } : null };
 }
 
 // GET ?action=ats · POST ats-item-save { id, section, uom, notes } · POST ats-refresh { useJob? }
@@ -26714,15 +26745,17 @@ async function handleAtsAction(request, env, url, currentUser, corsJson) {
     if (action === "ats-refresh") {
       if (b.useJob != null && !(Number.isInteger(b.useJob) && b.useJob > 0)) return J({ error: "useJob must be a job number", code: "BAD_JOB" }, 400);
       if (!sellercloudReady(env)) return J({ error: "Sellercloud isn't connected on this server", code: "NOT_CONNECTED" }, 503);
-      // SAP being down must not fail a check for a new export: its own record says how it went.
-      const [r] = await Promise.all([syncAts(env, { useJob: b.useJob ?? null }), syncAtsCommitted(env).catch(e => console.error("ats-committed threw:", (e && e.stack) || e))]);
+      // Paisley being down must not fail a check for a new export: its own records say how it went.
+      const threw = (what) => (e) => console.error(what + " threw:", (e && e.stack) || e);
+      const [r] = await Promise.all([syncAts(env, { useJob: b.useJob ?? null }).then(async x => { await syncAtsTypes(env, x.storedIds).catch(threw("ats-types")); return x; }),
+        syncAtsCommitted(env).catch(threw("ats-committed"))]);
       if (!r.ok) return J({ error: r.error, code: "SYNC_FAILED" }, 502);
       return J({ ...(await atsAnswer(env)), stored: r.stored });
     }
     if (action === "ats-item-save") {
       const id = String(b.id ?? "").trim(), text = (v) => (v == null || v === "" ? null : String(v).trim());
       const section = text(b.section), uom = text(b.uom), notes = text(b.notes) || "";
-      if (!/^[A-Za-z0-9._-]{1,60}$/.test(id)) return J({ error: "Bad item number", code: "BAD_ID" }, 400);
+      if (!ATS_ITEM_ID.test(id)) return J({ error: "Bad item number", code: "BAD_ID" }, 400);
       const now = await atsAnswer(env), item = now.items.find(i => i.id === id);
       if (!item) return J({ error: "That item isn't on the page any more", code: "NOT_FOUND" }, 404);
       if (section && !now.sections.includes(section)) return J({ error: "Unknown section", code: "BAD_SECTION" }, 400);
@@ -44690,8 +44723,12 @@ export default {
         const sync = syncAts(env), slot = atsExportSlot(atsAt);
         if (slot) ctx.waitUntil(superviseCronJob(env, "ats-export-alert", sync.then(r => alertMissedAtsExport(env, slot, r))));
         ctx.waitUntil(sync
-          .then(r => { if (r.stored || !r.ok || r.reservedError) console.log("ats-sync:", JSON.stringify(r)); })
+          .then(r => { if (r.stored || !r.ok || r.reservedError) console.log("ats-sync:", JSON.stringify({ ...r, storedIds: r.storedIds.length })); })
           .catch(e => console.error("ats-sync threw:", (e && e.stack) || e)));
+        // Then each item's WMS type, a new file's items included.
+        ctx.waitUntil(sync.then(r => syncAtsTypes(env, r.storedIds))
+          .then(r => { if (r && !r.ok) console.log("ats-types:", JSON.stringify(r)); })
+          .catch(e => console.error("ats-types threw:", (e && e.stack) || e)));
       }
       return;
     }

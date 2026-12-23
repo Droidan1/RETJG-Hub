@@ -32,7 +32,8 @@ const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m} (go
 
 const etDay = (back = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - back * 864e5));
 const bin = (n, q, wh = 'RM1-Wholesale') => [wh, '1A' + n, 'Room 2', q, '2026-12-18T13:05'];
-const PROC = { 9001: [['RM1-ABC_Processing', 500], ['RM1-Packing', 34]], 9002: [['RM1-XYZ_Processing', 6]], 9004: [['RM1-Induction', 70]], 9006: [['RM1-ABC_Processing', 88]] };
+const HID = ['9007', '9008', '9010', '9011'];   // not Finished Goods or Store Priced: in no number on the page
+const PROC = { 9007: [['RM1-ABC_Processing', 9]], 9011: [['RM1-Packing', 50]], 9001: [['RM1-ABC_Processing', 500], ['RM1-Packing', 34]], 9002: [['RM1-XYZ_Processing', 6]], 9004: [['RM1-Induction', 70]], 9006: [['RM1-ABC_Processing', 88]] };
 const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'], left: { rows: 9, other: ['FG_Staging', '3E racks', 'OUT <i>'] }, kept: [] },
   processing: { job: 499, completedAt: etDay() + 'T06:02', rows: 5, bins: ['RM1-ABC_Processing', 'RM1-Packing <i>'] },
   // 9006 is only in processing, and nobody has sorted it: on that tab and not on ATS FG.
@@ -40,12 +41,18 @@ const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay()
     { id: '9002', name: 'RED WIDGETS', section: 'Shoes', uom: 'Pallet', notes: 'Singles', rm1: 12, ad1: 3, bins: [bin(30, 12), bin(1, 3, 'AD1')] },
     { id: '9005', name: 'EMPTY WIDGETS', section: 'Shoes', uom: 'Each', notes: '', rm1: 0, ad1: 0, bins: [] },
     { id: '9003', name: 'NEW <b>GADGETS</b>', section: null, uom: null, notes: '', rm1: 40, ad1: 0, bins: [bin(40, 40)] },
-    { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] }]
-    .map(i => { const b = PROC[i.id] || []; return { ...i, proc: b.reduce((t, x) => t + x[1], 0), procBins: b.map(([n, q]) => ['RM1-Wholesale', n, 'Room 2', q, '2026-12-21T16:05']) }; }),
+    { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] },
+    { id: '9007', name: 'UNCUT WIDGETS', section: 'Shoes', uom: 'Each', notes: '', rm1: 5000, ad1: 10, bins: [bin(50, 5000), bin(2, 10, 'AD1')], type: 'Raw Materials', hidden: true },
+    { id: '9008', name: 'MIXED <b>LOT</b>', section: null, uom: null, notes: '', rm1: 7000, ad1: 0, bins: [bin(51, 7000)], type: 'Batch <i>', hidden: true },
+    { id: '9010', name: 'OLD UNCUT WIDGETS', section: 'Home', uom: 'Each', notes: '', rm1: 0, ad1: 0, bins: [], type: 'Raw Materials', hidden: true },
+    // Hidden, unsorted and only in processing: not on ATS FG at all, though SAP has committed some.
+    { id: '9011', name: 'PACKED UNCUT WIDGETS', section: null, uom: null, notes: '', rm1: 0, ad1: 0, bins: [], type: 'Raw Materials', hidden: true }]
+    .map(i => { const b = PROC[i.id] || []; return { type: 'Finished Goods', hidden: false, ...i, proc: b.reduce((t, x) => t + x[1], 0), procBins: b.map(([n, q]) => ['RM1-Wholesale', n, 'Room 2', q, '2026-12-21T16:05']) }; }),
   sections: ['Shoes', 'Home'], units: ['Each', 'Pallet', 'Case', 'Truck', 'Lot'],
   reserved: { at: new Date().toISOString(), items: { 9001: { name: 'BLUE WIDGETS - SPRING/SUMMER', reserved: 300, physical: 2000 }, 9002: { name: 'RED WIDGETS', reserved: 2, physical: 20 } } },
-  // SAP: 9001 has enough, 9002 is 8 pallets short, 9003 is counted in cases there (and has no unit here), 9004 is not in SAP, 7777 is not on the page.
-  committed: { loadedAt: new Date(Date.now() - 4 * 60e3).toISOString(), status: { ok: true, error: null }, items: { 9001: { committed: 300, uom: 'Each' }, 9002: { committed: 20, uom: 'Pallet' }, 9003: { committed: 900, uom: 'Case' }, 9005: { committed: 0, uom: 'Each' }, 7777: { committed: 2, uom: 'Each' } } },
+  types: { shown: ['Finished Goods', 'Store Priced'], readAt: new Date().toISOString(), error: null },
+  // SAP: 9001 has enough, 9002 is 8 pallets short, 9003 is counted in cases there (and has no unit here), 9004 is not in SAP, 7777 is not on the page, 9007 is hidden.
+  committed: { loadedAt: new Date(Date.now() - 4 * 60e3).toISOString(), status: { ok: true, error: null }, items: { 9001: { committed: 300, uom: 'Each' }, 9002: { committed: 20, uom: 'Pallet' }, 9003: { committed: 900, uom: 'Case' }, 9005: { committed: 0, uom: 'Each' }, 9007: { committed: 8000, uom: 'Each' }, 9011: { committed: 5, uom: 'Each' }, 7777: { committed: 2, uom: 'Each' } } },
   status: { at: new Date().toISOString(), ok: true, lastOkAt: new Date().toISOString(), error: null, reservedError: null, skipped: null }, ...o });
 
 function mocks({ who, theme, biz, data }) {
@@ -141,8 +148,15 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
     check(/^In processing at RM1.* at 6:02 AM \(today\)$/.test(await text(p, '#ats-sub')) && /^4 items in processing\. 2 aren't/.test(await text(p, '#ats-status')), `[${t}] and its own export time and count: ${await text(p, '#ats-sub')} | ${await text(p, '#ats-status')}`);
     eq(await p.evaluate(() => [...document.querySelectorAll('.ats-bins > span:nth-child(4n+1)')].map(x => x.textContent)), ['Bin', 'RM1-ABC_Processing', 'RM1-Packing'], `[${t}] an open item shows its processing bins here`);
     check(/the same ones as the ATS sheet: RM1-ABC_Processing, RM1-Packing <i>\. ATS FG/.test(await text(p, '#ats-legend')), `[${t}] the bins it counts are named`);
-    check(await p.evaluate(() => !/Committed|SAP|Over by/.test(document.querySelector('#ats-view').textContent + document.querySelector('#ats-legend').textContent) && !document.getElementById('ats-com-w').offsetParent), `[${t}] nothing about SAP on this tab`);
+    check(await p.evaluate(() => !/[Cc]ommitted|Over by/.test(document.querySelector('#ats-view').textContent + document.querySelector('#ats-legend').textContent) && !document.getElementById('ats-com-w').offsetParent), `[${t}] nothing about committed on this tab`);
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] processing: nothing scrolls sideways`);
+    await p.click('[data-ats-view="fg"]');
+    eq(await text(p, '#ats-hid-t'), "2 more in stock are hidden, because the WMS doesn't call them Finished Goods or Store Priced: 1 Raw Materials, 1 Batch <i>.", `[${t}] hidden items are counted and named by type, as text`);
+    await p.click('#ats-hid-b'); await p.waitForTimeout(200);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-hidden tr.item')].map(r => [...r.cells].map(c => c.lastChild.textContent.trim()))), [['9008', 'MIXED <b>LOT</b>', 'Batch <i>', 'Unassigned', '7,000', '0', '—'], ['9007', 'UNCUT WIDGETS', 'Raw Materials', 'Shoes', '5,000', '10', '8,000'], ['9010', 'OLD UNCUT WIDGETS', 'Raw Materials', 'Home', '0', '0', '—']], `[${t}] and listed on request, largest first`);
+    check(/^3 items, 2 in stock$/.test(await text(p, '#ats-hidden .ats-cnt')), `[${t}] with the same in-stock count as the line above`);
+    check(await p.evaluate(() => { const r = document.getElementById('ats-hidden').getBoundingClientRect(), bar = document.querySelector('#page-ats .sticky').getBoundingClientRect(); return r.top >= bar.bottom - 1 && r.top < innerHeight - 60; }), `[${t}] the list is brought into view, clear of the app bar`);
+    check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] hidden list: nothing scrolls sideways`);
     await p.waitForTimeout(400);
     for (const v of ['fg', 'proc', 'reserved']) {
       await p.click(`[data-ats-view="${v}"]`); await p.waitForTimeout(400);
@@ -228,6 +242,42 @@ jobs.push(section('5 old SAP', { who: who('admin'), data: answer({ committed: { 
   await go(p); const n = await text(p, '#ats-notes');
   check(/committed numbers are from .* The last check: no <i>route<\/i>\./.test(n), 'SAP numbers over an hour old say so, and why: ' + n);
   check(/committed an item that isn't in this list: 7777 \(2\)/.test(await text(p, '#ats-legend')), 'an item SAP has committed that is not on the page is named');
+}));
+
+// ── 6. only Finished Goods and Store Priced ──────────────────────────────────
+jobs.push(section('6 hidden items', { who: who('admin') }, async p => {
+  await go(p);
+  const ids = () => p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => r.querySelector('td.id').textContent.trim())), btn = () => p.evaluate(() => { const x = document.getElementById('ats-hid-b'); return x.offsetParent ? [x.textContent, x.getAttribute('aria-expanded')] : null; });
+  check(!(await ids()).some(i => HID.includes(i)) && /^4 items in stock\. 2 aren't in a section/.test(await text(p, '#ats-status')), 'hidden items are in no section and no count: ' + await text(p, '#ats-status'));
+  check(/committed an item that isn't in this list: 7777 \(2\)\./.test(await text(p, '#ats-legend')), 'a hidden item SAP has committed is not reported as missing');
+  check(/Only Finished Goods or Store Priced items are shown\. .*correct its type in SAP/.test(await text(p, '#ats-legend')) && !/No type/.test(await text(p, '#ats-body')), 'the rule, and how to bring one back, are explained');
+  eq(await btn(), ['Show them', 'false'], 'the list is closed to begin with');
+  await p.click('#ats-hid-b'); eq([await btn(), await p.evaluate(() => document.activeElement.id), (await ids()).slice(-3)], [['Hide them', 'true'], 'ats-hid-b', ['9008', '9007', '9010']], 'it opens, and the button keeps focus');
+  eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,234', '15', '2', '1'], 'the tiles do not move');
+  await p.check('#ats-hide'); eq((await ids()).filter(i => HID.includes(i)), ['9008', '9007'], 'the stock filter applies to it'); await p.uncheck('#ats-hide');
+  await p.check('#ats-com'); eq((await ids()).filter(i => HID.includes(i)), ['9007'], 'and the committed filter'); await p.uncheck('#ats-com');
+  await p.click('#ats-hid-b'); eq([(await ids()).some(i => HID.includes(i)), await btn()], [false, ['Show them', 'false']], 'and closes');
+  await p.fill('#ats-q', '9007'); eq([await ids(), await btn()], [['9007'], null], 'searching for a hidden item finds it, in the hidden list');
+  await p.fill('#ats-q', 'blue'); eq(await ids(), ['9001'], 'a search that finds none leaves it out'); await p.fill('#ats-q', '');
+  await p.click('[data-ats-view="proc"]'); eq(await text(p, '#ats-hid-t'), "2 more in processing are hidden, because the WMS doesn't call them Finished Goods or Store Priced: 2 Raw Materials.", 'ATS Processing counts its own');
+  await p.click('#ats-hid-b'); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-hidden tr.item')].map(r => [...r.cells].map(c => c.lastChild.textContent.trim()))), [['9011', 'PACKED UNCUT WIDGETS', 'Raw Materials', 'Unassigned', '50'], ['9007', 'UNCUT WIDGETS', 'Raw Materials', 'Shoes', '9']], 'and lists them with their processing quantity');
+}));
+jobs.push(section('6 reserved', { who: who('admin'), data: answer({ reserved: { at: new Date().toISOString(), items: { 9007: { name: 'UNCUT WIDGETS', reserved: 60, physical: 5010 } } } }) }, async p => {
+  await go(p); await p.click('[data-ats-view="reserved"]');
+  eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tbody tr')].map(r => [...r.cells].slice(0, 5).map(c => c.lastChild.textContent))), [['9007', 'UNCUT WIDGETS', 'Each', 'Hidden (Raw Materials)', '60']], 'Reserved for orders still lists every item, and says which are hidden');
+  check(await p.evaluate(() => !document.getElementById('ats-hid').offsetParent) && /including the ones ATS FG hides/.test(await text(p, '#ats-legend')), 'with no hidden line of its own');
+}));
+jobs.push(section('6 no type', { who: who('admin'), data: answer({ items: answer().items.filter(i => !HID.includes(i.id)).map(i => i.id === '9004' ? { ...i, type: null } : i) }) }, async p => {
+  await go(p); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item .desc .ats-badge')].map(x => [x.closest('tr').dataset.atsId, x.textContent])), [['9004', 'No type']], 'an item with no WMS type is shown and flagged');
+  check(/The WMS has no type for this item/.test(await text(p, '#ats-legend')) && await p.evaluate(() => !document.getElementById('ats-hid').offsetParent), 'and explained; with nothing hidden there is no hidden line');
+}));
+{
+  const bare = answer().items.map(({ type, hidden, ...i }) => i), all = p => p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length);
+  jobs.push(section('6 older server half', { who: who('admin'), data: { ...answer({ items: bare }), types: undefined } }, async p => { await go(p); eq([await all(p), await text(p, '#ats-notes'), /items are shown/.test(await text(p, '#ats-legend'))], [8, '', false], 'a server without types: every item, and no claim about types'); }));
+  jobs.push(section('6 types never read', { who: who('admin'), data: answer({ items: bare, types: { shown: ['Finished Goods', 'Store Priced'], readAt: null, error: 'no <i>route</i>' } }) }, async p => { await go(p); check(await all(p) === 8 && /Every item is showing, because .* The last check: no <i>route<\/i>\./.test(await text(p, '#ats-notes')), 'types never read: every item, and it says so: ' + await text(p, '#ats-notes')); }));
+}
+for (const [h, want] of [[2, false], [30, true]]) jobs.push(section(`6 types ${h} hours old`, { who: who('admin'), data: answer({ types: { shown: ['Finished Goods', 'Store Priced'], readAt: new Date(Date.now() - h * 36e5).toISOString(), error: 'no route' } }) }, async p => {
+  await go(p); eq([/The item types are from .* The last check: no route\./.test(await text(p, '#ats-notes')), await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length)], [want, 5], `types ${h} hours old: ${want ? 'said' : 'not worth a notice'}, and still filtering`);
 }));
 
 await Promise.all(jobs);
