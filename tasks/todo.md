@@ -1,3 +1,16 @@
+# ATS page: hide items with Ecom in the description (2026-12-23) — BUILT, not pushed
+
+**Ask (Brian):** remove any item with Ecom in the description.
+
+**Assumptions:** hidden the same way as the WMS-type ones, not dropped: out of every section, tile and count on ATS FG and ATS Processing, still in the
+hidden list, in a search and on Reserved for orders. Also when it already has a section. A whole word (ECOM, ECOMM, E-COM, E-COMMERCE), so RECOMMENDED stays.
+
+- [x] Page only (`atsWhy` in index.html), so no worker deploy. The hidden line gives both reasons, the hidden list has a Why column, and an item with both
+      reasons counts once, under its type. It works from the name, so it holds even when the types can't be read. Cache v397 (#524 holds v396).
+- [x] Tests: browser-ats (305) in four themes and on a phone; the new checks fail on the old page, and two deliberate breaks are caught. All 185 suites pass.
+      On a private copy of today's export it hides the items whose descriptions say Ecom and nothing else.
+- [ ] Launch: merge, then check the live page.
+
 # ATS page: only Finished Goods and Store Priced items (2026-12-23) — LIVE (#523 8d2900c, reader 573fd8a5, worker 1bce0db3, cache v395)
 
 **Ask:** the ATS page should only show items the WMS calls Finished Goods or Store Priced. Hide the rest,

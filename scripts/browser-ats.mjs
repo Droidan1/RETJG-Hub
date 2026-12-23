@@ -151,7 +151,7 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
     check(await p.evaluate(() => !/[Cc]ommitted|Over by/.test(document.querySelector('#ats-view').textContent + document.querySelector('#ats-legend').textContent) && !document.getElementById('ats-com-w').offsetParent), `[${t}] nothing about committed on this tab`);
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] processing: nothing scrolls sideways`);
     await p.click('[data-ats-view="fg"]');
-    eq(await text(p, '#ats-hid-t'), "2 more in stock are hidden, because the WMS doesn't call them Finished Goods or Store Priced: 1 Raw Materials, 1 Batch <i>.", `[${t}] hidden items are counted and named by type, as text`);
+    eq(await text(p, '#ats-hid-t'), "2 more in stock are hidden: 2 the WMS doesn't call Finished Goods or Store Priced (1 Raw Materials, 1 Batch <i>).", `[${t}] hidden items are counted and named by type, as text`);
     await p.click('#ats-hid-b'); await p.waitForTimeout(200);
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-hidden tr.item')].map(r => [...r.cells].map(c => c.lastChild.textContent.trim()))), [['9008', 'MIXED <b>LOT</b>', 'Batch <i>', 'Unassigned', '7,000', '0', '—'], ['9007', 'UNCUT WIDGETS', 'Raw Materials', 'Shoes', '5,000', '10', '8,000'], ['9010', 'OLD UNCUT WIDGETS', 'Raw Materials', 'Home', '0', '0', '—']], `[${t}] and listed on request, largest first`);
     check(/^3 items, 2 in stock$/.test(await text(p, '#ats-hidden .ats-cnt')), `[${t}] with the same in-stock count as the line above`);
@@ -259,7 +259,7 @@ jobs.push(section('6 hidden items', { who: who('admin') }, async p => {
   await p.click('#ats-hid-b'); eq([(await ids()).some(i => HID.includes(i)), await btn()], [false, ['Show them', 'false']], 'and closes');
   await p.fill('#ats-q', '9007'); eq([await ids(), await btn()], [['9007'], null], 'searching for a hidden item finds it, in the hidden list');
   await p.fill('#ats-q', 'blue'); eq(await ids(), ['9001'], 'a search that finds none leaves it out'); await p.fill('#ats-q', '');
-  await p.click('[data-ats-view="proc"]'); eq(await text(p, '#ats-hid-t'), "2 more in processing are hidden, because the WMS doesn't call them Finished Goods or Store Priced: 2 Raw Materials.", 'ATS Processing counts its own');
+  await p.click('[data-ats-view="proc"]'); eq(await text(p, '#ats-hid-t'), "2 more in processing are hidden: 2 the WMS doesn't call Finished Goods or Store Priced (2 Raw Materials).", 'ATS Processing counts its own');
   await p.click('#ats-hid-b'); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-hidden tr.item')].map(r => [...r.cells].map(c => c.lastChild.textContent.trim()))), [['9011', 'PACKED UNCUT WIDGETS', 'Raw Materials', 'Unassigned', '50'], ['9007', 'UNCUT WIDGETS', 'Raw Materials', 'Shoes', '9']], 'and lists them with their processing quantity');
 }));
 jobs.push(section('6 reserved', { who: who('admin'), data: answer({ reserved: { at: new Date().toISOString(), items: { 9007: { name: 'UNCUT WIDGETS', reserved: 60, physical: 5010 } } } }) }, async p => {
@@ -274,11 +274,41 @@ jobs.push(section('6 no type', { who: who('admin'), data: answer({ items: answer
 {
   const bare = answer().items.map(({ type, hidden, ...i }) => i), all = p => p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length);
   jobs.push(section('6 older server half', { who: who('admin'), data: { ...answer({ items: bare }), types: undefined } }, async p => { await go(p); eq([await all(p), await text(p, '#ats-notes'), /items are shown/.test(await text(p, '#ats-legend'))], [8, '', false], 'a server without types: every item, and no claim about types'); }));
-  jobs.push(section('6 types never read', { who: who('admin'), data: answer({ items: bare, types: { shown: ['Finished Goods', 'Store Priced'], readAt: null, error: 'no <i>route</i>' } }) }, async p => { await go(p); check(await all(p) === 8 && /Every item is showing, because .* The last check: no <i>route<\/i>\./.test(await text(p, '#ats-notes')), 'types never read: every item, and it says so: ' + await text(p, '#ats-notes')); }));
+  jobs.push(section('6 types never read', { who: who('admin'), data: answer({ items: bare, types: { shown: ['Finished Goods', 'Store Priced'], readAt: null, error: 'no <i>route</i>' } }) }, async p => { await go(p); check(await all(p) === 8 && /Items of every type are showing, because .* The last check: no <i>route<\/i>\./.test(await text(p, '#ats-notes')), 'types never read: every item, and it says so: ' + await text(p, '#ats-notes')); }));
 }
 for (const [h, want] of [[2, false], [30, true]]) jobs.push(section(`6 types ${h} hours old`, { who: who('admin'), data: answer({ types: { shown: ['Finished Goods', 'Store Priced'], readAt: new Date(Date.now() - h * 36e5).toISOString(), error: 'no route' } }) }, async p => {
   await go(p); eq([/The item types are from .* The last check: no route\./.test(await text(p, '#ats-notes')), await p.evaluate(() => document.querySelectorAll('#ats-view tr.item').length)], [want, 5], `types ${h} hours old: ${want ? 'said' : 'not worth a notice'}, and still filtering`);
 }));
+
+// ── 7. Ecom in the description ───────────────────────────────────────────────
+{
+  const ec = (id, name, o) => ({ id, name, section: null, uom: null, notes: '', rm1: 0, ad1: 0, bins: [], proc: 0, procBins: [], type: 'Finished Goods', hidden: false, ...o });
+  // 9020 and 9021 are finished goods; 9022 is hidden by its type already and counts there once; 9023 only contains the letters; 9025 is only in processing.
+  const items = [...answer().items, ec('9020', 'FG ECOM <b>BOOTS</b>', { section: 'Shoes', uom: 'Each', rm1: 300, proc: 4 }), ec('9021', 'Fg e-commerce mix', { rm1: 200 }), ec('9022', 'RETURNS - ECOM', { rm1: 100, type: 'Raw Materials', hidden: true }), ec('9023', 'RECOMMENDED WIDGETS', { section: 'Home', uom: 'Each', rm1: 7 }), ec('9024', 'FG ECOM EMPTY', { section: 'Shoes', uom: 'Each' }), ec('9025', 'FG ECOM PACKED', { proc: 3 })];
+  const committed = answer().committed; for (const id of [9020, 9025]) committed.items[id] = { committed: 9, uom: 'Each' };
+  const reserved = { at: new Date().toISOString(), items: { 9020: { name: 'FG ECOM <b>BOOTS</b>', reserved: 5, physical: 300 } } };
+  const shown = p => p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item[data-ats-id]')].map(r => r.dataset.atsId).sort()), hid = p => p.evaluate(() => [...document.querySelectorAll('#ats-hidden tr.item')].map(r => [...r.cells].slice(0, 4).map(c => c.lastChild.textContent.trim())));
+  jobs.push(section('7 ecom', { who: who('admin'), data: answer({ items, committed, reserved }) }, async p => {
+    await go(p);
+    eq(await shown(p), ['9001', '9002', '9003', '9004', '9005', '9023'], 'an item with Ecom in its description is not in the list; one that only contains the letters is');
+    check(/^5 items in stock\. 2 aren't in a section/.test(await text(p, '#ats-status')), 'nor in the counts: ' + await text(p, '#ats-status'));
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,241', '15', '2', '1'], 'nor in the tiles');
+    eq(await text(p, '#ats-hid-t'), "5 more in stock are hidden: 3 the WMS doesn't call Finished Goods or Store Priced (2 Raw Materials, 1 Batch <i>) and 2 with Ecom in the description.", 'both reasons are said, and an item with both counts once');
+    check(/Items with Ecom in the description are hidden too, whatever their type\./.test(await text(p, '#ats-legend')) && /in this list: 7777 \(2\)\./.test(await text(p, '#ats-legend')), 'the rule is explained, and one SAP has committed is not reported as missing');
+    await p.click('#ats-hid-b');
+    eq(await hid(p), [['9008', 'MIXED <b>LOT</b>', 'Batch <i>', 'Unassigned'], ['9007', 'UNCUT WIDGETS', 'Raw Materials', 'Shoes'], ['9020', 'FG ECOM <b>BOOTS</b>', 'Ecom', 'Shoes'], ['9021', 'Fg e-commerce mix', 'Ecom', 'Unassigned'], ['9022', 'RETURNS - ECOM', 'Raw Materials', 'Unassigned'], ['9010', 'OLD UNCUT WIDGETS', 'Raw Materials', 'Home'], ['9024', 'FG ECOM EMPTY', 'Ecom', 'Shoes']], 'the hidden list says why for each');
+    await p.click('#ats-hid-b'); await p.fill('#ats-q', 'ecom'); eq([await shown(p), (await hid(p)).map(r => r[0])], [['9023'], ['9020', '9022', '9024']], 'a search still finds them, in the hidden list'); await p.fill('#ats-q', '');
+    await p.click('[data-ats-view="proc"]'); check(!(await shown(p)).includes('9020') && /4 more in processing are hidden: .* and 2 with Ecom in the description\.$/.test(await text(p, '#ats-hid-t')), 'ATS Processing hides them too: ' + await text(p, '#ats-hid-t'));
+    await p.click('[data-ats-view="reserved"]'); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tbody tr')].map(r => [...r.cells].slice(0, 5).map(c => c.lastChild.textContent))), [['9020', 'FG ECOM <b>BOOTS</b>', 'Each', 'Hidden (Ecom)', '5']], 'Reserved for orders keeps them, and says why');
+    check(/including the ones ATS FG hides/.test(await text(p, '#ats-legend')), 'and explains it');
+  }));
+  // The name is enough: no types are needed for this rule.
+  const bare = items.map(({ type, hidden, ...i }) => i);
+  for (const types of [undefined, { shown: ['Finished Goods', 'Store Priced'], readAt: null, error: 'no route' }]) jobs.push(section('7 ecom without types', { who: who('admin'), data: { ...answer({ items: bare }), types } }, async p => {
+    await go(p); eq([(await shown(p)).filter(i => /^902/.test(i)), await text(p, '#ats-hid-t')], [['9023'], '3 more in stock are hidden: 3 with Ecom in the description.'], 'with no types read, Ecom items are still hidden');
+    await p.click('#ats-hid-b'); eq((await hid(p)).map(r => r[2]), ['Ecom', 'Ecom', 'Ecom', 'Ecom'], 'and listed');
+  }));
+}
 
 await Promise.all(jobs);
 await b.close(); srv.close();
