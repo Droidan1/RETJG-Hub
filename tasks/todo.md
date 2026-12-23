@@ -15,7 +15,7 @@ Clean up for those over 30 days.
 
 **Not in this change:** Clean up (older than 30 days) and changing a status stay with superusers.
 
-# ATS page: only Finished Goods and Store Priced items (2026-12-23) — BUILT, not pushed
+# ATS page: only Finished Goods and Store Priced items (2026-12-23) — LIVE (#523 8d2900c, reader 573fd8a5, worker 1bce0db3, cache v395)
 
 **Ask:** the ATS page should only show items the WMS calls Finished Goods or Store Priced. Hide the rest,
 the ones already sorted into a section included.
@@ -33,7 +33,8 @@ lists them. An item with no type stays visible and is flagged. Reserved for orde
       also ran on a throwaway Postgres as a read-only login, and the whole path ran on a private copy of today's export with the expected result.
 - [x] Fresh-eyes review: 5 findings, each fixed with a test. The ones that mattered: one failed KV read could un-hide items or lose the last good types;
       a hidden item only in processing was still named in ATS FG's SAP warning; and eight deliberate breaks got past the tests (all caught now).
-- [ ] Launch: the reader, then the Hub worker, then merge. Any order is safe: each half works with the older other half.
+- [x] Launch: the reader, then the Hub worker, then merge. Checked live: the page is byte for byte the merged one, the first reading typed every item and
+      equals the check made before the build, and the page hides exactly the items that check named, on ATS FG only. Committed still updates.
 
 **To bring an item back:** correct its type in SAP. The WMS takes it from there and the page follows at the next check.
 
