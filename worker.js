@@ -41639,22 +41639,27 @@ export default {
     }
 
     // DELETE ?action=supply-request-delete
-    // Body: { id }  — superuser only. Cascades to items + history via FK.
+    // Body: { id }, or { ids: [...] } for up to 200 at once. Admins and superusers (Brian, 2026-12-23), one or
+    // many, for good. In ids, one that is already gone is skipped. Items and history are deleted here, not left
+    // to ON DELETE CASCADE, as in the purge below.
     if (request.method === "DELETE" && url.searchParams.get("action") === "supply-request-delete") {
-      if (!currentUser || currentUser.role !== 'superuser') {
-        return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
+      if (!currentUser || (currentUser.role !== 'superuser' && currentUser.role !== 'admin')) {
+        return new Response(JSON.stringify({ error: "Admin required" }), { status: 403, headers: corsJson });
       }
       try {
-        const { id } = await request.json();
-        if (!id) return new Response(JSON.stringify({ error: "Missing id" }), { status: 400, headers: corsJson });
-        const existing = await env.DB.prepare('SELECT id FROM supply_requests WHERE id = ?').bind(id).first();
-        if (!existing) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
-        // Its orders stay: they were bought, whatever happens to the request.
-        await env.DB.batch([
-          env.DB.prepare('DELETE FROM supply_order_requests WHERE request_id = ?').bind(id),
-          env.DB.prepare('DELETE FROM supply_requests WHERE id = ?').bind(id),
+        const { id, ids = id ? [id] : [] } = await request.json();
+        if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(i => i && typeof i === "string")) {
+          return new Response(JSON.stringify({ error: "Give the id of a request, or a list of up to 200" }), { status: 400, headers: corsJson });
+        }
+        const list = JSON.stringify(ids), named = "IN (SELECT value FROM json_each(?))";
+        // Their orders stay: they were bought, whatever happens to the requests.
+        const res = await env.DB.batch([
+          ...["supply_request_items", "supply_request_history", "supply_order_requests"].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE request_id ${named}`).bind(list)),
+          env.DB.prepare(`DELETE FROM supply_requests WHERE id ${named}`).bind(list),
         ]);
-        return new Response(JSON.stringify({ ok: true }), { headers: corsJson });
+        const deleted = res[3]?.meta?.changes ?? 0;
+        if (id && !deleted) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
+        return new Response(JSON.stringify({ ok: true, deleted }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
       }

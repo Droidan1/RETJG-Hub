@@ -1,4 +1,4 @@
-# ATS page: hide items with Ecom in the description (2026-12-23) — BUILT, not pushed
+# ATS page: hide items with Ecom in the description (2026-12-23) — PR #525, not merged
 
 **Ask (Brian):** remove any item with Ecom in the description.
 
@@ -6,10 +6,27 @@
 hidden list, in a search and on Reserved for orders. Also when it already has a section. A whole word (ECOM, ECOMM, E-COM, E-COMMERCE), so RECOMMENDED stays.
 
 - [x] Page only (`atsWhy` in index.html), so no worker deploy. The hidden line gives both reasons, the hidden list has a Why column, and an item with both
-      reasons counts once, under its type. It works from the name, so it holds even when the types can't be read. Cache v397 (#524 holds v396).
+      reasons counts once, under its type. It works from the name, so it holds even when the types can't be read. Cache v397 (v396 is #524's).
 - [x] Tests: browser-ats (305) in four themes and on a phone; the new checks fail on the old page, and two deliberate breaks are caught. All 185 suites pass.
       On a private copy of today's export it hides the items whose descriptions say Ecom and nothing else.
 - [ ] Launch: merge, then check the live page.
+
+# Supply Request: admins and superusers delete requests, one or many (2026-12-23) — branch `claude/supply-request-delete`
+
+**Ask (Brian):** a way for admins or superusers to delete requests, and a bulk option. Until now only a superuser could, one at a time, plus
+Clean up for those over 30 days.
+
+- [x] Worker: `supply-request-delete` takes `{ ids: [...] }` (up to 200) beside `{ id }`, and admits admins. Items, comments and order links go
+      in the same batch. Orders and spending stay. An older page or the MCP, which send `{ id }`, work as before.
+- [x] Page: **Select** above All Requests (superusers) and My Requests (admins) turns rows into tick boxes, with Select all, a count and
+      Delete in a bar that stays in view. **Delete request** is in an admin's request details too. It names what goes, says how many are not
+      ordered yet and that the store is not told, and Enter alone cancels. A request a filter hides is unpicked. Cache v396 (v395 is the ATS branch's).
+- [x] The chosen filter on My Requests was white on green (2.66:1): now the dark ink every other green button uses.
+- [x] Tests: 12 new checks in test-supply-orders failed before the change; browser-supply-orders drives superuser, admin and manager in light,
+      dark and phone, and six deliberate breaks were caught.
+- [ ] Deploy the worker, then merge. No migration.
+
+**Not in this change:** Clean up (older than 30 days) and changing a status stay with superusers.
 
 # ATS page: only Finished Goods and Store Priced items (2026-12-23) — LIVE (#523 8d2900c, reader 573fd8a5, worker 1bce0db3, cache v395)
 
@@ -33,6 +50,7 @@ lists them. An item with no type stays visible and is flagged. Reserved for orde
       equals the check made before the build, and the page hides exactly the items that check named, on ATS FG only. Committed still updates.
 
 **To bring an item back:** correct its type in SAP. The WMS takes it from there and the page follows at the next check.
+
 
 # Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — LIVE (#522, worker 921e3e72, MCP 3b8271c2)
 
