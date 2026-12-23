@@ -29350,12 +29350,17 @@ export default {
     // site-analytics joined the same day (Brian: "Yes, add it"): bargainlane.com's visitors, read live from
     // Cloudflare with CF_ANALYTICS_TOKEN (a POST to its GraphQL API that only reads) and kept in its own
     // 10-minute site-analytics: cache, its one write. `range` is its parameter. scripts/test-site-analytics.mjs pins it.
+    //
+    // supply-matches joined 2026-12-23 (Brian: the order match suggestions in the MCP): which open requests Amazon orders
+    // seem to fill. It asks Claude, about a cent for each new question, and keeps the answer in its own supply:match:
+    // cache, its one write. The answers a person gives (supply-match) go through the agent door below, never this key.
+    // scripts/test-agent-supply-orders.mjs pins it.
     const REPORTING_READ_THROUGH = new Set([
       "weekly-summary", "weekly-store-detail", "weekly-t13", "category-series", "category-hours",
       "labor", "labor-plan",
       "inventory-items", "list-sale-schedules", "bin-dump-list", "truck-current", "truck-detail",
       "truck-list", "mos-list",
-      "supply-requests", "supply-request", "supply-budgets", "supply-orders",
+      "supply-requests", "supply-request", "supply-budgets", "supply-orders", "supply-matches",
       "item-sales", "item-lines", "live-items", "bin-split", "ticket-sizes",
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
@@ -30270,6 +30275,7 @@ export default {
     const AGENT_WRITE_ACTIONS = new Map([
       ["supply-request-status", "PATCH"], ["supply-request-fulfillment", "PATCH"],
       ["supply-request-create", "POST"], ["supply-request-comment", "POST"], ["supply-order-save", "POST"],
+      ["supply-match", "POST"],
       ["supply-order-remove", "POST"], ["supply-budget-set", "POST"], ["supply-request-delete", "DELETE"],
       ["supply-requests-purge", "DELETE"],
       ["create-clover-item", "POST"], ["update-clover-item", "POST"], ["delete-clover-item", "POST"],
@@ -36620,12 +36626,12 @@ export default {
       }
     }
 
-    // GET ?action=supply-matches   superuser only.   { checked, matches: [{ request, items: [{ name, quantity, unit, got }], orders }] }
+    // GET ?action=supply-matches   superuser, or the reporting key.   { checked, matches: [{ request, items: [{ name, quantity, unit, got }], orders }] }
     // The open requests that Amazon orders seem to fill (supplyMatches). Changes nothing.
     // POST ?action=supply-match   { request_id, order_ids, message?, skip? }   superuser only.
     // Confirms one: links the orders, marks the request ordered, tells the store. skip: true = not this order.
     if (["GET supply-matches", "POST supply-match"].includes(`${request.method} ${url.searchParams.get("action")}`)) {
-      if (currentUser?.role !== 'superuser') return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
+      if (!reportingReadThrough && currentUser?.role !== 'superuser') return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
       try {
         const { status, ...out } = request.method === "GET" ? await supplyMatches(env) : await answerSupplyMatch(env, ctx, currentUser, await request.json().catch(() => null) || {});
         return new Response(JSON.stringify(out.error ? out : { ok: true, ...out }), { status: status || 200, headers: corsJson });

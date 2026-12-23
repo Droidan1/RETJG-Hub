@@ -81,8 +81,9 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   (its consent says so). It goes upstream with a separate secret, `AGENT_WRITE_KEY` (same value on both
   workers), to the main worker's agent door (`AGENT_WRITE_ACTIONS` in `worker.js`): PATCH, those two actions,
   active non-associate superuser only. Without `AGENT_WRITE_KEY` on retjg-mcp, nobody is offered it.
-  **The rest of Supply Request (2026-12-23):** `mcp/supply.mjs` adds eight tools (create, comment, add / change / remove an
-  order, set a budget, delete, clear old requests), each previewed first and confirmed with its token. `get_supply_orders` reads the orders.
+  **The rest of Supply Request (2026-12-23):** `mcp/supply.mjs` adds ten tools (create, comment, add / change / remove an
+  order, set a budget, delete, clear old requests, and yes or no to an order match), each previewed first and confirmed with its
+  token. `get_supply_orders` reads the orders, `get_supply_matches` the requests an Amazon order seems to fill.
   **POS items (2026-11-09):** `create_clover_item`, `update_clover_item` (incl. `hidden: true`, the normal way to
   retire a button) and `delete_clover_item` go through the same door (POST) to the Inventory Viewer's own
   handlers. Each only PREVIEWS unless `confirm: true` plus the preview's `confirmToken` (a hash of the write plan),
