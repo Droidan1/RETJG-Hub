@@ -467,6 +467,17 @@ const N = (n) => `111-0000000-${String(n).padStart(7, '0')}`;
   eq((await links({ ...e, html: 5 })).status, 400, 'html that is not text is refused');
   eq((await call('supply-email-ingest', { method: 'POST', body: { links_only: true, emails: [old] } })).status, 401, 'and links_only needs the secret too');
 
+  // Until May 2026: the order number twice, "2 x Name", the price of one, who sold it, and "Order Total".
+  const was2 = state(), older = { from: 'Amazon.com <auto-confirm@amazon.com>', id: 'older1', subject: 'Your Amazon.com order of "2" x Cut Gloves for Kitchens... and 2 more items.', sent: Date.parse('2026-03-30T14:00:00Z'),
+    text: `Amazon.com Order Confirmation\nOrder #${N(90)}\nPO# 99999-100-01\n\nHello,\n\n=====\n\nOrder Details\nOrder #${N(90)}\nPlaced on today, March 30\n\n 2 x Cut Gloves for Kitchens, Level 5 (L)\n $1,012.50\n Sold by: Somebody\n Condition: New\n\n 2 x Cut Gloves for Kitchens, Level 5 (M)\n $12.50\n Sold by: Somebody\n\n Index Cards, Ruled\n $4.00\n Sold by: Amazon.com Services, Inc\n\n_____\n\n Order Total: $2,054.00\n`.replace(/\n/g, '\r\n'),
+    html: page(row('B0GLOVESL1', 'Cut Gloves for Kitchens, Level...'), row('B0GLOVESM1', 'Cut Gloves for Kitchens, Level...')) };
+  eq((await links(older)).results?.map(r => [r.items, r.links]), [[3, 2]], 'the older layout is read too, with its links');
+  eq(bought().filter(p => p[0] === 90).map(p => p.slice(1)), [['Cut Gloves for Kitchens, Level 5 (L)', 'B0GLOVESL1', 1012.5, '2026-03-30'], ['Cut Gloves for Kitchens, Level 5 (M)', 'B0GLOVESM1', 12.5, '2026-03-30'], ['Index Cards, Ruled', null, 4, '2026-03-30']], 'without the "2 x", at the price of one, each size with its own link');
+  eq(state(), was2, 'and still in no budget'); db.exec(`DELETE FROM supply_purchases WHERE order_number = '${N(90)}'`);
+  // Some emails say only "3 Office items", and write "PO#": nothing to buy again, but the budget must still be found.
+  await send({ from: 'Amazon.com <auto-confirm@amazon.com>', id: 'kind1', subject: 'Ordered: 3 Office items', sent: Date.parse('2026-12-09T15:00:00Z'), text: `Your Office items are confirmed!\n\nOrder #\n${N(91)}\n\nPO# 99999-100-02\n\nGrand Total:\n38.50 USD\n` });
+  eq(db.prepare('SELECT line, total, review FROM supply_orders WHERE order_number = ?').get(N(91)), { line: 'BL2', total: 38.5, review: null }, 'an email that names no item, with "PO#", still counts in its budget');
+
   // A request: like items, best first.
   env.ANTHROPIC_API_KEY = 'k';
   const answer = (matches, stop_reason = 'end_turn') => () => new Response(JSON.stringify({ stop_reason, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ matches }) }] }));

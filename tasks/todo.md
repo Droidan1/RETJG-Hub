@@ -1,4 +1,4 @@
-# Supply Request: what was bought before, with a link to buy it again (2026-12-23) — BUILT, not launched
+# Supply Request: what was bought before, with a link to buy it again (2026-12-23) — LIVE (#526 b15e760, worker 72466c46, cache v398)
 
 **Ask (Brian):** look at past orders for a like item and give a link to Amazon to buy it.
 
@@ -14,8 +14,12 @@
 - [x] Matching tried with the real prompt on 29 store-style items against real purchases: pegs → slatwall hooks, a versalink C405 toner → the right one,
       and no match for HP 962 when only 936 was bought, white zip ties when only black, or a mop bucket when only mop heads.
 - [x] Tests: test-supply-orders (170), test-amazon-feeder (27) and browser-supply-orders in light, dark and phone; all 185 suites pass. Nine deliberate breaks are caught.
-- [ ] Launch, in this order: migration-120 (applied 2026-12-23), worker, merge, then paste the Apps Script and run `backfillLinks` once. Until the table exists the new worker
-      loads no Amazon order (the script keeps retrying). Then open a real request and check that Claude answers there.
+- [x] Launch: migration-120, worker, merge, then the Apps Script and one run of `backfillLinks`. The 18 December orders and their budgets are unchanged.
+- [x] That run found every link from June on, but nothing in 27 emails from February to May: Amazon wrote them in another layout. The worker now reads it.
+      On nine of the real ones, every item has its link, and the counts and prices agree with the email's own. Three emails from July name no item at all
+      ("3 Office items"), so there is nothing to offer from them. They also write "PO#" where the others write "PO number", which would have put such an
+      order under Needs a look with no budget: read now too.
+- [ ] Deploy that worker, run `backfillLinks` once more, then open a real request and check that Claude answers there.
 
 **Not in this change:** suggesting which request an order fills, once it arrives.
 
