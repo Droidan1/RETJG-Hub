@@ -1,4 +1,4 @@
-# Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — built, launch owed (branch claude/supply-orders)
+# Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — LIVE (#522, worker 921e3e72, MCP 3b8271c2)
 
 **Ask (Brian):** when an item is ordered its cost should land in the budget without typing. About 90% is Amazon. Decisions: Whatnot gets its
 own budget; the PO ending 12 was a one-off; use the August budget amounts; Sam's Club orders never reach the inbox; the MCP reads and
@@ -7,7 +7,7 @@ writes the whole page.
 **Assumptions:** an order counts on the Eastern day it was placed, net of refunds, in the store its PO names. A budget month with no amount
 of its own uses the last amount set. Nothing is matched to a request without a person's tap.
 
-- [x] `migration-119.sql`: supply_orders, the order ↔ request links, and the emails already read. Not run yet.
+- [x] `migration-119.sql`: supply_orders, the order ↔ request links, and the emails already read.
 - [x] Worker reads Amazon's order, refund and cancellation emails (`supply-email-ingest`). Unknown PO or unreadable email → "needs a look".
 - [x] Budgets: spent = orders, Whatnot its own line, the last amount carries forward, closed Holland leaves the list. 80% alert from any order.
 - [x] One step to mark ordered: pick the Amazon order already here, or type vendor + cost (Sam's Club).
@@ -21,7 +21,10 @@ of its own uses the last amount set. Nothing is matched to a request without a p
       page left open saved over a refund; a cancellation read before its order vanished; managers could read the orders behind a request;
       and, already on main, a request's unit was printed as markup in the superuser's browser.
 - [x] Read-only check of production: no request has a cost or an invoice number, so the migration copies nothing.
-- [ ] Launch, in this order: migration-119, the worker, the MCP worker, merge, then the Gmail script (preview, backfill, installTrigger).
+- [x] Launch, in this order: migration-119, the worker, the MCP worker, merge, then the Gmail script (preview, backfill, installTrigger).
+      Checked live: the page is byte for byte the tested one, and after the backfill every budget's December orders and spending equal
+      what the emails say, with nothing under "Needs a look".
+- [ ] Not seen yet: the 10-minute trigger picking up a new order by itself.
 - [ ] The Whatnot budget amount: Brian sets it on the Budget tab.
 
 **Review:** a typed cost gives way to the real order when the amount or the number matches, and is flagged when it does not. An order
