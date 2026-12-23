@@ -55,7 +55,9 @@ ins.run(R1, 'u-mgr1', 'howardbrian260@gmail.com', 'BL1', 'pending', null, null, 
 ins.run(R2, 'u-mgr2', 'alyson@bargainlane.com', 'BL4', 'ordered', 'OLD-1', 50, 'Tape', now, now);
 ins.run(R3, 'u-mgr1', 'howardbrian260@gmail.com', 'BL1', 'under_review', null, null, 'Bags', now, now);
 db.prepare(`INSERT INTO supply_request_items (id, request_id, category, item_name, quantity, unit) VALUES ('it1', ?, 'Cleaning', 'Mop head', 6, 'units')`).run(R1);
-const row = (id) => db.prepare('SELECT status, cost, invoice_number FROM supply_requests WHERE id = ?').get(id);
+db.exec(fs.readFileSync(path.join(repo, 'migration-119.sql'), 'utf8'));   // copies R2's typed cost into an order
+const row = (id) => db.prepare(`SELECT status, (SELECT SUM(o.total) FROM supply_orders o JOIN supply_order_requests l ON l.order_id = o.id
+  WHERE l.request_id = r.id AND o.removed_at IS NULL) AS cost, invoice_number FROM supply_requests r WHERE id = ?`).get(id);
 const hist = (id) => db.prepare("SELECT type, changed_by_id, changed_by_email, old_status, new_status, note FROM supply_request_history WHERE request_id = ? ORDER BY rowid").all(id);
 
 // ── The MCP worker, bound to the real main worker ──────────────────────────
@@ -96,8 +98,10 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
 {
   const names = (e) => rpc('tools/list', {}, e).then(b => b.result.tools.map(t => t.name));
   const all = await names(env);
-  eq(all.length, 50, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 36 reads and the 14 writes');
-  eq(all.slice(36), ['update_supply_request', 'create_clover_item', 'update_clover_item', 'delete_clover_item',
+  eq(all.length, 59, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 37 reads and the 22 writes');
+  eq(all.slice(37), ['update_supply_request', 'create_clover_item', 'update_clover_item', 'delete_clover_item',
+    'create_supply_request', 'comment_on_supply_request', 'add_supply_order', 'change_supply_order', 'remove_supply_order',
+    'set_supply_budget', 'delete_supply_request', 'clear_supply_requests',
     'save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day', 'save_website_slide',
     'change_website_slide', 'order_website_slides', 'upload_website_photo', 'create_website_photo_upload_link',
     'check_website_photo_upload'], 'the write tools are listed last');
@@ -117,7 +121,7 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
     body: JSON.stringify({ jsonrpc: '2.0', id: id++, method, params: method === 'tools/call' ? { name: 'update_supply_request', arguments: { requestId: R1, status: 'ordered' } } : {} }),
   }), env, { props: { userId: 'u-su', role: 'superuser', email: 'bhoward@bargainlane.com' }, auth: { scope: ['mcp:read'], clientId: 'chatgpt' } }).then(x => x.json());
   const ol = await oauth('tools/list');
-  eq(ol.result?.tools?.length, 36, 'an OAuth superuser is offered the 36 reads only');
+  eq(ol.result?.tools?.length, 37, 'an OAuth superuser is offered the 37 reads only');
   ok(ol.result?.tools?.every(x => x.annotations.readOnlyHint === true), 'all read-only');
   eq((await oauth('tools/call')).error?.code, -32602, 'and cannot call the write');
   eq(row(R1).status, 'pending', 'R1 untouched so far');
@@ -142,7 +146,7 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
   eq(emails[0]?.to, 'howardbrian260@gmail.com', 'to the manager who asked');
   ok(/Ordered/.test(emails[0]?.html) && /Uline/.test(emails[0]?.html), 'saying Ordered, with the note');
   const p = patches(n);
-  eq(p.map(x => new URL(x.url).searchParams.get('action')), ['supply-request-status', 'supply-request-fulfillment'], 'status first, then cost (the budget alert counts only ordered)');
+  eq(p.map(x => new URL(x.url).searchParams.get('action')), ['supply-request-status', 'supply-request-fulfillment'], 'status first, so the note is the message the store gets');
   ok(p.every(x => x.wk === WK && x.user === 'u-su' && !x.key && !x.auth), 'writes carry the write key and the user, never the reporting or MCP key');
   ok(upstream.slice(n).filter(u => u.method === 'GET').every(x => x.key === UP && !x.wk), 'reads carry only the reporting key');
   eq(JSON.parse(p[1].body), { id: R1, cost: 42.5, invoice_number: 'INV-77' }, 'fulfillment body: id, cost, invoice (no note)');
@@ -175,8 +179,8 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
   ok(!html.includes('<img') && html.includes('&lt;img src=x onerror=alert(1)&gt; backordered &amp; late'), "the email shows the note as text, never as markup");
   const page = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
   ok(!/\$\{req\.invoice_number(\|\|'')?\}/.test(page), 'index.html never interpolates a raw invoice_number');
-  ok(page.includes("#${escapeHtml(req.invoice_number)}") && page.includes(`value="\${escapeHtml(req.invoice_number||'').replace(/"/g,'&quot;')}"`),
-    'the request panel escapes it, and the Fulfillment input escapes quotes too');
+  ok(page.includes("#${escapeHtml(req.invoice_number)}") && page.includes("#${escapeHtml(o.order_number)}"),
+    'the request panel escapes it, and the order number beside it');
   const again = await tool({ requestId: R2, status: 'on_hold' });
   ok(again.isError && /already on_hold; nothing was changed/.test(again.text), 'the same status alone is refused, saying nothing changed: ' + again.text);
   eq(emails.length, 2, 'and no email');
@@ -258,10 +262,10 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
   eq((await door(good, { qs: '?action=supply-request-status&id=x' })).status, 400, 'any parameter but action → 400');
   eq((await door(good, { qs: '?action=supply-request-status&history_d1=true' })).status, 400, 'history_d1 → 400 (the read-through lesson)');
   // Other actions are not behind this door: the key opens nothing, the session gate answers.
-  const del = await door(good, { method: 'DELETE', qs: '?action=supply-request-delete', body: { id: R3 } });
-  eq([del.status, del.body?.code], [401, 'NO_SESSION'], 'supply-request-delete with the write key → no session');
-  const bud = await door(good, { method: 'POST', qs: '?action=supply-budget-set', body: { store: 'BL1', year: 2026, month: 10, budget: 1 } });
-  eq([bud.status, bud.body?.code], [401, 'NO_SESSION'], 'supply-budget-set with the write key → no session');
+  const inv = await door(good, { method: 'POST', qs: '?action=admin-invite', body: { email: 'x@example.com', role: 'superuser' } });
+  eq([inv.status, inv.body?.code], [401, 'NO_SESSION'], 'admin-invite with the write key → no session');
+  const mail = await door(good, { method: 'POST', qs: '?action=supply-email-ingest', body: { emails: [] } });
+  ok([401, 403].includes(mail.status), 'nor can it post Amazon emails (' + mail.status + ')');
   // The shared reporting key never writes.
   const rep = await door({ 'X-API-Key': UP });
   eq(rep.status, 401, 'the reporting key cannot change a status');
@@ -283,7 +287,7 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
   }), e, ctx).then(r => r.json());
   const list = await modern('tools/list');
   ok(list.result?.tools?.some(x => x.name === 'update_supply_request'), '2026 era: the static key is offered the write');
-  eq((await modern('tools/list', {}, { ...env, MCP_KEY_USER: '' })).result?.tools?.length, 36, '2026 era: and not without MCP_KEY_USER');
+  eq((await modern('tools/list', {}, { ...env, MCP_KEY_USER: '' })).result?.tools?.length, 37, '2026 era: and not without MCP_KEY_USER');
   const res = await modern('tools/call', { name: 'update_supply_request', arguments: { requestId: R3, status: 'ordered' } });
   await settle();
   eq([res.result?.resultType, JSON.parse(res.result?.content?.[0]?.text || '{}').after?.status], ['complete', 'ordered'], '2026 era: the write runs');

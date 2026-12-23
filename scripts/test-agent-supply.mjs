@@ -5,9 +5,9 @@
 // WHAT THIS PROTECTS. Brian (2026-10-15): agents read the Supply Request page, names and
 // notes included. The page's own Reports tab totals only the first 200 requests it gets
 // back (the worker's cap), so a tool that did the same would be confidently short. These
-// tools read every page; every expected figure here is computed from the seed, and the
-// spend in the requests tool must reconcile with the budget tool's, which the worker
-// computes its own way.
+// tools read every page; every expected figure here is computed from the seed. Spending is
+// the ORDERS (migration-119, 2026-12-23), never the requests' costs added up: one order can
+// fill several. The orders tool's spend must equal the budget tool's.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,8 +38,7 @@ const SEED = Array.from({ length: 450 }, (_, i) => ({
   notes: i === 7 ? 'Please '.repeat(100) : `note ${i}`,
   submitted_at: `2026-${i < 225 ? '09' : '10'}-${String(1 + (i % 28)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}:00:00Z`,
 }));
-// 🔑 02:00 UTC on the 1st is still September in Eastern time. The budget buckets by UTC,
-// so this ordered request belongs to OCTOBER in both tools.
+// The costs already typed when migration-119 ran count on the day (UTC) the request was sent in, as before.
 SEED.push({ id: 'c'.repeat(32), store: 'BL1', status: 'ordered', priority: 'normal', cost: 7.77, email: 'user0@bargainlane.com',
   notes: 'Edge of the month', submitted_at: '2026-10-01T02:00:00.123Z' });
 const ins = db.prepare(`INSERT INTO supply_requests (id, user_id, user_email, store, status, priority, invoice_number, cost, notes, submitted_at, updated_at)
@@ -53,6 +52,14 @@ db.prepare(`INSERT INTO supply_request_history (id, request_id, type, changed_by
   ('h1', ?, 'status_change', 'u-su', 'bhoward@bargainlane.com', 'pending', 'ordered', 'Ordered', '2026-09-05T15:00:00Z'),
   ('h2', ?, 'comment', 'u-mgr1', 'howardbrian260@gmail.com', null, null, 'Thanks!', '2026-09-06T15:00:00Z')`).run(ONE.id, ONE.id);
 db.prepare(`INSERT INTO supply_budgets (store, year, month, budget) VALUES ('BL1', 2026, 10, 500), ('BL2', 2026, 10, 600)`).run();
+
+db.exec(fs.readFileSync(path.join(repo, 'migration-119.sql'), 'utf8'));
+// November: 230 orders, more than one page, two of them filling the same pair of requests.
+db.exec('BEGIN');
+for (let i = 0; i < 230; i++) db.prepare(`INSERT INTO supply_orders (id, vendor, line, ordered_on, total, refunded, created_by, created_at, updated_by, updated_at)
+  VALUES (?, 'Amazon', ?, ?, 10, ?, 'x', 'x', 'x', 'x')`).run('nov' + String(i).padStart(6, '0'), i % 2 ? 'BL1' : 'WHATNOT', `2026-11-${String(1 + (i % 28)).padStart(2, '0')}`, i === 1 ? 4 : 0);
+db.exec('COMMIT');
+for (const r of [SEED[0].id, SEED[1].id]) db.prepare("INSERT INTO supply_order_requests VALUES ('nov000001', ?)").run(r);
 
 const count = (f) => SEED.filter(f).length;
 const costOf = (f) => r2(SEED.filter(f).reduce((s, x) => s + (x.cost || 0), 0));
@@ -96,11 +103,9 @@ const keyed = async (q) => (await main.fetch(new Request('https://api.retjghub.c
   ok(upstream.slice(n).every(u => u.method === 'GET' && u.key === UP), 'as GETs with the reporting key');
   eq([r.requests, r.complete], [SEED.length, true], `all ${SEED.length} requests, not the first 200 the Reports tab sees, and complete`);
   for (const s of STATUSES) {
-    eq([r.totals?.byStatus?.[s]?.requests, r.totals?.byStatus?.[s]?.cost], [count(x => x.status === s), costOf(x => x.status === s)], `${s}: count and cost over every request`);
+    eq(r.totals?.byStatus?.[s], { requests: count(x => x.status === s) }, `${s}: counted over every request, with no cost total`);
   }
   eq([r.totals?.byStore?.BL2?.requests, r.totals?.byStore?.BL2?.urgent], [count(x => x.store === 'BL2'), count(x => x.store === 'BL2' && x.priority === 'urgent')], 'per store: requests and urgent');
-  eq([r.orderedSpend?.BL1?.['2026-10'], r.orderedSpend?.BL1?.['2026-09']], [spendOct('BL1'), costOf(x => x.store === 'BL1' && x.status === 'ordered' && x.submitted_at.startsWith('2026-09'))],
-    'ordered spend by store and submit month');
   eq([r.listed, r.rows?.length], [100, 100], 'lists 100 by default');
   const firstNormal = r.rows.findIndex(x => x.priority === 'normal');
   ok(r.rows.slice(0, firstNormal).every(x => x.priority === 'urgent') && r.rows.slice(firstNormal).every(x => x.priority === 'normal'), 'urgent first, as the page orders them');
@@ -117,27 +122,39 @@ const keyed = async (q) => (await main.fetch(new Request('https://api.retjghub.c
   const u = await tool('get_supply_requests', { priority: 'urgent' });
   eq([u.requests, u.rows.every(x => x.priority === 'urgent')], [count(x => x.priority === 'urgent'), true], 'priority urgent: only urgent ones, counted over every page');
   const urg = (x) => x.priority === 'urgent';
-  eq([u.totals?.byStore?.BL2?.requests, u.totals?.byStatus?.ordered?.cost, u.orderedSpend?.BL1?.['2026-10']],
-    [count(x => urg(x) && x.store === 'BL2'), costOf(x => urg(x) && x.status === 'ordered'), costOf(x => urg(x) && x.store === 'BL1' && x.status === 'ordered' && x.submitted_at.startsWith('2026-10'))],
-    'and the totals and spend are the urgent ones only, not every request');
-  ok(costOf(x => urg(x) && x.status === 'ordered') > 0, 'control: the seed does have urgent ordered spend to compare');
-  const edge = await tool('get_supply_requests', { storeId: 'BL1', supplyStatus: 'ordered', limit: 1 });
-  ok(edge.orderedSpend?.BL1?.['2026-10'] === spendOct('BL1') && spendOct('BL1') > costOf(x => x.store === 'BL1' && x.status === 'ordered' && x.submitted_at.startsWith('2026-10-0') && x.id !== 'c'.repeat(32)) - 1,
-    'the 02:00 UTC Oct 1 request counts in October (UTC), as the budget counts it');
+  eq(u.totals?.byStore?.BL2?.requests, count(x => urg(x) && x.store === 'BL2'), 'and the totals are the urgent ones only, not every request');
   ok((await tool('get_supply_requests', { supplyStatus: 'done' })).isError, 'an unknown status is refused');
 }
 
-// ── get_supply_budgets: reconciles with the requests ─────────────────────
+// ── get_supply_orders ──────────────────────────────────────────────────────
+{
+  const n = upstream.length;
+  const o = await tool('get_supply_orders', { from: '2026-11-01', to: '2026-11-30' });
+  eq(since(n).map(p => p.get('offset')), ['0', '200'], 'reads every page');
+  eq([o.orders, o.complete, o.counted, o.listed, o.rows.length], [230, true, 2296, 100, 100], 'every order counted, less the refund; 100 listed');
+  eq(o.byBudget, { BL1: { orders: 115, counted: 1146 }, WHATNOT: { orders: 115, counted: 1150 } }, 'by budget, Whatnot on its own line');
+  ok(lastText.length < MAX_RESULT_CHARS, 'a default answer fits in one tool result');
+  const w = await tool('get_supply_orders', { from: '2026-11-01', to: '2026-11-30', budgetLine: 'WHATNOT', limit: 3 });
+  eq([w.orders, w.rows.map(x => x.line)], [115, ['WHATNOT', 'WHATNOT', 'WHATNOT']], 'one budget only');
+  ok((await tool('get_supply_orders', { orderFilter: 'review', from: '2026-11-01' })).isError, 'review covers every date, so a date with it is refused');
+  // One $10 order with $4 back fills two requests: each shows it, and spending counts it once.
+  const both = (await tool('get_supply_requests', { limit: 200, supplyStatus: 'pending' })).rows.find(x => x.id === SEED[0].id);
+  eq([both?.cost, (await tool('get_supply_request', { requestId: SEED[1].id })).orders?.map(x => x.id)], [6, ['nov000001']], 'an order shared by two requests shows on both');
+}
+
+// ── get_supply_budgets: reconciles with the orders ───────────────────────
 {
   const b = await tool('get_supply_budgets', { year: 2026, month: 10 });
-  const req = await tool('get_supply_requests');
+  const ord = await tool('get_supply_orders', { from: '2026-10-01', to: '2026-10-31' });
   for (const s of ['BL1', 'BL2', 'BL4']) {
     const row = b.budgets?.find(x => x.store === s);
     eq([row?.spent, r2(row?.remaining)], [spendOct(s), r2((s === 'BL1' ? 500 : s === 'BL2' ? 600 : 0) - spendOct(s))], `${s}: October spent and remaining`);
-    eq(row?.spent, req.orderedSpend?.[s]?.['2026-10'] ?? 0, `${s}: the budget's spend equals the requests tool's (one rule)`);
+    eq(row?.spent, ord.byBudget?.[s]?.counted ?? 0, `${s}: the budget's spend equals the orders tool's (one rule)`);
   }
   eq(b.budgets?.find(x => x.store === 'BL4')?.budget, 0, 'a store with no budget set reads 0');
   eq([b.chain?.budget, b.chain?.spent], [1100, r2(spendOct('BL1') + spendOct('BL2') + spendOct('BL4'))], 'chain totals');
+  const nov = await tool('get_supply_budgets', { year: 2026, month: 11 });
+  eq(nov.budgets?.filter(x => ['BL1', 'WHATNOT'].includes(x.store)).map(x => [x.budget, x.budget_from, x.spent]), [[500, '2026-10', 1146], [0, null, 1150]], 'a month with no amount uses the last one set, and says which month it is from');
   const n = upstream.length;
   const now = await tool('get_supply_budgets');
   eq([since(n)[0].has('year'), since(n)[0].has('month')], [false, false], 'no year or month: the server picks this month');
@@ -191,9 +208,9 @@ const keyed = async (q) => (await main.fetch(new Request('https://api.retjghub.c
     body: JSON.stringify({ jsonrpc: '2.0', id: id++, method: 'tools/list' }),
   }), env, ctx)).json();
   const tools = list.result?.tools || [];
-  const sup = ['get_supply_requests', 'get_supply_request', 'get_supply_budgets'];
-  ok(sup.every(n => tools.some(t => t.name === n)) && tools.filter(t => sup.includes(t.name)).every(t => t.annotations?.readOnlyHint === true), 'the three Supply tools are listed, read-only');
-  ok(!tools.some(t => /purge|budget_set|create/i.test(t.name)), 'and nothing that writes');
+  const sup = ['get_supply_requests', 'get_supply_request', 'get_supply_budgets', 'get_supply_orders'];
+  ok(sup.every(n => tools.some(t => t.name === n)) && tools.filter(t => sup.includes(t.name)).every(t => t.annotations?.readOnlyHint === true), 'the four Supply tools are listed, read-only');
+  ok(!tools.some(t => /purge|clear|set_supply|create|add_|remove_/i.test(t.name)), 'and nothing that writes');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

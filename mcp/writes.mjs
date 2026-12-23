@@ -3,9 +3,9 @@
 //
 // - update_supply_request (Brian, 2026-10-30): a supply request's status and what it cost,
 //   so an agent that sees the order confirmation in his email can record it and the store
-//   manager is told it was ordered. The Supply Request page's two handlers (Save Status,
-//   Save Fulfillment) run, so history, the requester's push + email and the 80% budget
-//   alert are exactly what a click does.
+//   manager is told it was ordered. The Supply Request page's own two handlers run, so history,
+//   the requester's push + email and the 80% budget alert are the page's. The rest of that page is
+//   mcp/supply.mjs.
 // - create_clover_item, update_clover_item, delete_clover_item (Brian, 2026-11-09, after the
 //   shoe reprice found last week's sale buttons on all five registers): the Inventory
 //   Viewer's create / update / delete handlers. Each PREVIEWS unless confirm is true.
@@ -27,15 +27,17 @@ export const WRITE_TOOLS = [{
   description: 'Change one supply request as the Supply Request page does: its status, and what the order cost '
     + '(with the invoice or order number). Setting a status notifies the store manager who asked, by push and email, '
     + 'with note as the message; status ordered tells them it was ordered. Typical use, once the order is placed: '
-    + 'status ordered, cost (USD, this request\'s share of the order) and invoiceNumber. An ordered request with a cost '
-    + 'counts against its store\'s monthly supply budget. Check the request with get_supply_request first, and change '
-    + 'only what the user asked for: the answer shows the values before and after.',
+    + 'status ordered, cost (USD, what the order came to) and invoiceNumber. The cost counts in the store\'s supply budget from '
+    + 'today. An Amazon order comes in from its email by itself, so for one ALWAYS give its order number as invoiceNumber: the '
+    + 'request is then linked to that order, at Amazon\'s own total, instead of counting it twice. For an order that fills several '
+    + 'requests, or one for Whatnot, use add_supply_order or change_supply_order. Check the request with get_supply_request '
+    + 'first, and change only what the user asked for: the answer shows the values before and after.',
   inputSchema: {
     type: 'object',
     properties: {
       requestId: { type: 'string', pattern: '^[0-9a-fA-F]{32}$', description: argSpec('requestId').description },
       status: { type: 'string', enum: STATUSES, description: 'The new status. ordered is the last step.' },
-      cost: { type: 'number', minimum: 0, maximum: MAX_COST, description: 'What this request cost, USD (rounded to cents). Replaces any cost already on it.' },
+      cost: { type: 'number', minimum: 0, maximum: MAX_COST, description: 'What the order came to, USD (rounded to cents). Replaces a cost typed before; refused if the request is linked to a real order.' },
       invoiceNumber: { type: 'string', pattern: INVOICE_RE.source, description: 'The invoice or order number: letters, digits, spaces and # . _ / -, up to 100. Replaces any already on it.' },
       note: { type: 'string', maxLength: 1000, description: 'With a status change: the message the store manager gets. Otherwise it is saved as a comment with the cost or invoice. Not on its own.' },
     },
@@ -103,8 +105,8 @@ export async function updateSupplyRequest(args, { read, write }) {
     throw new QueryError(`The request is already ${u.status}; nothing was changed and the manager was not notified.`);
   }
 
-  // Status first: the budget alert (fulfillment handler) counts only ORDERED requests,
-  // so recording the cost after the status lets an order that crosses 80% raise it.
+  // Status first, with the note as the store's message: a cost that names an Amazon order also
+  // marks the request ordered, and the store would then be told without the note.
   let statusChanged = false;
   if (u.status !== undefined) {
     const r = await write('supply-request-status', { id: u.id, status: u.status, ...(u.note && { note: u.note }) });
@@ -228,7 +230,7 @@ export function known(args, tool) {
     if (!names.includes(k)) throw new UsageError(`Unknown argument "${k}". This takes: ${names.join(', ')}`);
   }
 }
-const need = (args, names) => { for (const k of names) if (args[k] == null) throw new UsageError(`${k} is required`); };
+export const need = (args, names) => { for (const k of names) if (args[k] == null) throw new UsageError(`${k} is required`); };
 function oneStore(s, name = 'storeId') {
   if (typeof s !== 'string') throw new UsageError(`${name} must be a store id string, e.g. "BL1"`);
   const id = s.trim().toUpperCase();
@@ -254,7 +256,7 @@ function dollars(v, name, min) {
   if (Math.abs(v * 100 - c) > 1e-6) throw new UsageError(`${name} must be whole cents, e.g. 15 or 14.99`);
   return c;
 }
-function words(v, name, max) {
+export function words(v, name, max) {
   if (typeof v !== 'string') throw new UsageError(`${name} must be a string`);
   const t = v.trim();
   if (!t) throw new UsageError(`${name} is empty`);
@@ -262,7 +264,7 @@ function words(v, name, max) {
   if (TEXT_BAD.test(t)) throw new UsageError(`${name} may not contain < > or control characters`);
   return t;
 }
-function flag(v, name) {
+export function flag(v, name) {
   if (typeof v !== 'boolean') throw new UsageError(`${name} must be true or false`);
   return v;
 }
@@ -275,7 +277,7 @@ function itemId(v) {
   if (typeof v !== 'string' || !ITEM_ID_RE.test(v)) throw new UsageError('itemId must be a POS item id (letters and digits), from get_inventory_items');
   return v;
 }
-function confirmArgs(args) {
+export function confirmArgs(args) {
   const confirm = args.confirm == null ? false : flag(args.confirm, 'confirm');
   if (args.confirmToken != null && typeof args.confirmToken !== 'string') throw new UsageError('confirmToken must be the string from the preview');
   if (args.confirmToken != null && !confirm) throw new UsageError('confirmToken goes with confirm: true');

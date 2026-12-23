@@ -1,3 +1,33 @@
+# Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — built, launch owed (branch claude/supply-orders)
+
+**Ask (Brian):** when an item is ordered its cost should land in the budget without typing. About 90% is Amazon. Decisions: Whatnot gets its
+own budget; the PO ending 12 was a one-off; use the August budget amounts; Sam's Club orders never reach the inbox; the MCP reads and
+writes the whole page.
+
+**Assumptions:** an order counts on the Eastern day it was placed, net of refunds, in the store its PO names. A budget month with no amount
+of its own uses the last amount set. Nothing is matched to a request without a person's tap.
+
+- [x] `migration-119.sql`: supply_orders, the order ↔ request links, and the emails already read. Not run yet.
+- [x] Worker reads Amazon's order, refund and cancellation emails (`supply-email-ingest`). Unknown PO or unreadable email → "needs a look".
+- [x] Budgets: spent = orders, Whatnot its own line, the last amount carries forward, closed Holland leaves the list. 80% alert from any order.
+- [x] One step to mark ordered: pick the Amazon order already here, or type vendor + cost (Sam's Club).
+- [x] Page: Orders tab (needs a look first, add, change, remove with undo), what was asked for on every list row, Budget and Reports from
+      orders. Clean up no longer costs any spending. Cache v394.
+- [x] `scripts/amazon-order-ingest.gs`: every 10 minutes, reads the Trash too, with a failure email. `preview` writes nothing.
+- [x] MCP: orders read; create, comment, order add / change / remove, budgets, delete and clean-up, each previewed first.
+- [x] Tests: test-supply-orders, test-agent-supply-orders, test-amazon-feeder and browser-supply-orders (the real worker behind the real page;
+      light and dark, desktop and phone, every word measured), 17 deliberate breaks all caught, 185 suites pass.
+- [x] Fresh-eyes review: 12 defects, each fixed with a test. The ones that mattered: a cost typed before its Amazon order counted twice; a
+      page left open saved over a refund; a cancellation read before its order vanished; managers could read the orders behind a request;
+      and, already on main, a request's unit was printed as markup in the superuser's browser.
+- [x] Read-only check of production: no request has a cost or an invoice number, so the migration copies nothing.
+- [ ] Launch, in this order: migration-119, the worker, the MCP worker, merge, then the Gmail script (preview, backfill, installTrigger).
+- [ ] The Whatnot budget amount: Brian sets it on the Budget tab.
+
+**Review:** a typed cost gives way to the real order when the amount or the number matches, and is flagged when it does not. An order
+removed by hand before its email came is put back under "Needs a look". Only one refund email and no cancellation email has been seen, so a cancellation asks a person instead of changing the total.
+**Not in this change:** suggested matches between orders and requests, and the usual-items form for stores.
+
 # Bin Dump: a quantity in the PO column is asked about at the scan (2026-12-22) — LIVE (#521 30cbeaa, worker 438feae4)
 
 **Ask (follow-up to BOL 7930):** Bin Dump reads tags with Inventory Receiver's reader and nothing checks the result. Flag a quantity that slipped
