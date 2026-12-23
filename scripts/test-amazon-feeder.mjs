@@ -23,15 +23,15 @@ globalThis.Date = class extends RealDate { constructor(...a) { a.length ? super(
 
 const N = (n) => `111-0000000-${String(n).padStart(7, '0')}`;
 const orderText = (n, po, total) => `Order #\n${N(n)}\n\nPO number ${po}\n\n* Thing\n  Quantity: 1\n  ${total} USD\n\nGrand Total:\n${total} USD\n\n`;
-const msg = (id, sentIso, { from = 'Amazon.com <auto-confirm@amazon.com>', subject = 'Ordered: "Thing"', text = '' } = {}) =>
-  ({ getId: () => id, getFrom: () => from, getSubject: () => subject, getDate: () => new RealDate(sentIso), getPlainBody: () => text });
+const msg = (id, sentIso, { from = 'Amazon.com <auto-confirm@amazon.com>', subject = 'Ordered: "Thing"', text = '', html = '' } = {}) =>
+  ({ getId: () => id, getFrom: () => from, getSubject: () => subject, getDate: () => new RealDate(sentIso), getPlainBody: () => text, getBody: () => html });
 const order = (id, sentIso, n, po, total, o) => msg(id, sentIso, { text: orderText(n, po, total), ...o });
 
 // `inbox` is an array of threads and stays live, so mail can arrive between runs.
 async function rig(inbox, { down = () => false, props = {} } = {}) {
   const { db, env } = makeEnv(repo);
   db.exec('DROP TABLE IF EXISTS supply_requests');
-  for (const n of ['011', '119']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
+  for (const n of ['011', '119', '120']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
   const store = { SNAPSHOT_SECRET: env.SNAPSHOT_SECRET, ...props }, logs = [], posts = [], queries = [], triggers = [];
   // UrlFetchApp is synchronous and the worker is not: a run is replayed with the answers so far until
   // every call it makes has one.
@@ -123,6 +123,19 @@ async function rig(inbox, { down = () => false, props = {} } = {}) {
   ok(/no order email from auto-confirm@amazon\.com since 2026-12-16/.test(quiet || ''), 'three weeks with no order email fails the run too');
   const none = await rig(inbox, { props: { SNAPSHOT_SECRET: '' } });
   ok(/SNAPSHOT_SECRET/.test(await none.run('runDaily') || ''), 'without the secret it says so and sends nothing'); eq(none.posts.length, 0, 'nothing');
+}
+
+// ── What was bought, and where to buy it again ─────────────────────────────
+{
+  const html = (asin) => `<a href="https://www.amazon.com/gp/f.html?U=https%3A%2F%2Fbusiness.amazon.com%2Fabredir%2Fdp%2F${asin}%3Fref_%3Dx">Thing</a>`;
+  const inbox = [[order('p1', '2026-06-02T15:00:00Z', 1, '99999-100-01', '20', { html: html('B000000001') })], [order('p0', '2025-12-30T15:00:00Z', 2, '99999-100-01', '9', { html: html('B000000002') })], [order('p3', '2026-12-19T15:00:00Z', 3, '99999-100-01', '7', { html: html('B000000003') })]];
+  const r = await rig(inbox), had = () => r.db.prepare('SELECT asin FROM supply_purchases ORDER BY asin').all().map(p => p.asin);
+  eq([await r.run('backfillLinks'), had()], [null, ['B000000001', 'B000000003']], 'backfillLinks keeps the product of every order since January 1');
+  eq([r.orders(), r.store.sentIds, r.store.newestOrder], [[], undefined, undefined], '🛑 adds no order, and marks no email as sent');
+  ok(/Thing.*1 of 1 items have a product link/.test(r.logs.join('\n')), 'and its log says how many links it found');
+  await r.run('runDaily'); eq([r.orders(), had().length], [[[3, 'BL1', 7, 0]], 2], 'so the 10-minute run still loads the new order, with its link');
+  const late = await rig(inbox); await late.run('runDaily'); eq(late.db.prepare('SELECT asin FROM supply_purchases').all().map(p => p.asin), ['B000000003'], 'a new order brings its own link');
+  const off = await rig(inbox, { down: () => true }); ok(/^links failed: Ingest HTTP 503/.test(await off.run('backfillLinks') || ''), 'a refused run fails and says so');
 }
 
 ok(!/[0-9a-f]{24,}/i.test(src), 'no secret is written in the file');

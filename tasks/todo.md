@@ -1,3 +1,24 @@
+# Supply Request: what was bought before, with a link to buy it again (2026-12-23) — BUILT, not launched
+
+**Ask (Brian):** look at past orders for a like item and give a link to Amazon to buy it.
+
+**Assumptions:** superusers only, as they place the orders and see the prices. The link opens the product; he orders it and enters the PO as usual.
+
+- [x] Amazon's emails link every item to its product, but only in their HTML, so the Apps Script now sends that too and the worker reads it. Checked on
+      four real emails: every item got its own link, two look-alike items included.
+- [x] migration-120: `supply_purchases`, one row per item bought. Apart from `supply_orders` on purpose: it goes back to January, and those orders must
+      not reach a budget. `backfillLinks` in the Apps Script fills it once and can touch no order, budget or list of read emails.
+- [x] Worker: `supply-buy-links` asks Claude which past products fit each item, up to 3, latest price. The answer is kept a month, or until something new
+      is bought. An order refunded in full is left out. When Claude can't be asked it says so, which is not the same as nothing found.
+- [x] Page: under each item that is not ordered yet: name, day and price, **Buy on Amazon**, and always **Search Amazon**. Cache v398.
+- [x] Matching tried with the real prompt on 29 store-style items against real purchases: pegs → slatwall hooks, a versalink C405 toner → the right one,
+      and no match for HP 962 when only 936 was bought, white zip ties when only black, or a mop bucket when only mop heads.
+- [x] Tests: test-supply-orders (170), test-amazon-feeder (27) and browser-supply-orders in light, dark and phone; all 185 suites pass. Nine deliberate breaks are caught.
+- [ ] Launch, in this order: migration-120 (applied 2026-12-23), worker, merge, then paste the Apps Script and run `backfillLinks` once. Until the table exists the new worker
+      loads no Amazon order (the script keeps retrying). Then open a real request and check that Claude answers there.
+
+**Not in this change:** suggesting which request an order fills, once it arrives.
+
 # ATS page: hide items with Ecom in the description (2026-12-23) — LIVE (#525 6e6df9c, cache v397)
 
 **Ask (Brian):** remove any item with Ecom in the description.

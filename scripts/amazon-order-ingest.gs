@@ -5,10 +5,10 @@
  * (bhoward@bargainlane.com).
  *
  * Each run: finds Amazon's order, refund and cancellation emails and sends their
- * plain text to the worker's /?action=supply-email-ingest. The WORKER reads them
- * (order number, PO, items, Grand Total) and puts each order in the budget its PO
- * names. Nothing is parsed here, so a change in Amazon's layout is fixed in
- * worker.js, not in this file.
+ * text and HTML to the worker's /?action=supply-email-ingest. The WORKER reads them
+ * (order number, PO, items and their product links, Grand Total) and puts each order
+ * in the budget its PO names. Nothing is parsed here, so a change in Amazon's layout
+ * is fixed in worker.js, not in this file.
  *
  * Emails in the Trash are read too: order emails often get deleted right after
  * they arrive, and Gmail keeps them there for 30 days. Spam is never read.
@@ -21,6 +21,8 @@
  *      per order, with its total and budget. It writes nothing.
  *   4. Run `backfill` once: every email since FIRST_EMAIL.
  *   5. Run `installTrigger` once. runDaily then runs every 10 minutes.
+ *   6. Run `backfillLinks` once: what was bought since LINKS_FROM and each item's
+ *      product link, for "Bought before" on a request. It changes no budget.
  *
  * The worker remembers every email by its id, so sending one again changes nothing.
  */
@@ -38,6 +40,9 @@ const CONFIG = {
 
   // Budgets count orders from here on (Dec 1 2026, midnight Eastern).
   FIRST_EMAIL: '2026-12-01T05:00:00Z',
+
+  // backfillLinks reads order emails from here on.
+  LINKS_FROM: '2026-01-01T05:00:00Z',
 };
 
 // runDaily reads this many days back, so a trigger that stops for up to a week
@@ -72,13 +77,17 @@ function backfill() { _process('backfill'); }
 /** LOG what backfill() would add: each order, its total and its budget. Writes nothing. */
 function preview() { _process('preview'); }
 
+/** Every item bought since LINKS_FROM and its product link. Adds no order and moves no budget. Safe to run again. */
+function backfillLinks() { _process('links'); }
+
 // ─── WORK ────────────────────────────────────────────────────────────────────
 
 function _process(mode) {
   const props = PropertiesService.getScriptProperties();
   const secret = props.getProperty('SNAPSHOT_SECRET');
   if (!secret) throw new Error('Set the SNAPSHOT_SECRET script property first (Project Settings → Script Properties).');
-  const floor = Math.max(Date.parse(CONFIG.FIRST_EMAIL), mode === 'daily' ? Date.now() - LOOKBACK_DAYS * 864e5 : 0);
+  const floor = mode === 'links' ? Date.parse(CONFIG.LINKS_FROM)
+    : Math.max(Date.parse(CONFIG.FIRST_EMAIL), mode === 'daily' ? Date.now() - LOOKBACK_DAYS * 864e5 : 0);
   // Ids already sent, of the emails still inside the lookback: a short list that
   // never grows. By id, not by time: Gmail can deliver an older email late.
   const done = mode === 'daily' ? JSON.parse(props.getProperty('sentIds') || '[]') : [];
@@ -88,7 +97,7 @@ function _process(mode) {
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     try {
-      _post(batch, mode === 'preview', secret).results.forEach(r => _log(batch.filter(m => m.id === r.id)[0], r));
+      _post(batch, mode, secret).results.forEach(r => _log(batch.filter(m => m.id === r.id)[0], r));
       batch.forEach(m => sent.push(m.id));
     } catch (err) {
       // Not recorded, so the next run tries it again.
@@ -97,7 +106,8 @@ function _process(mode) {
     }
   }
   Logger.log('%s: %s emails found, %s sent', mode, emails.length, todo.length);
-  if (mode === 'preview') { if (failures.length) throw new Error('Preview failed: ' + failures.join('; ')); return; }
+  // Neither of these reads an order into the budgets, so neither may mark an email as sent.
+  if (mode === 'preview' || mode === 'links') { if (failures.length) throw new Error(mode + ' failed: ' + failures.join('; ')); return; }
 
   const recent = Date.now() - LOOKBACK_DAYS * 864e5;
   props.setProperty('sentIds', JSON.stringify(emails.filter(m => m.sent >= recent && sent.indexOf(m.id) >= 0).map(m => m.id).slice(-300)));
@@ -142,7 +152,8 @@ function _is(from, address) {
 function _log(email, r) {
   const head = new Date(email.sent).toISOString().slice(0, 10) + '  ' + r.result;
   if (!Array.isArray(r.orders)) {
-    Logger.log('%s  %s%s', head, email.subject, r.needs_a_look ? '  NEEDS A LOOK: ' + r.needs_a_look.join('; ') : r.why ? '  ' + r.why : '');
+    Logger.log('%s  %s%s', head, email.subject, r.needs_a_look ? '  NEEDS A LOOK: ' + r.needs_a_look.join('; ') : r.why ? '  ' + r.why
+      : r.items ? '  ' + r.links + ' of ' + r.items + ' items have a product link' : '');
     return;
   }
   r.orders.forEach(o => Logger.log('%s  %s  %s  %s%s', head, o.order_number, o.total == null ? 'no total' : '$' + o.total.toFixed(2),
@@ -151,13 +162,13 @@ function _log(email, r) {
 
 // ─── HTTP ─────────────────────────────────────────────────────────────────────
 
-function _post(emails, preview, secret) {
+function _post(emails, mode, secret) {
   const res = UrlFetchApp.fetch(CONFIG.INGEST_URL, {
     method: 'post',
     contentType: 'application/json',
     headers: { 'X-Snapshot-Secret': secret },
-    payload: JSON.stringify({ preview: preview, emails: emails.map(m => ({
-      id: m.id, from: m.from, subject: m.subject, sent: m.sent, text: m.msg.getPlainBody() })) }),
+    payload: JSON.stringify({ preview: mode === 'preview', links_only: mode === 'links', emails: emails.map(m => ({
+      id: m.id, from: m.from, subject: m.subject, sent: m.sent, text: m.msg.getPlainBody(), html: m.msg.getBody() })) }),
     muteHttpExceptions: true,
   });
   const code = res.getResponseCode();
