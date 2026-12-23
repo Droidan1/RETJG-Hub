@@ -13,6 +13,8 @@
 //   - 2B_Shoes and the 2E racks count, and a file that says nothing about one keeps its last count and says when it is from.
 //   - SAP's committed numbers are only replaced by a WHOLE table: not one being refilled, not one that lost rows, not an
 //     error. SAP being down never fails a check for a new export, and the export failing never stops SAP's.
+//   - Only Finished Goods and Store Priced items (the WMS's types) are not `hidden`. An item with no type, one not looked up yet, and
+//     every item while the types cannot be read stay visible. A failed read never replaces the last good one.
 //   - The missed-export alert goes to superusers only, at 12:35 and 8:35 PM Eastern on weekdays, when no export of every
 //     bin finished since 12 or 8. It is silent until the first one arrives on time and after three misses in a row.
 // Item names here are made up: this repo is public.
@@ -164,10 +166,13 @@ eq((await post('ats-refresh', { useJob: '502' })).b.code, 'BAD_JOB', 'useJob mus
 // ── 7. what SAP has committed, through the retjg-paisley worker ──────────────
 await env.SALES_SNAPSHOTS.put('ecom:sync', JSON.stringify({})); jobs = [job(607)];
 eq((await call('ats')).b.committed, null, 'with no reader connected there is no committed column');
+{ const { b } = await call('ats'); ok(b.types === null && b.items.every(i => !('hidden' in i)), 'and no types, so nothing is hidden'); }
 await quiet(() => cron('2026-12-22T13:05:00Z')); eq(await env.SALES_SNAPSHOTS.get('ats:committed'), null, 'and nothing is stored for it');
 let sap, asked = [];
 const load = (hhmm, rows, committed, o = {}) => ({ ok: true, loadedAt: `2026-12-22T${hhmm}:00.000Z`, readAt: `2026-12-22T${hhmm}:00.000Z`.replace(/T(\d+):(\d+)/, (_, h, m) => `T${h}:${String(Number(m) + 3).padStart(2, '0')}`), rows, items: { 9001: { committed, uom: 'Each' }, 9002: { committed: 0, uom: 'Pallet' } }, ...o });
-env.PAISLEY = { fetch: async (u, i = {}) => { asked.push([i.method || 'GET', String(u)]); if (sap instanceof Error) throw sap; return sap instanceof Response ? sap : json(sap); } };
+let typ = () => ({}), typAsked = [];
+env.PAISLEY = { fetch: async (u, i = {}) => { if (String(u).includes('/types')) { typAsked.push([i.method || 'GET', new URL(u).searchParams.get('items').split(',')]); const r = typ(typAsked.at(-1)[1]); if (r instanceof Error) throw r; return r instanceof Response ? r : json({ ok: true, types: r }); }
+  asked.push([i.method || 'GET', String(u)]); if (sap instanceof Error) throw sap; return sap instanceof Response ? sap : json(sap); } };
 const tick = async () => { await quiet(() => cron('2026-12-22T13:20:00Z')); return (await call('ats')).b.committed; };
 sap = load('13:02', 1000, 70);
 await quiet(() => cron('2026-12-22T13:15:00Z')); eq(asked.length, 0, 'not on the minute Paisley starts refilling the table');
@@ -248,6 +253,55 @@ files[704] = xlsx([HEAD, ...PROC]); jobs = [job(704), job(703)];
   eq([at(b, '9001', '9002', '9050'), b.export.kept], [[125, 7, undefined], []], 'an export of every bin without them means they are gone');
   b = await load(717, '2026-12-29T07:04:00', RACKS); eq([at(b, '9001', '9002'), b.export.kept], [[125, 7], []], 'and they stay gone');
   ok(!('absent' in JSON.parse(await env.SALES_SNAPSHOTS.get('ats:export'))), 'the stored record has only what the page needs');
+}
+
+// ── 8c. only Finished Goods and Store Priced are ATS ─────────────────────────
+{
+  const seen = (b) => Object.fromEntries(b.items.map(i => [i.id, [i.type, i.hidden]])), fill = (o, rest = ['Finished Goods']) => (ids) => Object.fromEntries(ids.map(id => [id, o[id] || rest]));
+  const check = async () => (await post('ats-refresh', {})).b;
+  await env.SALES_SNAPSHOTS.delete('ats:types');
+  typ = () => json({ ok: false, error: 'Not found' }, 404);
+  let b = await check();
+  eq([b.types, b.items.some(i => i.hidden)], [{ shown: ['Finished Goods', 'Store Priced'], readAt: null, error: 'Not found' }, false], 'types never read (a reader without them): said so, and nothing is hidden');
+  typ = fill({ 9001: ['Store Priced'], 9002: ['Raw Materials'], 9003: [], 9009: ['Batch', 'Finished Goods'] }); typAsked = [];
+  b = await check();
+  eq([typAsked.length, typAsked[0][0], [...typAsked[0][1]].sort()], [1, 'GET', b.items.map(i => i.id).sort()], 'one GET, naming every item on the page once: listed, on the racks and in processing');
+  eq([seen(b)['9001'], seen(b)['9002'], seen(b)['9003'], seen(b)['9009'], seen(b)['9020']], [['Store Priced', false], ['Raw Materials', true], [null, false], ['Batch / Finished Goods', false], ['Finished Goods', false]], 'other types are hidden; no type is not, nor is an item with any wanted type');
+  ok(item(b, '9002').rm1 > 0 && item(b, '9002').section === 'Shoes' && b.types.error === null && !!b.types.readAt, 'a hidden item keeps its numbers and section in the answer');
+  const good = b.types.readAt;
+  for (const [bad, want] of [[() => new Error('no route'), 'no route'], [() => json({ ok: false, error: "Paisley's database didn't answer (57014)" }, 502), "Paisley's database didn't answer (57014)"], [fill({}, []), 'the WMS had no type for any item']]) {
+    typ = bad; const r = await post('ats-refresh', {});
+    eq([r.s, r.b.types.readAt, r.b.types.error, seen(r.b)['9002']], [200, good, want, ['Raw Materials', true]], 'a failed read keeps the last types and is recorded, and the export check still works: ' + want);
+  }
+  // KV failing to hand over a record is not an empty record: nothing is written over the last good reading.
+  const kv = env.SALES_SNAPSHOTS, get = kv.get;
+  for (const [key, t] of [['ats:export', fill({})], ['ats:types', () => new Error('no route')]]) {
+    const was = await get.call(kv, 'ats:types'); typ = t; let on = false;
+    typAsked = []; kv.get = function (k, ...a) { return on && k === key ? Promise.reject(new Error('KV down')) : get.call(this, k, ...a); };
+    // Only the types read fails: the export check reads both records first, so the fault starts once it has written its status.
+    const put = kv.put; kv.put = function (k, ...a) { if (k === 'ats:status') on = true; return put.call(this, k, ...a); };
+    await quiet(() => cron('2026-12-29T12:20:00Z')); kv.get = get; kv.put = put;
+    eq([await get.call(kv, 'ats:types') === was, typAsked.length], [true, 0], key + ' unreadable: the stored types are left alone');
+  }
+  // A new file brings a new item, and KV still hands back the old file for a moment: the item is typed in the same run.
+  // It holds for an item only in processing too. One number the reader would refuse must not cost the others their types.
+  typ = fill({ 9002: ['Raw Materials'], 9060: ['Wholesale'], 9061: ['WIP'] }); typAsked = [];
+  files[720] = xlsx([HEAD, ...RACKS, ...PROC, RM('1B1', 5, '9060', 'NEW RAW WIDGETS'), RM('RM1-Packing', 4, '9061', 'NEW PACKING WIDGETS'), RM('1B2', 3, 'ODD 1/2', 'ODD WIDGETS')]); jobs = [job(720, { CompletedOn: '2026-12-30T07:04:00' }), ...jobs];
+  let old = await get.call(kv, 'ats:export');
+  kv.get = function (k, ...a) { return k === 'ats:export' ? Promise.resolve(old) : get.call(this, k, ...a); };
+  await quiet(() => cron('2026-12-30T12:20:00Z')); kv.get = get;
+  b = (await call('ats')).b; eq([b.export.job, seen(b)['9060']], [720, ['Wholesale', true]], 'a new item is typed by the check that loads it, on the 15-minute clock');
+  eq([seen(b)['9061'], seen(b)['ODD 1/2'], typAsked[0][1].includes('ODD 1/2')], [['WIP', true], [undefined, undefined], false], 'so is one only in processing; an odd item number is not asked about, and stays visible');
+  typ = fill({ 9062: ['Batch'], 9063: ['WIP'] }); old = await get.call(kv, 'ats:export');
+  files[721] = xlsx([HEAD, ...RACKS, ...PROC, RM('1B1', 5, '9062', 'NEWER WIDGETS'), RM('RM1-Packing', 4, '9063', 'NEWER PACKING WIDGETS')]); jobs = [job(721, { CompletedOn: '2026-12-30T12:04:00' }), ...jobs];
+  kv.get = function (k, ...a) { return k === 'ats:export' ? Promise.resolve(old) : get.call(this, k, ...a); };
+  await post('ats-refresh', {}); kv.get = get;
+  b = (await call('ats')).b; eq([seen(b)['9062'], seen(b)['9063']], [['Batch', true], ['WIP', true]], 'and by the Check for a new export button');
+  await check(); eq([...typAsked.at(-1)[1]].sort(), b.items.map(i => i.id).sort(), 'the next check, with no new file, asks about the same items, processing included');
+  await env.SALES_SNAPSHOTS.put('ats:types', JSON.stringify({ readAt: good, items: { 9001: ['WIP'] }, error: null }));
+  b = (await call('ats')).b; eq([seen(b)['9001'], seen(b)['9002']], [['WIP', true], [undefined, undefined]], 'an item not looked up yet is shown, and not called untyped');
+  eq((await post('ats-item-save', { id: '9001', section: 'Home', uom: 'Each' })).b.item.hidden, true, 'saving an item does not change what it is');
+  typ = fill({});
 }
 
 // ── 9. the missed-export alert ───────────────────────────────────────────────

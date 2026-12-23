@@ -1,4 +1,4 @@
-# retjg-paisley — reads SAP's committed quantities out of Paisley's database for the Hub's ATS page.
+# retjg-paisley — reads SAP's committed quantities and the items' WMS types out of Paisley's database for the Hub's ATS page.
 # Read-only: the database login can read and not write, and every read runs in a READ ONLY transaction.
 # Deployed on its own, BEFORE the main worker (whose PAISLEY binding needs it to exist):
 #   npx wrangler deploy -c <repo>/paisley/wrangler.toml

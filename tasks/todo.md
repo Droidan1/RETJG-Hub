@@ -1,3 +1,25 @@
+# ATS page: only Finished Goods and Store Priced items (2026-12-23) — BUILT, not pushed
+
+**Ask:** the ATS page should only show items the WMS calls Finished Goods or Store Priced. Hide the rest,
+the ones already sorted into a section included.
+
+**Assumptions:** the type is the WMS's (`item.type_id` → `item_type`), found by SAP's item code. Hidden is not dropped: the page says how many and
+lists them. An item with no type stays visible and is flagged. Reserved for orders keeps every item.
+
+- [x] A read-only check against the live database first: every item on the page matched one WMS type, so nothing would be hidden for want of a match.
+- [x] Reader (`paisley/`): GET /types?items=…, the item numbers as a query parameter, in the same confirmed READ ONLY transaction, always rolled back.
+- [x] Hub worker: `ats:types`, read after each 15-minute check, a new file's items in the same run. A failed read keeps the last one, an answer with no
+      type for any item is a fault, and with no types ever read nothing is hidden and the page says so.
+- [x] Page: hidden items are out of every section, tile, count and warning on ATS FG and ATS Processing. One line says how many and of what type, with a
+      list to open. Searching for a hidden item's number finds it there. Cache v395.
+- [x] Tests: test-ats, test-paisley-reader (the reader's entry point too) and browser-ats in four themes and on a phone. All 185 suites pass. The query
+      also ran on a throwaway Postgres as a read-only login, and the whole path ran on a private copy of today's export with the expected result.
+- [x] Fresh-eyes review: 5 findings, each fixed with a test. The ones that mattered: one failed KV read could un-hide items or lose the last good types;
+      a hidden item only in processing was still named in ATS FG's SAP warning; and eight deliberate breaks got past the tests (all caught now).
+- [ ] Launch: the reader, then the Hub worker, then merge. Any order is safe: each half works with the older other half.
+
+**To bring an item back:** correct its type in SAP. The WMS takes it from there and the page follows at the next check.
+
 # Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — LIVE (#522, worker 921e3e72, MCP 3b8271c2)
 
 **Ask (Brian):** when an item is ordered its cost should land in the budget without typing. About 90% is Amazon. Decisions: Whatnot gets its
@@ -88,7 +110,7 @@ added it.
 **Review:** the check runs on every read, so trucks received before it are judged without rewriting a row. Without migration-118
 pallets are still received (no history kept), and a correction or removal is refused rather than made untraceably.
 
-# ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — built, not deployed
+# ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — LIVE (#519 28dfac5, worker c838d813 with #520, cache v391)
 
 **Ask (Brian):** the person who runs the morning export answered: both should be in ATS.
 
@@ -100,8 +122,12 @@ pallets are still received (no history kept), and a correction or removal is ref
       (v389 is taken by claude/pallet-qty-check).
 - [x] The real export of every bin, then the real morning file, through the real worker: the racks are exactly the file's own,
       and both bins are kept. test-ats section 8b, browser-ats, 16 deliberate breaks caught, full suite.
-- [ ] Deploy the worker, then merge.
-- [ ] Re-read the last export of every bin (`ats-refresh` with `useJob`): the stored one was sorted by the old rule.
+- [x] Deployed, then merged. The first deploy (5569e36c) was live for 74 seconds: the pallet-quantity worker went out next from a
+      branch without this change and replaced it. predeploy-check only asks that a branch contains main, so it cannot see a live
+      worker from a branch that isn't merged yet. Redeployed from main once both were merged.
+- [x] Re-read the last export of every bin. RM1 rose by exactly what the two bins hold, item for item; AD1 and ATS Processing
+      did not move.
+- [ ] The next morning export: RM1 keeps both bins and the page says when they were counted.
 - [ ] Ask for both bins to be added to the morning export. The Google Sheet is short by them until then.
 
 # ATS export bot: the missed-run alert (2026-12-22) — LIVE (#518 a9fc92d, worker 29dbdfea)
