@@ -1,4 +1,4 @@
-# ATS page: hide items with Ecom in the description (2026-12-23) — PR #525, not merged
+# ATS page: hide items with Ecom in the description (2026-12-23) — LIVE (#525 6e6df9c, cache v397)
 
 **Ask (Brian):** remove any item with Ecom in the description.
 
@@ -9,9 +9,9 @@ hidden list, in a search and on Reserved for orders. Also when it already has a 
       reasons counts once, under its type. It works from the name, so it holds even when the types can't be read. Cache v397 (v396 is #524's).
 - [x] Tests: browser-ats (305) in four themes and on a phone; the new checks fail on the old page, and two deliberate breaks are caught. All 185 suites pass.
       On a private copy of today's export it hides the items whose descriptions say Ecom and nothing else.
-- [ ] Launch: merge, then check the live page.
+- [x] Launch: merged, and checked live: the page is byte for byte the merged one, no Ecom item is left in a section, and the counts are the ones expected.
 
-# Supply Request: admins and superusers delete requests, one or many (2026-12-23) — branch `claude/supply-request-delete`
+# Supply Request: admins and superusers delete requests, one or many (2026-12-23) — LIVE (#524 f41ee66, worker 06f53c35, cache v396)
 
 **Ask (Brian):** a way for admins or superusers to delete requests, and a bulk option. Until now only a superuser could, one at a time, plus
 Clean up for those over 30 days.
@@ -24,7 +24,8 @@ Clean up for those over 30 days.
 - [x] The chosen filter on My Requests was white on green (2.66:1): now the dark ink every other green button uses.
 - [x] Tests: 12 new checks in test-supply-orders failed before the change; browser-supply-orders drives superuser, admin and manager in light,
       dark and phone, and six deliberate breaks were caught.
-- [ ] Deploy the worker, then merge. No migration.
+- [x] Launched, but in the wrong order: merged at 11:07 AM, worker deployed at 11:12 AM, so deletes failed in between. The live worker answers an empty
+      list with the new code's refusal, 4 times out of 4. No real request was deleted as a test.
 
 **Not in this change:** Clean up (older than 30 days) and changing a status stay with superusers.
 
