@@ -1,3 +1,29 @@
+# Supply Request: which request an arriving Amazon order fills, with one-tap Confirm (2026-12-23) — BUILT, not launched
+
+**Ask (Brian):** suggest which supply request an arriving Amazon order fills, with a one-tap Confirm.
+
+**Assumptions:**
+1. Superusers only, at the top of All Requests, as they place the orders and see the prices.
+2. Only a store's own Amazon orders, and only ones placed after the request was sent in. Not orders under Needs a look, removed, or refunded in full.
+3. Confirm does what Mark ordered does today: links the order, marks the request ordered and tells the store. Nothing happens without that tap.
+4. One checkout often becomes several Amazon orders, so a suggestion can hold more than one, and Confirm links them together.
+5. A request only partly covered says what is missing, and its button says so too, because Confirm marks the whole request ordered.
+6. "Not this order" is remembered. The suggestion itself is worked out each time, so it can't go stale.
+
+**Verify:** new checks in test-supply-orders fail first; browser-supply-orders in light, dark and phone; the real prompt on real December orders.
+
+- [x] migration-121: `supply_match_skips`.
+- [x] Worker: `supply-matches` (read) and `supply-match` (confirm or skip).
+- [x] Page: the cards. Cache v399.
+- [x] Tests, and the matching tried on real orders.
+- [ ] Launch: migration-121, worker, merge.
+
+**Review:** the matching is worked out when an order email is read, so the cards are ready when the page opens. Claude only says
+which products fit which items; the store, the dates and earlier "no" answers are checked by the worker. If Claude can't be asked, the page
+says so instead of showing nothing. Tried on the real December orders with 26 made-up store-style asks: every completed run got all 26 right.
+- Found on the way: the Refresh button on All Requests did nothing, because its function was not reachable from the button. Fixed here.
+- Run test suites side by side with a TMPDIR each: `loadWorker` names its copy by length, so two runs can read a half-written file.
+
 # Supply Request: what was bought before, with a link to buy it again (2026-12-23) — LIVE (#526 b15e760, worker 72466c46, cache v398)
 
 **Ask (Brian):** look at past orders for a like item and give a link to Amazon to buy it.
