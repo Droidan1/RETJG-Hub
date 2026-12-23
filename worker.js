@@ -24956,12 +24956,12 @@ function parseAmazonEmail({ from, subject, text, html }) {
     const part = body.slice(mark.index + mark[0].length, marks[i + 1]?.index ?? body.length);
     const above = body.slice(i ? marks[i - 1].index : 0, mark.index);
     const o = orders.get(mark[1]) || { order_number: mark[1], po: null, ship_to: null, totals: [], items: [] };
-    o.po ??= normName(part.match(/PO number:?[ \t]*\n?[ \t]*([^\n]+)/i)?.[1]) || null;
+    o.po ??= normName(part.match(/\bPO(?: number\b|#):?[ \t]*\n?[ \t]*([^\n]+)/i)?.[1]) || null;
     o.ship_to ??= normName([...above.matchAll(/ - ([^\n]+?, [A-Z]{2})\b/g)].pop()?.[1]) || null;
-    for (const m of part.matchAll(/^\s*\*\s+(.+)\n\s*Quantity:\s*(\d+)\s*\n\s*\$?([\d,]*\.?\d+)/gm)) {
-      const name = normName(m[1]).slice(0, 300);
-      o.items.push({ name, qty: Number(m[2]), price: amazonMoney(m[3]), asin: asinOf(name) });
-    }
+    const item = (name, qty, price) => { name = normName(name).slice(0, 300); o.items.push({ name, qty: Number(qty || 1), price: amazonMoney(price), asin: asinOf(name) }); };
+    for (const m of part.matchAll(/^\s*\*\s+(.+)\n\s*Quantity:\s*(\d+)\s*\n\s*\$?([\d,]*\.?\d+)/gm)) item(m[1], m[2], m[3]);
+    // Until May 2026 an item was "2 x Name", its price, then who sold it. Only backfillLinks still reads those.
+    for (const m of part.matchAll(/^[ \t]*(?:(\d+) x )?(\S.*)\n\s*\$([\d,]+\.\d\d)[ \t]*\n\s*Sold by:/gm)) item(m[2], m[1], m[3]);
     for (const m of part.matchAll(/Grand Total:?\s*\$?\s*([\d,]*\.?\d+)[ \t]*([A-Z]{3})?/gi)) {
       o.totals.push(m[2] && m[2].toUpperCase() !== "USD" ? null : amazonMoney(m[1]));
     }
