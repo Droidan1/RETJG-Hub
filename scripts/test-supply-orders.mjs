@@ -323,6 +323,31 @@ const N = (n) => `111-0000000-${String(n).padStart(7, '0')}`;
   eq(li.requests?.find(r => r.id === 'r9')?.item_names, 'Mop head ×6', 'with what was asked for, by name');
 }
 
+// ── 12b. Deleting requests: admins and superusers, one or many (Brian, 2026-12-23) ──
+{
+  const del = (user, body) => call('supply-request-delete', { user, method: 'DELETE', body });
+  const left = () => db.prepare("SELECT id FROM supply_requests WHERE id LIKE 'd%' ORDER BY id").all().map(r => r.id).join();
+  for (const n of [1, 2, 3, 4, 5]) addReq(`d${n}`, n % 2 ? 'BL2' : 'BL4');
+  db.prepare("INSERT INTO supply_request_history (id, request_id, type, changed_by_id, changed_by_email, note) VALUES ('dh', 'd2', 'comment', 'u', 'e', 'x')").run();
+  await save({ vendor: 'Uline', store: 'BL4', total: 5, request_ids: ['d2', 'd4'] });
+  const kept = (await budgets()).budgets.map(b => b.spent);
+  for (const u of ['u-exec', 'u-mgr1', 'u-staff', 'u-as']) eq([(await del(u, { ids: ['d1', 'd2'] })).status, (await del(u, { id: 'd1' })).status], [403, 403], `🛑 ${u}: may not delete a request`);
+  eq((await call('supply-request-delete', { method: 'DELETE', body: { ids: ['d1'] } })).status, 401, '🛑 nor may anyone signed out');
+  for (const body of [{}, { ids: [] }, { ids: 'd1' }, { ids: null }, { ids: [1] }, { ids: ['d1', ''] }, { ids: Array(201).fill('d1') }]) eq((await del('u-admin', body)).status, 400, `refused, not guessed: ${JSON.stringify(body).slice(0, 40)}`);
+  eq(left(), 'd1,d2,d3,d4,d5', 'and none of those deleted anything');
+  // Without cascades, so this proves the handler's own deletes.
+  db.exec('PRAGMA foreign_keys = OFF');
+  const many = await del('u-admin', { ids: ['d1', 'd2', 'd2', 'gone'] });
+  eq([many.ok, many.deleted, left()], [true, 2, 'd3,d4,d5'], 'an admin deletes exactly the ones named; one already gone is no error');
+  eq([(await del('u-admin', { id: 'd3' })).deleted, (await del('u-su', { ids: ['d5'] })).deleted, left()], [1, 1, 'd4'], 'one at a time too, and a superuser the same');
+  eq((await del('u-su', { id: 'd3' })).status, 404, 'a single one that is gone says so');
+  db.exec('PRAGMA foreign_keys = ON');
+  eq(['supply_request_items', 'supply_request_history', 'supply_order_requests'].map(t => db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE request_id IN ('d1','d2','d3','d5')`).get().n), [0, 0, 0], 'their items, comments and links go with them');
+  eq([(await budgets()).budgets.map(b => b.spent), db.prepare("SELECT COUNT(*) n FROM supply_order_requests WHERE request_id = 'd4'").get().n], [kept, 1], "no spending moves, and the order keeps its other request");
+  const bound = Array.from({ length: 200 }, (_, i) => `d-many-${i}`); bound.forEach(id => addReq(id, 'BL1'));
+  eq((await del('u-admin', { ids: bound })).deleted, 200, 'a full page of 200 goes in one call');
+}
+
 // ── 13. No query here compares whole tables with each other ───────────────
 {
   const seen = recordStatements(env);
