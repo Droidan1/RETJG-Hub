@@ -12,7 +12,7 @@
 // one, and the store is told once; removing an order can be undone; an earlier month's budget carries
 // forward and says so; an admin or superuser deletes one request or many, only ones on screen, and a manager
 // none; each item not ordered yet shows what was bought before, with a link to buy it again, and says when that
-// could not be looked up; text from an email stays text; every visible word clears 4.5:1 in light and dark;
+// could not be looked up; an order that seems to fill a request is confirmed or refused with one tap; text from an email stays text; every visible word clears 4.5:1 in light and dark;
 // and nothing is wider than a phone.
 let chromium;
 try { ({ chromium } = await import('playwright-core')); }
@@ -54,7 +54,7 @@ function seed(more = 0) {
   const { db, env } = makeEnv(repo);
   env.RESEND_API_KEY = 're_test'; env.ANTHROPIC_API_KEY = 'k';
   db.exec('DROP TABLE IF EXISTS supply_requests');
-  for (const n of ['011', '119', '120']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
+  for (const n of ['011', '119', '120', '121']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
   const now = new Date().toISOString();
   const request = (id, store, name, status = 'pending') => {
     db.prepare(`INSERT INTO supply_requests (id,user_id,user_email,store,status,submitted_at,updated_at) VALUES (?,'u-mgr1','howardbrian260@gmail.com',?,?,?,?)`).run(id, store, status, now, now);
@@ -73,8 +73,9 @@ function seed(more = 0) {
 const waits = [], ctxW = { waitUntil: (p) => waits.push(Promise.resolve(p).catch(() => {})), passThroughOnException() {} };
 
 const b = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium' });
-async function open({ dark = false, width = 1280, height = 900, user = 'u-su', role = 'superuser', more = 0 } = {}) {
-  const w = seed(more), ctx = await b.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500, serviceWorkers: 'block' });
+async function open({ dark = false, width = 1280, height = 900, user = 'u-su', role = 'superuser', more = 0, prep } = {}) {
+  const w = seed(more); prep?.(w.db);
+  const ctx = await b.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500, serviceWorkers: 'block' });
   const hits = await blockLiveApi(ctx), page = await ctx.newPage(), errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await page.exposeFunction('__worker', async (qs, method, body) => {
@@ -236,6 +237,53 @@ for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { wi
   eq([await page.$$eval(cell(A), e => e.length), db.prepare('SELECT status s FROM supply_requests WHERE id=?').get(A).s], [0, 'ordered'], `${n}: once it is ordered, there is nothing left to buy`);
   eq(await page.evaluate(() => [window.__xss, document.querySelectorAll('#page-supply-request img').length]), [null, 0], `${n}: a product's name never becomes markup`);
   eq([errs, hits.length], [[], 0], `${n}: no page errors, nothing to the live API`); await Promise.all(waits); await ctx.close();
+});
+
+// Which request an arriving order fills (Brian, 2026-12-23): a card per request, one tap to confirm.
+for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { width: 390, height: 844 }], ['dark phone', { width: 390, height: 844, dark: true }]]) await section(`${name} match`, async () => {
+  const n = `${name} match`, [A, B, C] = ['a', 'b', 'c'].map(x => x.repeat(32)), now = new Date().toISOString();
+  const fits = (x) => { const [want, got] = JSON.parse(x.body).messages[0].content.split('WHAT WAS BOUGHT').map(t => [...t.matchAll(/^(\d+)\. (.*)$/gm)]);
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ matches: want.map(([, k, w]) => ({ item: Number(k), products: got.filter(g => ['label', 'trash', 'mop'].some(z => new RegExp(z, 'i').test(w.split(' (')[0]) && new RegExp(z, 'i').test(g[2]))).map(g => Number(g[1])) })) }) }] })); };
+  claude = fits; asks = 0;
+  const { db, page, errs, hits, ctx } = await open({ ...o, prep: (db) => {
+    db.exec(`UPDATE supply_requests SET submitted_at = '${new Date(Date.now() - 3 * 864e5).toISOString()}'; UPDATE supply_requests SET priority = 'urgent' WHERE id = '${C}'`);
+    db.prepare("INSERT INTO supply_request_items (id,request_id,category,item_name,quantity,unit) VALUES ('ib2',?,'Office',?,2,'boxes')").run(B, `Tape ${'x'.repeat(60)}`);
+    for (const m of ['m1', 'm2']) db.prepare("INSERT INTO supply_order_emails (message_id,kind,received_at,read_at) VALUES (?,'order',?,?)").run(m, now, now);
+    const add = (id, no, line, total, name, m) => db.prepare("INSERT INTO supply_orders (id,vendor,order_number,line,ordered_on,total,items_json,email_id,created_by,created_at,updated_by,updated_at) VALUES (?,'Amazon',?,?,?,?,?,?,'email',?,'email',?)").run(id, no, line, today, total, JSON.stringify([{ name, qty: 2 }]), m, now, now);
+    add('amz00003', '111-0000003-0000003', 'BL2', 19.99, 'Commercial Mop Head Replacement, Heavy Duty Mop Head for General and Floor Cleaning, Looped End String, Machine Washable, 6 Pack, Blue and White, Fits Most Handles', 'm2'); add('amz00004', '111-0000004-0000004', 'BL1', 20, 'Trash Bags 55 Gallon', 'm1');
+  } });
+  const cards = () => page.$$eval('[id^="sr-m-"]', e => e.map(x => x.id.slice(5, 6))), card = (id) => text(page, `#sr-m-${id}`), press = (id, name) => page.locator(`#sr-m-${id}`).getByRole('button', { name }).first().click();
+  const state = (id) => db.prepare('SELECT status s FROM supply_requests WHERE id=?').get(id).s, links = (id) => db.prepare('SELECT order_id o FROM supply_order_requests WHERE request_id=?').all(id).map(x => x.o), gone = (id) => page.waitForSelector(`#sr-m-${id}`, { state: 'detached', timeout: 5000 });
+  const look = async (where) => { await page.waitForTimeout(250); const c = await dim(page); check(c.n > 5 && !c.bad.length, `${n}: ${where}: every word clears 4.5:1 (${c.bad.slice(0, 6).join(' | ')})`); check(await wide(page) <= 0, `${n}: ${where}: nothing is wider than the screen (${await wide(page)}px over)`);
+    const cut = await page.$$eval('#sr-match button', e => e.filter(b => { const r = b.getBoundingClientRect(); return !r.width || r.left < 0 || r.right > innerWidth + 0.5 || b.scrollWidth > b.clientWidth + 1 || r.height > 44; }).map(b => b.textContent)); eq(cut, [], `${n}: ${where}: every button is whole and on screen`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `match-${n}-${where}.png`.replace(/ /g, '-')), fullPage: true }); };
+
+  await page.waitForSelector('#sr-match h3', { timeout: 6000 });
+  eq(await cards(), ['c', 'a', 'b'], `${n}: the urgent one first, the one with something missing last`); check(/These 3 requests look ordered/.test(await text(page, '#sr-match')), `${n}: the heading counts them`);
+  let t = await card(C); check(/South Bend/.test(t) && /Urgent/.test(t) && /Mop heads 3/.test(t) && /Commercial Mop Head[^]*×2/.test(t) && /\$19\.99 · #111-0000003-0000003/.test(t) && !/not found/.test(t), `${n}: a card says who asked for what, what was bought, and its cost (${t})`);
+  t = await card(B); check(/Not in an order yet/.test(t) && /1 of 2 items not found in an order/.test(t) && /Mark ordered anyway/.test(t) && !/Confirm/.test(t), `${n}: one that is only partly filled says so, on its button too (${t})`);
+  await look('cards');
+
+  // Confirm: two quick taps are one, and the store is told once.
+  await Promise.all(waits); const m0 = mails.length; await page.evaluate((id) => { const b = [...document.querySelectorAll(`#sr-m-${id} button`)].find(x => x.textContent === 'Confirm'); b.click(); b.click(); }, C); await gone(C); await until(page, '#sr-match', 'Marked ordered. South Bend was told.'); await Promise.all(waits);
+  eq([state(C), links(C), mails.length - m0], ['ordered', ['amz00003'], 1], `${n}: one tap links the order, marks the request ordered and tells the store once`);
+  await page.waitForFunction((id) => /Ordered/.test(document.querySelector(`[onclick*="${id}"]`)?.innerText), C, { timeout: 5000 }); eq([await cards(), await page.$eval('#sr-all-list', e => /Loading/.test(e.innerText))], [['a', 'b'], false], `${n}: the list below shows it, and the other cards stay`);
+  // Not this order.
+  await press(A, /^Not this order/); await gone(A); await page.waitForTimeout(300);
+  eq([await cards(), state(A), links(A), db.prepare('SELECT order_id o, request_id r, skipped_by b FROM supply_match_skips').all()], [['b'], 'pending', [], [{ o: 'amz00001', r: A, b: 'bhoward@bargainlane.com' }]], `${n}: a no leaves the request open and is kept`);
+  check(/This request looks ordered/.test(await text(page, '#sr-match')) && !/was told/.test(await text(page, '#sr-match')), `${n}: and says nothing was sent`);
+  // Filtering the list does not make the cards blink; coming back later, the no still holds.
+  await page.selectOption('#sr-f-status', 'ordered'); eq(await cards(), ['b'], `${n}: the cards stay while the list is filtered`); await page.evaluate(() => navigateToPage('supply-request')); await page.waitForSelector(`#sr-m-${B}`, { timeout: 5000 }); eq(await cards(), ['b'], `${n}: the refused one does not come back`);
+  // Someone else got there first.
+  db.exec(`UPDATE supply_requests SET status = 'ordered' WHERE id = '${B}'`); await press(B, 'Mark ordered anyway'); await until(page, `#sr-m-${B}`, 'already marked ordered'); eq([links(B), await page.$$eval(`#sr-m-${B} button:disabled`, e => e.length)], [[], 0], `${n}: a refusal says why and leaves the buttons working`); await look('refused');
+  db.exec(`UPDATE supply_requests SET status = 'pending' WHERE id = '${B}'`); await press(B, 'Mark ordered anyway'); await gone(B);
+  eq([state(B), links(B), db.prepare('SELECT note FROM supply_request_history WHERE request_id=?').get(B).note], ['ordered', ['amz00004'], `Ordered from Amazon: Trash bags. Not in this order: Tape ${'x'.repeat(60)}`], `${n}: the store is told what is not in the order`);
+  // Could not look is not the same as nothing found, and no request left is an empty space.
+  db.exec(`DELETE FROM supply_match_skips; UPDATE supply_request_items SET notes = 'new' WHERE request_id = '${A}'`); claude = () => new Response('{}', { status: 529 }); await page.click('[onclick="srLoadAllRequests()"]'); await until(page, '#sr-match', "Couldn't check every new order"); await look('not checked');
+  claude = fits; await page.click('[onclick="srLoadAllRequests()"]'); await page.waitForSelector(`#sr-m-${A}`, { timeout: 5000 }); check(!/Couldn't check/.test(await text(page, '#sr-match')), `${n}: Refresh looks again`);
+  eq(await page.evaluate(() => [window.__xss, document.querySelectorAll('#page-supply-request img').length]), [null, 0], `${n}: what a seller or a store typed never becomes markup`);
+  db.exec(`UPDATE supply_requests SET status = 'ordered'`); await page.click('[onclick="srLoadAllRequests()"]'); await page.waitForFunction(() => !document.querySelector('#sr-match').innerHTML, null, { timeout: 5000 }); eq(await page.$eval('#sr-match', e => e.offsetHeight), 0, `${n}: with nothing to confirm it takes no room`);
+  claude = null; eq([errs, hits.length], [[], 0], `${n}: no page errors, nothing to the live API`); await Promise.all(waits); await ctx.close();
 });
 
 // Deleting (Brian, 2026-12-23): a superuser in All Requests, an admin in My Requests, a manager nowhere.

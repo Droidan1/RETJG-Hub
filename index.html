@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v398';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v399';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -17340,6 +17340,7 @@
       srDetailCache  = {};
       srFilterStatus = 'all';
       srLoadingHist  = false;
+      srMatch = null; srMatchSaid = '';
       srAllFilters   = { store:'all', status:'all', priority:'all' };
       const isSu = currentUser?.role === 'superuser';
       const tabs = isSu ? ['all','orders','budget','reports'] : srCanSubmit() ? ['new','history'] : ['history'];
@@ -17889,20 +17890,23 @@
 
     // ── All Requests tab ──
 
+    // openId leaves the pane as it is and opens that request; null only leaves the pane as it is.
     async function srLoadAllRequests(openId) {
       const pane = el('sr-pane-all');
       if (!pane) return;
 
-      if (!openId) pane.innerHTML = `
+      if (openId === undefined) { srMatchSaid = ''; pane.innerHTML = `
+        <div id="sr-match" class="empty:hidden mb-5"></div>
         <div class="space-y-4">
           <div id="sr-all-filters" class="flex flex-wrap gap-2 items-center"></div>
           <div id="sr-purge-panel" class="hidden"></div>
           <div id="sr-all-list">
             <div class="text-center py-10 text-opl-inkDim dark:text-op-inkDim text-sm animate-pulse">Loading…</div>
           </div>
-        </div>`;
+        </div>`; }
 
       srRenderAllFilters();
+      srMatchRender(); srMatchLoad();
 
       try {
         const p = [];
@@ -17921,6 +17925,63 @@
         if (l) l.innerHTML = `<div class="text-center py-10 text-opl-bad dark:text-[#f87171] text-sm">Failed: ${escapeHtml(e.message)}</div>`;
       }
     }
+
+    // ── Orders that seem to fill an open request, to confirm with one tap (worker.js supplyMatches) ──
+    let srMatch = null, srMatchSaid = '', srMatchAsk = 0;   // the last answer, what the last tap did, and which look is the newest
+    async function srMatchLoad() {
+      const ask = ++srMatchAsk; let got = { checked: false, matches: [] };
+      try { got = await srApi('supply-matches'); } catch(e) { /* said on the page */ }
+      if (ask !== srMatchAsk) return;
+      srMatch = got; srMatchRender();
+    }
+    function srMatchRender() {
+      const box = el('sr-match'), list = srMatch?.matches || [];
+      if (!box) return;
+      const btn = 'px-4 py-2 text-sm font-semibold rounded-lg transition-colors disabled:opacity-60', plain = `border border-gray-200 dark:border-op-border hover:border-accent-green/40 ${SR_INK}`;
+      const card = (m) => {
+        const r = m.request, id = srAttr(r.id), short = m.items.filter(i => !i.got.length).length;
+        return `<div id="sr-m-${id}" class="border-t first:border-t-0 border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 py-3.5">
+          <div class="flex flex-wrap items-center gap-2 mb-2"><span class="text-sm font-semibold ${SR_INK}">${escapeHtml(r.label)}</span>${r.priority === 'urgent' ? priorityBadge('urgent') : ''}
+            <span class="text-xs ${SR_DIM}">asked ${srDay(etDayOf(r.submitted_at))} by ${escapeHtml(r.user_email)}</span></div>
+          <dl class="space-y-1.5" style="overflow-wrap:anywhere">${m.items.map(i => `<div class="grid grid-cols-1 sm:grid-cols-[2fr_3fr] gap-x-4">
+            <dt class="text-sm font-medium ${SR_INK}">${escapeHtml(i.name)} <span class="font-normal ${SR_DIM}">${escapeHtml(`${i.quantity} ${i.unit}`)}</span></dt>
+            ${i.got.map(g => `<dd class="sm:col-start-2 text-sm line-clamp-2 ${SR_DIM}">${escapeHtml(`${g.name}${g.qty ? ` ×${g.qty}` : ''}`)}</dd>`).join('') || `<dd class="sm:col-start-2 text-sm font-semibold ${SR_WARN}">Not in an order yet</dd>`}
+          </div>`).join('')}</dl>
+          <div class="mt-3 space-y-1">${m.orders.map(o => `<div class="flex items-center justify-between gap-3">
+            <span class="min-w-0 text-xs tabular-nums ${SR_DIM}">Amazon ${srDay(o.ordered_on)} · ${fmtSRMoney(o.counted)} · <span class="whitespace-nowrap">#${escapeHtml(o.order_number)}</span>${o.fills ? ` · already fills ${o.fills === 1 ? 'another request' : `${o.fills} others`}` : ''}</span>
+            <button type="button" onclick="srMatchAnswer('${id}', '${srAttr(o.id)}')" aria-label="${srAttr(`Not this order: ${o.order_number} for ${r.label}`)}" class="flex-shrink-0 px-2 py-2 text-xs font-semibold underline ${SR_DIM} hover:text-opl-ink dark:hover:text-op-ink disabled:opacity-60">Not this order</button></div>`).join('')}</div>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" onclick="srMatchAnswer('${id}')" class="${btn} ${short ? plain : 'bg-accent-green hover:brightness-95 text-[#06210f]'}">${short ? 'Mark ordered anyway' : 'Confirm'}</button>
+            ${short ? `<span class="text-xs ${SR_DIM}">${short} of ${m.items.length} ${m.items.length === 1 ? 'item' : 'items'} not found in an order.</span>` : ''}
+            <span role="alert" class="text-xs ${SR_BAD}"></span></div>
+        </div>`;
+      };
+      box.innerHTML = (srMatchSaid ? `<p role="status" class="mb-3 text-sm font-semibold ${SR_GOOD}">${escapeHtml(srMatchSaid)}</p>` : '')
+        + (list.length ? `<section><h3 class="text-sm font-semibold ${SR_INK} mb-1">${list.length === 1 ? 'This request looks ordered' : `These ${list.length} requests look ordered`}</h3>
+          <p class="text-xs ${SR_DIM} mb-2">An Amazon order seems to fill ${list.length === 1 ? 'it' : 'each one'}. Confirming links the order, marks the request ordered and tells the store.</p>
+          <div class="bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-2xl overflow-hidden">${list.map(card).join('')}</div></section>` : '')
+        + (srMatch && !srMatch.checked ? `<p class="text-xs ${SR_DIM} ${list.length ? 'mt-2' : ''}">Couldn't check every new order against the open requests just now.</p>` : '');
+    }
+    // Yes to the whole suggestion, or no to one of its orders.
+    async function srMatchAnswer(id, not) {
+      const m = srMatch.matches.find(x => x.request.id === id), box = el(`sr-m-${id}`), some = (has) => m.items.filter(i => !!i.got.length === has).map(i => i.name).join(', ');
+      box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        await srApi('supply-match', not ? { request_id: id, order_ids: [not], skip: true }
+          : { request_id: id, order_ids: m.orders.map(o => o.id), message: some(false) ? `Ordered from Amazon: ${some(true)}. Not in this order: ${some(false)}` : undefined });
+      } catch(e) {
+        box.querySelectorAll('button').forEach(b => { b.disabled = false; });
+        box.querySelector('[role=alert]').textContent = e.message;
+        return;
+      }
+      srMatchSaid = not ? '' : `Marked ordered. ${m.request.label} was told.`;
+      srMatch.matches = srMatch.matches.filter(x => x !== m);
+      if (not) { srMatchRender(); srMatchLoad(); return; }
+      delete srDetailCache[id];
+      srLoadAllRequests(null);
+    }
+    window.srMatchAnswer = srMatchAnswer;
+    window.srLoadAllRequests = srLoadAllRequests;   // the Refresh button
 
     function srRenderAllFilters() {
       const bar = el('sr-all-filters');

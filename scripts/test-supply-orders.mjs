@@ -31,7 +31,7 @@ const addReq = (id, store, status = 'pending', cost = null, items = [['Mop head'
 };
 addReq('old1', 'BL2', 'ordered', 12.5, undefined, '2026-05-10T15:00:00.000Z');
 addReq('old2', 'BL2', 'on_hold', 99, undefined, '2026-05-11T15:00:00.000Z');
-db.exec(mig('119')); db.exec(mig('119')); db.exec(mig('120')); db.exec(mig('120'));
+db.exec(mig('119')); db.exec(mig('119')); db.exec(mig('120')); db.exec(mig('120')); db.exec(mig('121')); db.exec(mig('121'));
 
 // ── A phone for the superuser, so the 80% alert is read as it arrives ─────
 const { subtle } = webcrypto;
@@ -514,6 +514,98 @@ const N = (n) => `111-0000000-${String(n).padStart(7, '0')}`;
   eq((await buy('b1', {})).status, 401, 'nor anyone signed out'); eq((await buy('nope')).status, 404, 'a request that is gone says so');
   const seen = recordStatements(env); await buy('b1'); eq(nestedScans(db, seen.filter(s => /supply_/.test(s))), [], 'no nested full scan');
   db.exec('DELETE FROM supply_purchases'); const none = asked.length; eq([(await buy('b1')).items?.map(i => i.past.length), asked.length], [[0, 0, 0], none], 'with nothing bought yet, Claude is not asked');
+}
+
+// ── 15. Which request an arriving order fills (migration-121) ────────────────
+{
+  db.exec('DELETE FROM supply_requests; DELETE FROM supply_request_items; DELETE FROM supply_order_requests; DELETE FROM supply_orders; DELETE FROM supply_order_emails;');
+  const matches = (o = SU) => call('supply-matches', o), tell = (body, o = SU) => call('supply-match', { ...o, method: 'POST', body });
+  // Claude's part, by first word: "Gloves" was bought to fill "Gloves". It is given the two numbered lists.
+  const lists = (b) => b.messages[0].content.split('\n\nWHAT WAS BOUGHT').map(t => [...t.matchAll(/^(\d+)\. (\w+)/gm)].map(m => [Number(m[1]), m[2]]));
+  const byWord = (b) => { const [want, got] = lists(b); return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ matches: want.map(([n, w]) => ({ item: n, products: [99, ...got.filter(g => g[1] === w).map(g => g[0])] })) }) }] })); };
+  claude = byWord;
+  const at = (d) => ({ sent: `2026-12-${d}:00Z` }), one = (n, po, name, total, d) => mail([{ no: N(n), po: `99999-100-${po}`, items: [].concat(name).map(x => [x, 1, '5']), total }], at(d));
+  const brief = (r) => [r.status, r.checked, r.matches?.map(m => [m.request.id, m.items.map(i => i.got.map(g => g.name)), m.orders.map(o => Number(o.order_number.slice(-7)))])];
+  const linked = () => db.prepare('SELECT o.order_number n, l.request_id r FROM supply_order_requests l JOIN supply_orders o ON o.id = l.order_id ORDER BY 1, 2').all().map(x => [Number(x.n.slice(-7)), x.r]);
+  const status = (id) => db.prepare('SELECT status s FROM supply_requests WHERE id = ?').get(id).s, ids = (r, k = 0) => r.matches[k].orders.map(o => o.id);
+
+  let was = asked.length; eq([brief(await matches()), asked.length], [[200, true, []], was], 'nothing open, nothing bought: nothing to suggest, and Claude is not asked');
+  addReq('q1', 'BL1', 'pending', null, [['Gloves', 3], ['Labels', 2]], '2026-12-10T15:00:00.000Z'); db.exec("UPDATE supply_requests SET notes = 'By\nFriday' WHERE id = 'q1'");
+  addReq('q2', 'BL2', 'on_hold', null, [['Gloves', 1]], '2026-12-10T15:00:00.000Z');
+  addReq('q3', 'BL1', 'ordered', null, [['Gloves', 1]], '2026-12-10T15:00:00.000Z');
+  await send(one(101, '01', 'Gloves an hour too early', '5', '10T14:00'), one(102, '02 (Whatnot)', 'Gloves for Whatnot', '5', '11T14:00'), one(103, '12', 'Gloves with an unclear PO', '5', '11T14:00'));
+  was = asked.length; eq([brief(await matches()), asked.length], [[200, true, []], was], '🛑 an order placed before the request, one in another budget and one that needs a look fill nothing');
+
+  // One checkout, two Amazon orders, one of them with something nobody asked for. The answer is ready before anyone looks.
+  await send(mail([{ no: N(104), po: '99999-100-01', items: [['Gloves Blue 100 Pack', 1, '9'], ['Tape', 1, '3']], total: '12.72' }, { no: N(105), po: '99999-100-01', items: [['Labels 1x1', 4, '6']], total: '25.44' }], at('12T14:00')));
+  was = asked.length; let r = await matches();
+  eq([brief(r), asked.length], [[200, true, [['q1', [['Gloves Blue 100 Pack'], ['Labels 1x1']], [104, 105]]]], was], 'a request filled by two orders of one checkout is one suggestion, worked out when the email came in');
+  eq([r.matches[0].request, r.matches[0].items[1], r.matches[0].orders[1]], [
+    { id: 'q1', store: 'BL1', label: 'Coliseum', priority: 'normal', user_email: 'howardbrian260@gmail.com', submitted_at: '2026-12-10T15:00:00.000Z' },
+    { name: 'Labels', quantity: 2, unit: 'units', got: [{ name: 'Labels 1x1', qty: 4 }] },
+    { id: ids(r)[1], order_number: N(105), ordered_on: '2026-12-12', counted: 25.44, fills: 0 }], 'with what the person needs to judge it');
+  const q = asked.at(-1), said = q.messages[0].content;
+  ok(/^1\. Gloves \(3 units, Other\) \(on the request: By Friday\)$/m.test(said) && /^3\. Labels 1x1$/m.test(said) && !/too early|Whatnot|unclear/.test(said), `Claude reads each thing on one line, and only what could fill it (${said})`);
+  eq([q.model, q.beta, q.fallbacks, q.output_config.format.type], ['claude-opus-5-6', 'server-side-fallback-2026-07-01', 'default', 'json_schema'], 'asked in the same way as the buy links');
+
+  // Each to its own store. A later purchase of the same thing does not take the place of the first.
+  await send(one(106, '02', 'Gloves for South Bend', '7', '13T14:00'), one(107, '01', 'Gloves bought again', '9', '14T14:00'));
+  eq(brief(await matches()), [200, true, [['q1', [['Gloves Blue 100 Pack'], ['Labels 1x1']], [104, 105]], ['q2', [['Gloves for South Bend']], [106]]]], "each store's orders fill its own requests, the first one after it was asked for");
+
+  // Not this order: that pair is not suggested again, and the next purchase is.
+  const no = await tell({ request_id: 'q1', order_ids: [ids(await matches())[0]], skip: true });
+  eq([no.status, status('q1'), linked()], [200, 'pending', []], '"Not this order" links nothing and leaves the request open');
+  r = await matches(); eq(brief(r)[2][0], ['q1', [['Gloves bought again'], ['Labels 1x1']], [105, 107]], 'and the next like order is suggested instead');
+  eq((await tell({ request_id: 'q1', order_ids: [ids(r)[0]], skip: true })).status, 200, 'a no can be given for each order');
+  r = await matches(); eq(brief(r)[2].map(m => m.slice(0, 3)), [['q2', [['Gloves for South Bend']], [106]], ['q1', [['Gloves bought again'], []], [107]]], 'a request only partly filled comes after the complete ones, and says what is missing');
+
+  // Confirm: one tap, once, with the store told once.
+  const spent = JSON.stringify(await budgets()), stamp = db.prepare('SELECT updated_at u FROM supply_orders WHERE order_number = ?').get(N(106)).u, m0 = mails.length; NOW += 60000;
+  const [yes, twice] = await Promise.all([tell({ request_id: 'q2', order_ids: ids(r) }), tell({ request_id: 'q2', order_ids: ids(r) })]);
+  eq([[yes.status, twice.status].sort(), status('q2'), linked()], [[200, 409], 'ordered', [[106, 'q2']]], 'Confirm links the order and marks the request ordered; a second tap at the same moment changes nothing');
+  const hist = db.prepare("SELECT type, old_status o, new_status n, note, changed_by_id b FROM supply_request_history WHERE request_id = 'q2'").all();
+  eq([hist, mails.length - m0], [[{ type: 'status_change', o: 'on_hold', n: 'ordered', note: 'Ordered from Amazon', b: 'u-su' }], 1], 'one line in its history, and the store is told once');
+  eq([JSON.stringify(await budgets()), (await call('supply-request&id=q2', SU)).request?.cost], [spent, 7], 'no budget moves, and the request shows what it cost');
+  ok(db.prepare('SELECT updated_at u FROM supply_orders WHERE order_number = ?').get(N(106)).u !== stamp, "🛑 the order is marked changed, so an older copy open on the Orders tab cannot save the link away");
+  eq(brief(await matches())[2].map(m => m[0]), ['q1'], 'and it is not suggested any more');
+
+  // The order fills two requests: confirming one keeps it suggested for the other, and says so. A typed message goes to the store.
+  addReq('q4', 'BL1', 'under_review', null, [['Tape', 1]], '2026-12-11T15:00:00.000Z');
+  db.prepare("INSERT INTO supply_orders (id, vendor, line, ordered_on, total, created_by, created_at, updated_by, updated_at) VALUES ('req_q4','Other','BL1','2026-12-11',12.72,'x','x','x','x')").run();
+  db.exec("DELETE FROM supply_match_skips; UPDATE supply_requests SET priority = 'urgent' WHERE id = 'q4'");
+  r = await matches(); eq(brief(r)[2].map(m => [m[0], m[2]]), [['q4', [104]], ['q1', [104, 105]]], 'one order can fill two requests, the urgent one first');
+  eq((await tell({ request_id: 'q4', order_ids: ids(r), message: 'Tape\nis coming' })).status, 200, 'the first is confirmed');
+  eq([db.prepare("SELECT note FROM supply_request_history WHERE request_id = 'q4'").get().note, db.prepare("SELECT removed_at IS NOT NULL x FROM supply_orders WHERE id = 'req_q4'").get().x], ['Tape is coming', 1], '🛑 with the message given; a cost typed for the same purchase gives way, so it counts once');
+  r = await matches(); eq([brief(r)[2], r.matches[0].orders.map(o => o.fills)], [[['q1', [['Gloves Blue 100 Pack'], ['Labels 1x1']], [104, 105]]], [1, 0]], 'the order is still suggested for the other, and says it fills one already');
+  eq([(await tell({ request_id: 'q1', order_ids: ids(r) })).status, linked()], [200, [[104, 'q1'], [104, 'q4'], [105, 'q1'], [106, 'q2']]], 'both orders of a checkout are linked by one tap');
+
+  // Refused, with nothing changed.
+  addReq('q5', 'BL4', 'pending', null, [['Mops', 1]], '2026-12-11T15:00:00.000Z'); await send(one(108, '04', 'Mops', '8', '15T14:00'), one(109, '04', 'Mops sent back', '8', '15T13:00'), refund(N(109), '8', at('16T14:00')));
+  r = await matches(); eq(brief(r)[2], [['q5', [['Mops']], [108]]], 'an order refunded in full is not suggested');
+  const mops = `supply_orders SET review = %s WHERE order_number = '${N(108)}'`; db.exec('UPDATE ' + mops.replace('%s', "'A second refund'")); eq(brief(await matches())[2], [], 'nor one that needs a look, until it has had one'); db.exec('UPDATE ' + mops.replace('%s', 'NULL'));
+  addReq('q8', 'BL4', 'ordered', null, [['Mops', 1]], '2026-12-11T15:00:00.000Z');
+  db.prepare("INSERT INTO supply_orders (id, vendor, line, ordered_on, total, created_by, created_at, updated_by, updated_at) VALUES ('req_q8','Other','BL4','2026-12-11',8,'x','x','x','x')").run();
+  const good = ids(r), all = () => JSON.stringify([db.prepare('SELECT * FROM supply_requests').all(), db.prepare('SELECT * FROM supply_order_requests').all(), db.prepare('SELECT * FROM supply_orders').all(), db.prepare('SELECT * FROM supply_match_skips').all()]), before = all();
+  for (const [body, code, what] of [[{ order_ids: good }, 400, 'no request'], [{ request_id: 'q5' }, 400, 'no order'], [{ request_id: 'q5', order_ids: [] }, 400, 'an empty list'], [{ request_id: 'q5', order_ids: 'x' }, 400, 'not a list'], [{ request_id: 'q5', order_ids: [{}] }, 400, 'not an id'],
+    [{ request_id: 'gone', order_ids: good }, 404, 'a request that is gone'], [{ request_id: 'q5', order_ids: [...good, 'gone'] }, 409, 'an order that is gone'], [{ request_id: 'q8', order_ids: good }, 409, 'a request already ordered, with its cost typed,'],
+    [{ request_id: 'q5', order_ids: [db.prepare('SELECT id FROM supply_orders WHERE order_number = ?').get(N(106)).id] }, 409, "another store's order"]]) eq([(await tell(body)).status, all() === before], [code, true], `${what} is refused and changes nothing`);
+  for (const u of ['u-admin', 'u-exec', 'u-mgr1', 'u-staff', 'u-as']) eq([(await matches({ user: u })).status, (await tell({ request_id: 'q5', order_ids: good }, { user: u })).status, all() === before], [403, 403, true], `🛑 ${u}: neither sees nor confirms`);
+  eq([(await matches({})).status, (await tell({ request_id: 'q5', order_ids: good }, {})).status], [401, 401], 'nor anyone signed out');
+  await save({ id: good[0], note: 'x' }); db.exec(`UPDATE supply_orders SET removed_at = 'x' WHERE id = '${good[0]}'`); eq([(await tell({ request_id: 'q5', order_ids: good })).status, brief(await matches())[2]], [409, []], 'a removed order is neither suggested nor linked');
+  db.exec(`UPDATE supply_orders SET removed_at = NULL WHERE id = '${good[0]}'`);
+
+  // Claude can't be asked for one store: that is said, the other store's suggestions still come, and it is asked again.
+  addReq('q6', 'BL2', 'pending', null, [['Brooms', 1]], '2026-12-14T15:00:00.000Z'); claude = () => new Response('{}', { status: 529 });
+  eq((await send(one(110, '02', 'Brooms', '8', '16T14:00'))).results?.[0].result, 'order', 'the email is read all the same');
+  r = await matches(); eq(brief(r), [200, false, [['q5', [['Mops']], [108]]]], 'one store not checked is said, and is not "nothing found"');
+  claude = byWord; eq(brief(await matches())[2].map(m => m[0]), ['q5', 'q6'], 'and the next look finds it');
+  // A long list is asked in parts, and every item keeps its own answer.
+  addReq('q7', 'BL14', 'pending', null, Array.from({ length: 120 }, (_, i) => [i === 117 ? 'Buckets' : `Thing${i}`, 1]), '2026-12-14T15:00:00.000Z'); was = asked.length;
+  await send(one(111, '14', 'Buckets', '8', '16T14:00')); r = await matches();
+  eq([asked.length - was, r.matches.find(m => m.request.id === 'q7')?.items.flatMap((i, k) => i.got.length ? [k] : [])], [2, [117]], '120 items are asked in two parts, and the 118th gets its own order');
+  eq(r.matches.find(m => m.request.id === 'q7').items.length, 120, 'with every item listed, found or not');
+  const seen = recordStatements(env); await matches(); eq(nestedScans(db, seen.filter(s => /supply_/.test(s))), [], 'no nested full scan');
+  db.exec('DROP TABLE supply_match_skips'); eq([(await matches()).status, (await send(one(112, '01', 'Rope', '8', '17T14:00'))).results?.[0].result, (await call('supply-requests', SU)).status], [500, 'order', 200], 'without migration-121 only the suggestions fail: orders and requests go on');
 }
 
 say(`${pass} passed, ${fail} failed`);
