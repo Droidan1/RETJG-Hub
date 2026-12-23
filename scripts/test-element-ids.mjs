@@ -24,6 +24,8 @@ const BUILT = {
   'sr-f-store': 'srRenderAllFilters: sel(id, …) writes id="${id}"',
   'sr-f-status': 'srRenderAllFilters: sel(id, …)',
   'sr-f-pri': 'srRenderAllFilters: sel(id, …)',
+  'sr-tab-btn-orders': 'srRenderTabBar: id="sr-tab-btn-${t}" (browser-supply-orders.mjs clicks it)',
+  'sr-o-vendor-new': 'srOrderToggle: id="sr-o-vendor-${id}" (browser-supply-orders.mjs types in it)',
   'ir-f-bol_no': 'the Inventory Receiver form: id="ir-f-${f.k}" over its field list',
   'ir-f-units': 'the same form (browser-receiver-quantity.mjs types in it)',
 };

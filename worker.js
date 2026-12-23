@@ -6041,6 +6041,10 @@ const ACTION_BUSINESS = new Map([
   ["supply-budget-set", "bl"],
   ["supply-budgets", "bl"],
   ["supply-budgets-all", "bl"],
+  ["supply-email-ingest", "bl"],
+  ["supply-order-remove", "bl"],
+  ["supply-order-save", "bl"],
+  ["supply-orders", "bl"],
   ["supply-request", "bl"],
   ["supply-request-comment", "bl"],
   ["supply-request-create", "bl"],
@@ -19239,7 +19243,7 @@ async function notifySupplyStatusChange(env, { requestId, requesterId, requester
 // Push alert to superusers when a store hits 80% of its monthly supply budget.
 async function notifySupplyBudget80(env, { store, year, month, budget, spent }) {
   if (!env.DB || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
-  const storeLabel = STORE_LABELS[store] || store;
+  const storeLabel = supplyLineLabel(store);   // a store, or Whatnot
   const pct = Math.round((spent / budget) * 100);
   const monthName = new Date(year, month - 1, 1).toLocaleString('en-US', { month: 'long' });
 
@@ -24675,7 +24679,8 @@ const ACTION_PAGE = new Map([
   // (supplyHideMoney), and supply-budgets is absent so the budget widget never loads.
   //
   // 🛑 ABSENT on purpose: supply-request-status / -fulfillment (superuser only), -delete,
-  // the purge pair, and every supply-budget* action.
+  // the purge pair, every supply-order* action (what was bought and for how much), and every
+  // supply-budget* action.
   ["supply-requests",        ["supply-request", "view"]],
   ["supply-request",         ["supply-request", "view"]],
   ["supply-request-create",  ["supply-request", "edit"]],
@@ -24731,7 +24736,7 @@ function actorLabel(user) {
 // (admin secret, the reporting key) carry no currentUser and keep the full row.
 function supplyHideMoney(user) { return !!user && !canSeeFinancials(user); }
 function supplyWithoutMoney(row) {
-  const { cost, invoice_number, ...rest } = row;
+  const { cost, invoice_number, orders, ...rest } = row;
   return rest;
 }
 
@@ -24869,6 +24874,367 @@ function purgeDays(raw) {
 // same day — comparing ISO-to-ISO keeps the boundary exact.
 function purgeCutoff(days) {
   return new Date(Date.now() - days * 86400000).toISOString();
+}
+
+// ── Supply orders (migration-119, Brian 2026-12-23) ─────────────────────────
+// What was actually bought, and which budget it counts in. Amazon's emails fill supply_orders
+// (scripts/amazon-order-ingest.gs → ?action=supply-email-ingest); an order from anywhere else is
+// added on the page or by the agent. A budget's "spent" is these rows and nothing else: total less
+// refunds, on the Eastern day the order was placed. Deleting a request never touches them.
+//
+// A budget LINE is an open store or Whatnot, which Brian gave its own budget. BL8 Holland closed
+// for good 2026-07-25, so it takes no new orders and no carried budget.
+const SUPPLY_LINES = [...ALL_STORES.filter(s => s !== "BL8"), "WHATNOT"];
+const SUPPLY_MAX_TOTAL = 100000;
+const AMAZON_ORDER_NO = /^\d{3}-\d{7}-\d{7}$/;
+const supplyLineLabel = (line) => line === "WHATNOT" ? "Whatnot" : (STORE_LABELS[line] || line);
+const etYmd = (when) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(when));
+
+// The budget an Amazon PO names: it ends in the store's two digits ("…-14" = BL14), and
+// "(Whatnot)" after them means Whatnot. Anything else is a person's call, never a guess: a PO
+// ending 12 was typed once for something Battle Creek received.
+function supplyLineFromPo(po) {
+  const text = normName(po);
+  if (!text) return { line: null, review: "The order has no PO number" };
+  const m = text.match(/-(\d{2})(?!\d)\s*([^-]*)$/);
+  if (!m) return { line: null, review: `PO "${text}" does not end in a store number` };
+  const extra = m[2].replace(/[()[\]]/g, "").trim();
+  if (/^whatnot$/i.test(extra)) return { line: "WHATNOT", review: null };
+  if (extra) return { line: null, review: `PO "${text}" says "${extra}", which is not a budget` };
+  const store = `BL${Number(m[1])}`;
+  return SUPPLY_LINES.includes(store) ? { line: store, review: null }
+    : { line: null, review: `PO "${text}" ends in ${m[1]}, which is not an open store` };
+}
+
+const amazonNumbers = (text) => [...new Set(String(text ?? "").match(/\b\d{3}-\d{7}-\d{7}\b/g) || [])];
+const amazonMoney = (s) => { const n = Number(String(s).replace(/[$,\s]/g, "")); return Number.isFinite(n) ? roundCents(n) : null; };
+
+// One Amazon email, from its plain text. Returns one of
+//   { kind:"order", orders:[{ order_number, po, ship_to, total, items, review }] }
+//   { kind:"refund", order_number, amount } · { kind:"cancel", order_numbers } · { kind:"other" }
+//   { kind:"unreadable", why }   it looks like an order or a refund, and the figures are not there
+// 🔑 The amount is Amazon's Grand Total, never the items added up: shipping, tax and discounts are
+// only in the total. One email can hold several orders, and an order sent in two shipments appears
+// twice with ONE Grand Total, under its last part.
+function parseAmazonEmail({ from, subject, text }) {
+  const sender = String(from || "").toLowerCase(), title = normName(subject), body = String(text || "").replace(/\r\n?/g, "\n");
+  // "Ordered:" and a refund's subject both quote the item, which can be noise-cancelling headphones.
+  if (/\bcancel/i.test(title) && !/^ordered\b/i.test(title) && !sender.includes("return@amazon.com")) {
+    const order_numbers = amazonNumbers(body);
+    return order_numbers.length ? { kind: "cancel", order_numbers } : { kind: "unreadable", why: "A cancellation email with no order number" };
+  }
+  if (sender.includes("return@amazon.com")) {
+    const amount = body.match(/Total refund\*?:?\s*\$?\s*([\d,]*\.?\d+)/i);
+    if (!amount && !/refund/i.test(title)) return { kind: "other" };       // a return was started; no money back yet
+    const numbers = [...new Set([...body.matchAll(/Order\s*#\s*(\d{3}-\d{7}-\d{7})/gi)].map(m => m[1]))];
+    const value = amount ? amazonMoney(amount[1]) : null;
+    if (!(value > 0) || numbers.length !== 1) return { kind: "unreadable", why: "A refund email with no single order and amount" };
+    return { kind: "refund", order_number: numbers[0], amount: value };
+  }
+  const marks = [...body.matchAll(/Order\s*#\s*(\d{3}-\d{7}-\d{7})/gi)];
+  if (!marks.length) return /^ordered\b/i.test(title) ? { kind: "unreadable", why: "An order email with no order number" } : { kind: "other" };
+  const orders = new Map();
+  marks.forEach((mark, i) => {
+    const part = body.slice(mark.index + mark[0].length, marks[i + 1]?.index ?? body.length);
+    const above = body.slice(i ? marks[i - 1].index : 0, mark.index);
+    const o = orders.get(mark[1]) || { order_number: mark[1], po: null, ship_to: null, totals: [], items: [] };
+    o.po ??= normName(part.match(/PO number:?[ \t]*\n?[ \t]*([^\n]+)/i)?.[1]) || null;
+    o.ship_to ??= normName([...above.matchAll(/ - ([^\n]+?, [A-Z]{2})\b/g)].pop()?.[1]) || null;
+    for (const m of part.matchAll(/^\s*\*\s+(.+)\n\s*Quantity:\s*(\d+)\s*\n\s*\$?([\d,]*\.?\d+)/gm)) {
+      o.items.push({ name: normName(m[1]).slice(0, 300), qty: Number(m[2]), price: amazonMoney(m[3]) });
+    }
+    for (const m of part.matchAll(/Grand Total:?\s*\$?\s*([\d,]*\.?\d+)[ \t]*([A-Z]{3})?/gi)) {
+      o.totals.push(m[2] && m[2].toUpperCase() !== "USD" ? null : amazonMoney(m[1]));
+    }
+    orders.set(mark[1], o);
+  });
+  return { kind: "order", orders: [...orders.values()].map(({ totals, ...o }) => {
+    const said = [...new Set(totals)], total = said.length === 1 ? said[0] : null;
+    return { ...o, items: o.items.slice(0, 50), total, review: total == null ? "The email does not give one total in dollars" : null };
+  }) };
+}
+
+// Spent per line in one month. Rows with no line yet come back under "" (a person has to say).
+async function supplySpend(env, year, month) {
+  const from = `${year}-${String(month).padStart(2, "0")}-01`;
+  const to = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+  const { results } = await env.DB.prepare(
+    `SELECT COALESCE(line, '') AS line, COUNT(*) AS orders, ROUND(SUM(total - MIN(refunded, total)), 2) AS spent
+     FROM supply_orders WHERE removed_at IS NULL AND total IS NOT NULL AND ordered_on >= ? AND ordered_on < ? GROUP BY 1`
+  ).bind(from, to).all();
+  return new Map((results || []).map(r => [r.line, { spent: r.spent || 0, orders: r.orders }]));
+}
+
+// Each line's budget for a month: the amount set for it, else the last amount set before it (Brian:
+// August's amounts still apply). A saved 0 is "nothing set", which is how the untouched months read.
+async function supplyBudgetAmounts(env, year, month) {
+  const { results } = await env.DB.prepare(
+    `SELECT store, budget, year, month FROM (
+       SELECT store, budget, year, month, ROW_NUMBER() OVER (PARTITION BY store ORDER BY year DESC, month DESC) AS n
+       FROM supply_budgets WHERE budget > 0 AND year * 12 + month <= ? * 12 + ?) WHERE n = 1`
+  ).bind(year, month).all();
+  return new Map((results || []).map(r => [r.store, r]));
+}
+
+// Runs a change to the orders, then tells the superusers about any line it took past 80% of THIS
+// month's budget. Before and after are both read, so it fires on the crossing and once.
+async function withSupplyBudgetAlert(env, ctx, change) {
+  const [year, month] = getETToday().dateStr.split("-").map(Number);
+  const before = await supplySpend(env, year, month);
+  const out = await change();
+  const [after, amounts] = await Promise.all([supplySpend(env, year, month), supplyBudgetAmounts(env, year, month)]);
+  for (const line of SUPPLY_LINES) {
+    const budget = amounts.get(line)?.budget || 0, spent = after.get(line)?.spent || 0;
+    if (budget > 0 && spent >= 0.8 * budget && (before.get(line)?.spent || 0) < 0.8 * budget) {
+      ctx.waitUntil(notifySupplyBudget80(env, { store: line, year, month, budget, spent }));
+    }
+  }
+  return out;
+}
+
+const CANCEL_WHY = "Amazon emailed that something on this order was cancelled: check the total";
+const refundTwiceWhy = (amount) => `Amazon emailed a $${amount.toFixed(2)} refund twice; it is counted once`;
+
+// What Amazon's earlier emails said about an order that was not on file yet, for the person to see.
+async function supplyEmailFlags(env, number) {
+  const { results } = await env.DB.prepare(
+    "SELECT kind, amount FROM supply_order_emails WHERE kind IN ('cancel', 'refund_repeat') AND instr(COALESCE(order_number, ''), ?) > 0"
+  ).bind(number).all();
+  return (results || []).map(m => m.kind === "cancel" ? CANCEL_WHY : refundTwiceWhy(m.amount));
+}
+
+// 🛑 A cost typed against a request (its row is "req_<request>") and the real order that fills the
+// request are usually ONE purchase, and would count twice. Same amount, or a request whose only
+// invoice is this order: the typed row gives way. Any other amount is a person's call, so it is flagged.
+// `requestIds` are the requests just linked; `number` also finds the ones that name the order.
+async function retireTypedCosts(env, { orderId, number = null, vendor, total, requestIds = [], by, now }) {
+  if (total == null) return [];
+  const { results } = await env.DB.prepare(
+    `SELECT o.id, o.total, r.id AS request_id, r.invoice_number FROM supply_requests r JOIN supply_orders o ON o.id = 'req_' || r.id
+     WHERE o.removed_at IS NULL AND o.id != ?1 AND (r.id IN (SELECT value FROM json_each(?2)) OR (?3 IS NOT NULL AND instr(COALESCE(r.invoice_number, ''), ?3) > 0))`
+  ).bind(orderId, JSON.stringify(requestIds), number).all();
+  return (results || []).map(t => {
+    const named = amazonNumbers(t.invoice_number);
+    const same = (number && named.length === 1 && named[0] === number) || (requestIds.includes(t.request_id) && roundCents(t.total) === roundCents(total));
+    return same
+      ? env.DB.prepare("UPDATE supply_orders SET removed_by = ?, removed_at = ?, review = NULL WHERE id = ?").bind(by, now, t.id)
+      : env.DB.prepare("UPDATE supply_orders SET review = ?, updated_by = ?, updated_at = ? WHERE id = ?").bind(
+        `${[vendor, number].filter(Boolean).join(" ")} ($${total.toFixed(2)}) fills the same request. If this is that purchase, remove this one; if not, save it`, by, now, t.id);
+  });
+}
+
+// Reads Amazon's emails into supply_orders. Each email is one transaction with its own row in
+// supply_order_emails, so an email read twice, or by two runs at once, changes nothing the second
+// time. Nothing a person set is overwritten.
+async function ingestSupplyEmails(env, emails) {
+  const { results } = await env.DB.prepare(
+    "SELECT message_id FROM supply_order_emails WHERE message_id IN (SELECT value FROM json_each(?))"
+  ).bind(JSON.stringify(emails.map(e => e.id))).all();
+  const seen = new Set((results || []).map(r => r.message_id)), out = [];
+  for (const mail of [...emails].sort((a, b) => a.sent - b.sent)) {
+    if (seen.has(mail.id)) { out.push({ id: mail.id, result: "already_read" }); continue; }
+    seen.add(mail.id);
+    const got = parseAmazonEmail(mail), now = new Date().toISOString(), day = etYmd(mail.sent), by = "Amazon email";
+    const batch = [], review = [];
+    const record = (kind, orderNumber = null, amount = null) => env.DB.prepare(
+      `INSERT INTO supply_order_emails (message_id, kind, subject, received_at, read_at, order_number, amount) VALUES (?,?,?,?,?,?,?)`
+    ).bind(mail.id, kind, normName(mail.subject).slice(0, 300), new Date(mail.sent).toISOString(), now, orderNumber, amount);
+    const flag = (orderNumber, why) => { review.push(why); return env.DB.prepare(
+      `UPDATE supply_orders SET review = ?, updated_by = ?, updated_at = ? WHERE vendor = 'Amazon' AND order_number = ? AND removed_at IS NULL`
+    ).bind(why, by, now, orderNumber); };
+    if (got.kind === "order") {
+      batch.push(record("order", got.orders.map(o => o.order_number).join(",")));
+      for (const o of got.orders) {
+        const known = await env.DB.prepare("SELECT * FROM supply_orders WHERE vendor = 'Amazon' AND order_number = ?").bind(o.order_number).first();
+        if (known?.email_id) {
+          if (o.total != null && o.total !== known.total) batch.push(flag(o.order_number, `A later Amazon email gives this order's total as $${o.total.toFixed(2)}`));
+          continue;
+        }
+        // `known` here was typed by a person before its email came: Amazon's figures and day replace
+        // the typed ones, the budget they chose stays. One they had removed was placed after all, so it
+        // comes back for them to decide again.
+        const where = supplyLineFromPo(o.po), total = o.total ?? known?.total ?? null, orderId = known?.id || randomHex(16);
+        const why = [...new Set([total == null ? o.review : null, known?.line || where.line ? null : where.review, known?.review,
+          known?.removed_at ? "You removed this order, then Amazon's email for it came. Remove it again if it should not count" : null,
+          ...await supplyEmailFlags(env, o.order_number)].filter(Boolean))].join(". ") || null;
+        if (why) review.push(why);
+        batch.push(env.DB.prepare(
+          `INSERT INTO supply_orders (id, vendor, order_number, line, po, ship_to, ordered_on, total, refunded, items_json, review, email_id, created_by, created_at, updated_by, updated_at)
+           VALUES (?1, 'Amazon', ?2, ?3, ?4, ?5, ?6, ?7,
+             COALESCE((SELECT SUM(amount) FROM supply_order_emails WHERE kind = 'refund' AND order_number = ?2), 0), ?8, ?9, ?10, ?11, ?12, ?11, ?12)
+           ON CONFLICT(vendor, order_number) WHERE order_number IS NOT NULL DO UPDATE SET
+             total = COALESCE(excluded.total, total), ordered_on = excluded.ordered_on, line = COALESCE(line, excluded.line),
+             po = excluded.po, ship_to = excluded.ship_to, items_json = excluded.items_json, email_id = excluded.email_id,
+             review = excluded.review, updated_by = excluded.updated_by, updated_at = excluded.updated_at, removed_by = NULL, removed_at = NULL`
+        ).bind(orderId, o.order_number, where.line, o.po, o.ship_to, day, o.total, JSON.stringify(o.items), why, mail.id, by, now));
+        // An ordered request whose invoice already names this order is the one it fills.
+        batch.push(env.DB.prepare(
+          `INSERT OR IGNORE INTO supply_order_requests (order_id, request_id)
+           SELECT ?, id FROM supply_requests WHERE status = 'ordered' AND instr(COALESCE(invoice_number, ''), ?) > 0`).bind(orderId, o.order_number));
+        batch.push(...await retireTypedCosts(env, { orderId, number: o.order_number, vendor: "Amazon", total, by, now }));
+      }
+    } else if (got.kind === "refund") {
+      // The same amount twice on one order is more likely one refund announced twice ("advance
+      // refund", then the return arriving) than two: count it once and ask.
+      const again = await env.DB.prepare(
+        "SELECT 1 AS x FROM supply_order_emails WHERE kind = 'refund' AND order_number = ? AND amount = ?").bind(got.order_number, got.amount).first();
+      batch.push(record(again ? "refund_repeat" : "refund", got.order_number, got.amount));
+      // A refund a person typed may be this very money: Amazon's emails so far do not add up to it.
+      const row = await env.DB.prepare(
+        `SELECT refunded, (SELECT COALESCE(SUM(amount), 0) FROM supply_order_emails WHERE kind = 'refund' AND order_number = o.order_number) AS emailed
+         FROM supply_orders o WHERE vendor = 'Amazon' AND order_number = ?`).bind(got.order_number).first();
+      const typed = !again && row && roundCents(row.refunded) !== roundCents(row.emailed);
+      batch.push(again ? flag(got.order_number, refundTwiceWhy(got.amount))
+        : typed ? flag(got.order_number, `Amazon emailed a $${got.amount.toFixed(2)} refund, and $${row.refunded.toFixed(2)} was already typed in. Set the refund to what came back in all`)
+        : env.DB.prepare(`UPDATE supply_orders SET refunded = ROUND(refunded + ?, 2), updated_by = ?, updated_at = ? WHERE vendor = 'Amazon' AND order_number = ?`)
+          .bind(got.amount, by, now, got.order_number));
+    } else if (got.kind === "cancel") {
+      batch.push(record("cancel", got.order_numbers.join(",") || null));
+      for (const n of got.order_numbers) batch.push(flag(n, CANCEL_WHY));
+    } else if (got.kind === "unreadable") {
+      review.push(got.why);
+      batch.push(record("unreadable"), env.DB.prepare(
+        `INSERT INTO supply_orders (id, vendor, ordered_on, items_json, review, email_id, created_by, created_at, updated_by, updated_at)
+         VALUES (?1, 'Amazon', ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?7)`
+      ).bind(randomHex(16), day, JSON.stringify([{ name: normName(mail.subject).slice(0, 300) }]), got.why, mail.id, by, now));
+    } else batch.push(record("other"));
+    try { await env.DB.batch(batch); }
+    catch (e) {
+      // Only a second run reading the same email at the same moment may pass quietly.
+      if (/UNIQUE constraint failed: supply_order_emails/.test(String(e?.message))) { out.push({ id: mail.id, result: "already_read" }); continue; }
+      throw e;
+    }
+    out.push({ id: mail.id, result: got.kind, ...(got.orders && { orders: got.orders.length }), ...(review.length && { needs_a_look: review }) });
+  }
+  return out;
+}
+
+// What a request's linked orders came to, for the reads that show a request. NULL = none yet.
+const SUPPLY_REQUEST_COST = `(SELECT ROUND(SUM(o.total - MIN(o.refunded, o.total)), 2) FROM supply_order_requests l
+  JOIN supply_orders o ON o.id = l.order_id WHERE l.request_id = r.id AND o.removed_at IS NULL)`;
+const SUPPLY_REQUEST_INVOICE = `COALESCE(NULLIF(r.invoice_number, ''), (SELECT GROUP_CONCAT(o.order_number, ', ') FROM supply_order_requests l
+  JOIN supply_orders o ON o.id = l.order_id WHERE l.request_id = r.id AND o.removed_at IS NULL))`;
+
+// supply_orders rows as every caller gets them, with the requests each one fills.
+async function supplyOrderRows(env, where, binds) {
+  const { results } = await env.DB.prepare(
+    `SELECT o.*, (SELECT json_group_array(json_object('id', r.id, 'store', r.store, 'status', r.status, 'items',
+         (SELECT GROUP_CONCAT(item_name || ' ×' || quantity, ', ') FROM supply_request_items WHERE request_id = r.id)))
+       FROM supply_order_requests l JOIN supply_requests r ON r.id = l.request_id WHERE l.order_id = o.id) AS requests
+     FROM supply_orders o ${where}`
+  ).bind(...binds).all();
+  return (results || []).map(({ items_json, requests, ...o }) => ({
+    ...o, label: o.line ? supplyLineLabel(o.line) : null,
+    counted: o.total == null ? null : roundCents(o.total - Math.min(o.refunded, o.total)),
+    items: JSON.parse(items_json || "[]"), requests: JSON.parse(requests || "[]"),
+  }));
+}
+
+// "sams club" and "Sam’s Club" are one vendor: the vendor and order number together say whether an
+// order is already on file.
+function supplyVendor(raw) {
+  const v = normName(raw).replace(/[‘’]/g, "'").slice(0, 60);
+  if (/^amazon\b/i.test(v)) return "Amazon";
+  if (/^sam'?s\b/i.test(v)) return "Sam's Club";
+  return v;
+}
+
+// Adds or changes one order. `ask` holds only what changes; returns { error, status } or { order }.
+// ask.seen is the updated_at the caller was looking at: a refund or a flag that arrived since then
+// must not be saved over.
+// 🔑 Linking a request is what marks it ordered: its status, its history line and the order are
+// one transaction, and the store is told once.
+async function saveSupplyOrder(env, ctx, user, ask) {
+  const refuse = (error, status = 400, more = {}) => ({ error, status, ...more });
+  const now = new Date().toISOString(), today = getETToday().dateStr, has = (k) => ask[k] !== undefined;
+  const old = ask.id ? await env.DB.prepare("SELECT * FROM supply_orders WHERE id = ?").bind(String(ask.id)).first() : null;
+  if (ask.id && !old) return refuse("Order not found", 404);
+  if (old?.removed_at) return refuse("This order was removed. Put it back first.", 409);
+  if (old && has("seen") && ask.seen !== old.updated_at) return refuse("This order changed after you opened it. Look at it again, then save.", 409, { code: "CHANGED" });
+  const row = old ? { ...old } : { id: randomHex(16), vendor: "", order_number: null, line: null, ordered_on: today, total: null, refunded: 0, items_json: "[]", note: null, review: null, email_id: null };
+
+  if (old?.email_id && ((has("vendor") && supplyVendor(ask.vendor) !== old.vendor) || (has("order_number") && old.order_number && normName(ask.order_number) !== old.order_number))) {
+    return refuse("This order came from Amazon's email, so its vendor and order number stay as they are");
+  }
+  if (has("vendor")) row.vendor = supplyVendor(ask.vendor);
+  if (!row.vendor) return refuse("Say where it was ordered, e.g. Sam's Club");
+  if (has("order_number")) row.order_number = normName(ask.order_number).slice(0, 60) || null;
+  if (AMAZON_ORDER_NO.test(row.order_number || "")) row.vendor = "Amazon";   // "Amzn" would miss its own email
+  // Its email will arrive with this number. Without it the same order would count twice.
+  if (row.vendor === "Amazon" && (!old?.email_id || row.order_number) && !AMAZON_ORDER_NO.test(row.order_number || "")) {
+    return refuse("Amazon orders come in from email. To add one yourself, give its order number, e.g. 111-1234567-1234567", 400, { code: "AMAZON_NUMBER" });
+  }
+  if (has("store")) row.line = ask.store;
+  // Holland's old orders stay where they are, and can still take a refund or a note.
+  if (!SUPPLY_LINES.includes(row.line) && !(row.line && row.line === old?.line)) return refuse(`Pick a budget: ${SUPPLY_LINES.join(", ")}`);
+  if (has("total")) row.total = ask.total;
+  if (typeof row.total !== "number" || !Number.isFinite(row.total) || row.total < 0 || row.total > SUPPLY_MAX_TOTAL) return refuse("Give the total as an amount in dollars");
+  if (has("refunded")) row.refunded = ask.refunded;
+  if (typeof row.refunded !== "number" || !Number.isFinite(row.refunded) || row.refunded < 0 || (has("refunded") && row.refunded > row.total)) return refuse("The refund must be between 0 and the total");
+  row.total = roundCents(row.total); row.refunded = roundCents(row.refunded);
+  if (has("ordered_on")) row.ordered_on = String(ask.ordered_on);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(row.ordered_on) || addDaysYmd(row.ordered_on, 0) !== row.ordered_on) return refuse("The order date must be a real date, YYYY-MM-DD");
+  if (has("ordered_on") && row.ordered_on > today) return refuse("The order date is in the future");
+  if (has("note")) row.note = String(ask.note ?? "").trim().slice(0, 500) || null;
+  if (has("what")) row.items_json = JSON.stringify(normName(ask.what) ? [{ name: normName(ask.what).slice(0, 300) }] : []);
+
+  if (row.order_number) {
+    const twin = await env.DB.prepare("SELECT id, removed_at FROM supply_orders WHERE vendor = ? AND order_number = ? AND id != ?").bind(row.vendor, row.order_number, row.id).first();
+    if (twin) return refuse(`${row.vendor} order ${row.order_number} is already on file${twin.removed_at ? ", removed" : ""}`, 409, { code: "ORDER_EXISTS", id: twin.id, removed: !!twin.removed_at });
+  }
+
+  // The requests it fills: the whole list, when given.
+  let requests = null;
+  if (has("request_ids")) {
+    const ids = Array.isArray(ask.request_ids) ? [...new Set(ask.request_ids.map(String))] : null;
+    if (!ids || ids.length > 25) return refuse("request_ids must be a list of up to 25 request ids");
+    const { results } = await env.DB.prepare("SELECT * FROM supply_requests WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+    requests = results || [];
+    if (requests.length !== ids.length) return refuse("One of those requests no longer exists", 404);
+    if (!old && !has("what")) {
+      const { results: names } = await env.DB.prepare(
+        "SELECT item_name AS name, quantity AS qty FROM supply_request_items WHERE request_id IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 50").bind(JSON.stringify(ids)).all();
+      row.items_json = JSON.stringify(names || []);
+    }
+  }
+  if (!old && row.vendor === "Amazon" && !has("refunded")) {
+    const back = await env.DB.prepare("SELECT SUM(amount) AS n FROM supply_order_emails WHERE kind = 'refund' AND order_number = ?").bind(row.order_number).first();
+    row.refunded = roundCents(back?.n || 0);
+    row.review = (await supplyEmailFlags(env, row.order_number)).join(". ") || null;
+  }
+  // A person has now said what the email could not.
+  if (old && ["store", "total", "refunded"].some(has)) row.review = null;
+
+  const by = user.email, batch = [];
+  if (old) {
+    // 🔑 Only what was asked for: a refund email landing between the read above and here keeps its figure.
+    const cols = Object.keys(row).filter(k => row[k] !== old[k]);
+    batch.push(env.DB.prepare(`UPDATE supply_orders SET ${cols.map(c => c + " = ?, ").join("")}updated_by = ?, updated_at = ? WHERE id = ?`).bind(...cols.map(c => row[c]), by, now, row.id));
+  } else {
+    batch.push(env.DB.prepare(`INSERT INTO supply_orders (id, vendor, order_number, line, ordered_on, total, refunded, items_json, note, review, created_by, created_at, updated_by, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(row.id, row.vendor, row.order_number, row.line, row.ordered_on, row.total, row.refunded, row.items_json, row.note, row.review, by, now, by, now));
+  }
+  const { results: had } = old && requests ? await env.DB.prepare("SELECT request_id FROM supply_order_requests WHERE order_id = ?").bind(row.id).all() : {};
+  batch.push(...await retireTypedCosts(env, {
+    orderId: row.id, number: row.vendor === "Amazon" && row.order_number !== old?.order_number ? row.order_number : null, vendor: row.vendor, total: row.total,
+    requestIds: (requests || []).map(r => r.id).filter(id => !(had || []).some(h => h.request_id === id)), by, now }));
+  const told = [];
+  if (requests) {
+    const ids = JSON.stringify(requests.map(r => r.id)), message = normName(ask.message).slice(0, 500) || `Ordered from ${row.vendor}`;
+    batch.push(env.DB.prepare("DELETE FROM supply_order_requests WHERE order_id = ? AND request_id NOT IN (SELECT value FROM json_each(?))").bind(row.id, ids));
+    batch.push(env.DB.prepare("INSERT OR IGNORE INTO supply_order_requests (order_id, request_id) SELECT ?, value FROM json_each(?)").bind(row.id, ids));
+    for (const r of requests.filter(r => r.status !== "ordered")) {
+      told.push({ requestId: r.id, requesterId: r.user_id, requesterEmail: r.user_email, store: r.store, oldStatus: r.status, newStatus: "ordered", note: message });
+      batch.push(env.DB.prepare("UPDATE supply_requests SET status = 'ordered', updated_at = ? WHERE id = ?").bind(now, r.id));
+      batch.push(env.DB.prepare(
+        `INSERT INTO supply_request_history (id, request_id, type, changed_by_id, changed_by_email, old_status, new_status, note, changed_at)
+         VALUES (?, ?, 'status_change', ?, ?, ?, 'ordered', ?, ?)`).bind(randomHex(12), r.id, user.id, by, r.status, message, now));
+    }
+  }
+  await withSupplyBudgetAlert(env, ctx, () => env.DB.batch(batch));
+  for (const t of told) ctx.waitUntil(notifySupplyStatusChange(env, t));
+  return { order: (await supplyOrderRows(env, "WHERE o.id = ?", [row.id]))[0], marked_ordered: told.map(t => t.requestId) };
 }
 
 // Auth check for inventory/supply endpoints: accepts either a valid session
@@ -28757,7 +29123,7 @@ export default {
       "labor", "labor-plan",
       "inventory-items", "list-sale-schedules", "bin-dump-list", "truck-current", "truck-detail",
       "truck-list", "mos-list",
-      "supply-requests", "supply-request", "supply-budgets",
+      "supply-requests", "supply-request", "supply-budgets", "supply-orders",
       "item-sales", "item-lines", "live-items", "bin-split", "ticket-sizes",
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
@@ -29657,7 +30023,10 @@ export default {
     // home slides (save, approve, pull, order). The handlers run unchanged as that superuser (a
     // site reviewer), with their own field lists, revision checks and audit rows. retjg-mcp
     // previews each and writes only on confirm (mcp/website.mjs).
-    // Photos too (same day): photo-upload (multipart, the Hub's own handler, for upload_website_photo) and the
+    // 2026-12-23: the rest of the Supply Request page (Brian: "add this page to MCP with full read and
+    // write"): new requests, comments, orders, budgets, deleting and clearing requests. retjg-mcp
+    // previews each and writes only on confirm (mcp/writes.mjs).
+    // Photos too (2026-12-07): photo-upload (multipart, the Hub's own handler, for upload_website_photo) and the
     // one-time upload links (handleSitePhotoLinkAction).
     //
     // 🛑 Its own key, never MORNING_BRIEFING_KEY: the Chief of Staff tool and the
@@ -29668,6 +30037,9 @@ export default {
     // active superuser who is not an associate, read from D1 on every write.
     const AGENT_WRITE_ACTIONS = new Map([
       ["supply-request-status", "PATCH"], ["supply-request-fulfillment", "PATCH"],
+      ["supply-request-create", "POST"], ["supply-request-comment", "POST"], ["supply-order-save", "POST"],
+      ["supply-order-remove", "POST"], ["supply-budget-set", "POST"], ["supply-request-delete", "DELETE"],
+      ["supply-requests-purge", "DELETE"],
       ["create-clover-item", "POST"], ["update-clover-item", "POST"], ["delete-clover-item", "POST"],
       ["bin-preview-save", "POST"], ["bin-preview-submit", "POST"], ["bin-preview-review", "POST"],
       ["bin-preview-pull", "POST"], ["bin-preview-social", "POST"], ["store-settings-save", "POST"],
@@ -35672,13 +36044,21 @@ export default {
         if (allowed !== null && !allowed.includes(store)) {
           return new Response(JSON.stringify({ error: "Store not permitted" }), { status: 403, headers: corsJson });
         }
+        if (!ALL_STORES.includes(store)) {   // chain-wide callers (allowed === null) could file one for any text
+          return new Response(JSON.stringify({ error: "Invalid store" }), { status: 400, headers: corsJson });
+        }
         if (!['normal','urgent'].includes(priority)) {
           return new Response(JSON.stringify({ error: "Invalid priority" }), { status: 400, headers: corsJson });
         }
         const VALID_CATEGORIES = ['Cleaning','Office','Fixtures','Safety','Other'];
+        const VALID_UNITS = ['units','boxes','packs','rolls','cases','bags','pairs','sheets'];   // the form's list
         for (const it of items) {
           if (!it.item_name?.trim()) return new Response(JSON.stringify({ error: "Each item requires item_name" }), { status: 400, headers: corsJson });
           if (!VALID_CATEGORIES.includes(it.category)) it.category = 'Other';
+          if (!VALID_UNITS.includes(it.unit)) it.unit = 'units';
+          const n = Number(it.quantity || 1);
+          if (!(n > 0 && n <= 99999)) return new Response(JSON.stringify({ error: "Each quantity must be a number above 0" }), { status: 400, headers: corsJson });
+          it.quantity = n;
         }
         const now = new Date().toISOString();
         const requestId = randomHex(16);
@@ -35754,9 +36134,10 @@ export default {
 
         const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
         const rows = await env.DB.prepare(
-          `SELECT r.id, r.user_email, r.store, r.status, r.priority, r.invoice_number,
-                  r.cost, r.notes, r.submitted_at, r.updated_at,
-                  (SELECT COUNT(*) FROM supply_request_items WHERE request_id = r.id) AS item_count
+          `SELECT r.id, r.user_email, r.store, r.status, r.priority, ${SUPPLY_REQUEST_INVOICE} AS invoice_number,
+                  ${SUPPLY_REQUEST_COST} AS cost, r.notes, r.submitted_at, r.updated_at,
+                  (SELECT COUNT(*) FROM supply_request_items WHERE request_id = r.id) AS item_count,
+                  (SELECT GROUP_CONCAT(item_name || ' ×' || quantity, ', ') FROM supply_request_items WHERE request_id = r.id) AS item_names
            FROM supply_requests r
            ${where}
            ORDER BY
@@ -35791,7 +36172,11 @@ export default {
         const id = url.searchParams.get("id");
         if (!id) return new Response(JSON.stringify({ error: "Missing id" }), { status: 400, headers: corsJson });
 
-        const req = await env.DB.prepare('SELECT * FROM supply_requests WHERE id = ?').bind(id).first();
+        const req = await env.DB.prepare(
+          `SELECT r.id, r.user_id, r.user_email, r.store, r.status, r.priority, ${SUPPLY_REQUEST_INVOICE} AS invoice_number,
+                  ${SUPPLY_REQUEST_COST} AS cost, r.notes, r.submitted_at, r.updated_at
+           FROM supply_requests r WHERE r.id = ?`
+        ).bind(id).first();
         if (!req) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
 
         // Access check: non-superusers can only see requests for their stores
@@ -35800,12 +36185,14 @@ export default {
           return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: corsJson });
         }
 
-        const [{ results: items }, { results: history }] = await Promise.all([
+        const [{ results: items }, { results: history }, orders] = await Promise.all([
           env.DB.prepare('SELECT * FROM supply_request_items WHERE request_id = ? ORDER BY rowid').bind(id).all(),
           env.DB.prepare('SELECT * FROM supply_request_history WHERE request_id = ? ORDER BY changed_at ASC').bind(id).all(),
+          supplyOrderRows(env, "WHERE o.removed_at IS NULL AND o.id IN (SELECT order_id FROM supply_order_requests WHERE request_id = ?) ORDER BY o.ordered_on, o.id", [id]),
         ]);
 
-        const row = supplyHideMoney(currentUser) ? supplyWithoutMoney(req) : req;
+        // The orders carry private notes and other stores' requests, so only who may read supply-orders gets them.
+        const row = supplyHideMoney(currentUser) ? supplyWithoutMoney(req) : reportingReadThrough || currentUser?.role === 'superuser' ? { ...req, orders } : req;
         return new Response(JSON.stringify({ ok: true, request: { ...row, items: items || [], history: history || [] } }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
@@ -35857,7 +36244,8 @@ export default {
 
     // PATCH ?action=supply-request-fulfillment
     // Body: { id, invoice_number?, cost?, note? }  — superuser only.
-    // Setting cost deducts from store's monthly budget and may trigger 80% alert.
+    // A cost typed against a request is an order with no vendor number: one row in supply_orders,
+    // id "req_<request>", so the budget has a single source. null takes it off again.
     if (request.method === "PATCH" && url.searchParams.get("action") === "supply-request-fulfillment") {
       if (!currentUser || currentUser.role !== 'superuser') {
         return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
@@ -35865,57 +36253,168 @@ export default {
       try {
         const { id, invoice_number, cost, note } = await request.json();
         if (!id) return new Response(JSON.stringify({ error: "Missing id" }), { status: 400, headers: corsJson });
+        if (invoice_number === undefined && cost === undefined) return new Response(JSON.stringify({ error: "Nothing to update" }), { status: 400, headers: corsJson });
+        if (cost != null && !(typeof cost === "number" && Number.isFinite(cost) && cost >= 0 && cost <= SUPPLY_MAX_TOTAL)) {
+          return new Response(JSON.stringify({ error: "Cost must be an amount in dollars" }), { status: 400, headers: corsJson });
+        }
 
         const existing = await env.DB.prepare('SELECT * FROM supply_requests WHERE id = ?').bind(id).first();
         if (!existing) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
 
-        const updates = [];
-        const binds = [];
-        if (invoice_number !== undefined) { updates.push('invoice_number = ?'); binds.push(invoice_number); }
-        if (cost !== undefined)           { updates.push('cost = ?');           binds.push(cost); }
-        if (!updates.length) return new Response(JSON.stringify({ error: "Nothing to update" }), { status: 400, headers: corsJson });
-
-        const now = new Date().toISOString();
-        updates.push('updated_at = ?'); binds.push(now);
-        binds.push(id);
-        await env.DB.prepare(`UPDATE supply_requests SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
-
+        const now = new Date().toISOString(), own = "req_" + id, by = currentUser.email;
+        // 🛑 With an Amazon order number the cost IS that order, and its email brings the same order: link the
+        // one on file, or start it for the email to fill in. A row of its own would count it twice.
+        // The cost may have been typed first and the number only now.
+        const amount = cost !== undefined ? cost : (await env.DB.prepare("SELECT total FROM supply_orders WHERE id = ? AND removed_at IS NULL").bind(own).first())?.total;
+        const amazon = amount != null ? amazonNumbers(invoice_number ?? existing.invoice_number) : [];
+        if (amazon.length > 1) {
+          return new Response(JSON.stringify({ error: "That names more than one Amazon order. Link each order to the request instead." }), { status: 400, headers: corsJson });
+        }
+        if (amazon.length) {
+          const known = await env.DB.prepare(
+            `SELECT o.id, o.line, o.total, (SELECT json_group_array(request_id) FROM supply_order_requests WHERE order_id = o.id) AS requests
+             FROM supply_orders o WHERE o.vendor = 'Amazon' AND o.order_number = ?`).bind(amazon[0]).first();
+          const done = await saveSupplyOrder(env, ctx, currentUser, known
+            // An order its email could not place takes this request's store, and its cost if it had no total.
+            ? { id: known.id, ...(known.line ? {} : { store: existing.store }), ...(known.total == null ? { total: amount } : {}), request_ids: [...JSON.parse(known.requests), id], message: note || undefined }
+            : { vendor: "Amazon", order_number: amazon[0], store: existing.store, total: amount, request_ids: [id], message: note || undefined });
+          if (done.error) return new Response(JSON.stringify({ error: done.error }), { status: done.status, headers: corsJson });
+          await env.DB.batch([
+            env.DB.prepare("UPDATE supply_orders SET removed_by = ?, removed_at = ? WHERE id = ? AND removed_at IS NULL").bind(by, now, own),
+            env.DB.prepare("UPDATE supply_requests SET invoice_number = ?, updated_at = ? WHERE id = ?").bind(invoice_number ?? existing.invoice_number, now, id),
+            // Newly marked ordered, the note went to the store with that. Otherwise it is a comment.
+            ...(note && !done.marked_ordered.includes(id) ? [env.DB.prepare(
+              `INSERT INTO supply_request_history (id, request_id, type, changed_by_id, changed_by_email, note, changed_at) VALUES (?, ?, 'comment', ?, ?, ?, ?)`
+            ).bind(randomHex(12), id, currentUser.id, by, note, now)] : []),
+          ]);
+          return new Response(JSON.stringify({ ok: true, order_id: done.order.id, cost: done.order.counted }), { headers: corsJson });
+        }
+        const batch = [env.DB.prepare('UPDATE supply_requests SET updated_at = ? WHERE id = ?').bind(now, id)];
+        if (invoice_number !== undefined) batch.push(env.DB.prepare('UPDATE supply_requests SET invoice_number = ? WHERE id = ?').bind(invoice_number, id));
+        if (cost === null) {
+          batch.push(env.DB.prepare("UPDATE supply_orders SET removed_by = ?, removed_at = ? WHERE id = ? AND removed_at IS NULL").bind(by, now, own));
+        } else if (cost !== undefined) {
+          // 🛑 Already linked to a real order: a typed cost beside it would count the same purchase twice.
+          const linked = await env.DB.prepare(
+            `SELECT o.vendor, o.order_number FROM supply_order_requests l JOIN supply_orders o ON o.id = l.order_id
+             WHERE l.request_id = ? AND o.id != ? AND o.removed_at IS NULL LIMIT 1`).bind(id, own).first();
+          if (linked) {
+            return new Response(JSON.stringify({ code: "HAS_ORDER",
+              error: `This request's cost comes from its order (${[linked.vendor, linked.order_number].filter(Boolean).join(" ")}). Change that order instead.` }), { status: 409, headers: corsJson });
+          }
+          const { results: names } = await env.DB.prepare("SELECT item_name AS name, quantity AS qty FROM supply_request_items WHERE request_id = ? ORDER BY rowid LIMIT 50").bind(id).all();
+          batch.push(
+            env.DB.prepare(
+              `INSERT INTO supply_orders (id, vendor, line, ordered_on, total, items_json, created_by, created_at, updated_by, updated_at)
+               VALUES (?1, 'Other', ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?7)
+               ON CONFLICT(id) DO UPDATE SET total = excluded.total, refunded = MIN(refunded, excluded.total), updated_by = excluded.updated_by,
+                 updated_at = excluded.updated_at, removed_by = NULL, removed_at = NULL`
+            ).bind(own, existing.store, getETToday().dateStr, roundCents(cost), JSON.stringify(names || []), by, now),
+            env.DB.prepare("INSERT OR IGNORE INTO supply_order_requests (order_id, request_id) VALUES (?, ?)").bind(own, id));
+        }
         if (note) {
-          await env.DB.prepare(
+          batch.push(env.DB.prepare(
             `INSERT INTO supply_request_history (id, request_id, type, changed_by_id, changed_by_email, note, changed_at)
              VALUES (?, ?, 'comment', ?, ?, ?, ?)`
-          ).bind(randomHex(12), id, currentUser.id, currentUser.email, note, now).run();
+          ).bind(randomHex(12), id, currentUser.id, by, note, now));
         }
+        await withSupplyBudgetAlert(env, ctx, () => env.DB.batch(batch));
 
-        // Budget threshold check when cost is set
-        if (cost != null) {
-          const etNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-          const year = etNow.getFullYear();
-          const month = etNow.getMonth() + 1;
-          const budgetRow = await env.DB.prepare(
-            'SELECT budget FROM supply_budgets WHERE store = ? AND year = ? AND month = ?'
-          ).bind(existing.store, year, month).first();
+        return new Response(JSON.stringify({ ok: true }), { headers: corsJson });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
+      }
+    }
 
-          if (budgetRow?.budget > 0) {
-            const spentRow = await env.DB.prepare(
-              `SELECT COALESCE(SUM(cost),0) AS spent FROM supply_requests
-               WHERE store = ? AND status = 'ordered' AND cost IS NOT NULL
-               AND strftime('%Y', submitted_at) = ? AND strftime('%m', submitted_at) = ?`
-            ).bind(existing.store, String(year), String(month).padStart(2,'0')).first();
-            const prevCost = existing.cost || 0;
-            const prevSpent = (spentRow?.spent || 0) - cost + prevCost; // before this update
-            const newSpent  = (spentRow?.spent || 0);
-            const pct = budgetRow.budget > 0 ? newSpent / budgetRow.budget : 0;
-            const prevPct = budgetRow.budget > 0 ? prevSpent / budgetRow.budget : 0;
-            // Fire alert only when crossing 80% threshold
-            if (pct >= 0.8 && prevPct < 0.8) {
-              ctx.waitUntil(notifySupplyBudget80(env, {
-                store: existing.store, year, month, budget: budgetRow.budget, spent: newSpent,
-              }));
-            }
-          }
+    // POST ?action=supply-email-ingest   { emails: [{ id, from, subject, sent, text }], preview? }   X-Snapshot-Secret
+    // scripts/amazon-order-ingest.gs, from the inbox that gets Amazon's emails. `sent` is ms since
+    // 1970. Safe to send the same email again (supply_order_emails). preview: true answers what each
+    // email reads as and writes nothing.
+    if (request.method === "POST" && url.searchParams.get("action") === "supply-email-ingest") {
+      const unauth = requireAdminSecret(request, env, corsJson);
+      if (unauth) return unauth;
+      try {
+        const { emails, preview } = await request.json().catch(() => ({}));
+        const good = Array.isArray(emails) && emails.length && emails.length <= 25 && emails.every(e =>
+          e && typeof e.id === "string" && e.id && typeof e.from === "string" && typeof e.subject === "string"
+          && typeof e.text === "string" && Number.isFinite(e.sent) && e.sent > Date.UTC(2020, 0) && e.sent < Date.now() + 864e5);
+        if (!good) return new Response(JSON.stringify({ error: "emails[] needs 1 to 25 of { id, from, subject, sent, text }" }), { status: 400, headers: corsJson });
+        if (preview === true) {
+          return new Response(JSON.stringify({ ok: true, preview: true, results: emails.map(e => {
+            const { kind, orders, ...rest } = parseAmazonEmail(e);
+            return { id: e.id, result: kind, ...rest, ...(orders && { orders: orders.map(o => {
+              const where = supplyLineFromPo(o.po);
+              return { order_number: o.order_number, total: o.total, budget: where.line && supplyLineLabel(where.line), items: o.items.length, needs_a_look: o.review || where.review };
+            }) }) };
+          }) }), { headers: corsJson });
         }
+        const results = await withSupplyBudgetAlert(env, ctx, () => ingestSupplyEmails(env, emails));
+        console.log(JSON.stringify({ supply_emails: results }));
+        return new Response(JSON.stringify({ ok: true, results }), { headers: corsJson });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
+      }
+    }
 
+    // GET ?action=supply-orders[&from=&to=][&store=BL1|WHATNOT][&status=review][&id=][&limit=][&offset=]
+    // What was bought. This month unless from/to say otherwise; status=review is every order that
+    // needs a look, whatever its date; id is that one order, removed or not. Superuser, or the reporting key.
+    if (request.method === "GET" && url.searchParams.get("action") === "supply-orders") {
+      if (!reportingReadThrough && currentUser?.role !== 'superuser') {
+        return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
+      }
+      try {
+        const q = (k) => url.searchParams.get(k) || null, isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+        const today = getETToday().dateStr, review = q("status") === "review", store = q("store");
+        const from = q("from") || today.slice(0, 8) + "01", to = q("to") || today;
+        if (!isDay(from) || !isDay(to) || from > to) return new Response(JSON.stringify({ error: "from and to are dates, YYYY-MM-DD, from first" }), { status: 400, headers: corsJson });
+        if (q("status") && !review) return new Response(JSON.stringify({ error: "status can only be review" }), { status: 400, headers: corsJson });
+        const limitRaw = parseInt(q("limit") || "", 10);
+        const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 200) : 100;
+        const offset = Math.max(0, parseInt(q("offset") || "0", 10) || 0);
+        const one = q("id"), where = [one ? "o.id = ?" : "o.removed_at IS NULL"], binds = one ? [one] : [];
+        if (review) where.push("o.review IS NOT NULL");
+        else if (!one) { where.push("o.ordered_on >= ? AND o.ordered_on <= ?"); binds.push(from, to); }
+        if (store) { where.push("o.line = ?"); binds.push(store); }
+        const cond = "WHERE " + where.join(" AND ");
+        const [orders, sum, look] = await Promise.all([
+          supplyOrderRows(env, `${cond} ORDER BY o.ordered_on DESC, o.created_at DESC, o.id LIMIT ? OFFSET ?`, [...binds, limit, offset]),
+          env.DB.prepare(`SELECT COUNT(*) AS n, ROUND(COALESCE(SUM(o.total - MIN(o.refunded, o.total)), 0), 2) AS counted FROM supply_orders o ${cond}`).bind(...binds).first(),
+          env.DB.prepare("SELECT COUNT(*) AS n FROM supply_orders WHERE review IS NOT NULL AND removed_at IS NULL").first(),
+        ]);
+        return new Response(JSON.stringify({ ok: true, ...(review || one ? {} : { from, to }), orders, total: sum?.n || 0, counted: sum?.counted || 0, needs_look: look?.n || 0 }), { headers: corsJson });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // POST ?action=supply-order-save   superuser only. With an id it changes that order, without one it adds an order.
+    // { id?, vendor, order_number, store, total, refunded, ordered_on, what, note, request_ids, message }
+    // Linking a request marks it ordered and tells the store (saveSupplyOrder).
+    if (request.method === "POST" && url.searchParams.get("action") === "supply-order-save") {
+      if (currentUser?.role !== 'superuser') return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
+      try {
+        const ask = await request.json().catch(() => null);
+        if (!ask || typeof ask !== "object" || Array.isArray(ask)) return new Response(JSON.stringify({ error: "Invalid JSON" }), { status: 400, headers: corsJson });
+        const { error, status, ...rest } = await saveSupplyOrder(env, ctx, currentUser, ask);
+        return new Response(JSON.stringify(error ? { error, ...rest } : { ok: true, ...rest }), { status: status || 200, headers: corsJson });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
+      }
+    }
+
+    // POST ?action=supply-order-remove   { id, restore? }   superuser only.
+    // Takes an order out of the budgets, or puts it back. The row stays, so its email cannot return it.
+    if (request.method === "POST" && url.searchParams.get("action") === "supply-order-remove") {
+      if (currentUser?.role !== 'superuser') return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
+      try {
+        const { id, restore } = await request.json().catch(() => ({}));
+        if (!id || typeof id !== "string") return new Response(JSON.stringify({ error: "Missing id" }), { status: 400, headers: corsJson });
+        const now = new Date().toISOString();
+        const res = await withSupplyBudgetAlert(env, ctx, () => (restore === true
+          ? env.DB.prepare("UPDATE supply_orders SET removed_by = NULL, removed_at = NULL, updated_by = ?, updated_at = ? WHERE id = ?").bind(currentUser.email, now, id)
+          : env.DB.prepare("UPDATE supply_orders SET removed_by = ?, removed_at = COALESCE(removed_at, ?) WHERE id = ?").bind(currentUser.email, now, id)).run());
+        if (!res?.meta?.changes) return new Response(JSON.stringify({ error: "Order not found" }), { status: 404, headers: corsJson });
         return new Response(JSON.stringify({ ok: true }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
@@ -35931,36 +36430,34 @@ export default {
         const year  = parseInt(url.searchParams.get("year")  || String(etNow.getFullYear()), 10);
         const month = parseInt(url.searchParams.get("month") || String(etNow.getMonth() + 1), 10);
 
+        if (!(year >= 2020 && year <= 2100 && month >= 1 && month <= 12)) return new Response(JSON.stringify({ error: "year and month must be real" }), { status: 400, headers: corsJson });
+
         const allowed = allowedStores(currentUser); // null = all
-        const storeList = allowed === null ? ALL_STORES : ALL_STORES.filter(s => allowed.includes(s));
+        const [spend, amounts, look] = await Promise.all([
+          supplySpend(env, year, month), supplyBudgetAmounts(env, year, month),
+          env.DB.prepare("SELECT COUNT(*) AS n FROM supply_orders WHERE review IS NOT NULL AND removed_at IS NULL").first(),
+        ]);
+        const setHere = (line) => { const a = amounts.get(line); return !!a && a.year === year && a.month === month; };
+        // A closed store is listed only for a month it had a budget or an order of its own.
+        const closed = ALL_STORES.filter(s => !SUPPLY_LINES.includes(s) && (setHere(s) || spend.has(s)));
+        const budgets = [...SUPPLY_LINES, ...closed].filter(l => allowed === null || allowed.includes(l)).map(line => {
+          const a = amounts.get(line), budget = a?.budget ?? 0, { spent = 0, orders = 0 } = spend.get(line) || {};
+          return { store: line, label: supplyLineLabel(line), budget, spent, orders, remaining: roundCents(budget - spent),
+            // The earlier month this amount was set in, when this month has none of its own.
+            budget_from: a && !setHere(line) ? `${a.year}-${String(a.month).padStart(2, "0")}` : null };
+        });
+        // Bought, but not in any budget until a person says which one. Chain-wide callers only.
+        const loose = allowed === null ? { needs_look: look?.n || 0, unassigned: spend.get("") || { spent: 0, orders: 0 } } : {};
 
-        const monthStr = String(month).padStart(2, '0');
-        const yearStr  = String(year);
-
-        const budgets = await Promise.all(storeList.map(async store => {
-          const budgetRow = await env.DB.prepare(
-            'SELECT budget FROM supply_budgets WHERE store = ? AND year = ? AND month = ?'
-          ).bind(store, year, month).first();
-
-          const spentRow = await env.DB.prepare(
-            `SELECT COALESCE(SUM(cost), 0) AS spent FROM supply_requests
-             WHERE store = ? AND status = 'ordered' AND cost IS NOT NULL
-             AND strftime('%Y', submitted_at) = ? AND strftime('%m', submitted_at) = ?`
-          ).bind(store, yearStr, monthStr).first();
-
-          const budget = budgetRow?.budget ?? 0;
-          const spent  = spentRow?.spent  ?? 0;
-          return { store, label: STORE_LABELS[store] || store, budget, spent, remaining: budget - spent };
-        }));
-
-        return new Response(JSON.stringify({ ok: true, year, month, budgets }), { headers: corsJson });
+        return new Response(JSON.stringify({ ok: true, year, month, budgets, ...loose }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
       }
     }
 
     // POST ?action=supply-budget-set
-    // Body: { store, year, month, budget }  — superuser only.
+    // Body: { store, year, month, budget }  — superuser only. store may be WHATNOT. It holds for
+    // this month and every later one with no amount of its own; 0 goes back to the last amount.
     if (request.method === "POST" && url.searchParams.get("action") === "supply-budget-set") {
       if (!currentUser || currentUser.role !== 'superuser') {
         return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
@@ -35970,8 +36467,12 @@ export default {
         if (!store || !year || !month || budget == null) {
           return new Response(JSON.stringify({ error: "store, year, month, budget required" }), { status: 400, headers: corsJson });
         }
-        if (!ALL_STORES.includes(store)) {
-          return new Response(JSON.stringify({ error: "Invalid store" }), { status: 400, headers: corsJson });
+        if (!SUPPLY_LINES.includes(store)) {
+          return new Response(JSON.stringify({ error: `Invalid store. Budgets: ${SUPPLY_LINES.join(", ")}` }), { status: 400, headers: corsJson });
+        }
+        if (!(Number.isInteger(year) && year >= 2020 && year <= 2100 && Number.isInteger(month) && month >= 1 && month <= 12
+          && typeof budget === "number" && Number.isFinite(budget) && budget >= 0 && budget <= SUPPLY_MAX_TOTAL)) {
+          return new Response(JSON.stringify({ error: "year, month and budget must be numbers, budget 0 or more" }), { status: 400, headers: corsJson });
         }
         await env.DB.prepare(
           `INSERT INTO supply_budgets (store, year, month, budget) VALUES (?, ?, ?, ?)
@@ -41115,7 +41616,11 @@ export default {
         if (!id) return new Response(JSON.stringify({ error: "Missing id" }), { status: 400, headers: corsJson });
         const existing = await env.DB.prepare('SELECT id FROM supply_requests WHERE id = ?').bind(id).first();
         if (!existing) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsJson });
-        await env.DB.prepare('DELETE FROM supply_requests WHERE id = ?').bind(id).run();
+        // Its orders stay: they were bought, whatever happens to the request.
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM supply_order_requests WHERE request_id = ?').bind(id),
+          env.DB.prepare('DELETE FROM supply_requests WHERE id = ?').bind(id),
+        ]);
         return new Response(JSON.stringify({ ok: true }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
@@ -41124,9 +41629,9 @@ export default {
 
     // GET ?action=supply-requests-purge-preview[&days=30]
     // Superuser only, READ-ONLY. What a purge would remove, broken down by
-    // status with the cost each status carries, so the operator sees the blast
-    // radius before anything is deleted. Deliberately separate from the DELETE:
-    // nothing here can mutate.
+    // status, so the operator sees the blast radius before anything is deleted.
+    // Deliberately separate from the DELETE: nothing here can mutate. `cost` is 0
+    // for the page as it was before 2026-12-23: a purge no longer removes spending.
     if (request.method === "GET" && url.searchParams.get("action") === "supply-requests-purge-preview") {
       if (!currentUser || currentUser.role !== 'superuser') {
         return new Response(JSON.stringify({ error: "Superuser required" }), { status: 403, headers: corsJson });
@@ -41135,11 +41640,10 @@ export default {
         const days = purgeDays(url.searchParams.get("days"));
         const cutoff = purgeCutoff(days);
         const { results } = await env.DB.prepare(
-          `SELECT status, COUNT(*) AS n, COALESCE(SUM(cost),0) AS cost
-             FROM supply_requests WHERE submitted_at < ? GROUP BY status`
+          `SELECT status, COUNT(*) AS n FROM supply_requests WHERE submitted_at < ? GROUP BY status`
         ).bind(cutoff).all();
         const byStatus = {};
-        for (const r of results || []) byStatus[r.status] = { count: r.n, cost: r.cost || 0 };
+        for (const r of results || []) byStatus[r.status] = { count: r.n, cost: 0 };
         return new Response(JSON.stringify({ ok: true, days, cutoff, byStatus }), { headers: corsJson });
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: corsJson });
@@ -41191,12 +41695,14 @@ export default {
         const res = await env.DB.batch([
           env.DB.prepare(`DELETE FROM supply_request_items   WHERE request_id IN (${sel})`).bind(cutoff, ...statuses),
           env.DB.prepare(`DELETE FROM supply_request_history WHERE request_id IN (${sel})`).bind(cutoff, ...statuses),
+          // The links only. The orders stay: they were bought.
+          env.DB.prepare(`DELETE FROM supply_order_requests  WHERE request_id IN (${sel})`).bind(cutoff, ...statuses),
           env.DB.prepare(`DELETE FROM supply_requests WHERE submitted_at < ? AND status IN (${ph})`).bind(cutoff, ...statuses),
         ]);
 
         return new Response(JSON.stringify({
           ok: true,
-          deleted: res?.[2]?.meta?.changes ?? 0,
+          deleted: res?.[3]?.meta?.changes ?? 0,
           items:   res?.[0]?.meta?.changes ?? 0,
           history: res?.[1]?.meta?.changes ?? 0,
           cutoff,

@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v393';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v394';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -6229,6 +6229,7 @@
         <div id="sr-pane-new"         class="hidden"></div>
         <div id="sr-pane-history"     class="hidden"></div>
         <div id="sr-pane-all"         class="hidden"></div>
+        <div id="sr-pane-orders"      class="hidden"></div>
         <div id="sr-pane-budget-mgmt" class="hidden"></div>
         <div id="sr-pane-reports"     class="hidden"></div>
 
@@ -17254,15 +17255,16 @@
   (function() {
     'use strict';
 
-    const SR_LABELS  = { BL1:'Coliseum', BL2:'South Bend', BL4:'Dupont', BL8:'Holland', BL14:'Battle Creek', BL16:'Indy East' };
+    const SR_LABELS  = { BL1:'Coliseum', BL2:'South Bend', BL4:'Dupont', BL8:'Holland', BL14:'Battle Creek', BL16:'Indy East', WHATNOT:'Whatnot' };
     const SR_ALL     = ['BL1','BL2','BL4','BL8','BL14','BL16'];
+    const SR_LINES   = SR_ALL.filter(s => s !== 'BL8').concat('WHATNOT');   // the budgets an order can count in (worker.js SUPPLY_LINES)
     const SR_CATS    = ['Cleaning','Office','Fixtures','Safety','Other'];
     const SR_UNITS   = ['units','boxes','packs','rolls','cases','bags','pairs','sheets'];
     const SR_STATUS  = {
-      pending:      { label:'Pending',      pill:'bg-op-warn/15 text-op-warn' },
-      under_review: { label:'Under Review', pill:'bg-accent-blue/15 text-accent-blue' },
+      pending:      { label:'Pending',      pill:'bg-op-warn/15 text-amber-800 dark:text-op-warn' },
+      under_review: { label:'Under Review', pill:'bg-accent-blue/15 text-blue-800 dark:text-[#93c5fd]' },
       on_hold:      { label:'On Hold',      pill:'bg-[rgba(20,16,8,0.06)] dark:bg-[rgba(255,255,255,0.07)] text-opl-inkDim dark:text-op-inkDim' },
-      ordered:      { label:'Ordered',      pill:'bg-op-good/15 text-op-good' },
+      ordered:      { label:'Ordered',      pill:'bg-op-good/15 text-green-800 dark:text-op-good' },
     };
 
     let srItemSeq     = 0;
@@ -17287,7 +17289,7 @@
     }
     function priorityBadge(p) {
       return p === 'urgent'
-        ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-op-bad/15 text-op-bad">Urgent</span>`
+        ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-op-bad/15 text-red-800 dark:text-[#f87171]">Urgent</span>`
         : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-[rgba(20,16,8,0.06)] dark:bg-[rgba(255,255,255,0.06)] text-opl-inkDim dark:text-op-inkDim">Normal</span>`;
     }
     function fmtSRDate(iso) {
@@ -17299,6 +17301,31 @@
     function fmtSRMoney(n) {
       if (n == null) return '—';
       return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
+    }
+
+    const SR_GOOD = 'text-green-700 dark:text-op-good', SR_WARN = 'text-amber-700 dark:text-op-warn', SR_BAD = 'text-opl-bad dark:text-[#f87171]';
+    const SR_DIM  = 'text-opl-inkDim dark:text-op-inkDim', SR_INK = 'text-opl-ink dark:text-op-ink';
+    const srAttr  = (v) => escapeHtml(v == null ? '' : String(v)).replace(/"/g,'&quot;');
+    const srDay   = (ymd) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
+    const srNames = (items) => (items||[]).map(i => i.name + (i.qty ? ` ×${i.qty}` : '')).join(', ');
+
+    // One call to the worker. A refusal throws with its message, and its body on .data.
+    async function srApi(action, body, method) {
+      const resp = await fetch(`${WORKER_BASE}?action=${action}`, body
+        ? { method: method || 'POST', credentials:'include', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) }
+        : { credentials:'include' });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.error) throw Object.assign(new Error(data.error || `The server answered ${resp.status}`), { data });
+      return data;
+    }
+    // Every row of a list the worker hands out 200 at a time.
+    async function srAll(action, key) {
+      const rows = [];
+      for (;;) {
+        const d = await srApi(`${action}&limit=200&offset=${rows.length}`);
+        rows.push(...(d[key] || []));
+        if (!d[key]?.length || rows.length >= d.total) return rows;
+      }
     }
 
     // ── Init (called from navigateToPage) ──
@@ -17313,7 +17340,7 @@
       srLoadingHist  = false;
       srAllFilters   = { store:'all', status:'all', priority:'all' };
       const isSu = currentUser?.role === 'superuser';
-      const tabs = isSu ? ['all','budget','reports'] : srCanSubmit() ? ['new','history'] : ['history'];
+      const tabs = isSu ? ['all','orders','budget','reports'] : srCanSubmit() ? ['new','history'] : ['history'];
       srRenderTabBar(tabs);
       el('sr-header-sub').textContent = tabs.includes('new') || isSu
         ? 'Submit and track supply requests for your store' : 'Track supply requests for your store';
@@ -17321,32 +17348,40 @@
       if (tabs.includes('new')) srRenderForm();
       srSwitchTab(tabs[0]);
       if (!isSu) srLoadBudget();
+      else srApi('supply-orders&status=review&limit=1').then(d => srLookBadge(d.needs_look)).catch(() => {});
     }
     window.initSRPage = initSRPage;
 
     function srRenderTabBar(tabs) {
       const bar = el('sr-tab-bar');
       if (!bar) return;
-      const labels = { new:'+ New Request', history:'My Requests', all:'All Requests', budget:'Budget', reports:'Reports' };
+      const labels = { new:'+ New Request', history:'My Requests', all:'All Requests', orders:'Orders', budget:'Budget', reports:'Reports' };
       bar.innerHTML = tabs.map(t =>
         `<button id="sr-tab-btn-${t}" onclick="srSwitchTab('${t}')"
-           class="px-4 py-2 rounded-lg text-sm font-semibold transition-colors text-opl-inkDim dark:text-op-inkDim">${labels[t]}</button>`
+           class="px-2 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-colors text-opl-inkDim dark:text-op-inkDim">${labels[t]}</button>`
       ).join('');
+    }
+
+    // How many orders need a look, on the Orders tab itself.
+    function srLookBadge(n) {
+      const b = el('sr-tab-btn-orders');
+      if (b) b.innerHTML = 'Orders' + (n ? ` <span class="ml-1 px-1.5 py-0.5 rounded-full text-[11px] tabular-nums bg-op-warn/20 text-amber-800 dark:text-op-warn">${n}<span class="sr-only"> need a look</span></span>` : '');
     }
 
     // ── Tab switching ──
     function srSwitchTab(tab) {
-      const allPanes = ['new','history','all','budget-mgmt','reports'];
+      const allPanes = ['new','history','all','orders','budget-mgmt','reports'];
       allPanes.forEach(p => { const d = el(`sr-pane-${p}`); if(d) d.classList.add('hidden'); });
       const active = el(`sr-pane-${tab === 'budget' ? 'budget-mgmt' : tab}`);
       if (active) active.classList.remove('hidden');
-      const activeC   = 'px-4 py-2 rounded-lg text-sm font-semibold transition-colors bg-white dark:bg-op-panelHi text-gray-900 dark:text-op-ink shadow-sm';
-      const inactiveC = 'px-4 py-2 rounded-lg text-sm font-semibold transition-colors text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink';
+      const activeC   = 'px-2 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-colors bg-white dark:bg-op-panelHi text-gray-900 dark:text-op-ink shadow-sm';
+      const inactiveC = 'px-2 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-colors text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink';
       document.querySelectorAll('[id^="sr-tab-btn-"]').forEach(b => {
         b.className = b.id === `sr-tab-btn-${tab}` ? activeC : inactiveC;
       });
       if (tab === 'history') srLoadHistory();
       if (tab === 'all')     srLoadAllRequests();
+      if (tab === 'orders')  srLoadOrders();
       if (tab === 'budget')  srLoadBudgetMgmt();
       if (tab === 'reports') srLoadReports();
       if (tab === 'new')     setTimeout(() => firstHint('sr-additem', '[onclick="srAddItem()"]', "Add as many items as you need to a single request."), 450);
@@ -17544,7 +17579,7 @@
         const pct      = b.budget > 0 ? Math.min(100, Math.round((b.spent/b.budget)*100)) : 0;
         const over     = b.remaining < 0;
         const barColor = pct >= 100 ? '#ef4444' : pct >= 80 ? '#f59e0b' : '#22c55e';
-        const bigCls   = over ? 'text-op-bad' : pct >= 80 ? 'text-op-warn' : 'text-op-good';
+        const bigCls   = over ? SR_BAD : pct >= 80 ? SR_WARN : SR_GOOD;
         return `<div class="flex-shrink-0 bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-2xl p-4 w-56">
           <div class="text-[13.5px] font-semibold text-opl-ink dark:text-op-ink">${b.label}</div>
           <div class="text-[11px] text-opl-inkDim dark:text-op-inkDim">${monthName} Supply Budget</div>
@@ -17603,6 +17638,8 @@
       }).join('');
     }
 
+    const srItemLine = (r) => r.item_names ? `<div class="text-sm ${SR_INK} truncate mb-1">${escapeHtml(r.item_names)}</div>` : '';
+
     function srRenderRequestsList(requests) {
       const list = el('sr-requests-list');
       if (!list) return;
@@ -17628,9 +17665,10 @@
                   ${r.priority==='urgent'?priorityBadge('urgent'):''}
                   ${statusBadge(r.status)}
                 </div>
+                ${srItemLine(r)}
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
                   <span>${dated}</span><span>·</span><span>${nItems}</span>
-                  ${r.invoice_number?`<span>·</span><span class="font-medium">Inv #${escapeHtml(r.invoice_number)}</span>`:''}
+                  ${r.invoice_number?`<span>·</span><span class="font-medium">Order #${escapeHtml(r.invoice_number)}</span>`:''}
                   ${r.cost!=null?`<span>·</span><span class="font-semibold text-gray-700 dark:text-gray-200">${fmtSRMoney(r.cost)}</span>`:''}
                 </div>
               </div>
@@ -17678,7 +17716,7 @@
         <tr class="border-b border-gray-100 dark:border-gray-700/50 last:border-0">
           <td class="py-1.5 pr-3 text-xs text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">${escapeHtml(it.category)}</td>
           <td class="py-1.5 pr-3 text-sm font-medium text-gray-800 dark:text-gray-200">${escapeHtml(it.item_name)}</td>
-          <td class="py-1.5 pr-3 text-sm text-gray-600 dark:text-gray-300 text-center whitespace-nowrap">${it.quantity} ${it.unit}</td>
+          <td class="py-1.5 pr-3 text-sm text-gray-600 dark:text-gray-300 text-center whitespace-nowrap">${escapeHtml(`${it.quantity} ${it.unit}`)}</td>
           <td class="py-1.5 text-xs text-opl-inkDim dark:text-op-inkDim">${escapeHtml(it.notes||'')}</td>
         </tr>`).join('');
 
@@ -17716,7 +17754,7 @@
 
           ${req.invoice_number||req.cost!=null?`
           <div class="flex flex-wrap gap-5 text-sm">
-            ${req.invoice_number?`<div><span class="text-opl-inkDim dark:text-op-inkDim">Invoice: </span><span class="font-semibold text-gray-700 dark:text-gray-200">#${escapeHtml(req.invoice_number)}</span></div>`:''}
+            ${req.invoice_number?`<div><span class="text-opl-inkDim dark:text-op-inkDim">Order: </span><span class="font-semibold text-gray-700 dark:text-gray-200">#${escapeHtml(req.invoice_number)}</span></div>`:''}
             ${req.cost!=null?`<div><span class="text-opl-inkDim dark:text-op-inkDim">Cost: </span><span class="font-semibold text-gray-700 dark:text-gray-200">${fmtSRMoney(req.cost)}</span></div>`:''}
           </div>`:''}
 
@@ -17780,11 +17818,11 @@
 
     // ── All Requests tab ──
 
-    async function srLoadAllRequests() {
+    async function srLoadAllRequests(openId) {
       const pane = el('sr-pane-all');
       if (!pane) return;
 
-      pane.innerHTML = `
+      if (!openId) pane.innerHTML = `
         <div class="space-y-4">
           <div id="sr-all-filters" class="flex flex-wrap gap-2 items-center"></div>
           <div id="sr-purge-panel" class="hidden"></div>
@@ -17806,6 +17844,7 @@
         if (srAllFilters.priority !== 'all') reqs = reqs.filter(r => r.priority === srAllFilters.priority);
         srAllRequests = reqs;
         srRenderAllList(reqs);
+        if (openId) srToggleSuperDetail(openId);
       } catch(e) {
         const l = el('sr-all-list');
         if (l) l.innerHTML = `<div class="text-center py-10 text-opl-bad dark:text-[#f87171] text-sm">Failed: ${escapeHtml(e.message)}</div>`;
@@ -17826,7 +17865,7 @@
         + sel('sr-f-pri', priOpts, srAllFilters.priority)
         + `<button onclick="srLoadAllRequests()" title="Refresh" aria-label="Refresh" class="w-[34px] h-[34px] grid place-items-center rounded-lg border border-gray-200 dark:border-op-border bg-white dark:bg-[rgba(255,255,255,0.04)] text-opl-inkDim dark:text-op-inkDim hover:border-accent-green/40 transition-colors"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></button>
            <button onclick="srExportCSV()" class="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 dark:border-op-border bg-white dark:bg-[rgba(255,255,255,0.04)] text-gray-700 dark:text-op-ink text-xs font-semibold rounded-lg hover:border-accent-green/40 transition-colors"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>CSV</button>
-           <button id="sr-purge-btn" onclick="srPurgeToggle()" class="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 dark:border-op-border bg-white dark:bg-[rgba(255,255,255,0.04)] text-gray-700 dark:text-op-ink text-xs font-semibold rounded-lg hover:border-op-bad/50 hover:text-op-bad transition-colors"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>Clean up</button>`;
+           <button id="sr-purge-btn" onclick="srPurgeToggle()" class="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 dark:border-op-border bg-white dark:bg-[rgba(255,255,255,0.04)] text-gray-700 dark:text-op-ink text-xs font-semibold rounded-lg hover:border-op-bad/50 hover:text-opl-bad dark:hover:text-[#f87171] transition-colors"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>Clean up</button>`;
     }
 
     function srAllFilter() {
@@ -17858,11 +17897,12 @@
                   ${r.priority==='urgent'?priorityBadge('urgent'):''}
                   ${statusBadge(r.status)}
                 </div>
+                ${srItemLine(r)}
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
                   <span>${dated}</span><span>·</span>
                   <span class="font-medium text-gray-600 dark:text-gray-300">${escapeHtml(r.user_email)}</span>
                   <span>·</span><span>${nItems}</span>
-                  ${r.invoice_number?`<span>·</span><span class="font-medium">Inv #${escapeHtml(r.invoice_number)}</span>`:''}
+                  ${r.invoice_number?`<span>·</span><span class="font-medium">Order #${escapeHtml(r.invoice_number)}</span>`:''}
                   ${r.cost!=null?`<span>·</span><span class="font-semibold text-gray-700 dark:text-gray-200">${fmtSRMoney(r.cost)}</span>`:''}
                 </div>
               </div>
@@ -17902,7 +17942,7 @@
         <tr class="border-b border-gray-100 dark:border-gray-700/50 last:border-0">
           <td class="py-1.5 pr-3 text-xs text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">${escapeHtml(it.category)}</td>
           <td class="py-1.5 pr-3 text-sm font-medium text-gray-800 dark:text-gray-200">${escapeHtml(it.item_name)}</td>
-          <td class="py-1.5 pr-3 text-sm text-center whitespace-nowrap text-gray-600 dark:text-gray-300">${it.quantity} ${it.unit}</td>
+          <td class="py-1.5 pr-3 text-sm text-center whitespace-nowrap text-gray-600 dark:text-gray-300">${escapeHtml(`${it.quantity} ${it.unit}`)}</td>
           <td class="py-1.5 text-xs text-opl-inkDim dark:text-op-inkDim">${escapeHtml(it.notes||'')}</td>
         </tr>`).join('');
 
@@ -17936,25 +17976,23 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#1e3a5f]/5 dark:bg-[#1e3a5f]/30 rounded-xl p-4 border border-[#194975]/20 dark:border-[#194975]/40">
 
             <div>
-              <div class="text-xs font-semibold text-[#194975] dark:text-[#93c5fd] mb-2">Update status</div>
-              <select id="sr-su-status-${id}" class="${inpCls} w-full mb-2">${statusOpts}</select>
-              <input id="sr-su-note-${id}" type="text" placeholder="Optional note…" class="${inpCls} w-full mb-2">
+              <div class="text-xs font-semibold text-[#194975] dark:text-[#93c5fd] mb-2">${(req.orders||[]).length ? 'Ordered' : 'Mark ordered'}</div>
+              ${(req.orders||[]).map(o => `<div class="mb-2 text-sm ${SR_INK}">
+                <span class="font-semibold">${escapeHtml(o.vendor)}</span>${o.order_number?` <span class="tabular-nums">#${escapeHtml(o.order_number)}</span>`:''}
+                <div class="text-xs ${SR_DIM} tabular-nums">${srDay(o.ordered_on)} · ${fmtSRMoney(o.counted)} in the ${escapeHtml(o.label || 'unknown')} budget${o.requests?.length > 1 ? ` · fills ${o.requests.length} requests` : ''}</div>
+              </div>`).join('')}
+              ${(req.orders||[]).length ? `<details><summary class="cursor-pointer text-xs font-semibold text-[#194975] dark:text-[#93c5fd]">Add another order</summary><div class="mt-2">${srMarkForm(id)}</div></details>` : srMarkForm(id)}
+            </div>
+
+            <div>
+              <div class="text-xs font-semibold text-[#194975] dark:text-[#93c5fd] mb-2">Change status only</div>
+              <select id="sr-su-status-${id}" aria-label="Status" class="${inpCls} w-full mb-2">${statusOpts}</select>
+              <input id="sr-su-note-${id}" type="text" placeholder="Note to the store (optional)" aria-label="Note to the store" class="${inpCls} w-full mb-2">
               <button onclick="srSaveStatus('${id}')" id="sr-su-status-btn-${id}"
                 class="px-4 py-1.5 bg-[#194975] hover:bg-[#1e3a5f] text-white text-sm font-semibold rounded-lg transition-colors">
                 Save Status
               </button>
               <span id="sr-su-status-msg-${id}" class="ml-2 text-xs"></span>
-            </div>
-
-            <div>
-              <div class="text-xs font-semibold text-[#194975] dark:text-[#93c5fd] mb-2">Fulfillment</div>
-              <input id="sr-su-inv-${id}" type="text" placeholder="Invoice #" value="${escapeHtml(req.invoice_number||'').replace(/"/g,'&quot;')}" class="${inpCls} w-full mb-2">
-              <input id="sr-su-cost-${id}" type="number" min="0" step="0.01" placeholder="Cost ($)" value="${req.cost!=null?req.cost:''}" class="${inpCls} w-full mb-2">
-              <button onclick="srSaveFulfillment('${id}')" id="sr-su-fulfil-btn-${id}"
-                class="px-4 py-1.5 bg-[#194975] hover:bg-[#1e3a5f] text-white text-sm font-semibold rounded-lg transition-colors">
-                Save Fulfillment
-              </button>
-              <span id="sr-su-fulfil-msg-${id}" class="ml-2 text-xs"></span>
             </div>
           </div>
 
@@ -17977,7 +18015,65 @@
             <span id="sr-su-del-msg-${id}" class="ml-2 text-xs text-opl-bad dark:text-[#f87171]"></span>
           </div>
         </div>`;
+      srMarkOptions(id, req.store);
     }
+
+    // ── Mark ordered: pick the order that came in from Amazon, or type one from anywhere else ──
+    function srMarkForm(id) {
+      const c = srInp('mb-2');
+      return `
+        <select id="sr-mo-pick-${id}" aria-label="Which order" onchange="srMarkPick('${id}')" class="${c}"><option value="">Looking for orders…</option></select>
+        <div id="sr-mo-new-${id}" class="hidden">
+          <input id="sr-mo-vendor-${id}" type="text" list="sr-vendors" placeholder="Where, e.g. Sam's Club" aria-label="Where it was ordered" class="${c}">
+          <div class="grid grid-cols-2 gap-2">
+            <input id="sr-mo-total-${id}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Total $" aria-label="Total in dollars" class="${c}">
+            <input id="sr-mo-num-${id}" type="text" placeholder="Order # (optional)" aria-label="Order number" class="${c}">
+          </div>
+        </div>
+        <input id="sr-mo-msg-${id}" type="text" placeholder="Message to the store (optional)" aria-label="Message to the store" class="${c}">
+        <button onclick="srMarkOrdered('${id}')" id="sr-mo-btn-${id}" type="button"
+          class="px-4 py-1.5 bg-accent-green hover:brightness-95 text-[#06210f] text-sm font-semibold rounded-lg transition-colors">Mark ordered</button>
+        <div id="sr-mo-err-${id}" role="alert" class="mt-1.5 text-xs ${SR_BAD}"></div>
+        ${SR_VENDORS}`;
+    }
+    const SR_VENDORS = `<datalist id="sr-vendors"><option value="Sam's Club"><option value="Walmart"><option value="Uline"><option value="Home Depot"><option value="Lowe's"><option value="Staples"></datalist>`;
+
+    // This store's orders of the last 60 days that no request has claimed yet.
+    async function srMarkOptions(id, store) {
+      let free = [];
+      try {
+        const from = etDayOf(Date.now() - 60 * 864e5);
+        free = (await srAll(`supply-orders&store=${store}&from=${from}&to=${etTodayStr()}`, 'orders')).filter(o => !o.requests.length && o.total != null);
+      } catch(e) { /* typing one still works */ }
+      const pick = el(`sr-mo-pick-${id}`);
+      if (!pick) return;
+      pick.innerHTML = (free.length ? '<option value="">Pick an order already in the Hub…</option>' : '')
+        + free.map(o => `<option value="${srAttr(o.id)}" data-seen="${srAttr(o.updated_at)}">${escapeHtml(`${srDay(o.ordered_on)} · ${fmtSRMoney(o.counted)} · ${(srNames(o.items) || o.order_number || o.vendor).slice(0, 60)}`)}</option>`).join('')
+        + `<option value="new">${free.length ? 'Another order: type it in' : 'Type in the order'}</option>`;
+      srMarkPick(id);
+    }
+    function srMarkPick(id) { el(`sr-mo-new-${id}`)?.classList.toggle('hidden', el(`sr-mo-pick-${id}`)?.value !== 'new'); }
+    window.srMarkPick = srMarkPick;
+
+    async function srMarkOrdered(id) {
+      const v = (k) => el(`sr-mo-${k}-${id}`)?.value?.trim() || '';
+      const btn = el(`sr-mo-btn-${id}`), err = el(`sr-mo-err-${id}`), pick = v('pick'), total = parseFloat(v('total'));
+      err.textContent = '';
+      if (!pick) { err.textContent = 'Pick the order first.'; return; }
+      if (pick === 'new' && !v('vendor')) { err.textContent = 'Say where it was ordered.'; return; }
+      if (pick === 'new' && isNaN(total)) { err.textContent = 'Give the total.'; return; }
+      btn.disabled = true; btn.textContent = 'Saving…';
+      try {
+        await srApi('supply-order-save', { request_ids: [id], message: v('msg') || undefined,
+          ...(pick === 'new' ? { vendor: v('vendor'), store: srDetailCache[id]?.store, total, order_number: v('num') || undefined } : { id: pick, seen: el(`sr-mo-pick-${id}`).selectedOptions[0].dataset.seen }) });
+        delete srDetailCache[id];
+        await srLoadAllRequests(id);
+      } catch(e) {
+        err.textContent = e.message; btn.disabled = false; btn.textContent = 'Mark ordered';
+        if (e.data?.code === 'CHANGED') srMarkOptions(id, srDetailCache[id]?.store);
+      }
+    }
+    window.srMarkOrdered = srMarkOrdered;
 
     async function srSaveStatus(reqId) {
       const status = el(`sr-su-status-${reqId}`)?.value;
@@ -18001,50 +18097,13 @@
         const resp2 = await fetch(`${WORKER_BASE}?action=supply-request&id=${reqId}`,{credentials:'include'});
         const data2 = await resp2.json();
         if (data2.ok) { srDetailCache[reqId] = data2.request; srRenderSuperDetail(reqId, data2.request); }
-        // Update badge in list without full reload
-        srLoadAllRequests();
-        setTimeout(() => { const m = el(`sr-su-status-msg-${reqId}`); if(m) m.textContent=''; }, 3000);
+        srLoadAllRequests(reqId);   // the badge in the list, with this request left open
       } catch(e) {
         msg.className = 'ml-2 text-xs text-red-500';
         msg.textContent = e.message;
       } finally { if(btn) { btn.disabled=false; btn.textContent='Save Status'; } }
     }
     window.srSaveStatus = srSaveStatus;
-
-    async function srSaveFulfillment(reqId) {
-      const invoice = el(`sr-su-inv-${reqId}`)?.value?.trim() || null;
-      const costVal = el(`sr-su-cost-${reqId}`)?.value;
-      const cost    = costVal !== '' && costVal != null ? parseFloat(costVal) : null;
-      const btn     = el(`sr-su-fulfil-btn-${reqId}`);
-      const msg     = el(`sr-su-fulfil-msg-${reqId}`);
-      if (invoice === null && cost === null) { msg.textContent = 'Nothing to save.'; return; }
-      btn.disabled = true; btn.textContent = 'Saving…';
-      try {
-        const body = {};
-        if (invoice !== null) body.invoice_number = invoice;
-        if (cost !== null)    body.cost = cost;
-        body.id = reqId;
-        const resp = await fetch(`${WORKER_BASE}?action=supply-request-fulfillment`, {
-          method:'PATCH', credentials:'include',
-          headers:{'Content-Type':'application/json'},
-          body: JSON.stringify(body),
-        });
-        const data = await resp.json();
-        if (!data.ok) throw new Error(data.error);
-        msg.className = 'ml-2 text-xs text-green-600 dark:text-green-400 font-semibold';
-        msg.textContent = '✓ Saved';
-        delete srDetailCache[reqId];
-        const resp2 = await fetch(`${WORKER_BASE}?action=supply-request&id=${reqId}`,{credentials:'include'});
-        const data2 = await resp2.json();
-        if (data2.ok) { srDetailCache[reqId] = data2.request; srRenderSuperDetail(reqId, data2.request); }
-        srLoadBudgetMgmt(); // refresh budget numbers
-        setTimeout(() => { const m = el(`sr-su-fulfil-msg-${reqId}`); if(m) m.textContent=''; }, 3000);
-      } catch(e) {
-        msg.className = 'ml-2 text-xs text-red-500';
-        msg.textContent = e.message;
-      } finally { if(btn) { btn.disabled=false; btn.textContent='Save Fulfillment'; } }
-    }
-    window.srSaveFulfillment = srSaveFulfillment;
 
     async function srAddSuperComment(reqId) {
       const inp  = el(`sr-scmt-${reqId}`);
@@ -18093,15 +18152,16 @@
 
     function srExportCSV() {
       if (!srAllRequests.length) return;
-      const headers = ['Date','Store','Requester','Item Count','Priority','Status','Invoice #','Cost'];
+      const headers = ['Date','Store','Requester','Items','Item Count','Priority','Status','Order #','Cost'];
       const rows = srAllRequests.map(r => [
         new Date(r.submitted_at).toLocaleDateString('en-US'),
         SR_LABELS[r.store]||r.store,
-        r.user_email, r.item_count, r.priority, r.status,
+        r.user_email, r.item_names||'', r.item_count, r.priority, r.status,
         r.invoice_number||'',
         r.cost!=null ? r.cost.toFixed(2) : '',
       ]);
-      const csv = [headers,...rows].map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+      // Item names are typed by store staff: a leading = + - @ must not run as a formula.
+      const csv = [headers,...rows].map(row=>row.map(v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`).join(',')).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
       a.download = `supply-requests-${etTodayStr()}.csv`;
@@ -18112,10 +18172,9 @@
     // ── Bulk purge: delete requests older than 30 days ──────────────────────
     // Lives in the All Requests pane, which is superuser-only; the worker
     // re-checks the role regardless. Statuses are chosen at purge time rather
-    // than fixed, because the two things you might want to clear out pull in
-    // opposite directions: finished ("Ordered") requests are safe to remove but
-    // carry the cost the Budget/Reports tabs report on, while the stale-looking
-    // ones are still-open work. The panel shows both consequences live.
+    // than fixed: finished ("Ordered") requests are safe to remove, while the
+    // stale-looking ones are still-open work, which the panel says. What was spent
+    // stays either way: it is the orders' (supply_orders), not the requests'.
     const SR_PURGE_ORDER = ['ordered','pending','under_review','on_hold'];
     let srPurgeData = null;
 
@@ -18153,12 +18212,11 @@
       }
       const cutoffLabel = new Date(data.cutoff).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
       const rows = SR_PURGE_ORDER.filter(s => by[s]?.count).map(s => {
-        const { count, cost } = by[s];
+        const { count } = by[s];
         return `<label class="flex items-center gap-3 py-1.5 cursor-pointer">
             <input type="checkbox" class="sr-purge-cb w-4 h-4 accent-op-bad" value="${s}" ${s==='ordered'?'checked':''} onchange="srPurgeSel()">
             <span class="flex-1 text-sm text-gray-800 dark:text-op-ink">${SR_STATUS[s]?.label || s}</span>
             <span class="text-sm font-semibold tabular-nums text-gray-800 dark:text-op-ink">${count}</span>
-            <span class="w-20 text-right text-xs tabular-nums text-opl-inkDim dark:text-op-inkDim">${cost ? fmtSRMoney(cost) : '—'}</span>
           </label>`;
       }).join('');
 
@@ -18166,14 +18224,14 @@
         <div class="rounded-xl border border-gray-200 dark:border-op-border bg-white dark:bg-[rgba(255,255,255,0.03)] p-4 space-y-3">
           <div>
             <div class="text-sm font-semibold text-gray-900 dark:text-op-ink">Delete requests older than ${data.days} days</div>
-            <div class="text-xs text-opl-inkDim dark:text-op-inkDim mt-0.5">Submitted before ${cutoffLabel} · removes their line items and comment history too</div>
+            <div class="text-xs text-opl-inkDim dark:text-op-inkDim mt-0.5">Submitted before ${cutoffLabel} · removes their items and comments too. Orders and spending stay.</div>
           </div>
           <div class="border-t border-b border-gray-100 dark:border-op-border/60 py-1">${rows}</div>
           <div id="sr-purge-warn" class="hidden text-xs text-opl-bad dark:text-[#f87171] leading-relaxed"></div>
           <div class="flex items-center gap-3">
             <div id="sr-purge-sum" class="text-xs text-opl-inkDim dark:text-op-inkDim"></div>
             <button onclick="srPurgeToggle()" class="ml-auto px-3 py-1.5 text-xs font-semibold rounded-lg border border-gray-200 dark:border-op-border text-gray-700 dark:text-op-ink hover:border-gray-300 transition-colors">Cancel</button>
-            <button id="sr-purge-go" onclick="srPurgeRun()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-op-bad text-white disabled:opacity-40 disabled:cursor-not-allowed">Delete</button>
+            <button id="sr-purge-go" onclick="srPurgeRun()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-700 text-white disabled:opacity-40 disabled:cursor-not-allowed">Delete</button>
           </div>
         </div>`;
       srPurgeSel();
@@ -18187,9 +18245,6 @@
       const picked = srPurgePicked();
       const by = srPurgeData?.byStatus || {};
       const count = picked.reduce((a,s) => a + (by[s]?.count || 0), 0);
-      // Only 'ordered' rows feed the Budget/Reports spend figure — that query is
-      // SUM(cost) WHERE status='ordered'. A cost on an open request isn't counted.
-      const orderedCost = picked.includes('ordered') ? (by.ordered?.cost || 0) : 0;
       const openCount = picked.filter(s => s !== 'ordered').reduce((a,s) => a + (by[s]?.count || 0), 0);
 
       const sum = el('sr-purge-sum');
@@ -18198,7 +18253,6 @@
       const warn = el('sr-purge-warn');
       if (warn) {
         const parts = [];
-        if (orderedCost > 0) parts.push(`Removes ${fmtSRMoney(orderedCost)} of recorded spend from the Budget and Reports tabs.`);
         if (openCount) parts.push(`${openCount} of these ${openCount===1?'is':'are'} still open.`);
         warn.textContent = parts.join(' ');
         warn.classList.toggle('hidden', !parts.length);
@@ -18213,12 +18267,10 @@
       if (!picked.length || !srPurgeData) return;
       const by = srPurgeData.byStatus || {};
       const count = picked.reduce((a,s) => a + (by[s]?.count || 0), 0);
-      const orderedCost = picked.includes('ordered') ? (by.ordered?.cost || 0) : 0;
 
       const lines = SR_PURGE_ORDER.filter(s => picked.includes(s))
         .map(s => `  • ${SR_STATUS[s]?.label || s}: ${by[s]?.count || 0}`).join('\n');
       let msg = `Permanently delete ${count} supply request${count===1?'':'s'} older than ${srPurgeData.days} days?\n\n${lines}\n\nTheir line items and comment history go too. This cannot be undone.`;
-      if (orderedCost > 0) msg += `\n\nThis also removes ${fmtSRMoney(orderedCost)} of recorded spend from the Budget and Reports tabs.`;
 
       if (!await uiConfirm(msg, { title:'Delete old requests', okText:`Delete ${count}`, danger:true })) return;
 
@@ -18249,6 +18301,173 @@
     }
     window.srPurgeRun = srPurgeRun;
 
+    // ── Orders tab: what was bought, and which budget it counts in ──
+    // Amazon's orders arrive from its emails (worker.js supply-email-ingest). Everything else is
+    // added here. An order the email could not place waits at the top until a person says.
+    let srOrd = {}, srOrdOpen = [], srOrdUndo = null;
+
+    async function srLoadOrders() {
+      const pane = el('sr-pane-orders');
+      if (!pane) return;
+      if (!pane.innerHTML) pane.innerHTML = `<div class="text-center py-10 ${SR_DIM} animate-pulse text-sm">Loading…</div>`;
+      try {
+        const ym = `${srBudgetYear}-${String(srBudgetMonth).padStart(2,'0')}`, last = new Date(srBudgetYear, srBudgetMonth, 0).getDate();
+        const [month, look, reqs] = await Promise.all([
+          srAll(`supply-orders&from=${ym}-01&to=${ym}-${last}`, 'orders'), srAll('supply-orders&status=review', 'orders'), srAll('supply-requests', 'requests')]);
+        srOrdOpen = reqs.filter(r => r.status !== 'ordered');
+        srOrd = Object.fromEntries([...month, ...look].map(o => [o.id, o]));
+        srLookBadge(look.length);
+        srRenderOrders(month, look);
+      } catch(e) {
+        pane.innerHTML = `<div class="text-center py-10 ${SR_BAD} text-sm">Failed: ${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function srMonthNav(fn) {
+      const b = (d, label, pts) => `<button onclick="${fn}(${d})" aria-label="${label}" class="w-9 h-9 grid place-items-center ${SR_DIM} hover:text-opl-ink dark:hover:text-op-ink transition-colors">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="${pts}"/></svg></button>`;
+      return `<div class="inline-flex flex-shrink-0 items-center rounded-xl border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-opl-panel dark:bg-op-panel overflow-hidden">
+          ${b(-1, 'Previous month', '15 18 9 12 15 6')}
+          <span class="px-3 text-sm font-semibold tabular-nums ${SR_INK} whitespace-nowrap">${new Date(srBudgetYear, srBudgetMonth-1, 1).toLocaleString('en-US',{month:'long'})} ${srBudgetYear}</span>
+          ${b(1, 'Next month', '9 18 15 12 9 6')}
+        </div>`;
+    }
+
+    function srRenderOrders(all, look) {
+      const card = 'bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-2xl overflow-hidden';
+      // The month's figure is every order in a budget, flagged or not, as the Budget tab counts it.
+      const inBudget = all.filter(o => o.line && o.counted != null), total = inBudget.reduce((a, o) => a + o.counted, 0), month = all.filter(o => !o.review);
+      const row = (o) => `
+        <div class="border-t first:border-t-0 border-[rgba(20,16,8,0.08)] dark:border-op-border">
+          <button type="button" onclick="srOrderToggle('${srAttr(o.id)}')" aria-expanded="false" id="sr-o-btn-${srAttr(o.id)}"
+            class="w-full text-left flex items-start gap-3 px-4 py-3 hover:bg-opl-panelHi dark:hover:bg-op-panelHi transition-colors">
+            <span class="flex-1 min-w-0">
+              <span class="block text-sm font-semibold ${SR_INK} truncate">${escapeHtml(srNames(o.items) || o.note || o.vendor)}</span>
+              <span class="block text-xs ${SR_DIM} tabular-nums mt-0.5">${srDay(o.ordered_on)} · ${escapeHtml(o.vendor)}${o.order_number ? ` #${escapeHtml(o.order_number)}` : ''}${o.requests.length ? ` · fills ${o.requests.length} request${o.requests.length === 1 ? '' : 's'}` : ''}</span>
+              ${o.review ? `<span class="block text-xs font-semibold ${SR_WARN} mt-1">${escapeHtml(o.review)}</span>` : ''}
+            </span>
+            <span class="text-right flex-shrink-0">
+              <span class="block text-sm font-semibold tabular-nums ${SR_INK}">${o.counted == null ? 'No total' : fmtSRMoney(o.counted)}</span>
+              <span class="block text-xs ${SR_DIM} mt-0.5">${escapeHtml(o.label || 'No budget yet')}</span>
+              ${o.refunded ? `<span class="block text-xs ${SR_DIM} tabular-nums">${fmtSRMoney(o.refunded)} back</span>` : ''}
+            </span>
+          </button>
+          <div id="sr-o-form-${srAttr(o.id)}" class="hidden px-4 pb-4"></div>
+        </div>`;
+      el('sr-pane-orders').innerHTML = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center gap-3">
+            ${srMonthNav('srOrdersNav')}
+            <span class="text-sm tabular-nums ${SR_DIM}">${inBudget.length} order${inBudget.length === 1 ? '' : 's'} · <span class="font-semibold ${SR_INK}">${fmtSRMoney(total)}</span></span>
+            <button type="button" id="sr-o-btn-new" onclick="srOrderToggle('new')" aria-expanded="false" class="ml-auto px-4 py-2 bg-accent-green hover:brightness-95 text-[#06210f] text-sm font-semibold rounded-xl transition-colors">+ Add order</button>
+          </div>
+          ${srOrdUndo ? `<div role="status" class="flex items-center gap-3 rounded-xl border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-opl-panel dark:bg-op-panel px-4 py-2.5 text-sm ${SR_INK}">
+            <span class="flex-1 min-w-0 truncate">Removed: ${escapeHtml(srOrdUndo.text)}</span><button type="button" onclick="srOrderUndo()" class="font-semibold underline">Undo</button></div>` : ''}
+          <div id="sr-o-form-new" class="hidden ${card} p-4"></div>
+          ${look.length ? `<section><h3 class="text-sm font-semibold ${SR_INK} mb-1">Needs a look</h3>
+            <p class="text-xs ${SR_DIM} mb-2">The email did not settle these. Open one, check its budget and total, and save.</p>
+            <div class="${card}">${look.map(row).join('')}</div></section>` : ''}
+          <section>${look.length ? `<h3 class="text-sm font-semibold ${SR_INK} mb-2">In the budgets</h3>` : ''}
+            ${month.length ? `<div class="${card}">${month.map(row).join('')}</div>` : `<div class="text-center py-10 ${SR_DIM} text-sm">No orders this month yet.</div>`}</section>
+          <p class="text-xs ${SR_DIM}">Amazon orders come in from email within about 10 minutes. Add anything bought elsewhere, like Sam's Club, with Add order.</p>
+        </div>`;
+    }
+
+    function srOrdersNav(dir) { srOrdUndo = null; srBudgetShift(dir); srLoadOrders(); }
+    window.srOrdersNav = srOrdersNav;
+
+    function srOrderToggle(id) {
+      const box = el(`sr-o-form-${id}`), btn = el(`sr-o-btn-${id}`);
+      if (!box) return;
+      const open = box.classList.contains('hidden');
+      box.classList.toggle('hidden', !open);
+      btn?.setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      const o = srOrd[id] || {}, fixed = o.email_id ? 'disabled' : '', fixedNo = o.email_id && o.order_number ? 'disabled' : '', c = srInp('disabled:opacity-60');
+      const f = (k, label, input) => `<label class="block"><span class="block text-xs font-semibold ${SR_DIM} mb-1">${label}</span>${input}</label>`;
+      box.innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          ${f('vendor', 'Where', `<input id="sr-o-vendor-${id}" type="text" list="sr-vendors" ${fixed} value="${srAttr(o.vendor)}" placeholder="Sam's Club" class="${c}">`)}
+          ${f('line', 'Budget', `<select id="sr-o-line-${id}" onchange="srOrderReqs('${id}')" class="${c}"><option value="">Pick one…</option>${SR_LINES.concat(o.line && !SR_LINES.includes(o.line) ? [o.line] : []).map(l => `<option value="${l}" ${o.line === l ? 'selected' : ''}>${SR_LABELS[l] || l}</option>`).join('')}</select>`)}
+          ${f('total', 'Total $', `<input id="sr-o-total-${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${o.total ?? ''}" class="${c}">`)}
+          ${id === 'new' ? '' : f('refunded', 'Refunded $', `<input id="sr-o-refunded-${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${o.refunded || ''}" placeholder="0" class="${c}">`)}
+          ${f('day', 'Ordered on', `<input id="sr-o-day-${id}" type="date" max="${etTodayStr()}" value="${srAttr(o.ordered_on || etTodayStr())}" class="${c}">`)}
+          <div class="col-span-2">${f('what', 'What', `<input id="sr-o-what-${id}" type="text" value="${srAttr(srNames(o.items))}" placeholder="Paper towels" class="${c}">`)}</div>
+          ${f('num', 'Order #', `<input id="sr-o-num-${id}" type="text" ${fixedNo} value="${srAttr(o.order_number)}" placeholder="Optional" class="${c}">`)}
+          <div class="${id === 'new' ? 'col-span-2 sm:col-span-4' : 'col-span-1'}">${f('note', 'Note', `<input id="sr-o-note-${id}" type="text" value="${srAttr(o.note)}" placeholder="Optional" class="${c}">`)}</div>
+        </div>
+        ${o.po ? `<p class="mt-2 text-xs ${SR_DIM}">PO on the order: ${escapeHtml(o.po)}</p>` : ''}
+        <div id="sr-o-reqs-${id}" class="mt-3"></div>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" id="sr-o-save-${id}" onclick="srOrderSave('${id}')" class="px-4 py-2 bg-accent-green hover:brightness-95 text-[#06210f] text-sm font-semibold rounded-lg transition-colors">${id === 'new' ? 'Add order' : 'Save'}</button>
+          ${id === 'new' ? '' : `<button type="button" onclick="srOrderRemove('${id}')" class="px-3 py-2 text-sm font-semibold ${SR_BAD} border border-red-300 dark:border-red-700 rounded-lg">Remove</button>`}
+          <span id="sr-o-err-${id}" role="alert" class="text-sm ${SR_BAD}"></span>
+        </div>${SR_VENDORS}`;
+      srOrderReqs(id);
+      if (id === 'new') el('sr-o-vendor-new').focus();
+    }
+    window.srOrderToggle = srOrderToggle;
+
+    // The requests this order can fill: the ones it already does, and that store's open ones.
+    function srOrderReqs(id) {
+      const box = el(`sr-o-reqs-${id}`), line = el(`sr-o-line-${id}`)?.value, mine = srOrd[id]?.requests || [];
+      if (!box) return;
+      const open = srOrdOpen.filter(r => r.store === line && !mine.some(m => m.id === r.id));
+      const pick = (r, on) => `<label class="flex items-start gap-2 py-1.5 text-sm ${SR_INK} cursor-pointer"><input type="checkbox" value="${srAttr(r.id)}" ${on ? 'checked' : ''} class="mt-0.5 w-4 h-4 accent-accent-green">
+        <span class="min-w-0">${escapeHtml((on ? r.items : r.item_names) || 'No items')}${on ? '' : ` <span class="text-xs ${SR_DIM}">asked ${srDay(etDayOf(r.submitted_at))}</span>`}</span></label>`;
+      box.innerHTML = mine.length || open.length ? `
+        <div class="text-xs font-semibold ${SR_DIM} mb-1">Fills these requests <span class="font-normal">(each is marked ordered and its store is told)</span></div>
+        <div class="max-h-48 overflow-y-auto">${mine.map(r => pick(r, true)).join('')}${open.map(r => pick(r, false)).join('')}</div>
+        <input id="sr-o-msg-${id}" type="text" placeholder="Message to the store (optional)" aria-label="Message to the store" class="${srInp('mt-2')}">` : '';
+    }
+    window.srOrderReqs = srOrderReqs;
+
+    async function srOrderSave(id) {
+      const v = (k) => el(`sr-o-${k}-${id}`)?.value?.trim() ?? '', o = srOrd[id], err = el(`sr-o-err-${id}`), btn = el(`sr-o-save-${id}`);
+      const total = parseFloat(v('total')), what = v('what');
+      err.textContent = '';
+      if (!v('vendor')) { err.textContent = 'Say where it was ordered.'; return; }
+      if (!v('line'))   { err.textContent = 'Pick a budget.'; return; }
+      if (isNaN(total)) { err.textContent = 'Give the total.'; return; }
+      const body = { store: v('line'), total, ordered_on: v('day'), note: v('note'), message: v('msg') || undefined,
+        request_ids: [...document.querySelectorAll(`#sr-o-reqs-${CSS.escape(id)} input[type=checkbox]:checked`)].map(c => c.value),
+        ...(o ? { id: o.id, seen: o.updated_at, refunded: parseFloat(v('refunded')) || 0 } : {}),
+        ...(o?.email_id ? {} : { vendor: v('vendor') }), ...(o?.email_id && o.order_number ? {} : { order_number: v('num') || undefined }),
+        // Amazon's item list stays as it came unless the words were changed.
+        ...(what !== srNames(o?.items) ? { what } : {}) };
+      btn.disabled = true;
+      try {
+        await srApi('supply-order-save', body);
+      } catch(e) {
+        if (e.data?.code === 'CHANGED') { await uiAlert(e.message); srLoadOrders(); return; }
+        if (e.data?.code === 'ORDER_EXISTS' && e.data.removed && await uiConfirm('This order was removed earlier. Put it back?', { okText:'Put it back' })) {
+          try { await srApi('supply-order-remove', { id: e.data.id, restore: true }); } catch(e2) { err.textContent = e2.message; btn.disabled = false; return; }
+        } else { err.textContent = e.message; btn.disabled = false; return; }
+      }
+      srDetailCache = {}; srOrdUndo = null;
+      // Show the month it landed in.
+      [srBudgetYear, srBudgetMonth] = v('day').split('-').map(Number);
+      srLoadOrders();
+    }
+    window.srOrderSave = srOrderSave;
+
+    async function srOrderRemove(id) {
+      const o = srOrd[id];
+      try {
+        await srApi('supply-order-remove', { id });
+        srOrdUndo = { id, text: `${srNames(o.items) || o.vendor}, ${fmtSRMoney(o.counted)}` };
+        srDetailCache = {};
+        srLoadOrders();
+      } catch(e) { el(`sr-o-err-${id}`).textContent = e.message; }
+    }
+    window.srOrderRemove = srOrderRemove;
+
+    async function srOrderUndo() {
+      try { await srApi('supply-order-remove', { id: srOrdUndo.id, restore: true }); srOrdUndo = null; srLoadOrders(); }
+      catch(e) { uiAlert(`Failed: ${e.message}`); }
+    }
+    window.srOrderUndo = srOrderUndo;
+
     // ── Budget Management tab ──
 
     async function srLoadBudgetMgmt() {
@@ -18258,14 +18477,14 @@
       try {
         const resp = await fetch(`${WORKER_BASE}?action=supply-budgets&year=${srBudgetYear}&month=${srBudgetMonth}`, { credentials:'include' });
         const data = await resp.json();
-        if (data.ok) srRenderBudgetMgmt(data.budgets);
+        if (data.ok) srRenderBudgetMgmt(data.budgets, data);
         else throw new Error(data.error);
       } catch(e) {
         pane.innerHTML = `<div class="text-center py-10 text-opl-bad dark:text-[#f87171] text-sm">Failed: ${e.message}</div>`;
       }
     }
 
-    function srRenderBudgetMgmt(budgets) {
+    function srRenderBudgetMgmt(budgets, more) {
       const pane = el('sr-pane-budget-mgmt');
       if (!pane) return;
       const monthName = new Date(srBudgetYear, srBudgetMonth-1, 1).toLocaleString('en-US',{month:'long'});
@@ -18276,12 +18495,12 @@
       const totRem = totBud - totSpent;
       const totPct = totBud > 0 ? Math.round((totSpent / totBud) * 100) : 0;
       const heroBar = totPct >= 100 ? '#ef4444' : totPct >= 80 ? '#f59e0b' : '#22c55e';
-      const heroRemCls = totRem < 0 ? 'text-op-bad' : 'text-op-good';
+      const heroRemCls = totRem < 0 ? SR_BAD : SR_GOOD;
       const heroRemTxt = totRem >= 0 ? `${fmtSRMoney(totRem)} left` : `${fmtSRMoney(Math.abs(totRem))} over`;
-      const unsetNote = unsetCount > 0 ? ` · ${unsetCount} store${unsetCount === 1 ? '' : 's'} need${unsetCount === 1 ? 's' : ''} a budget` : '';
+      const unsetNote = unsetCount > 0 ? ` · ${unsetCount} need${unsetCount === 1 ? 's' : ''} an amount` : '';
       const heroHtml = `<section class="relative overflow-hidden bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-card p-5">
         <div class="relative">
-          <div class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim">Supply spend · ${monthName} ${srBudgetYear} · all stores</div>
+          <div class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim">Supply spend · ${monthName} ${srBudgetYear} · all stores and Whatnot</div>
           <div class="mt-2 font-geist font-semibold tabular-nums tracking-tight leading-none text-3xl sm:text-4xl text-opl-ink dark:text-op-ink">${fmtSRMoney(totSpent)} <span class="text-base font-semibold text-opl-inkDim dark:text-op-inkDim">of ${fmtSRMoney(totBud)} budgeted</span></div>
           <div class="mt-2 text-sm tabular-nums"><span class="font-semibold ${heroRemCls}">${heroRemTxt}</span> <span class="text-opl-inkDim dark:text-op-inkDim">· ${totPct}% used${unsetNote}</span></div>
           <div class="mt-3 h-2.5 rounded-full overflow-hidden bg-[rgba(20,16,8,0.06)] dark:bg-[rgba(255,255,255,0.06)]"><div class="h-full rounded-full transition-[width] duration-500" style="width:${Math.min(100, totPct)}%;background:${heroBar}"></div></div>
@@ -18293,16 +18512,16 @@
       </section>`;
 
       // ── Per-store cards (usage-first) ──
-      const badgeCls = { ok: 'text-op-good bg-op-good/15', warn: 'text-op-warn bg-op-warn/15', over: 'text-op-bad bg-op-bad/15', unset: 'text-opl-inkDim dark:text-op-inkDim bg-[rgba(20,16,8,0.05)] dark:bg-[rgba(255,255,255,0.05)]' };
+      const badgeCls = { ok: 'text-green-800 dark:text-op-good bg-op-good/15', warn: 'text-amber-800 dark:text-op-warn bg-op-warn/15', over: 'text-red-800 dark:text-[#f87171] bg-op-bad/15', unset: 'text-opl-inkDim dark:text-op-inkDim bg-[rgba(20,16,8,0.05)] dark:bg-[rgba(255,255,255,0.05)]' };
       const cards = budgets.map(b => {
         const has = b.budget > 0;
         const rawPct = has ? Math.round((b.spent / b.budget) * 100) : null;
         const barPct = has ? Math.min(100, rawPct) : 0;
         const sev = !has ? 'unset' : (rawPct >= 100 ? 'over' : (rawPct >= 80 ? 'warn' : 'ok'));
         const barColor = sev === 'over' ? '#ef4444' : sev === 'warn' ? '#f59e0b' : '#22c55e';
-        const bigCls = sev === 'over' ? 'text-op-bad' : sev === 'warn' ? 'text-op-warn' : (has ? 'text-op-good' : 'text-opl-inkDim dark:text-op-inkDim');
+        const bigCls = sev === 'over' ? SR_BAD : sev === 'warn' ? SR_WARN : (has ? SR_GOOD : 'text-opl-inkDim dark:text-op-inkDim');
         let bigVal, bigUnit, meta;
-        if (!has) { bigVal = fmtSRMoney(b.spent); bigUnit = 'spent'; meta = 'Set a monthly budget to track usage →'; }
+        if (!has) { bigVal = fmtSRMoney(b.spent); bigUnit = 'spent'; meta = 'Set an amount below. It holds for later months too.'; }
         else if (b.remaining >= 0) { bigVal = fmtSRMoney(b.remaining); bigUnit = 'left'; meta = `${fmtSRMoney(b.spent)} spent of ${fmtSRMoney(b.budget)}`; }
         else { bigVal = fmtSRMoney(Math.abs(b.remaining)); bigUnit = 'over'; meta = `${fmtSRMoney(b.spent)} spent of ${fmtSRMoney(b.budget)}`; }
         const badge = has ? `${rawPct}% used` : 'No budget set';
@@ -18322,41 +18541,37 @@
               <label class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">Budget</label>
               <div class="flex-1 flex items-center rounded-[9px] bg-[rgba(20,16,8,0.04)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(20,16,8,0.08)] dark:border-op-border pl-2.5 pr-1 focus-within:ring-1 focus-within:ring-accent-green">
                 <span class="text-opl-inkDim dark:text-op-inkDim text-sm">$</span>
-                <input id="sr-bud-${b.store}" type="number" min="0" step="100" value="${b.budget || ''}" placeholder="0.00"
+                <input id="sr-bud-${b.store}" type="number" min="0" step="100" value="${b.budget_from ? '' : b.budget || ''}" placeholder="${b.budget_from ? b.budget : '0.00'}"
+                  aria-label="${srAttr(b.label)} budget for ${monthName}"
                   class="flex-1 w-full bg-transparent border-0 outline-none text-opl-ink dark:text-op-ink text-sm font-semibold tabular-nums px-1.5 py-1.5">
               </div>
               <button id="sr-bud-btn-${b.store}" onclick="srSaveBudget('${b.store}')"
                 class="px-3 py-1.5 rounded-[9px] text-xs font-semibold transition-colors ${saveCls}">Save</button>
             </div>
-            <div id="sr-bud-msg-${b.store}" class="text-xs mt-1 h-4 text-right"></div>
+            <div id="sr-bud-msg-${b.store}" class="text-xs mt-1 h-4 text-right ${SR_DIM}">${b.budget_from ? `Same as ${srMonthName(b.budget_from)}` : ''}</div>
           </div>`;
       }).join('');
 
       pane.innerHTML = `
         <div class="space-y-5">
           ${heroHtml}
+          ${more.needs_look ? `<button type="button" onclick="srSwitchTab('orders')" class="w-full text-left rounded-xl border border-op-warn/40 bg-op-warn/10 px-4 py-3 text-sm ${SR_INK}">
+            <span class="font-semibold">${more.needs_look} order${more.needs_look === 1 ? ' needs' : 's need'} a look.</span>${more.unassigned?.orders ? ` ${fmtSRMoney(more.unassigned.spent)} this month is not in any budget yet.` : ''} <span class="underline">Open Orders</span></button>` : ''}
           <div class="flex items-center justify-between gap-3">
-            <div class="inline-flex items-center rounded-xl border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-opl-panel dark:bg-op-panel overflow-hidden">
-              <button onclick="srBudgetNav(-1)" aria-label="Previous month" class="w-9 h-9 grid place-items-center text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink hover:bg-[rgba(255,255,255,0.04)] transition-colors">
-                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
-              </button>
-              <span class="px-3 text-sm font-semibold tabular-nums text-opl-ink dark:text-op-ink whitespace-nowrap">${monthName} ${srBudgetYear}</span>
-              <button onclick="srBudgetNav(1)" aria-label="Next month" class="w-9 h-9 grid place-items-center text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink hover:bg-[rgba(255,255,255,0.04)] transition-colors">
-                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-              </button>
-            </div>
-            <button onclick="srCopyPrevBudgets()" class="text-xs font-semibold text-accent-green hover:underline whitespace-nowrap">↩ Copy last month's budgets</button>
+            ${srMonthNav('srBudgetNav')}
+            <span class="text-xs ${SR_DIM} text-right">An amount holds until you set a new one.</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">${cards}</div>
         </div>`;
     }
 
-    function srBudgetNav(dir) {
+    const srMonthName = (ym) => new Date(...ym.split('-').map((n, i) => n - i), 1).toLocaleString('en-US',{month:'long',year:'numeric'});
+    function srBudgetShift(dir) {
       srBudgetMonth += dir;
       if (srBudgetMonth > 12) { srBudgetMonth = 1;  srBudgetYear++; }
       if (srBudgetMonth < 1)  { srBudgetMonth = 12; srBudgetYear--; }
-      srLoadBudgetMgmt();
     }
+    function srBudgetNav(dir) { srBudgetShift(dir); srLoadBudgetMgmt(); }
     window.srBudgetNav = srBudgetNav;
 
     async function srSaveBudget(store) {
@@ -18382,26 +18597,6 @@
     }
     window.srSaveBudget = srSaveBudget;
 
-    async function srCopyPrevBudgets() {
-      let prevYear = srBudgetYear, prevMonth = srBudgetMonth - 1;
-      if (prevMonth < 1) { prevMonth = 12; prevYear--; }
-      try {
-        const resp = await fetch(`${WORKER_BASE}?action=supply-budgets&year=${prevYear}&month=${prevMonth}`,{credentials:'include'});
-        const data = await resp.json();
-        if (!data.ok) throw new Error(data.error);
-        for (const b of (data.budgets||[])) {
-          if (b.budget > 0) {
-            const inp = el(`sr-bud-${b.store}`);
-            if (inp) inp.value = b.budget;
-          }
-        }
-        // Flash confirmation
-        const btn = document.querySelector('[onclick="srCopyPrevBudgets()"]');
-        if (btn) { const orig = btn.textContent; btn.textContent='✓ Filled in — click Save on each store'; setTimeout(()=>{btn.textContent=orig;},4000); }
-      } catch(e) { uiAlert(`Failed: ${e.message}`); }
-    }
-    window.srCopyPrevBudgets = srCopyPrevBudgets;
-
     // ── Reports tab ──
 
     async function srLoadReports() {
@@ -18409,76 +18604,58 @@
       if (!pane) return;
       pane.innerHTML = `<div class="text-center py-10 text-opl-inkDim dark:text-op-inkDim animate-pulse text-sm">Loading…</div>`;
       try {
-        const [reqResp, budResp] = await Promise.all([
-          fetch(`${WORKER_BASE}?action=supply-requests&limit=1000`, {credentials:'include'}),
-          fetch(`${WORKER_BASE}?action=supply-budgets-all`, {credentials:'include'}),
-        ]);
-        const reqData = await reqResp.json();
-        const budData = await budResp.json();
-        srRenderReports(reqData.requests||[], budData.budgets||[]);
+        const [reqs, orders, buds] = await Promise.all([
+          srAll('supply-requests', 'requests'), srAll(`supply-orders&from=2026-01-01&to=${etTodayStr()}`, 'orders'), srApi('supply-budgets-all')]);
+        srRenderReports(reqs, orders, buds.budgets || []);
       } catch(e) {
         pane.innerHTML = `<div class="text-center py-10 text-opl-bad dark:text-[#f87171] text-sm">Failed: ${e.message}</div>`;
       }
     }
 
-    function srRenderReports(requests, budgets) {
+    // Spending is the orders, by the day they were placed; the counts are the requests sent in.
+    function srRenderReports(requests, orders, budgets) {
       const pane = el('sr-pane-reports');
       if (!pane) return;
 
-      // Build budget lookup: key = "store-year-month"
-      const budMap = {};
-      for (const b of budgets) budMap[`${b.store}-${b.year}-${b.month}`] = b.budget;
+      // The budget in force that month: its own amount, else the last one set before it.
+      const budgetAt = (line, mk) => budgets.filter(b => b.store === line && b.budget > 0 && `${b.year}-${String(b.month).padStart(2,'0')}` <= mk)
+        .sort((a, b) => (b.year - a.year) || (b.month - a.month))[0]?.budget || 0;
 
-      // Group ordered requests by month (YYYY-MM) and store
-      const months = {}; // { 'YYYY-MM': { store: { spent, count } } }
-      for (const r of requests) {
-        const d = new Date(r.submitted_at);
-        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-        if (!months[key]) months[key] = {};
-        if (!months[key][r.store]) months[key][r.store] = { spent:0, count:0, ordered:0 };
-        months[key][r.store].count++;
-        if (r.status === 'ordered' && r.cost != null) {
-          months[key][r.store].spent  += r.cost;
-          months[key][r.store].ordered++;
-        }
-      }
+      const months = {}; // { 'YYYY-MM': { line: { spent, count } } }
+      const cellOf = (mk, line) => ((months[mk] ||= {})[line] ||= { spent:0, count:0 });
+      for (const r of requests) cellOf(etDayOf(r.submitted_at).slice(0, 7), r.store).count++;
+      for (const o of orders) cellOf(o.ordered_on.slice(0, 7), o.line || 'none').spent += o.counted || 0;
 
       const sortedMonths = Object.keys(months).sort().reverse();
       if (!sortedMonths.length) {
         pane.innerHTML = `<div class="text-center py-12 text-opl-inkDim dark:text-op-inkDim text-sm">No requests yet.</div>`;
         return;
       }
+      const used = new Set(sortedMonths.flatMap(mk => Object.keys(months[mk])));
+      const lines = [...SR_LINES, ...['BL8', 'none'].filter(l => used.has(l))];
 
       // ── KPI tiles: this calendar month ──
-      const now = new Date();
-      const curKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-      let moOrdered = 0, moCount = 0, openCount = 0;
-      for (const r of requests) {
-        const d = new Date(r.submitted_at);
-        const k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-        if (k === curKey) { moCount++; if (r.status === 'ordered' && r.cost != null) moOrdered += r.cost; }
-        if (r.status !== 'ordered') openCount++;
-      }
+      const cur = Object.values(months[etTodayStr().slice(0, 7)] || {}), openCount = requests.filter(r => r.status !== 'ordered').length;
       const kpi = (t, n, cls) => `<div class="rounded-2xl bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border p-4 text-center"><div class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim">${t}</div><div class="mt-1 text-lg font-semibold tabular-nums ${cls||'text-opl-ink dark:text-op-ink'}">${n}</div></div>`;
       const kpiRow = `<div class="grid grid-cols-3 gap-3">
-        ${kpi('This month · ordered', fmtSRMoney(moOrdered))}
-        ${kpi('This month · requests', moCount)}
-        ${kpi('Open (not ordered)', openCount, openCount > 0 ? 'text-op-warn' : 'text-opl-ink dark:text-op-ink')}
+        ${kpi('This month · spent', fmtSRMoney(cur.reduce((a, c) => a + c.spent, 0)))}
+        ${kpi('This month · requests', cur.reduce((a, c) => a + c.count, 0))}
+        ${kpi('Open (not ordered)', openCount, openCount > 0 ? SR_WARN : '')}
       </div>`;
 
-      const storeHeaders = SR_ALL.map(s=>`<th class="px-3 py-2 text-right text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">${SR_LABELS[s]||s}</th>`).join('');
+      const storeHeaders = lines.map(s=>`<th class="px-3 py-2 text-right text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">${s === 'none' ? 'No budget yet' : SR_LABELS[s]}</th>`).join('');
       const tableRows = sortedMonths.map(mk => {
         const [y, m] = mk.split('-').map(Number);
         const monthLabel = new Date(y,m-1,1).toLocaleString('en-US',{month:'short',year:'numeric'});
         let rowTotal = 0;
-        const cells = SR_ALL.map(s => {
+        const cells = lines.map(s => {
           const cell = months[mk]?.[s];
           const spent = cell?.spent || 0;
           const count = cell?.count || 0;
-          const budget = budMap[`${s}-${y}-${m}`] || 0;
+          const budget = budgetAt(s, mk);
           rowTotal += spent;
           const pct = budget > 0 ? Math.round((spent/budget)*100) : null;
-          const color = pct == null ? '' : pct >= 100 ? 'text-op-bad' : pct >= 80 ? 'text-op-warn' : '';
+          const color = pct == null ? SR_INK : pct >= 100 ? SR_BAD : pct >= 80 ? SR_WARN : SR_INK;
           return `<td class="px-3 py-2 text-right text-sm whitespace-nowrap tabular-nums">
             ${spent > 0 ? `<span class="font-semibold ${color}">${fmtSRMoney(spent)}</span>` : '<span class="text-opl-inkDim dark:text-op-inkDim">—</span>'}
             ${count > 0 ? `<span class="text-xs text-opl-inkDim dark:text-op-inkDim ml-1">(${count})</span>` : ''}
@@ -18510,7 +18687,7 @@
               <tbody>${tableRows}</tbody>
             </table>
           </div>
-          <p class="text-xs text-opl-inkDim dark:text-op-inkDim">Dollar amounts show cost of ordered requests only. Numbers in parentheses are total request counts.</p>
+          <p class="text-xs text-opl-inkDim dark:text-op-inkDim">Dollars are what was ordered that month, less refunds: amber from 80% of the budget, red from 100%. Numbers in parentheses are requests sent in.</p>
         </div>`;
     }
 

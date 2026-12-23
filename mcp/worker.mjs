@@ -24,6 +24,7 @@ import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, ALLOWED_CLIENT
 // commands come from too, so the two surfaces cannot drift.
 import { QUERIES, READING_RULES, UsageError, QueryError, checkArgs, inputSchema, runQuery } from '../cli/reporting.mjs';
 import { WRITE_TOOLS, runWrite } from './writes.mjs';
+import { SUPPLY_TOOLS, SUPPLY_RUNNERS, SUPPLY_METHODS } from './supply.mjs';
 import { WEBSITE_TOOLS, WEBSITE_RUNNERS, WEBSITE_WRITE_ACTIONS } from './website.mjs';
 
 // Two eras of MCP. 2025 clients open with `initialize` and agree one of these
@@ -35,18 +36,19 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory and website', version: '1.10.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.11.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
 // only, never a shared cache.
 const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
-const INSTRUCTIONS = 'Sales, Retail Summary, labor and inventory data for the Bargain Lane stores in RETJG HUB, and what the Hub '
+const INSTRUCTIONS = 'Sales, Retail Summary, labor, inventory and store supply data for the Bargain Lane stores in RETJG HUB, and what the Hub '
   + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides). '
-  + 'Every tool only reads, except update_supply_request, create/update/delete_clover_item and the website writes '
+  + 'Every tool only reads, except update_supply_request, the other supply writes (create_/comment_on_/delete_supply_request, '
+  + 'clear_supply_requests, add_/change_/remove_supply_order, set_supply_budget), create/update/delete_clover_item and the website writes '
   + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s), '
   + 'upload_website_photo, create_website_photo_upload_link) where they are offered; '
-  + 'the clover and website ones only preview unless called with confirm true, which needs the user\'s yes first '
+  + 'all but update_supply_request only preview unless called with confirm true, which needs the user\'s yes first '
   + '(the photo upload link needs no yes: it adds nothing until the user uploads with it). '
   + 'Call list_stores for store ids. Dates are YYYY-MM-DD, Eastern time; yesterday is the latest complete day. '
   + 'Before drawing conclusions from the numbers:\n'
@@ -97,7 +99,7 @@ export default {
     // Claude's fixed key, compared before anything else. 🛑 `env.MCP_KEY &&` is
     // load-bearing: sameKey('', '') is true, so an unset key would open this to anyone.
     if (url.pathname === '/mcp' && env.MCP_KEY && await sameKey(presentedKey(request), env.MCP_KEY)) {
-      return serveMcp(request, env, { writeAs: env.MCP_KEY_USER || null });
+      return serveMcp(request, env, { writeAs: env.MCP_KEY_USER || null, role: 'superuser' });
     }
 
     // Without the OAuth store this is exactly phase 1.
@@ -130,7 +132,7 @@ async function oauthMcp(request, env, ctx) {
   console.log(JSON.stringify({ event: 'mcp_oauth_call', user: p.userId, client: ctx.auth && ctx.auth.clientId }));
   // 🛑 Never writes: the consent screen promises "read-only access" and the scope is
   // mcp:read. A write over OAuth needs its own scope and a new consent first.
-  return serveMcp(request, env, { writeAs: null });
+  return serveMcp(request, env, { writeAs: null, role: p.role });
 }
 
 // Every refresh re-asks the main worker who this is (≤ 1 hour after a demotion or a
@@ -153,7 +155,8 @@ async function recheckOnRefresh({ grantType, props, env }) {
 }
 
 // The MCP protocol itself, after whichever authentication let the request in.
-// caller.writeAs: the RETJG HUB user id the write tools act for, or null (read-only).
+// caller.writeAs: the RETJG HUB user id the write tools act for, or null (read-only). caller.role: a
+// query marked superuser is offered and answered to a superuser only.
 async function serveMcp(request, env, caller) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405, { Allow: 'POST' });
 
@@ -254,6 +257,8 @@ async function tokenClient(request) {
 
 const hasCredential = (request) => !!(request.headers.get('Authorization') || request.headers.get('X-API-Key'));
 
+const WRITERS = [...WRITE_TOOLS, ...SUPPLY_TOOLS, ...WEBSITE_TOOLS];
+const RUNNERS = { ...SUPPLY_RUNNERS, ...WEBSITE_RUNNERS };   // update_supply_request and the clover items: runWrite
 // Both halves are needed: who to act for, and the key the main worker's agent door wants.
 const canWrite = (env, caller) => !!(caller && caller.writeAs && env.AGENT_WRITE_KEY);
 
@@ -268,11 +273,15 @@ async function handle(method, params, env, caller) {
     };
   }
   if (method === 'ping') return {};
-  if (method === 'tools/list') return { tools: canWrite(env, caller) ? [...TOOLS, ...WRITE_TOOLS, ...WEBSITE_TOOLS] : TOOLS };
+  const mayRead = (q) => !q.superuser || caller?.role === 'superuser';
+  if (method === 'tools/list') {
+    const reads = TOOLS.filter((t, i) => mayRead(QUERIES[i]));
+    return { tools: canWrite(env, caller) ? [...reads, ...WRITERS] : reads };
+  }
   if (method === 'tools/call') {
-    const query = QUERIES.find(q => q.name === params.name);
+    const query = QUERIES.find(q => q.name === params.name && mayRead(q));
     // A write tool this caller is not offered is unknown to it, as in tools/list.
-    const writeTool = !query && canWrite(env, caller) && [...WRITE_TOOLS, ...WEBSITE_TOOLS].find(t => t.name === params.name);
+    const writeTool = !query && canWrite(env, caller) && WRITERS.find(t => t.name === params.name);
     if (!query && !writeTool) throw new RpcError(-32602, `Unknown tool: ${params.name}`);
     try {
       const io = {
@@ -280,7 +289,7 @@ async function handle(method, params, env, caller) {
         write: (action, body) => agentWrite(env, caller.writeAs, action, body),
       };
       const out = writeTool
-        ? await (WEBSITE_RUNNERS[writeTool.name] ? WEBSITE_RUNNERS[writeTool.name](params.arguments ?? {}, io) : runWrite(writeTool.name, params.arguments ?? {}, io))
+        ? await (RUNNERS[writeTool.name] ? RUNNERS[writeTool.name](params.arguments ?? {}, io) : runWrite(writeTool.name, params.arguments ?? {}, io))
         : await runQuery(query, checkArgs(query, params.arguments ?? {}), (p) => report(env, p));
       const text = JSON.stringify(out);
       if (text.length > MAX_RESULT_CHARS) {
@@ -319,6 +328,7 @@ async function report(env, params) {
 // (worker.js AGENT_WRITE_ACTIONS holds the same pairs).
 const AGENT_METHODS = {
   'supply-request-status': 'PATCH', 'supply-request-fulfillment': 'PATCH',
+  ...SUPPLY_METHODS,
   'create-clover-item': 'POST', 'update-clover-item': 'POST', 'delete-clover-item': 'POST',
   ...Object.fromEntries(WEBSITE_WRITE_ACTIONS.map(a => [a, 'POST'])),
 };

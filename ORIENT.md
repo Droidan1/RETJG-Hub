@@ -47,8 +47,13 @@ An installable **PWA sales + labor dashboard** for the Bargain Lane / RETJG reta
 
 🛑 **Do not reach for a date range.** Re-pulling an *already healthy* old date **loses refunds** that have aged out of Clover's ~90-day window — every unnecessary date is a small permanent loss. That's why `repair-run` refuses `start`/`end` outright.
 
+**Supply budgets fill themselves from Amazon's emails** (2026-12-23): `scripts/amazon-order-ingest.gs` runs every 10 minutes in the
+Google account that gets the emails and posts their text to `?action=supply-email-ingest`; `parseAmazonEmail` in `worker.js` reads them into
+`supply_orders`. The PO on the order names the budget. If orders stop arriving, look at that script's failed runs first; if one is wrong or
+unclear it is on Supply Request › Orders under "Needs a look". Anything not from Amazon is added there by hand.
+
 **Give an agent sales, labor, inventory and supply data** — every question an agent can ask is defined once, in
-`cli/reporting.mjs` (`QUERIES`: thirty-six read-only queries, including `get_bin_split`, `get_live_item_sales`, `get_ticket_sizes` (retail tickets over a dollar amount) and the five `get_website_*` reads (store pages, photo previews, home slides, photo ids, the site's visitors), the reading rules, and how each answer is
+`cli/reporting.mjs` (`QUERIES`: thirty-seven read-only queries, including `get_bin_split`, `get_live_item_sales`, `get_ticket_sizes` (retail tickets over a dollar amount) and the five `get_website_*` reads (store pages, photo previews, home slides, photo ids, the site's visitors), the reading rules, and how each answer is
 trimmed; a query with `next` reads every page, run once in `runQuery`). Two surfaces are generated from it, so they cannot drift:
 
 - **CLI** `retjg` (`cli/retjg.mjs`) for agents with a shell (Claude Code, Codex, Muse): `retjg --help`
@@ -76,6 +81,8 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   (its consent says so). It goes upstream with a separate secret, `AGENT_WRITE_KEY` (same value on both
   workers), to the main worker's agent door (`AGENT_WRITE_ACTIONS` in `worker.js`): PATCH, those two actions,
   active non-associate superuser only. Without `AGENT_WRITE_KEY` on retjg-mcp, nobody is offered it.
+  **The rest of Supply Request (2026-12-23):** `mcp/supply.mjs` adds eight tools (create, comment, add / change / remove an
+  order, set a budget, delete, clear old requests), each previewed first and confirmed with its token. `get_supply_orders` reads the orders.
   **POS items (2026-11-09):** `create_clover_item`, `update_clover_item` (incl. `hidden: true`, the normal way to
   retire a button) and `delete_clover_item` go through the same door (POST) to the Inventory Viewer's own
   handlers. Each only PREVIEWS unless `confirm: true` plus the preview's `confirmToken` (a hash of the write plan),

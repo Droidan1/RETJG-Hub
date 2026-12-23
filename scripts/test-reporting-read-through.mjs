@@ -103,6 +103,7 @@ db.prepare(`INSERT INTO supply_request_items (id, request_id, category, item_nam
 db.prepare(`INSERT INTO supply_request_history (id, request_id, type, changed_by_id, changed_by_email, old_status, new_status, note, changed_at)
   VALUES ('h1', ?, 'comment', 'u-su', 'bhoward@bargainlane.com', null, null, 'Ordered from Uline', '2026-10-06T14:00:00Z')`).run(SUPPLY_ID);
 db.prepare(`INSERT INTO supply_budgets (store, year, month, budget) VALUES ('BL1', 2026, 10, 250), ('BL2', 2026, 10, 300)`).run();
+db.exec(fs.readFileSync(path.join(repo, 'migration-119.sql'), 'utf8'));   // copies BL1's typed cost into an order
 // The receipt archive: one paid BL1 order and one voided one.
 db.prepare(`INSERT INTO payment_archive (id, store, date, kind, order_id, amount, banked_at) VALUES
   ('P1','BL1','2026-10-01','payment','O1',4.5,'x'), ('V2','BL1','2026-10-01','void','O2',9,'x')`).run();
@@ -185,6 +186,7 @@ const ACTIONS = {
   'supply-requests':     '?action=supply-requests&limit=200&offset=0',
   'supply-request':      `?action=supply-request&id=${SUPPLY_ID}`,
   'supply-budgets':      '?action=supply-budgets&year=2026&month=10',
+  'supply-orders':       '?action=supply-orders&from=2026-10-01&to=2026-10-31&limit=200&offset=0',
   // Item sales from the receipt archive (2026-10-16)
   'item-sales':          '?action=item-sales&from=2026-10-01&to=2026-10-03',
   'item-lines':          '?action=item-lines&from=2026-10-01&to=2026-10-03',
@@ -287,6 +289,8 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   eq(JSON.stringify([one?.request?.items?.[0]?.item_name, one?.request?.history?.[0]?.note]), '["Mop head","Ordered from Uline"]', 'supply-request through the key: its items and comments');
   const sb = await bodyOf(await fetchW(withKey(ACTIONS['supply-budgets'])));
   eq(JSON.stringify(sb?.budgets?.filter(b => b.store === 'BL1').map(b => [b.budget, b.spent, b.remaining])), '[[250,84.5,165.5]]', 'supply-budgets through the key: BL1\'s October budget, spend and remainder');
+  const so = await bodyOf(await fetchW(withKey(ACTIONS['supply-orders'])));
+  eq(JSON.stringify([so?.total, so?.orders?.map(o => [o.line, o.counted, o.requests?.[0]?.id === SUPPLY_ID])]), '[1,[["BL1",84.5,true]]]', 'supply-orders through the key: BL1\'s order and the request it fills');
   const is = await bodyOf(await fetchW(withKey(ACTIONS['item-sales'])));
   eq(JSON.stringify(is?.items?.map(i => [i.store, i.code, i.units, i.sales])), '[["BL1","BL-50038-1_5",3,4.5]]', 'item-sales through the key: the paid order\'s units, not the voided one\'s');
   const ts = await bodyOf(await fetchW(withKey(ACTIONS['ticket-sizes'])));
@@ -459,6 +463,7 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   eq((msr?.requests || []).map(r => r.store).join(), 'BL1', 'a BL1 manager\'s supply requests are still BL1 only');
   eq((await fetchW(req('/?action=supply-request&id=' + 'b'.repeat(32), { user: 'u-mgr1' }))).status, 403, 'and they still cannot open BL2\'s request');
   eq((await fetchW(req('/' + ACTIONS['supply-requests'], { user: 'u-staff' }))).status, 403, 'staff still cannot see supply requests');
+  eq((await fetchW(req('/' + ACTIONS['supply-orders'], { user: 'u-mgr1' }))).status, 403, 'and a manager cannot see what was bought for the chain');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

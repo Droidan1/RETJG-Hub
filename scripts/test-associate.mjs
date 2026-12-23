@@ -895,7 +895,7 @@ const cipherOf = (db, id) => db.prepare('SELECT pin_cipher c FROM users WHERE id
 // neither shown nor mailed.
 {
   const { db, env } = env0();
-  db.exec(fs.readFileSync(path.join(repo, 'migration-011.sql'), 'utf8'));
+  for (const n of ['011', '119']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
   applyMigrationAlters(db, repo);
   const ITEMS = [{ category: 'Cleaning', item_name: 'Trash bags', quantity: 4, unit: 'boxes' }];
   // Seeded through the endpoints: a manager's BL1 request a superuser has costed, and a BL4 one.
@@ -960,6 +960,9 @@ const cipherOf = (db, id) => db.prepare('SELECT pin_cipher c FROM users WHERE id
   console.log('  what NEITHER level buys:');
   for (const [label, sid] of [['view', sV], ['edit', sE]]) {
     eq((await ask(sid, '/?action=supply-budgets&year=2026&month=11')).status, 403, `🛑 ${label} cannot read the supply budget`);
+    eq((await ask(sid, '/?action=supply-orders')).status, 403, `🛑 ${label} cannot read what was bought`);
+    eq((await ask(sid, '/?action=supply-order-save', { method: 'POST', body: { vendor: 'X', store: 'BL1', total: 1 } })).status, 403,
+       `🛑 ${label} cannot add an order`);
     eq((await ask(sid, '/?action=supply-request-status', { method: 'PATCH', body: { id: mine.id, status: 'on_hold' } })).status, 403,
        `🛑 ${label} cannot change a status`);
     eq((await ask(sid, '/?action=supply-request-fulfillment', { method: 'PATCH', body: { id: mine.id, cost: 1 } })).status, 403,
@@ -970,7 +973,7 @@ const cipherOf = (db, id) => db.prepare('SELECT pin_cipher c FROM users WHERE id
     eq((await ask(sid, '/?action=supply-budget-set', { method: 'POST', body: { store: 'BL1', year: 2026, month: 11, budget: 1 } })).status, 403,
        `🛑 ${label} cannot set a budget`);
   }
-  eq(db.prepare('SELECT cost FROM supply_requests WHERE id = ?').get(mine.id)?.cost, 123.45, 'the cost is untouched');
+  eq(db.prepare('SELECT total FROM supply_orders').all().map(o => o.total).join(), '123.45', 'the cost is untouched, and it is the only order');
   const n = await ask(sN, '/?action=supply-requests');
   eq(n.status, 403, '🛑 an associate WITHOUT Supply Request reads nothing');
   eq(n.body.code, 'NEED_PAGE_VIEW', '…and is told which page they lack');

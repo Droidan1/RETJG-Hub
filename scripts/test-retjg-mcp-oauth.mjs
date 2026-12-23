@@ -195,7 +195,8 @@ let chat;
   ok(t.body?.access_token && t.body?.refresh_token, 'an access token and a refresh token');
   chat = t.body;
   const tl = await rpc(chat.access_token, 'tools/list');
-  eq(tl.body?.result?.tools?.length, 36, 'the token reads the 36 tools');
+  eq([tl.body?.result?.tools?.length, tl.body?.result?.tools?.some(x => x.name === 'get_supply_orders')], [36, false], "an admin's token reads the 37 tools but one: orders are the superuser's, as on the page");
+  eq((await rpc(chat.access_token, 'tools/call', { name: 'get_supply_orders', arguments: {} })).body?.error?.code, -32602, 'and cannot call it by name');
   ok(tl.body?.result?.tools?.every(x => x.annotations?.readOnlyHint === true), 'all read-only (ChatGPT asks to confirm anything else)');
   const before = upstream.length;
   const ls = await rpc(chat.access_token, 'tools/call', { name: 'list_stores', arguments: {} });
@@ -460,7 +461,7 @@ let claude;
 
 // ════ 8. Claude's static key still works, and an unset key never opens ═════
 {
-  eq((await rpc(MCP_KEY, 'tools/list')).body?.result?.tools?.length, 36, 'Bearer MCP_KEY still reads the tools');
+  eq((await rpc(MCP_KEY, 'tools/list')).body?.result?.tools?.length, 37, 'Bearer MCP_KEY still reads the tools');
   eq((await rpc('Bearer ' + MCP_KEY, 'tools/list')).status, 200, '"Bearer Bearer key" still works');
   const saved = env.MCP_KEY;
   env.MCP_KEY = '';
