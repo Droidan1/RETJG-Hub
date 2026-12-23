@@ -31,7 +31,7 @@ const addReq = (id, store, status = 'pending', cost = null, items = [['Mop head'
 };
 addReq('old1', 'BL2', 'ordered', 12.5, undefined, '2026-05-10T15:00:00.000Z');
 addReq('old2', 'BL2', 'on_hold', 99, undefined, '2026-05-11T15:00:00.000Z');
-db.exec(mig('119')); db.exec(mig('119'));
+db.exec(mig('119')); db.exec(mig('119')); db.exec(mig('120')); db.exec(mig('120'));
 
 // ── A phone for the superuser, so the 80% alert is read as it arrives ─────
 const { subtle } = webcrypto;
@@ -52,10 +52,12 @@ async function readPush(body) {
   const plain = Buffer.from(await subtle.decrypt({ name: 'AES-GCM', iv: await hkdf(ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12) }, key, text));
   return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString());
 }
-const pushes = [], mails = [];
+const pushes = [], mails = [], asked = [];
+let claude = () => { throw new Error('nobody asked for Claude'); };
 globalThis.fetch = async (u, o = {}) => {
   if (String(u).startsWith('https://push.example/')) { pushes.push(await readPush(o.body)); return new Response('', { status: 201 }); }
   if (String(u) === 'https://api.resend.com/emails') { mails.push(JSON.parse(o.body)); return new Response('{"id":"e"}', { status: 200 }); }
+  if (String(u) === 'https://api.anthropic.com/v1/messages') { asked.push({ ...JSON.parse(o.body), beta: o.headers['anthropic-beta'] }); return claude(asked.at(-1)); }
   throw new Error('outbound fetch blocked: ' + u);
 };
 
@@ -430,6 +432,77 @@ const N = (n) => `111-0000000-${String(n).padStart(7, '0')}`;
   r = await call('supply-request-create', { user: 'u-mgr1', method: 'POST', body: { store: 'BL1', items: [{ item_name: 'Tape', quantity: '4', unit: '<img src=x onerror=alert(1)>' }] } });
   eq(db.prepare('SELECT quantity, unit FROM supply_request_items WHERE request_id = ?').get(r.id), { quantity: 4, unit: 'units' }, 'an unknown unit is stored as units');
   eq((await call('supply-request-create', { user: 'u-mgr1', method: 'POST', body: { store: 'BL1', items: [{ item_name: 'Tape', quantity: '<b>4</b>', unit: 'boxes' }] } })).status, 400, 'and a quantity must be a number');
+}
+
+// ── 14. Bought before: each item's product link, and like items for a request (migration-120) ──
+{
+  // Amazon's HTML: the picture links to the product with no words, the title links to it cut short, and every link is wrapped.
+  const wrap = (to) => `https://www.amazon.com/gp/f.html?C=1&amp;M=urn:rtn:msg:2026&amp;U=${encodeURIComponent(to)}&amp;H=X`;
+  const row = (asin, title) => `<td><a href="${wrap(`https://business.amazon.com/abredir/dp/${asin}?ref_=i`)}"><img alt="x"></a></td><td><a class="t" href="${wrap(`https://business.amazon.com/abredir/dp/${asin}?ref_=t`)}"><span>${title}</span></a></td>`;
+  const page = (...rows) => `<a href="${wrap('https://www.amazon.com/gp/css/order-history?x=1')}">Your Orders</a>${rows.join('')}<a href='https://www.amazon.com/dp/B0SPONSOR1'>Something else you may like</a>`;
+  const bought = () => db.prepare('SELECT order_number n, name, asin, price, ordered_on d FROM supply_purchases ORDER BY n, name').all().map(p => [Number(p.n.slice(-7)), p.name, p.asin, p.price, p.d]);
+  const links = (...emails) => call('supply-email-ingest', { method: 'POST', secret: env.SNAPSHOT_SECRET, body: { links_only: true, emails } });
+  ok(bought().some(p => p[0] === 1 && p[2] === null && p[3] === 31.5), 'an email with no HTML still says what was bought, with no link');
+  db.exec('DELETE FROM supply_purchases');
+
+  const A = 'Blue Nitrile Gloves for Cleaning &amp; Kitchens, Size'.replace('&amp;', '&');
+  const e = { ...mail([
+    { no: N(80), po: '99999-100-01', items: [[`${A} Medium, 100 Pack`, 1, '9'], [`${A} Large, 100 Pack`, 1, '10']], total: '19' },
+    { no: N(81), po: '99999-100-02', items: [['Slatwall Hooks 1" x 4" – 60 Pack', 2, '21.5'], ['Trash Bags', 1, '5'], ['No link for this one', 1, '1']], total: '49' }]),
+  html: page(row('B0MEDIUM01', 'Blue Nitrile Gloves for Cleaning &amp; Ki...'), row('B0LARGE001', 'Blue Nitrile Gloves for Cleaning &amp; Ki...'), row('B0HOOKS001', 'Slatwall Hooks 1&quot; x 4&quot; – 60...'), row('B0TRASH001', 'Trash Bags')) };
+  await send(e);
+  eq(bought(), [[80, `${A} Large, 100 Pack`, 'B0LARGE001', 10, '2026-12-08'], [80, `${A} Medium, 100 Pack`, 'B0MEDIUM01', 9, '2026-12-08'],
+    [81, 'No link for this one', null, 1, '2026-12-08'], [81, 'Slatwall Hooks 1" x 4" – 60 Pack', 'B0HOOKS001', 21.5, '2026-12-08'], [81, 'Trash Bags', 'B0TRASH001', 5, '2026-12-08']],
+    'each item keeps its own product, two sizes with the same first words included; one with no link has none, and an advert is nobody\'s');
+
+  // links_only: the emails from before the budgets, and those already read.
+  const state = () => JSON.stringify([db.prepare('SELECT * FROM supply_orders ORDER BY id').all(), db.prepare('SELECT * FROM supply_order_emails ORDER BY message_id').all()]), was = state(), sent = [pushes.length, mails.length];
+  db.exec("UPDATE supply_purchases SET asin = NULL WHERE name = 'Trash Bags'");
+  const old = { ...mail([{ no: N(82), po: '99999-100-01', items: [['Zip Ties 12 Inch Black', 1, '8']], total: '8' }], { sent: '2026-06-02T16:00:00Z' }), html: page(row('B0ZIPTIES1', 'Zip Ties 12 Inch...')) };
+  const l = await links(old, { ...e, html: e.html }, refund(N(80), '1'));
+  eq([l.status, l.results?.map(r => [r.result, r.items, r.links])], [200, [['order', 1, 1], ['order', 5, 4], ['refund', undefined, undefined]]], 'links_only says how many items have a link');
+  eq([state(), pushes.length, mails.length], [was, ...sent], '🛑 and adds no order, moves no budget, marks no email read and alerts nobody');
+  eq([bought().find(p => p[1] === 'Trash Bags')[2], bought().find(p => p[0] === 82)], ['B0TRASH001', [82, 'Zip Ties 12 Inch Black', 'B0ZIPTIES1', 8, '2026-06-02']], 'a link missing before is filled in, and an old order\'s item is kept on its own day');
+  await links({ ...e, html: undefined }); eq(bought().find(p => p[1] === 'Trash Bags')[2], 'B0TRASH001', 'reading it again without the HTML loses no link');
+  eq((await links({ ...e, html: 5 })).status, 400, 'html that is not text is refused');
+  eq((await call('supply-email-ingest', { method: 'POST', body: { links_only: true, emails: [old] } })).status, 401, 'and links_only needs the secret too');
+
+  // A request: like items, best first.
+  env.ANTHROPIC_API_KEY = 'k';
+  const answer = (matches, stop_reason = 'end_turn') => () => new Response(JSON.stringify({ stop_reason, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ matches }) }] }));
+  const buy = (id, o = SU) => call('supply-buy-links&id=' + id, o);
+  addReq('b1', 'BL1', 'pending', null, [['Pegs for the walls', 2], ['T-shirt bags', 1], ['Gloves', 3]]);
+  db.exec("UPDATE supply_requests SET notes = 'Size\nlarge please' WHERE id = 'b1'");
+  // A newer purchase of the same product, at another price; and an order that was sent back in full.
+  await links({ ...mail([{ no: N(83), po: '99999-100-01', items: [['Slatwall Hooks 60 Pack, new title', 1, '19']], total: '19' }], { sent: '2026-12-18T16:00:00Z' }), html: page(row('B0HOOKS001', 'Slatwall Hooks 60 Pa...')) });
+  await send({ ...mail([{ no: N(84), po: '99999-100-01', items: [['Returned Gloves', 1, '6']], total: '6' }], { sent: '2026-12-19T16:00:00Z' }), html: page(row('B0RETURN01', 'Returned Gloves')) }, refund(N(84), '6', { sent: '2026-12-19T20:00:00Z' }));
+  let n = null;
+  claude = (b) => { const list = b.messages[0].content.split('newest first\n')[1].split('\n'); n = (w) => list.findIndex(x => x.includes(w)) + 1; return answer([{ item: 3, products: [n('Large'), n('Medium'), 99, 0, n('Large')] }, { item: 1, products: [n('Slatwall')] }, { item: 2, products: [] }, { item: 9, products: [1] }])(); };
+  const r = await buy('b1');
+  eq([r.status, r.checked, r.items?.map(i => i.past.map(p => [p.name.slice(0, 32), p.price, p.ordered_on, p.url]))], [200, true, [
+    [['Slatwall Hooks 60 Pack, new titl', 19, '2026-12-18', 'https://www.amazon.com/dp/B0HOOKS001']], [],
+    [[`${A} Large, 100 Pack`.slice(0, 32), 10, '2026-12-08', 'https://www.amazon.com/dp/B0LARGE001'], [`${A} Medium, 100 Pack`.slice(0, 32), 9, '2026-12-08', 'https://www.amazon.com/dp/B0MEDIUM01']]]],
+    'each item gets its like products, best first, at the latest price; a number off the list is dropped');
+  const q = asked.at(-1), said = q.messages[0].content;
+  ok(/^1\. Pegs for the walls \(2 units, Other\)$/m.test(said) && /NOTE ON THE WHOLE REQUEST: Size large please\n/.test(said), 'Claude reads the items and the note, each on one line');
+  ok(!/Returned Gloves|No link for this one|B0HOOKS001/.test(said) && said.match(/Slatwall/g).length === 1, 'and each product once: not one refunded in full, nor one with no link');
+  eq([q.model, q.beta, q.fallbacks, q.output_config.format.type], ['claude-opus-5-6', 'server-side-fallback-2026-07-01', 'default', 'json_schema'], 'asked for an answer in a fixed shape, with a fallback model');
+  const calls = asked.length; eq([(await buy('b1')).items, asked.length], [r.items, calls], 'opening it again asks nothing');
+  await links({ ...mail([{ no: N(85), po: '99999-100-01', items: [['Produce Bags', 1, '3']], total: '3' }]), html: page(row('B0PRODUCE1', 'Produce Bags')) });
+  await buy('b1'); eq(asked.length, calls + 1, 'a new purchase does');
+
+  // When Claude cannot be asked, that is said, is not remembered, and breaks nothing.
+  addReq('b2', 'BL2', 'pending', null, [['Mop', 1]]);
+  for (const [what, f] of [['no credit', () => new Response('{"error":{}}', { status: 400 })], ['declined', answer([], 'refusal')], ['the wrong shape', answer([], 'schema_enforcement_failed')], ['cut short', () => new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"mat' }] }))],
+    ['nothing said', () => new Response(JSON.stringify({ stop_reason: 'end_turn', content: [] }))], ['no list', () => new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] }))], ['no network', () => { throw new Error('down'); }]]) {
+    claude = f; const x = await buy('b2'); eq([x.status, x.checked, x.items?.map(i => i.past)], [200, false, [[]]], `${what}: not checked, rather than "nothing found"`);
+  }
+  claude = answer([{ item: 1, products: [1] }]); eq((await buy('b2')).checked, true, 'and the next time it is asked again');
+
+  for (const u of ['u-admin', 'u-exec', 'u-mgr1', 'u-staff', 'u-as']) eq((await buy('b1', { user: u })).status, 403, `🛑 ${u}: may not see what was paid`);
+  eq((await buy('b1', {})).status, 401, 'nor anyone signed out'); eq((await buy('nope')).status, 404, 'a request that is gone says so');
+  const seen = recordStatements(env); await buy('b1'); eq(nestedScans(db, seen.filter(s => /supply_/.test(s))), [], 'no nested full scan');
+  db.exec('DELETE FROM supply_purchases'); const none = asked.length; eq([(await buy('b1')).items?.map(i => i.past.length), asked.length], [[0, 0, 0], none], 'with nothing bought yet, Claude is not asked');
 }
 
 say(`${pass} passed, ${fail} failed`);

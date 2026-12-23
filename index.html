@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v397';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v398';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -18012,13 +18012,16 @@
       const panel = el(`sr-sdetail-${id}`);
       if (!panel) return;
 
-      const itemRows = (req.items||[]).map(it=>`
-        <tr class="border-b border-gray-100 dark:border-gray-700/50 last:border-0">
+      const toBuy = req.status !== 'ordered';
+      // A web address pasted in must not stretch the table and push the buy links off a phone's screen.
+      const cell = (t) => `${/\S{25}/.test(t) ? ' style="overflow-wrap:anywhere;white-space:normal"' : ''}>${escapeHtml(t)}</td>`;
+      const itemRows = (req.items||[]).map((it, i)=>`
+        <tr class="${toBuy ? '' : 'border-b border-gray-100 dark:border-gray-700/50 last:border-0'}">
           <td class="py-1.5 pr-3 text-xs text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">${escapeHtml(it.category)}</td>
-          <td class="py-1.5 pr-3 text-sm font-medium text-gray-800 dark:text-gray-200">${escapeHtml(it.item_name)}</td>
-          <td class="py-1.5 pr-3 text-sm text-center whitespace-nowrap text-gray-600 dark:text-gray-300">${escapeHtml(`${it.quantity} ${it.unit}`)}</td>
-          <td class="py-1.5 text-xs text-opl-inkDim dark:text-op-inkDim">${escapeHtml(it.notes||'')}</td>
-        </tr>`).join('');
+          <td class="py-1.5 pr-3 text-sm font-medium text-gray-800 dark:text-gray-200"${cell(it.item_name)}
+          <td class="py-1.5 pr-3 text-sm text-center whitespace-nowrap text-gray-600 dark:text-gray-300"${cell(`${it.quantity} ${it.unit}`)}
+          <td class="py-1.5 text-xs text-opl-inkDim dark:text-op-inkDim"${cell(it.notes||'')}
+        </tr>${toBuy ? `<tr class="border-b border-gray-100 dark:border-gray-700/50 last:border-0"><td colspan="4" id="sr-buy-${id}-${i}" class="pb-3">${srBuyCell(it, req.buy?.[it.id])}</td></tr>` : ''}`).join('');
 
       const statusLabels = {pending:'Pending',under_review:'Under Review',on_hold:'On Hold',ordered:'Ordered'};
       const statusOpts = Object.entries(statusLabels).map(([v,l])=>
@@ -18083,6 +18086,30 @@
           ${srDeleteBtn(id)}
         </div>`;
       srMarkOptions(id, req.store);
+      if (toBuy && !req.buy && !req.buyBusy) srBuyLoad(id, req);
+    }
+
+    // ── Bought before: like items from past Amazon orders, each with a link to buy it again ──
+    // `past` is undefined while the Hub looks, null when it could not, and a list otherwise.
+    function srBuyCell(it, past) {
+      const day = (d) => srDay(d) + (d.slice(0, 4) === etTodayStr().slice(0, 4) ? '' : `, ${d.slice(0, 4)}`);
+      const link = (url, label, says) => `<a href="${srAttr(url)}" target="_blank" rel="noopener noreferrer" aria-label="${srAttr(says)}"
+        class="flex-shrink-0 px-3 py-1.5 rounded-lg border border-[#194975]/30 dark:border-[#93c5fd]/30 text-xs font-semibold text-[#194975] dark:text-[#93c5fd] hover:bg-[#194975]/5 dark:hover:bg-[#93c5fd]/10">${label}</a>`;
+      const says = past === undefined ? 'Looking at past orders…' : past === null ? "Couldn't check past orders just now." : past.length ? 'Not the right one?' : 'No past order like this.';
+      return (past || []).map(p => `<div class="flex items-center justify-between gap-3 mb-2">
+          <div class="min-w-0"><div class="text-sm line-clamp-2 ${SR_INK}">${escapeHtml(p.name)}</div>
+            <div class="text-xs tabular-nums ${SR_DIM}">Bought ${day(p.ordered_on)}${p.price == null ? '' : ` at ${fmtSRMoney(p.price)} each`}</div></div>
+          ${link(p.url, 'Buy on Amazon', `Buy on Amazon: ${p.name}`)}
+        </div>`).join('') + `<div class="flex items-center justify-between gap-3"><span role="status" class="text-xs ${SR_DIM}">${says}</span>
+          ${link(`https://www.amazon.com/s?k=${encodeURIComponent(it.item_name)}`, 'Search Amazon', `Search Amazon for ${it.item_name}`)}</div>`;
+    }
+    async function srBuyLoad(id, req) {
+      let got = null; req.buyBusy = true;   // closing and opening it again does not ask twice
+      try { got = await srApi(`supply-buy-links&id=${id}`); } catch(e) { /* the search link still works */ }
+      req.buyBusy = false;
+      const buy = Object.fromEntries((req.items || []).map(it => [it.id, got?.checked ? got.items.find(x => x.id === it.id)?.past || [] : null]));
+      if (got?.checked) req.buy = buy;   // a failed look is tried again the next time it is opened
+      (req.items || []).forEach((it, i) => { const c = el(`sr-buy-${id}-${i}`); if (c) c.innerHTML = srBuyCell(it, buy[it.id]); });
     }
 
     // ── Mark ordered: pick the order that came in from Amazon, or type one from anywhere else ──

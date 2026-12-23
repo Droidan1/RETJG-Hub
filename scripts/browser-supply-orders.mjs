@@ -11,7 +11,8 @@
 // Sam's Club order takes one form; a request is marked ordered with an order already in the Hub or a typed
 // one, and the store is told once; removing an order can be undone; an earlier month's budget carries
 // forward and says so; an admin or superuser deletes one request or many, only ones on screen, and a manager
-// none; text from an email stays text; every visible word clears 4.5:1 in light and dark;
+// none; each item not ordered yet shows what was bought before, with a link to buy it again, and says when that
+// could not be looked up; text from an email stays text; every visible word clears 4.5:1 in light and dark;
 // and nothing is wider than a phone.
 let chromium;
 try { ({ chromium } = await import('playwright-core')); }
@@ -38,7 +39,12 @@ const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}${JS
 // ── The real worker behind the page ────────────────────────────────────────
 const say = console.log; console.log = () => {};
 const worker = await loadWorker(repo), mails = [];
+// Claude's part, by the item asked for: labels were bought twice before, nothing else was.
+let asks = 0, claude = null;
+const labels = (o) => { const list = JSON.parse(o.body).messages[0].content, like = [...list.split('newest first\n')[1].matchAll(/^(\d+)\. .*label/gim)].map(m => Number(m[1]));
+  return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ matches: [{ item: 1, products: /^1\. Square labels/m.test(list) ? like : [] }] }) }] })); };
 globalThis.fetch = async (u, o = {}) => {
+  if (String(u) === 'https://api.anthropic.com/v1/messages') { asks++; return (claude || labels)(o); }
   if (String(u) !== 'https://api.resend.com/emails') throw new Error('outbound fetch blocked: ' + u);
   mails.push(JSON.parse(o.body)); return new Response('{"id":"e"}');
 };
@@ -46,19 +52,21 @@ const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
 const prev = M === 1 ? [Y - 1, 12] : [Y, M - 1], EVIL = `"><img src=x onerror="window.__xss=1">Labels`;
 function seed(more = 0) {
   const { db, env } = makeEnv(repo);
-  env.RESEND_API_KEY = 're_test';
+  env.RESEND_API_KEY = 're_test'; env.ANTHROPIC_API_KEY = 'k';
   db.exec('DROP TABLE IF EXISTS supply_requests');
-  for (const n of ['011', '119']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
+  for (const n of ['011', '119', '120']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
   const now = new Date().toISOString();
   const request = (id, store, name, status = 'pending') => {
     db.prepare(`INSERT INTO supply_requests (id,user_id,user_email,store,status,submitted_at,updated_at) VALUES (?,'u-mgr1','howardbrian260@gmail.com',?,?,?,?)`).run(id, store, status, now, now);
-    db.prepare(`INSERT INTO supply_request_items (id,request_id,category,item_name,quantity,unit) VALUES (?,?,'Office',?,3,?)`).run('i' + id, id, name, EVIL);   // a unit stored before the worker checked it
+    db.prepare(`INSERT INTO supply_request_items (id,request_id,category,item_name,quantity,unit,notes) VALUES (?,?,'Office',?,3,?,?)`).run('i' + id, id, name, EVIL, name === 'Mop heads' ? `this one https://www.amazon.com/some-mop/dp/B0${'X'.repeat(60)}` : null);   // a unit stored before the worker checked it
   };
   request('a'.repeat(32), 'BL1', 'Square labels'); request('b'.repeat(32), 'BL1', 'Trash bags'); request('c'.repeat(32), 'BL2', 'Mop heads');
   for (let i = 0; i < more; i++) request(`e${String(i).padStart(2, '0')}`.padEnd(32, '0'), 'BL4', `Gloves ${i}`, 'ordered');
   const order = (id, no, line, total, name, review = null) => db.prepare(`INSERT INTO supply_orders (id,vendor,order_number,line,po,ordered_on,total,items_json,review,email_id,created_by,created_at,updated_by,updated_at)
     VALUES (?,'Amazon',?,?,'99999-100-12',?,?,?,?,'m1','email',?,'email',?)`).run(id, no, line, today, total, JSON.stringify([{ name, qty: 1 }]), review, now, now);
   order('amz00001', '111-0000001-0000001', 'BL1', 31.5, EVIL); order('amz00002', '111-0000002-0000002', null, 20, 'Tape guns', 'No store on the order: PO 99999-100-12');
+  for (const [no, name, asin, price, day] of [['1', EVIL, 'B0LABELS01', 12.34, today], ['2', 'White Square Labels 1" x 1" for Laser and Inkjet Printers, Permanent Adhesive, 63 per Sheet, 25 Sheets, 1575 Labels in Total', 'B0LABELS02', null, `${Y - 1}-06-02`], ['3', 'Nitrile Gloves', 'B0GLOVES01', 9, today]])
+    db.prepare('INSERT INTO supply_purchases (order_number,name,asin,price,ordered_on) VALUES (?,?,?,?,?)').run(no, name, asin, price, day);
   for (const [s, b] of [['BL1', 100], ['BL2', 700]]) db.prepare('INSERT INTO supply_budgets (store,year,month,budget) VALUES (?,?,?,?)').run(s, ...prev, b);
   return { db, env };
 }
@@ -199,6 +207,35 @@ for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { wi
   eq(await page.evaluate(() => [window.__xss, document.querySelectorAll('#page-supply-request img').length]), [null, 0], `${name}: an item name from an email never becomes markup`);
   eq(errs, [], `${name}: no page errors`); eq(hits.length, 0, `${name}: nothing went to the live API`);
   await ctx.close();
+});
+
+// Bought before (Brian, 2026-12-23): under each item not ordered yet, like items and a link to buy each again.
+for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { width: 390, height: 844 }], ['dark phone', { width: 390, height: 844, dark: true }]]) await section(`${name} buy again`, async () => {
+  const { db, page, errs, hits, ctx } = await open(o), n = `${name} buy again`, [A, B, C] = ['a', 'b', 'c'].map(x => x.repeat(32)), cell = (id) => `#sr-buy-${id}-0`;
+  const flip = (id) => page.click(`[onclick="srToggleSuperDetail('${id}')"]`), links = (id) => page.$$eval(`${cell(id)} a`, e => e.map(a => [a.textContent.trim(), a.href, a.target, a.rel]));
+  const look = async (where) => { await page.waitForTimeout(250); const c = await dim(page); check(c.n > 5 && !c.bad.length, `${n}: ${where}: every word clears 4.5:1 (${c.bad.slice(0, 6).join(' | ')})`); check(await wide(page) <= 0, `${n}: ${where}: nothing is wider than the screen (${await wide(page)}px over)`);
+    const cut = await page.$$eval('[id^="sr-buy-"] a', e => e.map(a => { const r = a.getBoundingClientRect(), t = a.closest('td').getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth + 0.5 && r.right <= t.right + 0.5 && a.scrollWidth <= a.clientWidth + 1 && r.height < 40); }));
+    check(cut.length && cut.every(Boolean), `${n}: ${where}: every link is whole and on screen (${cut})`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `buy-${n}-${where}.png`.replace(/ /g, '-')), fullPage: true }); };
+  const search = (q) => ['Search Amazon', `https://www.amazon.com/s?k=${q}`, '_blank', 'noopener noreferrer'], buy = (a) => ['Buy on Amazon', `https://www.amazon.com/dp/${a}`, '_blank', 'noopener noreferrer'];
+
+  // While it looks, the search already works; closing and opening it does not ask twice.
+  let go; asks = 0; claude = async (x) => { await new Promise(r => { go = r; }); return labels(x); };
+  await flip(A); await until(page, cell(A), 'Looking at past orders'); eq(await links(A), [search('Square%20labels')], `${n}: while it looks, it says so and the search already works`);
+  await look('looking'); await flip(A); await flip(A); await page.waitForTimeout(200); go(); await until(page, cell(A), 'Buy on Amazon');
+  eq([asks, await links(A)], [1, [buy('B0LABELS01'), buy('B0LABELS02'), search('Square%20labels')]], `${n}: labels bought before are offered, newest first, each with its own link, asked for once`);
+  const said = await text(page, cell(A)); check(/Bought \w+ \d+ at \$12\.34 each/.test(said) && new RegExp(`Bought Jun 2, ${Y - 1}\n`).test(said) && !/Gloves/.test(said), `${n}: with the day and price paid, the year when it was not this one, and no price made up (${said})`);
+  await look('found'); await flip(A); await flip(A); eq([asks, (await links(A)).length], [1, 3], `${n}: opening it again shows it at once`);
+
+  // Nothing like it, and could not look, are not the same.
+  claude = null; await flip(B); await until(page, cell(B), 'No past order like this'); eq(await links(B), [search('Trash%20bags')], `${n}: with nothing like it, only the search`);
+  claude = () => new Response('{}', { status: 529 }); await flip(C); await until(page, cell(C), "Couldn't check past orders"); eq(await links(C), [search('Mop%20heads')], `${n}: when it cannot look it says so, and the search still works`); await look('all three');
+  claude = null; await flip(C); await flip(C); await until(page, cell(C), 'No past order like this'); check(true, `${n}: and the next time it is opened it looks again`);
+  // An ordered request offers nothing to buy.
+  await page.selectOption(`#sr-mo-pick-${A}`, 'amz00001'); await page.click(`#sr-mo-btn-${A}`); await until(page, `#sr-sdetail-${A}`, '#111-0000001-0000001');
+  eq([await page.$$eval(cell(A), e => e.length), db.prepare('SELECT status s FROM supply_requests WHERE id=?').get(A).s], [0, 'ordered'], `${n}: once it is ordered, there is nothing left to buy`);
+  eq(await page.evaluate(() => [window.__xss, document.querySelectorAll('#page-supply-request img').length]), [null, 0], `${n}: a product's name never becomes markup`);
+  eq([errs, hits.length], [[], 0], `${n}: no page errors, nothing to the live API`); await Promise.all(waits); await ctx.close();
 });
 
 // Deleting (Brian, 2026-12-23): a superuser in All Requests, an admin in My Requests, a manager nowhere.
