@@ -1,3 +1,20 @@
+# Supply Request: admins and superusers delete requests, one or many (2026-12-23) — branch `claude/supply-request-delete`
+
+**Ask (Brian):** a way for admins or superusers to delete requests, and a bulk option. Until now only a superuser could, one at a time, plus
+Clean up for those over 30 days.
+
+- [x] Worker: `supply-request-delete` takes `{ ids: [...] }` (up to 200) beside `{ id }`, and admits admins. Items, comments and order links go
+      in the same batch. Orders and spending stay. An older page or the MCP, which send `{ id }`, work as before.
+- [x] Page: **Select** above All Requests (superusers) and My Requests (admins) turns rows into tick boxes, with Select all, a count and
+      Delete in a bar that stays in view. **Delete request** is in an admin's request details too. It names what goes, says how many are not
+      ordered yet and that the store is not told, and Enter alone cancels. A request a filter hides is unpicked. Cache v396 (v395 is the ATS branch's).
+- [x] The chosen filter on My Requests was white on green (2.66:1): now the dark ink every other green button uses.
+- [x] Tests: 12 new checks in test-supply-orders failed before the change; browser-supply-orders drives superuser, admin and manager in light,
+      dark and phone, and six deliberate breaks were caught.
+- [ ] Deploy the worker, then merge. No migration.
+
+**Not in this change:** Clean up (older than 30 days) and changing a status stay with superusers.
+
 # ATS page: only Finished Goods and Store Priced items (2026-12-23) — LIVE (#523 8d2900c, reader 573fd8a5, worker 1bce0db3, cache v395)
 
 **Ask:** the ATS page should only show items the WMS calls Finished Goods or Store Priced. Hide the rest,
@@ -20,6 +37,7 @@ lists them. An item with no type stays visible and is flagged. Reserved for orde
       equals the check made before the build, and the page hides exactly the items that check named, on ATS FG only. Committed still updates.
 
 **To bring an item back:** correct its type in SAP. The WMS takes it from there and the page follows at the next check.
+
 
 # Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — LIVE (#522, worker 921e3e72, MCP 3b8271c2)
 

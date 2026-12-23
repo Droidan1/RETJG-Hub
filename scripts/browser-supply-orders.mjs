@@ -10,7 +10,8 @@
 // It checks: an order the email could not place waits at the top and is settled by picking a budget; a
 // Sam's Club order takes one form; a request is marked ordered with an order already in the Hub or a typed
 // one, and the store is told once; removing an order can be undone; an earlier month's budget carries
-// forward and says so; text from an email stays text; every visible word clears 4.5:1 in light and dark;
+// forward and says so; an admin or superuser deletes one request or many, only ones on screen, and a manager
+// none; text from an email stays text; every visible word clears 4.5:1 in light and dark;
 // and nothing is wider than a phone.
 let chromium;
 try { ({ chromium } = await import('playwright-core')); }
@@ -43,7 +44,7 @@ globalThis.fetch = async (u, o = {}) => {
 };
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()), [Y, M] = today.split('-').map(Number);
 const prev = M === 1 ? [Y - 1, 12] : [Y, M - 1], EVIL = `"><img src=x onerror="window.__xss=1">Labels`;
-function seed() {
+function seed(more = 0) {
   const { db, env } = makeEnv(repo);
   env.RESEND_API_KEY = 're_test';
   db.exec('DROP TABLE IF EXISTS supply_requests');
@@ -54,6 +55,7 @@ function seed() {
     db.prepare(`INSERT INTO supply_request_items (id,request_id,category,item_name,quantity,unit) VALUES (?,?,'Office',?,3,?)`).run('i' + id, id, name, EVIL);   // a unit stored before the worker checked it
   };
   request('a'.repeat(32), 'BL1', 'Square labels'); request('b'.repeat(32), 'BL1', 'Trash bags'); request('c'.repeat(32), 'BL2', 'Mop heads');
+  for (let i = 0; i < more; i++) request(`e${String(i).padStart(2, '0')}`.padEnd(32, '0'), 'BL4', `Gloves ${i}`, 'ordered');
   const order = (id, no, line, total, name, review = null) => db.prepare(`INSERT INTO supply_orders (id,vendor,order_number,line,po,ordered_on,total,items_json,review,email_id,created_by,created_at,updated_by,updated_at)
     VALUES (?,'Amazon',?,?,'99999-100-12',?,?,?,?,'m1','email',?,'email',?)`).run(id, no, line, today, total, JSON.stringify([{ name, qty: 1 }]), review, now, now);
   order('amz00001', '111-0000001-0000001', 'BL1', 31.5, EVIL); order('amz00002', '111-0000002-0000002', null, 20, 'Tape guns', 'No store on the order: PO 99999-100-12');
@@ -63,32 +65,34 @@ function seed() {
 const waits = [], ctxW = { waitUntil: (p) => waits.push(Promise.resolve(p).catch(() => {})), passThroughOnException() {} };
 
 const b = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium' });
-async function open({ dark = false, width = 1280, height = 900 } = {}) {
-  const w = seed(), ctx = await b.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500, serviceWorkers: 'block' });
+async function open({ dark = false, width = 1280, height = 900, user = 'u-su', role = 'superuser', more = 0 } = {}) {
+  const w = seed(more), ctx = await b.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500, serviceWorkers: 'block' });
   const hits = await blockLiveApi(ctx), page = await ctx.newPage(), errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await page.exposeFunction('__worker', async (qs, method, body) => {
-    const r = await worker.fetch(req('/' + qs, { user: 'u-su', method, body: body ? JSON.parse(body) : undefined }), w.env, ctxW);
+    const r = await worker.fetch(req('/' + qs, { user, method, body: body ? JSON.parse(body) : undefined }), w.env, ctxW);
     return { status: r.status, text: await r.text() };
   });
-  await page.addInitScript((dark) => {
+  await page.addInitScript(([dark, role]) => {
     try { localStorage.setItem('bioPromptDismissed', '1'); localStorage.setItem('coachTipsDisabled', '1'); localStorage.setItem('darkMode', String(dark)); } catch (e) {}
     const real = window.fetch;
     window.fetch = async (u, o = {}) => {
       const s = String(u && u.url ? u.url : u);
       if (!s.startsWith('https://api.retjghub.com/')) return real(u, o);
       const url = new URL(s), action = url.searchParams.get('action') || '';
-      if (action === 'auth-me') { window.__authed = true; return new Response(JSON.stringify({ authenticated: true, email: 'bhoward@bargainlane.com', name: 'Sam U', role: 'superuser', stores: null, pages: {}, businesses: ['bl'] }), { headers: { 'content-type': 'application/json' } }); }
+      if (action === 'auth-me') { window.__authed = true; return new Response(JSON.stringify({ authenticated: true, email: 'bhoward@bargainlane.com', name: 'Sam U', role, stores: role === 'manager' ? ['BL1'] : null, pages: {}, businesses: ['bl'] }), { headers: { 'content-type': 'application/json' } }); }
       if (!action.startsWith('supply-')) return window.__apiRest(s);
+      if (window.__refuse && o.method === 'DELETE') return new Response('{"error":"The server is busy"}', { status: 500 });
       const r = await window.__worker(url.search, o.method || 'GET', o.body || null);
       return new Response(r.text, { status: r.status, headers: { 'content-type': 'application/json' } });
     };
-  }, dark);
+  }, [dark, role]);
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__authed && typeof window.initSRPage === 'function', null, { timeout: 10000 });
   await page.waitForTimeout(700);
   await page.evaluate(() => navigateToPage('supply-request'));
-  await page.waitForSelector('#sr-all-list [onclick^="srToggleSuperDetail"]', { timeout: 6000 });
+  if (role !== 'superuser') await page.evaluate(() => srSwitchTab('history'));
+  await page.waitForSelector(role === 'superuser' ? '#sr-all-list [onclick^="srToggleSuperDetail"]' : '#sr-requests-list [onclick^="srToggleDetail"]', { timeout: 6000 });
   return { ...w, ctx, page, errs, hits };
 }
 // Every visible word on the page against what is painted behind it.
@@ -112,7 +116,9 @@ const wide = (page) => page.evaluate(() => document.querySelector('#page-supply-
 const text = (page, sel) => page.$eval(sel, e => e.innerText);
 const tab = async (page, t, wait) => { await page.click(`#sr-tab-btn-${t}`); await page.waitForFunction(([s, w]) => document.querySelector(s)?.innerText.includes(w), wait, { timeout: 5000 }); };
 const until = (page, sel, w) => page.waitForFunction(([s, w]) => document.querySelector(s)?.innerText.includes(w), [sel, w], { timeout: 5000 });
-async function section(name, fn) { try { await fn(); } catch (e) { check(false, `${name}: ${String(e.message).split('\n')[0]}`); } }
+// ONLY='dark phone' runs the parts whose name matches, so several can run side by side.
+const only = new RegExp(process.env.ONLY || '.');
+async function section(name, fn) { if (!only.test(name)) return; try { await fn(); } catch (e) { check(false, `${name}: ${String(e.message).split('\n')[0]}`); } }
 
 for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { width: 390, height: 844 }], ['dark phone', { width: 390, height: 844, dark: true }]]) await section(name, async () => {
   const { db, page, errs, hits, ctx } = await open(o), R = 'a'.repeat(32);
@@ -193,6 +199,53 @@ for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { wi
   eq(await page.evaluate(() => [window.__xss, document.querySelectorAll('#page-supply-request img').length]), [null, 0], `${name}: an item name from an email never becomes markup`);
   eq(errs, [], `${name}: no page errors`); eq(hits.length, 0, `${name}: nothing went to the live API`);
   await ctx.close();
+});
+
+// Deleting (Brian, 2026-12-23): a superuser in All Requests, an admin in My Requests, a manager nowhere.
+for (const [name, o] of [['light', {}], ['dark', { dark: true }], ['phone', { width: 390, height: 844 }], ['dark phone', { width: 390, height: 844, dark: true }]])
+  for (const [who, role, user, list] of [['superuser', 'superuser', 'u-su', '#sr-all-list'], ['admin', 'admin', 'u-admin', '#sr-requests-list']]) await section(`${name} ${who} delete`, async () => {
+    const { db, page, errs, hits, ctx } = await open({ ...o, role, user, more: 30 }), n = `${name} ${who}`, [A, B, C] = ['a', 'b', 'c'].map(x => x.repeat(32));
+    const left = () => db.prepare('SELECT COUNT(*) n FROM supply_requests').get().n, bar = () => text(page, '#sr-pick-bar'), dlg = () => page.locator('[role=dialog]').last();
+    const row = (id) => page.locator(`[onclick="srPickRow('${id}')"]`), spent = () => db.prepare('SELECT SUM(total) s FROM supply_orders WHERE removed_at IS NULL').get().s, was = spent();
+    const look = async (where) => { await page.waitForTimeout(250); const c = await dim(page); check(c.n > 5 && !c.bad.length, `${n}: ${where}: every word clears 4.5:1 (${c.bad.slice(0, 6).join(' | ')})`); check(await wide(page) <= 0, `${n}: ${where}: nothing is wider than the screen`);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `delete-${n}-${where}.png`.replace(/ /g, '-')) }); };
+    // One, from its own details.
+    await page.click(`[onclick$="Detail('${C}')"]`); await page.click(`#sr-del-${C}`);
+    check(/South Bend: Mop heads ×3/.test(await dlg().innerText()) && /isn't ordered yet/.test(await dlg().innerText()) && /can't be undone/.test(await dlg().innerText()), `${n}: it names the request and says it is not ordered yet and cannot be undone`);
+    await page.keyboard.press('Enter'); await page.waitForTimeout(150); eq(left(), 33, `${n}: Enter alone does not delete`);
+    await page.click(`#sr-del-${C}`); await dlg().getByRole('button', { name: 'Delete', exact: true }).click(); await page.waitForFunction((s) => document.querySelector(s) && !/Mop heads|Loading/.test(document.querySelector(s).innerText), list, { timeout: 5000 });
+    eq([left(), db.prepare('SELECT COUNT(*) n FROM supply_requests WHERE id=?').get(C).n], [32, 0], `${n}: one request is deleted`);
+    // Many. The whole row is the target, and so is its box.
+    await page.click('#sr-pick-btn'); eq([await page.$eval('#sr-pick-n', e => e.textContent), await page.$eval('#sr-pick-go', e => e.disabled)], ['Select all 32', true], `${n}: Select starts with nothing picked`);
+    await row(A).click(); await page.click(`#sr-pick-${B}`); check(/2 selected/.test(await bar()) && await page.isChecked(`#sr-pick-${A}`) && await page.isChecked(`#sr-pick-${B}`), `${n}: a tap on the row or on its box picks it once`);
+    await page.click(`#sr-pick-${B}`); check(/1 selected/.test(await bar()) && !await page.isChecked(`#sr-pick-${B}`), `${n}: and again unpicks it`); await row(B).click();
+    await page.focus(`#sr-pick-${B}`); await page.keyboard.press('Space'); check(/1 selected/.test(await bar()), `${n}: the keyboard works too`); await page.keyboard.press('Space');
+    await look('picking');
+    await page.evaluate(() => document.querySelector('#page-supply-request [id^="sr-pick-e29"]').scrollIntoView({ block: 'center' })); await page.waitForTimeout(200);
+    const at = await page.evaluate(() => { const r = document.getElementById('sr-pick-bar').getBoundingClientRect(), h = document.getElementById('page-supply-request').firstElementChild.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [Math.abs(r.top - h.bottom) < 1.5, r.bottom < innerHeight, !!e?.closest('#sr-pick-bar')]; });
+    eq(at, [true, true, true], `${n}: the bar stays in view, against the header, down a long list`); if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `delete-${n}-scrolled.png`.replace(/ /g, '-')) });
+    // A list that no longer shows a picked row drops it: only what is on screen can go.
+    const filter = async (v) => { if (role === 'superuser') await page.selectOption('#sr-f-status', v); else await page.click(`[onclick="srSetFilter('${v}')"]`); await page.waitForTimeout(400); };
+    await row('e00'.padEnd(32, '0')).click(); check(/3 selected/.test(await bar()), `${n}: three picked`); await filter('pending'); check(/2 selected/.test(await bar()), `${n}: a filter that hides a picked request unpicks it`);
+    await filter('on_hold'); eq(await page.$$eval('#sr-pick-bar', e => e.length), 0, `${n}: an empty list has nothing to delete`); await filter('all'); check(/Select all 32/.test(await bar()), `${n}: and nothing is picked when it comes back`);
+    // The worker says no: the reason is shown, nothing is lost, the pick is kept.
+    await row(A).click(); await row(B).click(); await page.evaluate(() => { window.__refuse = true; });
+    await page.click('#sr-pick-go'); check(/Delete 2 requests\?/.test(await dlg().innerText()) && /None are ordered yet/.test(await dlg().innerText()), `${n}: it asks, with the count`); if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `delete-${n}-asks.png`.replace(/ /g, '-')) });
+    await dlg().getByRole('button', { name: 'Delete 2' }).click(); await page.getByText('The server is busy').waitFor({ timeout: 5000 }); await dlg().getByRole('button', { name: 'OK', exact: true }).click(); await page.waitForTimeout(400);
+    check(left() === 32 && /2 selected/.test(await bar()), `${n}: a refusal says why and keeps the pick`);
+    await page.evaluate(() => { window.__refuse = false; }); await page.click('#sr-pick-go'); await dlg().getByRole('button', { name: 'Delete 2' }).click(); await page.waitForSelector('#sr-pick-btn', { timeout: 5000 });
+    eq([left(), db.prepare("SELECT COUNT(*) n FROM supply_requests WHERE id NOT LIKE 'e%'").get().n, spent()], [30, 0, was], `${n}: the two picked are gone, the rest and the spending stay`);
+    await page.click('#sr-pick-btn'); await page.check('#sr-pick-all'); check(/30 selected/.test(await bar()), `${n}: Select all takes every row on screen`);
+    await page.click('#sr-pick-go'); check(/and 24 more/.test(await dlg().innerText()) && !/ordered yet/.test(await dlg().innerText()), `${n}: a long list is cut short, with no warning when all are ordered`);
+    await dlg().getByRole('button', { name: 'Cancel' }).click(); await page.locator('#sr-pick-bar button', { hasText: 'Cancel' }).click();
+    eq([left(), await page.$$eval('[id^="sr-pick-"]', e => e.map(x => x.id))], [30, ['sr-pick-btn']], `${n}: Cancel leaves everything`);
+    await page.click(`${list} [onclick*="Detail("]`); await page.waitForSelector('[id^="sr-del-"]', { timeout: 5000 }); check(true, `${n}: and rows open again`);
+    eq([errs, hits.length], [[], 0], `${n}: no page errors, nothing to the live API`); await ctx.close();
+  });
+await section('manager', async () => {
+  const { page, ctx } = await open({ role: 'manager', user: 'u-mgr1' });
+  await page.click(`[onclick="srToggleDetail('${'a'.repeat(32)}')"]`); await page.waitForSelector('[id^="sr-cmt-"]', { timeout: 5000 });
+  eq(await page.$$eval('#sr-pick-btn, [id^="sr-del-"]', e => e.length), 0, 'a manager is offered no delete'); await ctx.close();
 });
 
 await b.close(); srv.close();
