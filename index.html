@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v400';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v401';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -6791,7 +6791,7 @@
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
         <div class="max-w-6xl mx-auto">
           <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Bin Tickets</h1>
-          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Friday-morning line tickets for the bins. The website doesn't take reservations yet: this page sets up each store and its Fridays.</p>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Friday-morning line tickets for the bins. Customers reserve on bargainlane.com; this page sets up each store and its sale days.</p>
         </div>
       </div>
 
@@ -25596,8 +25596,8 @@
 
   // ── Bin Tickets (Website › Bin Tickets) ─────────────────────────────────
   // Slice T1 of Friday bin tickets (docs/plans/bin-tickets.md §5): each store's next four Fridays, with
-  // pause / reopen and change spots, and an admin's ticket settings per store. The website doesn't take
-  // reservations yet (T2). The worker (handleTicketAction) decides who may do what and checks every
+  // pause / reopen and change spots, and an admin's ticket settings per store. Customers
+  // reserve on bargainlane.com (T2). The worker (handleTicketAction) decides who may do what and checks every
   // revision; this page draws what it answers, sends back the revision it showed, and takes canEdit /
   // canEditSettings from the answer rather than guessing them from the role.
   // 🔑 Who opens it: admins and superusers, and managers of a ticket store. tkCanOpen() is the one rule:

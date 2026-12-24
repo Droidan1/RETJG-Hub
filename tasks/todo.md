@@ -1,4 +1,12 @@
-# MCP: every Website page, read and write, for people's own agents (2026-12-24) — BUILT, not launched
+# Bin Tickets: the line under the title was out of date (2026-12-24) — BUILT, PR open
+
+**Ask (Brian):** fix "The website doesn't take reservations yet" on the Bin Tickets page, and mark the website MCP entry live.
+
+- [x] The line now says customers reserve on bargainlane.com, and "sale days", since a sale can move off Friday. Cache v401.
+- [x] `browser-bin-tickets.mjs` pinned the old words; it now checks the new ones, and failed on the old page first.
+- [ ] Merge (the page only: no worker deploy, no migration).
+
+# MCP: every Website page, read and write, for people's own agents (2026-12-24) — LIVE (#531, worker bd9d01cf, MCP 0c85a90c)
 
 **Ask (Brian):** "add every feature and page within the website on the Hub on the MCP as read and write, so users can make changes to
 the website using there agents".
@@ -16,8 +24,9 @@ the website using there agents".
 - [x] `update_website_ticket_settings`, `change_website_ticket_day`, `get_website_checkin`, `change_website_checkin` (mcp/website.mjs).
 - [x] Sign-in: the "change the website as me" box, scope `website:write`; the agent door takes an admin for website actions only.
 - [x] Tests: `test-mcp-website-tickets.mjs`; the Website menu's pages are now checked against the tools.
-- [ ] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge, reinstall the CLI.
-- [ ] Each person connects again and ticks the box.
+- [x] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge, reinstall the CLI.
+- [ ] See the five new tools in a chat. Brian's reconnected connector still listed the old 62 on 2026-12-24 (67 expected).
+- [ ] Each person connects again and ticks the box; one real sign-in with it ticked is still to be tried.
 
 **Review:** the independent review found no way past the access rules and no customer name where it shouldn't be, but eight bugs in the
 new tools, all fixed with a test each. The worst: a yes to "release no-shows" worked again once everyone it forfeited had been
