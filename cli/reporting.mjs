@@ -790,9 +790,10 @@ function shapeTicketSizes(b) {
 // The Hub's own answers, as its Website pages read them; only `ok` comes off, and lists are cut to limit.
 const withoutOk = ({ ok, ...rest }) => rest;
 function shapeWebsiteStore(b, a) {
-  const { settings, overrides } = b;
+  const { settings, overrides, bins } = b;
   return { store: upper(a.storeId), settings: settings || null,
     ...(!settings && { note: 'No website settings are saved for this store yet, so it has no page on the site.' }),
+    ...(bins && { bins }),   // the coming bin weeks and the start days it could change to; a Hub from before 2026-12-24 has none
     overrides: overrides || [], overridesCover: 'today to 120 days ahead, store time' };
 }
 // The ticket settings and the next sale days, without row ids or the signed-in person's rights.
@@ -1172,7 +1173,10 @@ export const QUERIES = [
     name: 'get_website_store', cli: 'website-store', title: "A store's website page",
     description: "One store's page on the Bargain Lane website, as Website › Store Settings shows it: public (is the "
       + 'page on), display name, address, phone, maps link, retail line, weekly hours, bin price tiers per weekday, preview window '
-      + 'defaults, time zone and revision; plus its day overrides (holiday closures, special hours or prices) from today on.',
+      + 'defaults, time zone and revision; plus its day overrides (holiday closures, special hours or prices) from today on. '
+      + 'bins: the weekday new bins start (day), and the coming bin weeks: the date each starts, its usual date if it was moved, each '
+      + 'day\'s prices, the days its start can move to (moveTo), and prices a short week never reaches (unused). binPrices are by weekday '
+      + 'and count from the start day: that weekday\'s are day 1\'s, whatever date the week starts on.',
     args: [req('storeId')],
     request: (a) => ({ action: 'store-settings', store: upper(a.storeId) }),
     shape: shapeWebsiteStore,
@@ -1217,9 +1221,10 @@ export const QUERIES = [
   {
     name: 'get_website_tickets', cli: 'website-tickets', title: 'Bin tickets: settings and sale days',
     description: "Website › Bin Tickets: each store's ticket settings (on or off, spots, per person, when sales open and close, line-by "
-      + 'and check-in times, coupon) and its next four sale days: state (upcoming, on_sale, full, paused, ended, closed, cancelled, off), '
-      + 'spots, confirmed and held reservations, spots left, people checked in, sales times (UTC), movedFrom and the days it can move to '
-      + '(moveTo). revision 0 = the day still follows the settings; higher = it keeps its own numbers. Counts only, no customer names.',
+      + 'and check-in times, coupon, and settings.saleDays: null = the day new bins start (binDay), or the weekdays picked) and its next '
+      + 'sale days: state (upcoming, on_sale, full, paused, ended, closed, cancelled, off), '
+      + 'spots, confirmed and held reservations, spots left, people checked in, sales times (UTC), movedFrom, kept (a day no longer picked, '
+      + 'kept for its reservations) and the days it can move to (moveTo; none while the sale follows the bins). revision 0 = the day still follows the settings; higher = it keeps its own numbers. Counts only, no customer names.',
     args: [opt('storeId')],
     request: (a) => ({ action: 'ticket-events', store: upper(a.storeId) }),
     shape: shapeWebsiteTickets,

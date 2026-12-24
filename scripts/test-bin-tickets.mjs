@@ -180,7 +180,8 @@ await section('P', async () => {
   eq((r.body?.stores || []).map(s => s.store), ['BL1'], 'P 🛑 only BL1: BL14 has tickets off, BL4 is not on the website');
   eq(Object.keys(r.body || {}), ['version', 'generatedAt', 'dealsLabel', 'stores'], 'P   top level is exactly version, generatedAt, dealsLabel, stores');
   eq(r.body?.dealsLabel, 'Email me Bargain Lane deals', 'P   dealsLabel: the deals box\'s words, so the site shows what the Hub stores as consent');
-  eq(Object.keys(r.body?.stores?.[0] || {}), ['store', 'timezone', 'friday'], 'P   a store is exactly store, timezone, friday');
+  eq(Object.keys(r.body?.stores?.[0] || {}), ['store', 'timezone', 'friday', 'sales', 'saleDays'], 'P   a store is exactly store, timezone, friday, sales, saleDays');
+  eq([r.body?.stores?.[0]?.sales, r.body?.stores?.[0]?.saleDays], [[r.body?.stores?.[0]?.friday], ['fri']], 'P 🛑 one sale open: `sales` is that one, field for field, and the bins start on Fridays');
   eq(r.body?.stores?.[0]?.timezone, 'America/New_York', 'P   timezone: the store\'s own, for the site to say "Thursday 12:00 AM"');
   eq(Object.keys(r.body?.stores?.[0]?.friday || {}), ['date', 'lineBy', 'salesOpenAt', 'salesCloseAt', 'state', 'left', 'maxPerOrder'], 'P 🛑 a Friday carries only the allowlisted fields');
   ok(!/@|"id"|revision|created_by|updated_by|email|name/i.test(JSON.stringify(r.body?.stores)), 'P 🛑 no email, name, id or audit field anywhere in the stores');

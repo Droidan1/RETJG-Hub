@@ -325,7 +325,7 @@ for (const dark of [true, false]) {
       const sub = await text(page, '#page-bin-tickets h1 + p');
       check(/customers reserve on bargainlane\.com/i.test(sub) && !/yet/.test(sub), `[${tw}] the line under the title says customers reserve on the website — ${sub}`);
       eq(await page.$$eval('#tk-fridays section.tk-panel', s => s.map(x => x.dataset.store)), ['BL1', 'BL4', 'BL16'], `[${tw}] one panel per store, in the worker's order`);
-      check(/Fridays · Coliseum\s*Tickets on/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-bar')), `[${tw}] a store's bar names it, with "Tickets on"`);
+      check(/Sale days · Coliseum\s*Tickets on/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-bar')), `[${tw}] a store's bar names it, with "Tickets on"`);
       check(/Tickets off/.test(await text(page, '#tk-fridays section[data-store="BL4"] .tk-bar')), `[${tw}] and "Tickets off" for a store with them off`);
       const r1 = await rowText(page, 'BL1', '2026-12-04');
       check(/Fri Dec 4/.test(r1) && /Thu 12:00\sAM → Fri 8:30\sAM/.test(r1), `[${tw}] a Friday reads "Fri Dec 4", sales "Thu 12:00 AM → Fri 8:30 AM" in the store's clock (${r1.slice(0, 80)})`);
@@ -457,7 +457,7 @@ await section('2 friday writes', async () => {
   // A 403 (a manager whose store was taken away) is said in place, in words.
   await page.evaluate(() => { window.__fail['ticket-event-save'] = { status: 403, code: 'EDIT', error: 'Forbidden' }; });
   await page.click(`${row('BL1', '2026-12-04')} [data-act="pause"]`); await settle(page);
-  check(/can't change this store's Fridays/.test(await msgUnder(page, 'BL1', '2026-12-04')), '403 EDIT says the account can\'t change this store');
+  check(/can't change this store's sale days/.test(await msgUnder(page, 'BL1', '2026-12-04')), '403 EDIT says the account can\'t change this store');
   await readable(page, '#tk-fridays', 'after refusals', 'dark');
   check(errs.length === 0, `writes: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
 });
@@ -477,7 +477,7 @@ await section('3 settings', async () => {
     '🛑 Save sends every field, typed as the worker wants, with the revision shown');
   check(/Saved/.test(await text(page, '#tk-settings .tk-setmsg')), 'it says Saved');
   check((await calls(page, 'ticket-events')).length === ev + 1, 'and the Fridays are fetched again');
-  check(/^80 spots each Friday/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-status')), 'which show the new spots');
+  check(/^80 spots each sale day/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-status')), 'which show the new spots');
   check(!(await page.$('#tk-settings .tk-dirty')), 'nothing is marked changed after saving (second render)');
   await page.click('#tk-settings [data-act="save-settings"]'); await settle(page);
   check(/Nothing has changed/.test(await text(page, '#tk-settings .tk-setmsg')) && (await posts(page, 'ticket-settings-save')).length === 1, 'saving again unchanged sends nothing');
@@ -562,7 +562,7 @@ await section('4 failed load', async () => {
   const { page } = await open(ADMIN, { dark: true, go: false });
   await page.evaluate(() => { window.__fail['ticket-events'] = { status: 500, error: 'D1 is having a moment' }; });
   await openTK(page);
-  check(/Couldn't load the Fridays\. D1 is having a moment/.test(await text(page, '#tk-fridays .tk-err')), "another failure shows the server's words, with Retry");
+  check(/Couldn't load the sale days\. D1 is having a moment/.test(await text(page, '#tk-fridays .tk-err')), "another failure shows the server's words, with Retry");
   await page.click('#tk-fridays [data-act="retry"]'); await settle(page);
   check(await page.$$eval('#tk-fridays section.tk-panel', s => s.length) === 3, 'and Retry loads the Fridays');
 });

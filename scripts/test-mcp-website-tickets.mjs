@@ -39,8 +39,8 @@ const at = (iso) => { NOW = Date.parse(iso); };
 const ss = db.prepare(`INSERT INTO store_settings (store, tz, profile_json, hours_json, bin_prices_json, preview_defaults_json, public, revision, updated_at)
   VALUES (?, 'America/New_York', ?, '{}', '{}', '{}', 1, 1, 'x')`);
 ss.run('BL1', JSON.stringify({ displayName: 'Coliseum' })); ss.run('BL4', JSON.stringify({ displayName: 'Dupont' }));
-db.prepare(`INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, coupon_text, coupon_code, revision, updated_at)
-  VALUES ('BL1', 1, 50, 2, 1, '16:00', '08:30', '08:45', '$5 off $25', 'BINS5', 1, 'x')`).run();
+db.prepare(`INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, coupon_text, coupon_code, sale_days, revision, updated_at)
+  VALUES ('BL1', 1, 50, 2, 1, '16:00', '08:30', '08:45', '$5 off $25', 'BINS5', '["fri"]', 1, 'x')`).run();   // Fridays it picked: only a picked day moves by itself (section S follows the bins)
 const ev = db.prepare(`INSERT INTO ticket_events (id, store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision, created_at)
   VALUES (?, 'BL1', ?, 50, 2, ?, ?, '08:45', 'on_sale', 1, 'x')`);
 ev.run(1, '2026-12-04', '2026-12-03T21:00:00.000Z', '2026-12-04T13:30:00.000Z');
@@ -93,7 +93,7 @@ const dump = () => JSON.stringify(TABLES.map(t => db.prepare(`SELECT * FROM ${t}
 async function yes(name, args, via = viaKey) {
   const was = dump();
   const pv = await tool(name, args, via);
-  if (!pv.confirmToken) return { isError: true, text: 'no confirmToken: ' + JSON.stringify(pv).slice(0, 300) };
+  if (!pv.confirmToken) throw new Error(`no preview for ${name} ${JSON.stringify(args)}: ${JSON.stringify(pv).slice(0, 300)}`);
   const bare = await tool(name, { ...args, confirm: true }, via);
   ok(/^PREVIEW/.test(pv.preview) && bare.isError && /Nothing was written/.test(bare.text) && dump() === was, `${name} ${JSON.stringify(args)}: a preview, and a confirm without its token, change nothing`);
   const go = { ...args, confirm: true, confirmToken: pv.confirmToken };
@@ -271,6 +271,40 @@ await section('D day', async () => {
   const pv = await tool('change_website_ticket_day', { storeId: 'BL1', date: '2026-12-19', newDate: '2026-12-18' });
   db.prepare("UPDATE ticket_events SET revision = revision + 1 WHERE event_date = '2026-12-19'").run();
   await refused('change_website_ticket_day', { storeId: 'BL1', date: '2026-12-19', newDate: '2026-12-18', confirm: true, confirmToken: pv.confirmToken }, /Nothing was written/, 'D 🛑 changed since the preview: nothing written');
+});
+
+// ── S. The sale days: any weekday, or the day new bins start (migration-122) ──
+await section('S sale days', async () => {
+  const { sale_days: saved, capacity: spotsWere } = setting();
+  const next = async () => (await tool('get_website_tickets', { storeId: 'BL1' })).stores[0];
+  const p = await yes('update_website_ticket_settings', { storeId: 'BL1', saleDays: ['sat', 'tue', 'tue'] });
+  eq([p.pv.changes, p.pv.nextSales?.slice(0, 3)], [{ saleDays: { from: ['fri'], to: ['tue', 'sat'] } }, ['Fri 2026-12-04 (stays: 5 spots are already reserved)', 'Sat 2026-12-05', 'Tue 2026-12-08']],
+    'S the preview has the days in week order, and what the next sales would be: 🛑 the reserved Friday stays');
+  eq([setting().sale_days, p.out.settings?.saleDays, setting().capacity], ['["tue","sat"]', ['tue', 'sat'], spotsWere], 'S saved, and nothing else with it');
+  const after = await next();
+  eq([after.settings.saleDays, after.saleDays.slice(0, 2).map(d => [d.weekday, !!d.kept])], [['tue', 'sat'], [['Fri', true], ['Sat', false]]], 'S and the read says so');
+  await refused('update_website_ticket_settings', { storeId: 'BL1', saleDays: ['tue', 'sat'] }, /Nothing would change/, 'S the same days again');
+  await refused('update_website_ticket_settings', { storeId: 'BL1', saleDays: [] }, /at least one weekday/, 'S no days at all');
+  await refused('update_website_ticket_settings', { storeId: 'BL1', saleDays: ['friday'] }, /at least one weekday/, 'S a day that is not one');
+  await refused('update_website_ticket_settings', { storeId: 'BL1', saleDays: ['fri'], followBins: true }, /not both/, 'S both ways at once');
+  await refused('update_website_ticket_settings', { storeId: 'BL1', followBins: false }, /followBins is true/, 'S followBins false says nothing');
+  const u = upstream.length, cap = await yes('update_website_ticket_settings', { storeId: 'BL1', capacity: 51 });
+  ok(!cap.out.isError && setting().sale_days === '["tue","sat"]' && !upstream.slice(u).some(x => /saleDays=/.test(x.url)), 'S 🛑 another change leaves the sale days as they are');
+  const f = await yes('update_website_ticket_settings', { storeId: 'BL1', followBins: true });
+  eq([f.pv.changes.saleDays, setting().sale_days, f.out.settings?.saleDays], [{ from: ['tue', 'sat'], to: 'the day new bins start' }, null, null], 'S followBins: back to the day new bins start');
+  const b = await next();
+  eq([b.binDay, b.saleDays.every(d => d.weekday === 'Fri'), b.saleDays.every(d => !d.moveTo.length)], ['fri', true, true], 'S which is Friday here, and no sale moves by itself');
+  await refused('change_website_ticket_day', { storeId: 'BL1', date: '2026-12-11', newDate: '2026-12-12' }, /moveBinStart \{"from": "2026-12-11", "to": "2026-12-12"\}/, 'S 🛑 a move while following: says which tool, with the very values');
+
+  // And that tool moves the bins and the sale with them.
+  const mv = await yes('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-11', to: '2026-12-12' } });
+  ok(/ticket sales move with the bins/.test(mv.pv.tickets) && mv.pv.changes.binWeekStart?.to === 'Sat 2026-12-12', `S the preview says the tickets go too — ${JSON.stringify(mv.pv).slice(0, 200)}`);
+  const moved = (await next()).saleDays.find(d => d.date === '2026-12-12');
+  eq([moved?.weekday, moved?.movedFrom], ['Sat', '2026-12-11'], 'S and the sale is on Saturday');
+  await refused('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-05' } }, /5 spots.*reserved/, 'S 🛑 a week with spots reserved never moves');
+  await refused('update_website_store', { storeId: 'BL1', binStart: { day: 'sun', first: '2026-12-06' } }, /first sun start at BL1 can be: 2026-12-/, 'S 🛑 nor does a new start day reach back over it');
+  await yes('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-12', to: '2026-12-11' } });
+  db.prepare("UPDATE ticket_settings SET sale_days = ?, capacity = ? WHERE store = 'BL1'").run(saved, spotsWere);
 });
 
 // ── E. Check in ────────────────────────────────────────────────────────────

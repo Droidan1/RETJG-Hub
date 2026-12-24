@@ -1,10 +1,48 @@
-# Bin Tickets: the line under the title was out of date (2026-12-24) — BUILT, PR open
+# New bins and bin tickets on any day of the week (2026-12-24) — BUILT, not launched
+
+**Ask (Brian):** "Today the bin setting is setup for tickets to always have a set day. I want it to be universal and setup for any day of
+the week." "Do the samething for the bin start day … if we are closed on friday or just want to change the start of the bin on a Sunday."
+Previewed, then: "Build both: Hub, website and database changes as previewed". The preview (an artifact) is the spec.
+
+**Assumptions:**
+1. A store's new bins start on one weekday, Friday until someone changes it. A single week can move up to three days either way.
+2. Prices count from the start day, so they slide with it. One-off days (holidays, typed prices) still win.
+3. Ticket sales follow the bin start by default, or are on weekdays picked by hand. Same spots and times every sale day.
+4. The start day is an admin's setting, like the prices. A store manager can still pause a sale and change its spots.
+5. Nobody's reserved day ever changes: a week with spots reserved can't be moved.
+
+**Verify:** the real worker on sqlite; new checks fail first; planted breaks; browser checks in both themes at phone and desktop width;
+the website against a Hub with and without the change; every suite; an independent review.
+
+- [x] `migration-122.sql` (three new columns, no existing row touched).
+- [x] Worker: bin weeks, prices from the start day, ticket sales by plan, the public feeds.
+- [x] Hub pages: Store Settings (bin weeks, start day, prices from it) and Bin Tickets (sale days). Cache bump.
+- [x] Agent tools: the same settings, read and write.
+- [x] Website: ladder and words from the store's start day; every open sale on /tickets (bargainlane-site `claude/any-bin-day`).
+- [ ] Launch: migration, worker, website, merge the page, MCP worker. Change a start day only after the website is live.
+
+**Review (2026-12-24):** two independent reviews, one a repo, found 18 things between them; all fixed or listed below, each with a
+check that fails without the fix.
+- Hub: a new start day left a changed sale behind on the old day and dropped its pause or spots; a reservation could land on a day
+  the bins had just left; going back to "follow the bins" could leave a sale where no bins start; a start day weeks away was already
+  told to customers; two weeks could share a name; Store Settings could drop a half-picked day. Agents got a regular price for a
+  day past the seventh.
+- Website: a second ticket reserved from the same copy of the page was silently lost (one nonce for every form); "every spot is
+  taken" could land on another day's form; the ladder could name a closed day as the start.
+- Any order of moves, start days, reservations and edits is now a test of its own (144 seeded steps), and ran clean on 32 more seeds
+  of 288 steps. 44 planted breaks, all caught, with unbroken controls.
+- Checks run: 188 Hub suites (18,981 checks), 330 website tests, and the browser checks in both repos.
+
+**Left alone:** the printed ticket poster and the reporting tools' bin cycle (Friday to Wednesday) don't know about another start day.
+A store with no prices yet needs one typed before its start day can change.
+
+# Bin Tickets: the line under the title was out of date (2026-12-24) — LIVE (#532, cache v401)
 
 **Ask (Brian):** fix "The website doesn't take reservations yet" on the Bin Tickets page, and mark the website MCP entry live.
 
 - [x] The line now says customers reserve on bargainlane.com, and "sale days", since a sale can move off Friday. Cache v401.
 - [x] `browser-bin-tickets.mjs` pinned the old words; it now checks the new ones, and failed on the old page first.
-- [ ] Merge (the page only: no worker deploy, no migration).
+- [x] Merged (the page only: no worker deploy, no migration).
 
 # MCP: every Website page, read and write, for people's own agents (2026-12-24) — LIVE (#531, worker bd9d01cf, MCP 0c85a90c)
 

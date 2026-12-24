@@ -305,6 +305,36 @@ await section('update_website_store', async () => {
   eq([settings('BL2')?.public, JSON.parse(settings('BL2')?.profile_json || '{}').displayName, created.changed], [0, 'South Bend', ['profile']], 'a store with no settings gets them, page still off');
 });
 
+// ── 7b. The day new bins start (migration-122, 2026-12-24) ─────────────────
+await section('bin start', async () => {
+  const keep = db.prepare("SELECT hours_json AS h, bin_prices_json AS p, bin_schedule_json AS s FROM store_settings WHERE store = 'BL1'").get();
+  const sched = () => JSON.parse(settings('BL1').bin_schedule_json || '{}'), b0 = settings('BL1');
+  const bins = (await tool('get_website_store', { storeId: 'BL1' })).bins;
+  eq([bins.day, bins.weeks[0].date, bins.weeks[0].moveTo], ['fri', '2026-12-04', ['2026-12-03', '2026-12-05', '2026-12-07']], 'the read has the start day, the weeks and where each can go (never a Sunday: section 7 closed them)');
+  const pv = await tool('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-05' } });
+  eq([pv.changes, settings('BL1').revision], [{ binWeekStart: { from: 'Fri 2026-12-04', to: 'Sat 2026-12-05' } }, b0.revision], 'one week moved: the preview names both days, and writes nothing');
+  const mv = await confirmed('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-05' } });
+  eq([sched().moves, mv.changed, mv.bins?.weeks.find(w => w.usual === '2026-12-04')?.date], [{ '2026-12-04': '2026-12-05' }, ['binWeekStart'], '2026-12-05'], 'then it is');
+  const dayPv = await tool('set_website_store_day', { storeId: 'BL1', date: '2026-12-05', open: '10:00', close: '15:00' });
+  eq(dayPv.regular?.binPrices, [{ from: '00:00', price: 10 }], '🛑 the Saturday it starts on has day 1\'s price as its usual one');
+  eq((await tool('set_website_store_day', { storeId: 'BL1', date: '2026-12-04', open: '10:00', close: '15:00' })).regular?.binPrices, [], '🛑 and the Friday before it, an eighth day, has none');
+  ok(/can't start on 2026-12-09. It can: /.test((await tool('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-05', to: '2026-12-09' } })).text), 'a day it can\'t go to lists the ones it can');
+  ok(/No bin week starts on 2026-12-04/.test((await tool('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-06' } })).text), 'a date no week starts on now lists the weeks');
+  ok(/on its own/.test((await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'sun' }, public: false })).text), 'it goes on its own');
+  ok(/binStart.day is one of/.test((await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'sunday' } })).text), 'an unknown weekday');
+  ok(/already start on fri/.test((await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'fri' } })).text), 'the day it already is');
+  const first = bins.startDays.sun.first, sp = await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'sun' } });
+  eq([sp.changes.binStart?.from, sp.changes.binStart?.to, sp.changes.binPrices?.to?.sun, sp.changes.binPrices?.to?.mon], ['fri', 'sun', [{ from: '00:00', price: 10 }], [{ from: '00:00', price: 8 }]], 'a new start day: the preview shows the prices going with it');
+  ok(sp.nextStarts?.some(x => /^Sun /.test(x)) && !settings('BL1').bin_schedule_json.includes('sun'), `with the next starts, nothing written (${JSON.stringify(sp.nextStarts)})`);
+  const st = await confirmed('update_website_store', { storeId: 'BL1', binStart: { day: 'sun' } });
+  eq([sched().day, JSON.parse(settings('BL1').bin_prices_json).sun, st.bins?.day], ['sun', [{ from: '00:00', price: 10 }], 'sun'], `saved, from the first Sunday the Hub offers (${first})`);
+  const stale = await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'mon' } });
+  db.prepare("UPDATE store_settings SET revision = revision + 1 WHERE store = 'BL1'").run();
+  const sr = await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'mon' }, confirm: true, confirmToken: stale.confirmToken });
+  ok(sr.isError && sched().day === 'sun', '🛑 the page changed since the preview: nothing written');
+  db.prepare("UPDATE store_settings SET hours_json = ?, bin_prices_json = ?, bin_schedule_json = ? WHERE store = 'BL1'").run(keep.h, keep.p, keep.s);
+});
+
 // ── 8. set_website_store_day ───────────────────────────────────────────────
 await section('set_website_store_day', async () => {
   const pv = await tool('set_website_store_day', { storeId: 'BL1', date: '2026-12-25', closed: true, note: 'Closed for Christmas' });

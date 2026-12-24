@@ -653,7 +653,7 @@ for (const dark of [true, false]) {
   const t = dark ? 'dark' : 'light';
   await section(`8 thursday ${t}`, async () => {
     const { page, errs } = await open(MANAGER, { dark, width: 390, height: 844, mobile: true, mode: 'thursday' });
-    eq(await text(page, '#ck-head .ck-status'), 'Next Friday: Dec 4 — check-in opens that morning. The list can be printed now.', `[${t}] the night before, the page says when check-in opens`);
+    eq(await text(page, '#ck-head .ck-status'), 'Next sale: Dec 4 — check-in opens that morning. The list can be printed now.', `[${t}] the night before, the page says when check-in opens`);
     eq(await allRowButtons(page), [], `[${t}] no Admit before the Friday`);
     check(!(await page.evaluate(() => document.getElementById('ck-print-btn').disabled)), `[${t}] Print list is ready`);
     await noSideways(page, `thursday ${t}`);
@@ -674,7 +674,7 @@ for (const dark of [true, false]) {
   await section(`8 empty ${t}`, async () => {
     const { page } = await open(ASSOC({ 'bin-checkin': 'edit' }), { dark, width: 390, height: 844, mobile: true, go: false });
     await page.evaluate(() => { window.__st.on = []; }); await openCK(page);
-    eq(await text(page, '#ck-head .ck-empty'), 'No store you work at has Friday tickets turned on. When one does, its Friday list shows here.', `[${t}] no store with tickets says so`);
+    eq(await text(page, '#ck-head .ck-empty'), 'No store you work at has bin tickets turned on. When one does, its list shows here.', `[${t}] no store with tickets says so`);
     check(await page.evaluate(() => document.getElementById('ck-find').hidden && document.getElementById('ck-list').hidden), `[${t}] with no scanner or list under it`);
     await readable(page, '#page-bin-checkin', `empty ${t}`, t);
   });

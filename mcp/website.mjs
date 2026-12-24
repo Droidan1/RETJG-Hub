@@ -483,7 +483,10 @@ const UPDATE_STORE = {
     + '{startDaysBefore 0-3, startTime HH:MM} and tz. Only what you give changes: profile fields, weekdays and previewDefaults keys '
     + 'are merged into what is there. Weekdays are sun, mon, tue, wed, thu, fri, sat. hours: {"sat": {"open": "10:00", "close": "20:00"}}, '
     + 'null = closed that day. binPrices: {"fri": [{"from": "00:00", "price": 10}, {"from": "14:00", "price": 8}]}, the first tier '
-    + 'from 00:00, in time order; null removes the day\'s prices. One day\'s exception (a holiday) is set_website_store_day instead.' + PROTOCOL,
+    + 'from 00:00, in time order; null removes the day\'s prices. Prices count from the day new bins start: that weekday\'s are '
+    + 'day 1\'s. binStart changes the weekday new bins start, every week from its first date; moveBinStart moves one week\'s start (a closed '
+    + 'Friday, say). Both go on their own, the prices follow the start, and so does the bin ticket sale unless the store picked its own sale '
+    + 'days. One day\'s exception (a holiday) is set_website_store_day instead.' + PROTOCOL,
   inputSchema: {
     type: 'object',
     properties: {
@@ -492,6 +495,8 @@ const UPDATE_STORE = {
       profile: { type: 'object', description: 'Profile fields to change (others kept): displayName (80), address {street, city, state (2), zip}, phone, mapsUrl (https), retailLine (160). null clears a field.' },
       hours: { type: 'object', description: 'Weekdays to change: {open, close} in HH:MM, or null = closed that day. Others kept.' },
       binPrices: { type: 'object', description: 'Weekdays to change: a list of up to 6 tiers {from HH:MM, price dollars}, first from 00:00; null removes that day\'s prices. Others kept.' },
+      binStart: { type: 'object', description: 'New bins start on this weekday from now on: {day: "sun", first: "2027-01-03"}. first is the first new start, one of bins.startDays[day].options in get_website_store; leave it out for the usual one. Nothing else with it.' },
+      moveBinStart: { type: 'object', description: 'Move one week\'s start: {from: "2026-12-25", to: "2026-12-26"}. from is the date it starts on now, to one of that week\'s moveTo days in get_website_store. Nothing else with it.' },
       previewDefaults: { type: 'object', description: 'The default bin preview window: startDaysBefore (0-3) and startTime (HH:MM). Keys given change; null removes one.' },
       tz: { type: 'string', description: 'The store\'s IANA time zone, e.g. "America/Indiana/Indianapolis".' },
       ...CONFIRM,
@@ -546,8 +551,20 @@ function checkUpdateStore(a) {
     if (extra.length) throw new UsageError(`previewDefaults: unknown field ${extra.join(', ')}`);
     out.previewDefaults = pd;
   }
-  if (!['public', 'tz', 'profile', 'hours', 'binPrices', 'previewDefaults'].some(k => out[k] !== undefined)) {
-    throw new UsageError('Give at least one change: public, profile, hours, binPrices, previewDefaults or tz');
+  for (const [k, keys] of [['binStart', ['day', 'first']], ['moveBinStart', ['from', 'to']]]) {
+    if (a[k] == null) continue;
+    const extra = Object.keys(plainObject(a[k], k)).filter(x => !keys.includes(x));
+    if (extra.length) throw new UsageError(`${k} is {${keys.join(', ')}}`);
+    if (['public', 'tz', 'profile', 'hours', 'binPrices', 'previewDefaults', 'binStart', 'moveBinStart'].some(x => x !== k && a[x] != null)) throw new UsageError(`${k} goes on its own: make the other changes before or after it`);
+    out[k] = a[k];
+  }
+  if (out.binStart) {
+    if (!WEEKDAYS.includes(out.binStart.day)) throw new UsageError(`binStart.day is one of ${WEEKDAYS.join(', ')}`);
+    out.binStart = { day: out.binStart.day, ...(out.binStart.first != null && { first: date(out.binStart.first, 'binStart.first') }) };
+  }
+  if (out.moveBinStart) out.moveBinStart = { from: date(out.moveBinStart.from, 'moveBinStart.from'), to: date(out.moveBinStart.to, 'moveBinStart.to') };
+  if (!['public', 'tz', 'profile', 'hours', 'binPrices', 'previewDefaults', 'binStart', 'moveBinStart'].some(k => out[k] !== undefined)) {
+    throw new UsageError('Give at least one change: public, profile, hours, binPrices, binStart, moveBinStart, previewDefaults or tz');
   }
   return out;
 }
@@ -558,9 +575,49 @@ const mergeKeys = (cur, given) => {
   return out;
 };
 
+// "Fri 2026-12-25", as the previews say a day.
+const dayDate = (d) => `${weekday(d)} ${d}`;
+// binStart and moveBinStart: the Hub's own list of the starts each change can take (bins), so the preview offers only those
+// and says what follows. The Hub checks it all again, reservations included, when it saves.
+async function changeBinStart(a, settings, bins, { read, write }) {
+  if (!bins) throw new QueryError('The Hub\'s server can\'t change the bin start day yet. Nothing was written.');
+  const t = bins.tickets, follows = !!t && t.enabled && !t.saleDays;
+  const tickets = t && t.enabled ? (follows ? 'The store\'s bin ticket sales move with the bins.' : `The store\'s bin ticket sales stay on the days it picked (${t.saleDays.join(', ')}).`) : null;
+  let change, show;
+  if (a.moveBinStart) {
+    const { from, to } = a.moveBinStart, w = bins.weeks.find(x => x.date === from);
+    if (!w) throw new QueryError(`No bin week starts on ${from} at ${a.store}. The coming ones: ${bins.weeks.map(x => x.date).join(', ')}. Nothing was written.`);
+    if (from === to) throw new QueryError(`Nothing would change: that week's bins already start on ${to}. Nothing was written.`);
+    if (w.reserved) throw new QueryError(`${spots(w.reserved)} for the ticket sale on ${from}, so that week's start can't change: those people's emails and tickets name the day. Nothing was written.`);
+    if (!w.moveTo.includes(to)) throw new QueryError(`The week of ${from} can't start on ${to}. It can: ${w.moveTo.join(', ') || (w.state === 'on' ? 'not at all, its bins are already out' : 'no other day')}. Nothing was written.`);
+    change = { binMove: { usual: w.usual, to } };
+    show = { changes: { binWeekStart: { from: dayDate(from), to: dayDate(to) } },
+      effect: 'That week only. Its prices count from the new day: day 1\'s price is on it.' };
+  } else {
+    const { day } = a.binStart, opts = (bins.startDays[day] || { options: [] }).options, first = a.binStart.first || (bins.startDays[day] || {}).first;
+    if (day === bins.day) throw new QueryError(`Nothing would change: new bins at ${a.store} already start on ${day}. Nothing was written.`);
+    const o = opts.find(x => x.first === first);
+    if (!o) throw new QueryError(`The first ${day} start at ${a.store} can be: ${opts.map(x => x.first).join(', ') || 'none yet (a coming week has tickets reserved)'}. Nothing was written.`);
+    const at = (d, k) => WEEKDAYS[(WEEKDAYS.indexOf(d) + k) % 7], prices = settings?.binPrices || {};
+    change = { binStart: { day, first } };
+    show = { changes: { binStart: { from: bins.day, to: day, first: dayDate(first), inPlaceOf: dayDate(o.inPlaceOf) },
+        binPrices: { from: prices, to: Object.fromEntries(WEEKDAYS.map((_, k) => [at(day, k), prices[at(bins.day, k)]]).filter(([, p]) => p)) } },
+      nextStarts: o.starts.filter(x => x.date > bins.today).slice(0, 4).map(x => dayDate(x.date) + (x.closed ? ' (store closed)' : '') + (x.days < 7 ? ` (${x.days} days)` : '')),
+      ...(opts.length > 1 && { firstCouldBe: opts.map(x => x.first) }),
+      effect: `Every week from ${first}. The prices move with the start: day 1 stays day 1.` };
+  }
+  const body = { store: a.store, expectedRevision: (settings || { revision: 0 }).revision, ...change };
+  const early = await gate(UPDATE_STORE.name, a, { store: a.store, ...show, ...(tickets && { tickets }) }, { body, bins: bins.weeks.map(w => [w.usual, w.date, w.reserved]) });
+  if (early) return early;
+  const out = await write('store-settings-save', body);
+  log({ tool: UPDATE_STORE.name, store: a.store, changed: Object.keys(change) });
+  return { store: a.store, changed: Object.keys(show.changes), settings: out.settings, bins: out.bins };
+}
+
 async function updateStore(args, { read, write }) {
   const a = checkUpdateStore(args);
-  const { settings } = await readStore(a.store, read);
+  const { settings, bins } = await readStore(a.store, read);
+  if (a.binStart || a.moveBinStart) return changeBinStart(a, settings, bins, { read, write });
   const cur = settings || { tz: CHAIN_TZ, profile: {}, hours: {}, binPrices: {}, previewDefaults: {}, public: false, revision: 0 };
   const next = {};
   if (a.public !== undefined) next.public = a.public;
@@ -641,9 +698,15 @@ function checkStoreDay(a) {
 
 async function setStoreDay(args, { read, write }) {
   const a = checkStoreDay(args);
-  const { settings, overrides } = await readStore(a.store, read);
-  const wd = WEEKDAYS[new Date(a.date + 'T12:00:00Z').getUTCDay()];
-  const regular = { weekday: wd, hours: settings?.hours?.[wd] || 'closed', binPrices: settings?.binPrices?.[wd] || [] };
+  const { settings, overrides, bins } = await readStore(a.store, read);
+  const wdOf = (d) => WEEKDAYS[new Date(d + 'T12:00:00Z').getUTCDay()], wd = wdOf(a.date);
+  // The day's usual price is its place in its bin week: in a week whose start moved, not its weekday's.
+  // (Past the weeks the Hub lists, every one is a usual one. A longer week has no price past its seventh day.)
+  const weeks = bins?.weeks || [], listed = weeks.length && a.date <= weeks.at(-1).days.at(-1).date;
+  const start = listed ? [bins.now, ...weeks.map(w => w.date)].filter(d => d && d <= a.date).pop() : null;
+  const nth = start ? (Date.parse(a.date) - Date.parse(start)) / 864e5 : null;
+  const place = nth === null ? wd : nth < 7 ? WEEKDAYS[(WEEKDAYS.indexOf(bins.day) + nth) % 7] : null;
+  const regular = { weekday: wd, hours: settings?.hours?.[wd] || 'closed', binPrices: settings?.binPrices?.[place] || [] };
   // The read lists exceptions from today (store time) to 120 days ahead; give or take a day at the edges.
   const today = new Date(Date.now()).toISOString().slice(0, 10);
   const shown = a.date >= today && a.date <= new Date(Date.now() + 119 * 864e5).toISOString().slice(0, 10);
@@ -1043,6 +1106,7 @@ const TICKET_INTS = { capacity: [0, 2000], maxPerOrder: [1, 20], opensDaysBefore
 const COUNT = (k, what) => ({ type: 'integer', minimum: TICKET_INTS[k][0], maximum: TICKET_INTS[k][1], description: what });
 const HM_TIME = (what) => ({ type: 'string', pattern: HM.source, description: what });
 const weekday = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+const EVERY = 'the day new bins start';
 const spots = (n) => `${n} ${n === 1 ? 'spot is' : 'spots are'} already reserved`;
 function count(v, k) {
   const [min, max] = TICKET_INTS[k];
@@ -1053,15 +1117,18 @@ function count(v, k) {
 const TICKET_SETTINGS = {
   name: 'update_website_ticket_settings',
   title: 'Change a store\'s bin ticket settings',
-  description: 'Change how one store\'s free bin tickets work every week, as Website › Bin Tickets › Settings does: on or off, spots, '
+  description: 'Change how one store\'s free bin tickets work every week, as Website › Bin Tickets › Settings does: on or off, the sale '
+    + 'days (saleDays: weekdays you pick, or followBins: the day new bins start), spots, '
     + 'spots per person, when sales open and close, the line-by time, when check-in closes, and the coupon on the ticket. Times are HH:MM, '
-    + 'store time. Only what you give changes. Weeks already changed by hand or with reservations keep their own spots and times '
+    + 'store time. Only what you give changes. Days already changed by hand or with reservations keep their own spots and times '
     + '(change one with change_website_ticket_day); the preview lists them.' + PROTOCOL,
   inputSchema: {
     type: 'object',
     properties: {
       storeId: STORE,
       enabled: { type: 'boolean', description: 'true = the store takes ticket reservations on the website; false = off.' },
+      saleDays: { type: 'array', items: { type: 'string', enum: WEEKDAYS }, description: 'The weekdays with a ticket sale, e.g. ["tue", "sat"]: each is its own sale, with its own spots. A coming day somebody reserved stays.' },
+      followBins: { type: 'boolean', description: 'true = the sale is on the day new bins start, and moves with it (update_website_store). Not with saleDays.' },
       capacity: COUNT('capacity', 'Spots each sale day.'),
       maxPerOrder: COUNT('maxPerOrder', 'Most spots one person can reserve.'),
       opensDaysBefore: COUNT('opensDaysBefore', 'How many days before the sale reservations open (0 = the same day).'),
@@ -1082,6 +1149,15 @@ function checkTicketSettings(a) {
   known(a, TICKET_SETTINGS);
   const set = {};
   if (a.enabled != null) set.enabled = flag(a.enabled, 'enabled');
+  if (a.saleDays != null) {
+    if (a.followBins != null) throw new UsageError('Give saleDays or followBins, not both');
+    if (!Array.isArray(a.saleDays) || !a.saleDays.length || a.saleDays.some(d => !WEEKDAYS.includes(d))) throw new UsageError(`saleDays is a list of at least one weekday: ${WEEKDAYS.join(', ')}`);
+    set.saleDays = WEEKDAYS.filter(d => a.saleDays.includes(d));
+  }
+  if (a.followBins != null) {
+    if (!flag(a.followBins, 'followBins')) throw new UsageError('followBins is true, or left out; to pick days, give saleDays');
+    set.saleDays = null;
+  }
   for (const k of Object.keys(TICKET_INTS)) if (a[k] != null) set[k] = count(a[k], k);
   for (const k of ['opensAt', 'closesAt', 'lineBy', 'checkInCloses']) if (a[k] != null) set[k] = hm(a[k], k);
   if (a.couponText != null) {
@@ -1098,14 +1174,25 @@ function checkTicketSettings(a) {
     if (c && !/^[A-Za-z0-9-]{1,24}$/.test(c)) throw new UsageError('couponCode is letters, digits and dashes, at most 24');
     set.couponCode = c || null;
   }
-  if (!Object.keys(set).length) throw new UsageError(`Give at least one change: ${TICKET_KEYS.join(', ')}`);
+  if (!Object.keys(set).length) throw new UsageError(`Give at least one change: ${[...TICKET_KEYS, 'saleDays', 'followBins'].join(', ')}`);
   return { store: storeCode(a.storeId), set, ...confirmOf(a) };
 }
 async function updateTicketSettings(args, { read, write }) {
   const a = checkTicketSettings(args);
-  const { settings: cur, saleDays, public: onSite, today, now, tz } = await readTickets(a.store, read);
+  const { settings: cur, saleDays: listed, public: onSite, today, now, tz } = await readTickets(a.store, read);
   const next = Object.fromEntries(TICKET_KEYS.map(k => [k, k in a.set ? a.set[k] : cur[k]]));
   const changes = Object.fromEntries(TICKET_KEYS.filter(k => !same(cur[k], next[k])).map(k => [k, { from: cur[k], to: next[k] }]));
+  // The sale days go to the Hub only when they are asked for, so a Hub from before them still takes every other change.
+  let saleDays = listed;
+  if ('saleDays' in a.set) {
+    if (cur.saleDays === undefined) throw new QueryError('The Hub\'s server can\'t change the sale days yet. Nothing was written.');
+    if (!same(cur.saleDays, a.set.saleDays)) {
+      changes.saleDays = { from: cur.saleDays || EVERY, to: a.set.saleDays || EVERY };
+      next.saleDays = a.set.saleDays;
+      // What the coming sales would be: the Hub works it out (bins, closed days, days with reservations) and saves nothing.
+      saleDays = (await read({ action: 'ticket-events', store: a.store, saleDays: a.set.saleDays ? a.set.saleDays.join(',') : 'bins' })).stores[0].fridays;
+    }
+  }
   if (!Object.keys(changes).length) throw new QueryError(`Nothing would change: ${a.store}'s ticket settings already say that. Nothing was written.`);
   // The worker's own rules (ticketValidSettings), so a preview never promises what the save would refuse.
   const broken = next.enabled && next.capacity < 1 ? 'turning tickets on needs at least 1 spot'
@@ -1128,6 +1215,7 @@ async function updateTicketSettings(args, { read, write }) {
   ].filter(Boolean);
   const show = {
     store: a.store, changes,
+    ...(changes.saleDays && { nextSales: coming.slice(0, 6).map(d => dayDate(d.date) + (d.state === 'closed' ? ' (store closed)' : '') + (d.kept ? ` (stays: ${spots(d.taken)})` : '')) }),
     ...(warnings.length && { warning: warnings.join(' ') }),
     ...(changes.enabled && next.enabled && { settings: next }),
     ...(own.length && { keepTheirOwn: own, note: 'These sale days keep their own spots, per-person limit, sales times and line-by time. On/off, check-in close and the coupon apply to every day.' }),
@@ -1146,8 +1234,9 @@ async function updateTicketSettings(args, { read, write }) {
 const TICKET_DAY = {
   name: 'change_website_ticket_day',
   title: 'Change one bin ticket sale day (move it, pause it, set its spots)',
-  description: 'Change one coming bin ticket sale, as Website › Bin Tickets does: newDate moves that week\'s sale to another day (e.g. Friday '
-    + 'to Saturday; its sales times move with it; never once anyone holds a spot); paused stops or reopens reservations; capacity and '
+  description: 'Change one coming bin ticket sale, as Website › Bin Tickets does: newDate moves that sale to another day (e.g. Friday '
+    + 'to Saturday; its sales times move with it; never once anyone holds a spot, and not while the store\'s sales follow the day new bins '
+    + 'start: move the bins with update_website_store instead); paused stops or reopens reservations; capacity and '
     + 'maxPerOrder set that day\'s own spots. The sale days and the days each can move to (moveTo) are in get_website_tickets. The day\'s '
     + 'bin price is a store setting, not part of the ticket (set_website_store_day).' + PROTOCOL,
   inputSchema: {
@@ -1155,7 +1244,7 @@ const TICKET_DAY = {
     properties: {
       storeId: STORE,
       date: { type: 'string', pattern: DATE.source, description: 'The sale day to change, YYYY-MM-DD, as get_website_tickets lists it now.' },
-      newDate: { type: 'string', pattern: DATE.source, description: 'Move that week\'s sale to this day, one of its moveTo days. Nothing else with it.' },
+      newDate: { type: 'string', pattern: DATE.source, description: 'Move that sale to this day, one of its moveTo days. Nothing else with it.' },
       paused: { type: 'boolean', description: 'true = stop taking reservations for this day; false = reopen.' },
       capacity: COUNT('capacity', 'This day\'s spots. Not fewer than are already reserved.'),
       maxPerOrder: COUNT('maxPerOrder', 'Most spots one person can reserve for this day.'),
@@ -1188,7 +1277,8 @@ async function changeTicketDay(args, { read, write }) {
   const show = { store: a.store, date: a.date, weekday: d.weekday, state: d.state };
   if (a.newDate) {
     if (d.taken > 0) throw new QueryError(`${spots(d.taken)} for ${a.date}, so its day can't change: those people's emails and tickets name the day. Nothing was written.`);
-    if (!d.moveTo.includes(a.newDate)) throw new QueryError(`${a.date}'s sale can't move to ${a.newDate}. It can be: ${d.moveTo.join(', ') || 'no other day'} (the same week, not a closed day). Nothing was written.`);
+    if (s.saleDays === null) throw new QueryError(`${a.store}'s ticket sale is on the day new bins start, so it moves with the bins: use update_website_store with moveBinStart {"from": "${a.date}", "to": "${a.newDate}"}. To give the sale its own days, use update_website_ticket_settings with saleDays. Nothing was written.`);
+    if (!d.moveTo.includes(a.newDate)) throw new QueryError(`${a.date}'s sale can't move to ${a.newDate}. It can be: ${d.moveTo.join(', ') || 'no other day'} (up to three days away, not a closed day or another sale's). Nothing was written.`);
     body.newDate = a.newDate;
     show.changes = { date: { from: `${d.weekday} ${a.date}`, to: `${weekday(a.newDate)} ${a.newDate}` } };
     show.newSales = { open: `${addDays(a.newDate, -s.opensDaysBefore)} ${s.opensAt}`, close: `${a.newDate} ${s.closesAt}`, lineBy: s.lineBy };

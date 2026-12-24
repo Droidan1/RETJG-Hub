@@ -466,6 +466,33 @@ Saturday." Hub › Bin Tickets has **Change day** on each coming week.
   (bargainlane-site `claude/ticket-day-words`); until that is live the site shows the right date under "Friday" headings.
 - Bin prices don't move with it: they follow the store's own weekday prices.
 
+### Any day of the week (2026-12-24)
+Brian: "I want it to be universal and setup for any day of the week." "Do the samething for the bin start day … if we are
+closed on friday or just want to change the start of the bin on a Sunday." This replaces the Friday-only rules above.
+
+- **Bin start day** (Store Settings, admins): `store_settings.bin_schedule_json`, `{day, from, before, moves}`; null is every
+  Friday. `siteBinStarts` is the one list of starts. One week moves up to three days either way (`binMove`); a new weekday
+  starts on a date picked from the ones offered (`binStart`), and the weeks before it keep the days they are on.
+- **Prices are counted from the start.** `bin_prices_json` stays by weekday, and the start weekday's prices are the first
+  day's: a week moved to Saturday opens at Friday's price. A new start day carries the prices over. One-off days still win.
+- **Ticket sales** (Bin Tickets): `ticket_settings.sale_days` null follows the bin start; a list of weekdays is one sale on
+  each. Following, a sale moves with its bin week, its spots and a pause with it (**Change day** is refused, `FOLLOWS_BINS`);
+  picked, one moves on its own.
+- **🛑 A day somebody reserved never changes.** `ticket_events.usual_date` is the date a moved sale stands for (null on rows
+  from before: their Friday). A bin week with reserved spots can't move, and the same UPDATE checks it again. Sale days
+  changed under a reserved day: that day stays, marked as kept. The reservation's own INSERT
+  checks both settings revisions, so one being written while the days change is refused, or tried again if its day is still on.
+- **A start day still to come:** `siteBinNow` is the one in effect; customers are told that one until the new one's first
+  week (`from`). The Hub says both. New prices saved with it start right away, and the page says so.
+- **Every week has its own name** (`usual`, what a save finds it by): a new start day renames a moved week it would collide with.
+- **Feeds:** the store feed adds `bins {startDay, weeks: [this week, next]}`, every day with its prices; the tickets feed adds
+  `sales` (every open sale, or the next one) and `saleDays`. `friday` is still the first sale, for a site from before this.
+- **Order:** migration-122 → worker → website → the page → MCP worker. The worker runs without the migration (only the new
+  settings answer 503 `NOT_MIGRATED`) and with the old page and site; the site runs with the old worker. 🛑 Change a start
+  day only once the website is live: until then it draws every ladder Friday to Wednesday.
+- **Rolling back:** the worker before this ignores the three columns. A new start day's prices stay right (they are stored by
+  weekday), but one-week moves are forgotten and every ticket sale is on Friday again.
+
 ### Risks
 Email landing in spam (test Gmail, Outlook and Yahoo before Thursday); a 4 PM rush (5 posts a minute per address,
 4 reservations per address, one reservation per inbox per Friday); a household of more than 4 reservations sharing one
