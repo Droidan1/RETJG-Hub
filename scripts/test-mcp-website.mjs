@@ -9,8 +9,9 @@
 //   without confirm writes NOTHING, a confirm needs the preview's token, and a confirm after someone
 //   else changed the thing writes nothing.
 // - Agent text bound for the public site cannot carry markup.
-// - THE FUTURE: every action worker.js routes to a handleSite*Action handler is exposed in the MCP
-//   (mcp/website.mjs WEBSITE_EXPOSED) or listed as not exposed. A new website action fails here.
+// - THE FUTURE: every action worker.js routes to a handleSite*Action or handleTicket*Action handler is exposed in the
+//   MCP (mcp/website.mjs WEBSITE_EXPOSED) or listed as not exposed, and every page of the Hub's Website menu names its
+//   tools (WEBSITE_PAGES). A new website action or page fails here. (Bin Tickets and Check in: test-mcp-website-tickets.mjs.)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -161,7 +162,7 @@ await section('doors', async () => {
   eq((await hit('bin-preview-photos', { method: 'GET', headers: { 'X-API-Key': UP }, qs: '&store=BL1' })).body?.code, 'NO_SESSION', 'a website read not in the read-through set → session gate');
   eq((await hit('store-settings', { method: 'GET', headers: { 'X-API-Key': UP }, qs: '&store=BL1&note=x' })).status, 400, 'a read-through with a parameter it does not take → 400');
   eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': 'wrong', 'X-Agent-User': 'u-su' } })).status, 401, 'agent door, wrong key → 401');
-  eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-admin' } })).status, 403, 'agent door, an admin (not a superuser) → 403');
+  eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-mgr1' } })).status, 403, 'agent door, a manager → 403 (admins: test-mcp-website-tickets.mjs)');
   eq((await hit('store-settings-save', { method: 'GET', headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-su' } })).status, 405, 'agent door, GET on a write → 405');
   eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-su' }, qs: '&store=BL1' })).status, 400, 'agent door, a parameter beside action → 400');
   eq(settings('BL1').revision, rev, 'none of that changed BL1\'s page');
@@ -562,10 +563,10 @@ await section('server thumbnails', async () => {
 });
 
 // ── 12. The future: every website action is in the MCP ─────────────────────
-// The actions worker.js routes to a handleSite*Action handler, from its source.
+// The actions worker.js routes to a handleSite*Action or handleTicket*Action handler, from its source.
 function routedSiteActions(src) {
   const out = new Set();
-  for (const m of src.matchAll(/if \(([^{}]*?)\)\s*\{\s*return (handleSite\w*Action)\(/g)) {
+  for (const m of src.matchAll(/if \(([^{}]*?)\)\s*\{[^{}]*?return (handle(?:Site|Ticket)\w*Action)\(/g)) {
     for (const a of m[1].matchAll(/=== "([a-z0-9-]+)"/g)) out.add(a[1]);
   }
   return [...out];
@@ -574,7 +575,7 @@ const uncovered = (actions) => actions.filter(a => !(a in site.WEBSITE_EXPOSED) 
 await section('completeness', async () => {
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
   const routed = routedSiteActions(src);
-  ok(routed.length >= 16 && routed.includes('site-slide-order') && routed.includes('bin-preview-save'), `the scan finds the website actions (${routed.length})`);
+  ok(routed.length >= 25 && ['site-slide-order', 'bin-preview-save', 'ticket-event-save', 'ticket-door'].every(a => routed.includes(a)), `the scan finds the website actions (${routed.length})`);
   eq(uncovered(routed), [], 'every website action is exposed in the MCP or listed as not exposed (mcp/website.mjs)');
   eq(Object.keys(site.WEBSITE_EXPOSED).filter(a => !routed.includes(a)), [], 'no exposed action is missing from worker.js');
   eq(Object.keys(site.WEBSITE_EXPOSED).filter(a => a in site.WEBSITE_NOT_EXPOSED), [], 'none is both');
@@ -584,8 +585,15 @@ await section('completeness', async () => {
   const door = /const AGENT_WRITE_ACTIONS = new Map\(\[([\s\S]*?)\]\);/.exec(src)[1];
   for (const a of Object.keys(site.WEBSITE_EXPOSED)) {
     const isRead = readThrough.includes(`"${a}"`), isWrite = door.includes(`["${a}", "POST"]`);
-    const want = site.WEBSITE_WRITE_ACTIONS.includes(a) ? [false, true] : [true, false];
-    eq([isRead, isWrite], want, `${a}: ${want[1] ? 'a write: the agent door only, never the read-through' : 'a read: the read-through only'}`);
+    const want = site.WEBSITE_WRITE_ACTIONS.includes(a) ? [false, true, false] : site.WEBSITE_DOOR_READS.includes(a) ? [false, false, true] : [true, false, false];
+    eq([isRead, isWrite, door.includes(`["${a}", "GET"]`)], want, `${a}: ${want[1] ? 'a write: the agent door only, never the read-through' : want[2] ? "a read with customers' names: the agent door only" : 'a read: the read-through only'}`);
+  }
+  // 🔑 Every page of the Hub's Website menu, by name, can be read here, and changed unless it only reports.
+  const menu = /<div id="nav-website-sub"[\s\S]*?\n {10}<\/div>/.exec(fs.readFileSync(path.join(repo, 'index.html'), 'utf8'))[0];
+  const pages = [...menu.matchAll(/data-page="([a-z-]+)"/g)].map(m => m[1]);
+  eq([pages.length >= 6, pages.filter(p => !(p in site.WEBSITE_PAGES)), Object.keys(site.WEBSITE_PAGES).filter(p => !pages.includes(p))], [true, [], []], 'every page in the Website menu names its MCP tools');
+  for (const [p, { read, write }] of Object.entries(site.WEBSITE_PAGES)) {
+    ok(read.length && [...read, ...write].every(t => tools.has(t)) && (write.length || p === 'site-analytics'), `${p}: has a read, a way to change it (Analytics has nothing to change), and they all exist`);
   }
   // The scan itself catches what it is for: a new action on a handler, and a new handler.
   const added = src.replace('url.searchParams.get("action") === "site-slide-order"',

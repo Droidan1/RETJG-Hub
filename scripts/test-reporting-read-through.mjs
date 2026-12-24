@@ -418,8 +418,9 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   // Clover live and writes its live-items: cache, so it cannot sit in ACTIONS' "writes nothing".
   // bin-split likewise (test-bin-split.mjs): its live days go through that same cache.
   // site-analytics likewise (test-site-analytics.mjs): it reads Cloudflare live (a GraphQL POST) and writes its own cache.
+  // ticket-events likewise (test-mcp-website-tickets.mjs): its tables come with the ticket migrations, not loaded here.
   // supply-matches likewise (test-agent-supply-orders.mjs): it asks Claude and writes the answer to its own cache.
-  const opened = new Set([...Object.keys(ACTIONS), 'live-items', 'bin-split', 'site-analytics', 'supply-matches', 'morning-briefing', 'store-history', 'afternoon-briefing', 'agent-identity']);
+  const opened = new Set([...Object.keys(ACTIONS), 'live-items', 'bin-split', 'site-analytics', 'ticket-events', 'supply-matches', 'morning-briefing', 'store-history', 'afternoon-briefing', 'agent-identity']);
   let same = 0;
   for (const action of known.filter(a => !opened.has(a))) {
     const before = d1Changes();

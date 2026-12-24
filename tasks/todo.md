@@ -1,4 +1,33 @@
-# Bin Tickets: move a week's sale to another day (2026-12-24) — BUILT, not launched
+# MCP: every Website page, read and write, for people's own agents (2026-12-24) — BUILT, not launched
+
+**Ask (Brian):** "add every feature and page within the website on the Hub on the MCP as read and write, so users can make changes to
+the website using there agents".
+
+**Assumptions:**
+1. Store Preview, Store Settings, Home Slides and Analytics were already covered. Missing: Bin Tickets and Check in.
+2. "Users" are the owners and admins who can already connect. They may change the website only, as themselves, after ticking a box at
+   sign-in. Managers stay out (Brian, 2026-10-14).
+3. The Check in list has customers' names, so only people who may make changes get it, never the shared reporting key.
+4. Every change previews first and needs a yes, like every other write. The Hub's own code does the work. No page change, no migration.
+
+**Verify:** driven end to end (MCP worker, service binding, main worker, sqlite); new checks fail first; planted breaks; every suite.
+
+- [x] `get_website_tickets` (cli/reporting.mjs, so `retjg website-tickets` too); `ticket-events` for the reporting key.
+- [x] `update_website_ticket_settings`, `change_website_ticket_day`, `get_website_checkin`, `change_website_checkin` (mcp/website.mjs).
+- [x] Sign-in: the "change the website as me" box, scope `website:write`; the agent door takes an admin for website actions only.
+- [x] Tests: `test-mcp-website-tickets.mjs`; the Website menu's pages are now checked against the tools.
+- [ ] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge, reinstall the CLI.
+- [ ] Each person connects again and ticks the box.
+
+**Review:** the independent review found no way past the access rules and no customer name where it shouldn't be, but eight bugs in the
+new tools, all fixed with a test each. The worst: a yes to "release no-shows" worked again once everyone it forfeited had been
+restored, because the door looked the same as before. The yes now also carries how many releases there have been. Also: a sale day's
+preview is spent when the store's settings change; turning tickets off, or moving the check-in close, warns while today's sale is still on
+or when a ticket's line-by time would come too late; turning on shows every setting; `null` means not given.
+- Left alone: an admin whose Bargain Lane access is only "manager" sees the box and the tools, and is refused on every use.
+- The Check in list may pass the MCP's 100,000-character answer limit near 500 tickets; one ticket by its code still works.
+
+# Bin Tickets: move a week's sale to another day (2026-12-24) — LIVE (#530, worker 016cd5a8, cache v400; website #58)
 
 **Ask (Brian):** on the Bin Tickets page, let the user change the ticket sale day, so Friday can become Saturday.
 
@@ -15,13 +44,13 @@
 - [x] Page: Change day. The Check in page says "Next sale" for a moved day. Cache v400.
 - [x] Tests: `test-bin-tickets-day.mjs`, and both browser checks.
 - [x] Website words follow the day (bargainlane-site, branch `claude/ticket-day-words`).
-- [ ] Launch: worker first, then merge; the website PR any time.
+- [x] Launch: worker first, then merge; the website PR any time. First real move checked on the live site.
 
 **Review:** details in docs/plans/bin-tickets.md, "Moving a sale to another day". 22 deliberate breaks: two got through at first (the
 edge between two weeks, and the door's default day after an early sale), each now has a test.
 - Not built: moving a week that already has reservations. It needs an email to those customers.
 
-# MCP: the order match suggestions, with Confirm and Not this order (2026-12-23) — BUILT, not launched
+# MCP: the order match suggestions, with Confirm and Not this order (2026-12-23) — LIVE (#529, worker b565c12e, MCP 4e274852)
 
 **Ask (Brian):** add the order match suggestions to the RETJG HUB MCP, with Confirm and Not this order.
 
@@ -36,7 +65,7 @@ edge between two weeks, and the door's default day after an early sale), each no
 - [x] Worker: `supply-matches` for the reporting key, `supply-match` on the agent door.
 - [x] `get_supply_matches` (cli/reporting.mjs, so `retjg supply-matches` too) and the two writes (mcp/supply.mjs).
 - [x] Tests, ORIENT.
-- [ ] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge.
+- [x] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge.
 
 **Review:** all 185 suites pass; the new checks failed first; 15 deliberate breaks were all caught. A request only partly filled says
 so in the preview and to the store, in the page's own words. "Couldn't be checked" is never shown as "no match". A note built from

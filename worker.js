@@ -12755,11 +12755,16 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
       orders = (results || []).map(o => ticketDoorItem(o, nums.get(o.id)))
         .sort((x, y) => (x.numbers[0] ?? 1e9) - (y.numbers[0] ?? 1e9) || x.id - y.id);
     }
+    // How many times the line was released that day. It only goes up, so an agent's yes to one release can't be used again
+    // after everyone it forfeited was restored (mcp/website.mjs changeCheckin).
+    const { n: releases } = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM content_audit WHERE entity = 'ticket_event' AND entity_id = ? AND action = 'release'"
+    ).bind(`${store}:${date}`).first();
     const people = orders.reduce((n, o) => n + o.qty, 0), admitted = orders.reduce((n, o) => n + o.admitted, 0);
     const notIn = orders.filter(o => !o.releasedAt && o.admitted < o.qty).reduce((n, o) => n + o.qty - o.admitted, 0);
     return send(200, { ok: true, stores, store, date, today, now: nowIso, timezone: tz, lineBy, lineByAt, checkInCloses, checkInClosesAt, checkInClosed,
       isToday: date === today, canEdit: canChange, canRelease: isManager && date === today && nowIso >= lineByAt && notIn > 0,
-      canRestore: isManager && !checkInClosed,
+      canRestore: isManager && !checkInClosed, releases,
       counts: { reservations: orders.length, people, admitted, notIn, released: orders.filter(o => o.releasedAt).length },
       orders });
   }
@@ -12917,12 +12922,12 @@ async function ticketMoveDay(env, b, f, settings, tz, user, send, nowMs, nowIso)
 }
 
 // ── Hub actions ──────────────────────────────────────────────────────────────
-async function handleTicketAction(request, env, url, currentUser, corsJson) {
+async function handleTicketAction(request, env, url, currentUser, corsJson, readThrough = false) {
   const action = url.searchParams.get("action");
   const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
   // 🛑 A signed-in person only. The X-Snapshot-Secret bypass arrives with no user, and that secret is
-  // public, so it reaches none of this.
-  if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+  // public, so it reaches none of this. readThrough: the reporting key's GET of ticket-events, which has no user either.
+  if (!currentUser && !(readThrough && action === "ticket-events")) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
   const isRead = action === "ticket-settings" || action === "ticket-events";
   if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
   if (!env.DB) return send(503, { error: "Database unavailable" });
@@ -24218,17 +24223,22 @@ async function getAuthUser(request, env) {
 }
 
 // The person an agent write acts for (X-Agent-User, from retjg-mcp), shaped as
-// getAuthUser shapes a superuser. null for anyone else: the agent door is superuser
-// only, so there are no grants or page lists to resolve. A database error throws,
-// so an outage is never read as "not a superuser".
-async function getAgentWriteUser(env, userId) {
+// getAuthUser shapes them: an active superuser, or for a website action an admin who may
+// change the website in the app (isSiteReviewer). null for anyone else. A database error
+// throws, so an outage is never read as "not allowed".
+async function getAgentWriteUser(env, userId, { website = false } = {}) {
   if (!env.DB) throw new Error('DB not configured');
   if (!userId) return null;
   const user = await env.DB.prepare(
     `SELECT id, email, role, stores, status, name, pages, (pin_hash IS NOT NULL) AS is_associate
      FROM users WHERE id = ? AND status = 'active'`
   ).bind(userId).first();
-  if (!user || user.role !== 'superuser' || user.is_associate) return null;
+  if (!user || user.is_associate) return null;
+  if (website && user.role === 'admin') {
+    const admin = { ...user, stores: null, pages: {}, is_associate: false, grants: await loadGrants(env, user.id, { strict: true }) };
+    return isSiteReviewer(admin) ? admin : null;
+  }
+  if (user.role !== 'superuser') return null;
   const { results: biz } = await env.DB.prepare('SELECT id FROM businesses WHERE active = 1').all();
   return { ...user, stores: null, pages: {}, is_associate: false, grants: [], allBusinessIds: (biz || []).map(b => b.id) };
 }
@@ -29425,6 +29435,10 @@ export default {
     // seem to fill. It asks Claude, about a cent for each new question, and keeps the answer in its own supply:match:
     // cache, its one write. The answers a person gives (supply-match) go through the agent door below, never this key.
     // scripts/test-agent-supply-orders.mjs pins it.
+    //
+    // ticket-events joined 2026-12-24 (Brian: every Website page in the MCP): each store's bin ticket settings and its next
+    // sale days, with counts and no customer. 🛑 ticket-door is NOT here: the Check in list has customers' names, so agents
+    // read it through the agent door below, as a named person. scripts/test-mcp-website-tickets.mjs pins both.
     const REPORTING_READ_THROUGH = new Set([
       "weekly-summary", "weekly-store-detail", "weekly-t13", "category-series", "category-hours",
       "labor", "labor-plan",
@@ -29435,6 +29449,7 @@ export default {
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
       "bin-previews", "store-settings", "site-slides", "site-slide-photos", "site-analytics",
+      "ticket-events",
     ]);
     // 🛑 And only the parameters those handlers read. A read-through
     // request falls through the whole route chain to its handler, so any route
@@ -30335,13 +30350,17 @@ export default {
     // previews each and writes only on confirm (mcp/writes.mjs).
     // Photos too (2026-12-07): photo-upload (multipart, the Hub's own handler, for upload_website_photo) and the
     // one-time upload links (handleSitePhotoLinkAction).
+    // 2026-12-24: Bin Tickets and Check in (Brian: "add every feature and page within the website … as read and write, so
+    // users can make changes to the website using there agents"). So AGENT_WEBSITE_ACTIONS also take an admin who may
+    // change the website in the app (isSiteReviewer), as themselves; every other action is still a superuser's only.
+    // ticket-door is a read, here and not in the read-through because its list has customers' names.
     //
     // 🛑 Its own key, never MORNING_BRIEFING_KEY: the Chief of Staff tool and the
     // retjg CLI hold that one too, and it stays read-only.
     // 🛑 Only these actions, each with its handler's one method, at "/" with no parameter
-    // but `action` (a request falls through the whole route chain, so a route above the
+    // but `action` and AGENT_READ_PARAMS' (a request falls through the whole route chain, so a route above the
     // handler that is chosen by anything else must not get a superuser), and only an
-    // active superuser who is not an associate, read from D1 on every write.
+    // active superuser (or website admin, above) who is not an associate, read from D1 on every write.
     const AGENT_WRITE_ACTIONS = new Map([
       ["supply-request-status", "PATCH"], ["supply-request-fulfillment", "PATCH"],
       ["supply-request-create", "POST"], ["supply-request-comment", "POST"], ["supply-order-save", "POST"],
@@ -30354,6 +30373,15 @@ export default {
       ["store-override-save", "POST"], ["site-slide-save", "POST"], ["site-slide-approve", "POST"],
       ["site-slide-pull", "POST"], ["site-slide-order", "POST"],
       ["photo-upload", "POST"], ["photo-upload-link-create", "POST"], ["photo-upload-link-status", "POST"],
+      ["ticket-settings-save", "POST"], ["ticket-event-save", "POST"], ["ticket-door", "GET"], ["ticket-lookup", "POST"],
+      ["ticket-admit", "POST"], ["ticket-release", "POST"], ["ticket-unrelease", "POST"],
+    ]);
+    const AGENT_READ_PARAMS = { "ticket-door": ["store", "date"] };
+    const AGENT_WEBSITE_ACTIONS = new Set([
+      "bin-preview-save", "bin-preview-submit", "bin-preview-review", "bin-preview-pull", "bin-preview-social",
+      "store-settings-save", "store-override-save", "site-slide-save", "site-slide-approve", "site-slide-pull", "site-slide-order",
+      "photo-upload", "photo-upload-link-create", "photo-upload-link-status",
+      "ticket-settings-save", "ticket-event-save", "ticket-door", "ticket-lookup", "ticket-admit", "ticket-release", "ticket-unrelease",
     ]);
     const AGENT_POS_STORES = ALL_STORES.filter(s => s !== "BL8");  // BL8 Holland closed for good 2026-07-25
     const AGENT_POS_FIELDS = {
@@ -30369,13 +30397,15 @@ export default {
       // The same value as the shared reporting key would hand every holder of that key this door.
       if (!env.AGENT_WRITE_KEY || env.AGENT_WRITE_KEY === env.MORNING_BRIEFING_KEY) return refuse(503, "Endpoint not configured");
       if (!timingSafeEqualStr(request.headers.get("X-Agent-Write-Key"), env.AGENT_WRITE_KEY)) return refuse(401, "Unauthorized");
-      if (url.pathname !== "/" || [...url.searchParams.keys()].some(k => k !== "action")) return refuse(400, "Unsupported parameter");
+      const params = ["action", ...(AGENT_READ_PARAMS[agentAction] || [])];
+      if (url.pathname !== "/" || [...url.searchParams.keys()].some(k => !params.includes(k))) return refuse(400, "Unsupported parameter");
+      const website = AGENT_WEBSITE_ACTIONS.has(agentAction);
       try {
-        currentUser = await getAgentWriteUser(env, (request.headers.get("X-Agent-User") || "").trim());
+        currentUser = await getAgentWriteUser(env, (request.headers.get("X-Agent-User") || "").trim(), { website });
       } catch (e) {
         return refuse(503, "User lookup failed");
       }
-      if (!currentUser) return refuse(403, "X-Agent-User is not an active superuser");
+      if (!currentUser) return refuse(403, website ? "This account may not change the website" : "X-Agent-User is not an active superuser");
       // 🛑 A POS change from an agent: one open store (never BL8, never the handler's own
       // "all", which includes BL8) and only the fields retjg-mcp sends, so the rules hold here
       // too and not only in mcp/writes.mjs. No costCents on create: that handler also writes
@@ -30506,7 +30536,7 @@ export default {
     // Spelled out, like the blocks above, so test-business-gate's completeness scan sees each one.
     if (url.searchParams.get("action") === "ticket-settings" || url.searchParams.get("action") === "ticket-settings-save"
       || url.searchParams.get("action") === "ticket-events" || url.searchParams.get("action") === "ticket-event-save") {
-      return handleTicketAction(request, env, url, currentUser, corsJson);
+      return handleTicketAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
     // ── Contact import: Klaviyo (migration-112, docs/plans/klaviyo-replacement.md §4a) and Loyalzoo (docs/plans/loyalzoo-import.md) ──
     // Session only and superuser only: handleMarketingImportAction refuses the X-Snapshot-Secret bypass.
