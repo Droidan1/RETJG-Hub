@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v402';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v403';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -24578,7 +24578,7 @@
           + w.moveTo.map(d => `<option value="${bpEsc(d)}"${d === sst.weekEdit.to ? ' selected' : ''}>${bpEsc(tkDay(d))}</option>`).join('') + '</select>'
           + (codes.length > 1 ? `<label class="bp-check"><input type="checkbox" id="sst-to-all"${sst.weekEdit.all ? ' checked' : ''}${dis}> Every store on the website</label>` : '')
           + `<button type="button" class="bp-btn bp-btn-sm bp-btn-pri" data-act="week-save" ${at}${dis}>Save</button><button type="button" class="bp-btn bp-btn-sm" data-act="week-cancel"${dis}>Cancel</button>`
-        : w.moveTo.length ? `<button type="button" class="bp-btn bp-btn-sm" data-act="week-edit" ${at}${dis}>Change start day</button>` : '';
+        : w.moveTo.length ? `<button type="button" class="bp-btn bp-btn-sm" data-act="week-edit" ${at}${dis}>Move this week</button>` : '';
       const msg = sst.weekMsg && sst.weekMsg[0] === w.usual ? sst.weekMsg : null, st = SST_STATE[w.state] || [w.state, ''];
       return `<tr data-usual="${bpEsc(w.usual)}"${msg ? ' class="sst-hasmsg"' : ''}><td class="k">${bpEsc(tkDay(w.date))}${note ? `<span class="sst-was">${bpEsc(note)}</span>` : ''}</td>`
         + `<td class="sst-wk"><ul class="sst-tiles">${tiles}</ul>${lines.map(l => `<p class="sst-warn">${bpEsc(l)}</p>`).join('')}</td>`
