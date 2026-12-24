@@ -225,7 +225,7 @@ await section('E', async () => {
   eq((await save({ status: 'paused', expectedRevision: 0 }, 'u-exec')).body?.code, 'EDIT', 'E 🛑 nor can an executive (sees every store, manages none)');
   eq((await call('ticket-event-save', { user: 'u-mgr1', body: { store: 'BL4', date: '2026-12-04', status: 'paused', expectedRevision: 0 } })).body?.code, 'EDIT', 'E 🛑 a BL1 manager cannot change a BL4 Friday');
   eq((await call('ticket-event-save', { secret: env.SNAPSHOT_SECRET, body: { store: 'BL1', date: '2026-12-04', status: 'paused', expectedRevision: 0 } })).body?.code, 'SESSION_ONLY', 'E 🛑 the secret bypass is refused');
-  eq((await save({ date: '2026-12-05', status: 'paused', expectedRevision: 0 })).status, 400, 'E refuses a date that is not a Friday');
+  eq((await save({ date: '2026-12-05', status: 'paused', expectedRevision: 0 })).status, 409, 'E refuses a day that week\'s sale isn\'t on');
   eq((await save({ date: '2027-01-01', status: 'paused', expectedRevision: 0 })).status, 400, 'E 🛑 refuses the 5th Friday out: only the 4 listed can change');
   eq((await save({ status: 'cancelled', expectedRevision: 0 })).status, 400, 'E refuses "cancelled" (it comes with T2, which emails people)');
   eq((await save({ expectedRevision: 0 })).status, 400, 'E refuses a change of nothing');

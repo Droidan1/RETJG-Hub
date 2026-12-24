@@ -120,7 +120,7 @@ function mocks({ who, dark, ORDERS, mode }) {
         const store = url.searchParams.get('store') || stores[0] || null;
         if (!store) return J({ ok: true, stores: [], store: null, canEdit: false });
         if (!sees(store)) return J({ error: 'Forbidden for this store', code: 'STORE' }, 403);
-        const date = url.searchParams.get('date') || '2026-12-04';
+        const date = url.searchParams.get('date') || (mode === 'moved' ? '2026-12-05' : '2026-12-04');   // 'moved': that week's sale is on Saturday
         const orders = st.orders.filter(x => x.store === store && x.date === date && x.status === 'confirmed').map(item)
           .sort((a, b) => (a.numbers[0] ?? 1e9) - (b.numbers[0] ?? 1e9) || a.id - b.id);
         const people = orders.reduce((n, x) => n + x.qty, 0), admitted = orders.reduce((n, x) => n + x.admitted, 0);
@@ -659,6 +659,17 @@ for (const dark of [true, false]) {
     await noSideways(page, `thursday ${t}`);
     await readable(page, '#page-bin-checkin', `thursday ${t}`, t);
     check(errs.length === 0, `[${t}] thursday: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
+  });
+  // Friday, but this week's sale was moved to Saturday (2026-12-24).
+  await section(`8 moved ${t}`, async () => {
+    const { page, errs } = await open(MANAGER, { dark, width: 390, height: 844, mobile: true, mode: 'moved' });
+    eq(await text(page, '#ck-head .ck-status'), 'Next sale: Dec 5 — check-in opens that morning. The list can be printed now.', `[${t}] a sale moved to Saturday isn't called next Friday`);
+    check(/Saturday, December 5/.test(await text(page, '#ck-sub')), `[${t}] and the subtitle says Saturday`);
+    check(!/friday/i.test(await text(page, '#ck-head')), `[${t}] with no Friday left in the header`);
+    eq(await allRowButtons(page), [], `[${t}] and no Admit on the Friday`);
+    await noSideways(page, `moved ${t}`);
+    await readable(page, '#page-bin-checkin', `moved ${t}`, t);
+    check(errs.length === 0, `[${t}] moved: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
   });
   await section(`8 empty ${t}`, async () => {
     const { page } = await open(ASSOC({ 'bin-checkin': 'edit' }), { dark, width: 390, height: 844, mobile: true, go: false });

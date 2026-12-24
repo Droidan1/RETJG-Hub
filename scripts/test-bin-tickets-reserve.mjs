@@ -115,7 +115,7 @@ await section('K', async () => {
 
 // ── V: what a reservation must carry ─────────────────────────────────────────
 await section('V', async () => {
-  for (const [over, field, why] of [[{ store: 'BL9' }, 'store', 'an unknown store'], [{ date: '2026-12-05' }, 'date', 'a date that is not a Friday'],
+  for (const [over, field, why] of [[{ store: 'BL9' }, 'store', 'an unknown store'], [{ date: '2026-02-31' }, 'date', 'a date that is not a real day'],
     [{ formNonce: 'short' }, 'formNonce', 'a missing form nonce'], [{ name: '   ' }, 'name', 'a blank name'],
     [{ name: 'Pat​Smith' }, 'name', 'a name with a hidden character'], [{ name: 'x'.repeat(61) }, 'name', 'a name over 60'],
     [{ name: 'www.evil-prize.example/claim x' }, 'name', 'a name that is a link (it would go into an email)'], [{ name: 'J.Smith' }, 'name', 'a dot before a letter'],
@@ -135,6 +135,7 @@ await section('G', async () => {
   eq((await post('reserve', R({ store: 'BL14' }))).body?.code, 'NOT_ON_SALE', 'G 🛑 a store with tickets off takes none');
   eq((await post('reserve', R({ date: '2026-12-11' }))).body?.code, 'NOT_ON_SALE', 'G   next Friday, before its sales open (Thursday), takes none');
   eq((await post('reserve', R({ date: '2027-01-08' }))).body?.code, 'NOT_ON_SALE', 'G   a Friday past the 4 listed takes none');
+  eq((await post('reserve', R({ date: '2026-12-05' }))).body?.code, 'NOT_ON_SALE', 'G   a Saturday no sale was moved to takes none');
   db.prepare("INSERT INTO store_day_overrides (store, date, closed, created_by, created_at) VALUES ('BL1', '2026-12-04', 1, 'x', 'x')").run();
   eq((await post('reserve', R())).body?.code, 'NOT_ON_SALE', 'G   a Friday the store is closed takes none');
   db.prepare("DELETE FROM store_day_overrides").run();

@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v399';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v400';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -6718,6 +6718,8 @@
         #page-bin-tickets .tk-wide{flex:1 1 280px}
         #page-bin-tickets .tk-code{flex:0 1 160px}
         #page-bin-tickets .tk-spots{width:84px!important;min-height:32px}
+        #page-bin-tickets .tk-day{min-height:32px;padding-top:0;padding-bottom:0}
+        #page-bin-tickets .tk-was{display:block;font-size:11px;line-height:1.4;font-weight:500;color:var(--tk-dim)}
         /* "Changed, not saved yet": the §4.8 dirty cell. */
         #page-bin-tickets .tk-in.tk-dirty{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.55)}
         #page-bin-tickets .tk-check.tk-dirty{background:rgba(245,158,11,.14);border-radius:8px;padding:2px 6px}
@@ -6783,7 +6785,7 @@
           #page-bin-tickets .tk-tbl .tk-msgrow{padding:0 12px 12px}
           #page-bin-tickets .tk-tbl .tk-msgrow td{padding:0}
           #page-bin-tickets .tk-l{display:inline;color:var(--tk-dim);font-weight:500}
-          #page-bin-tickets .tk-btn-sm,#page-bin-tickets .tk-spots{min-height:40px}
+          #page-bin-tickets .tk-btn-sm,#page-bin-tickets .tk-spots,#page-bin-tickets .tk-day{min-height:40px}
         }
       </style>
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -25625,7 +25627,7 @@
   const TK_DAYS = ['0 days (Friday)', '1 day (Thursday)', '2 days (Wednesday)', '3 days (Tuesday)', '4 days (Monday)', '5 days (Sunday)', '6 days (Saturday)'];
   const tk = {
     data: null, err: null, code: null,   // the last ticket-events answer, or why it failed
-    edit: null,                          // the open "Change spots": { key, value, min }, kept so a re-render keeps the typing
+    edit: null,                          // the open "Change spots" ({ key, value, min }) or "Change day" ({ key, day }), kept so a re-render keeps the typing
     msgs: {}, busy: null,                // per Friday ("BL1|2026-12-04"): its last answer; the one being saved
     setStore: 'BL1', settings: null, setErr: null, form: null, orig: null, setMsg: null, setBusy: false,
     seq: 0, setSeq: 0, wired: false,
@@ -25740,7 +25742,7 @@
       + ` Times are ${tkEsc(name)}'s local time.`
       + (on && !s.public ? " Its store page is switched off on the website, so these Fridays aren't listed there." : '');
     const cols = s.canEdit ? 8 : 7;
-    const head = '<tr><th class="k tk-left" scope="col">Friday</th><th class="tk-left" scope="col">Sales window</th>'
+    const head = '<tr><th class="k tk-left" scope="col">Day</th><th class="tk-left" scope="col">Sales window</th>'
       + '<th class="num" scope="col">Spots</th><th class="num" scope="col">Reserved</th><th class="num" scope="col">Left</th>'
       + '<th class="num" scope="col">Admitted</th><th class="tk-left" scope="col">State</th>'
       + (s.canEdit ? '<th class="tk-left" scope="col">Actions</th>' : '') + '</tr>';
@@ -25758,23 +25760,32 @@
     const can = s.canEdit && TK_STATE[f.state] && !TK_FIXED.includes(f.state);
     const dis = tk.busy ? ' disabled' : '';
     const at = `data-store="${tkEsc(s.store)}" data-date="${tkEsc(f.date)}"`;
+    // The days the worker will take for this week (none once anyone holds a spot; an older worker sends no list). A
+    // closed Friday can be moved too: that is mostly what this is for.
+    const days = s.canEdit && Array.isArray(f.moveTo) ? f.moveTo : [];
+    const dayBtn = days.length ? `<button type="button" class="tk-btn tk-btn-sm" data-act="day" ${at}${dis}>Change day</button>` : '';
     let act = '';
     if (s.canEdit) {
-      if (!can) act = '<span class="tk-dim">—</span>';
-      else if (tk.edit && tk.edit.key === key) {
+      if (tk.edit && tk.edit.key === key && tk.edit.day !== undefined && days.length) {
+        act = `<span class="tk-actions"><select id="tk-day" class="tk-in tk-day" aria-label="New day for ${tkEsc(day)}"${dis}>`
+          + `<option value="">Pick a day</option>` + days.map(d => `<option value="${tkEsc(d)}"${d === tk.edit.day ? ' selected' : ''}>${tkEsc(tkDay(d))}</option>`).join('') + '</select>'
+          + `<button type="button" class="tk-btn tk-btn-pri tk-btn-sm" data-act="day-save" ${at}${dis}>Save</button>`
+          + `<button type="button" class="tk-btn tk-btn-sm" data-act="edit-cancel" ${at}${dis}>Cancel</button></span>`;
+      } else if (!can) act = dayBtn || '<span class="tk-dim">—</span>';
+      else if (tk.edit && tk.edit.key === key && tk.edit.day === undefined) {
         act = `<span class="tk-actions"><input type="number" id="tk-spots" class="tk-in tk-spots" min="${tkNum(tk.edit.min)}" max="2000" step="1" inputmode="numeric"`
           + ` value="${tkEsc(tk.edit.value)}" aria-label="Spots for ${tkEsc(day)}"${dis}>`
           + `<button type="button" class="tk-btn tk-btn-pri tk-btn-sm" data-act="spots-save" ${at}${dis}>Save</button>`
-          + `<button type="button" class="tk-btn tk-btn-sm" data-act="spots-cancel" ${at}${dis}>Cancel</button></span>`;
+          + `<button type="button" class="tk-btn tk-btn-sm" data-act="edit-cancel" ${at}${dis}>Cancel</button></span>`;
       } else {
         act = '<span class="tk-actions">' + (f.status === 'paused'
           ? `<button type="button" class="tk-btn tk-btn-sm" data-act="reopen" ${at}${dis}>Reopen</button>`
           : `<button type="button" class="tk-btn tk-btn-sm" data-act="pause" ${at}${dis}>Pause</button>`)
-          + `<button type="button" class="tk-btn tk-btn-sm" data-act="spots" ${at}${dis}>Change spots</button></span>`;
+          + `<button type="button" class="tk-btn tk-btn-sm" data-act="spots" ${at}${dis}>Change spots</button>${dayBtn}</span>`;
       }
     }
     return `<tr data-key="${tkEsc(key)}"${msg ? ' class="tk-hasmsg"' : ''}>`
-      + `<td class="k tk-left">${tkEsc(day)}</td>`
+      + `<td class="k tk-left">${tkEsc(day)}${f.movedFrom ? `<span class="tk-was">Moved from ${tkEsc(tkDay(f.movedFrom))}</span>` : ''}</td>`
       + `<td class="tk-win tk-left"><span class="tk-l">Sales </span>${tkEsc(tkWhen(f.salesOpenAt, s.tz))} → ${tkEsc(tkWhen(f.salesCloseAt, s.tz))}</td>`
       + `<td class="num"><span class="tk-l">Spots </span>${tkNum(f.capacity)}</td>`
       + `<td class="num"><span class="tk-l">Reserved </span>${tkNum(f.taken)}</td>`
@@ -25800,6 +25811,9 @@
     if (r.err) {
       if (r.status === 409) await tkReloadStore(store);
       if (seq !== tk.seq) return;
+      // Someone else may have moved this week's sale: say why under the row it is on now.
+      const week = x => x.movedFrom || x.date, now = ((tkStoreOf(store) || {}).fridays || []).find(x => week(x) === week(f));
+      const key = tkKey(store, now ? now.date : date);
       const taken = r.j && Number.isInteger(r.j.taken) ? r.j.taken : null;
       // A Pause or Reopen can be refused too, when the Friday already holds more people than its spots.
       tk.msgs[key] = [r.code === 'STALE' ? `${r.err} The latest is shown now.`
@@ -25811,8 +25825,28 @@
     const s = tkStoreOf(store), i = s ? s.fridays.findIndex(x => x.date === date) : -1;
     if (i >= 0 && r.j.friday) s.fridays[i] = r.j.friday;
     if (tk.edit && tk.edit.key === key) tk.edit = null;   // another Friday's open "Change spots" keeps its typing
-    tk.msgs[key] = [okText, 'good'];
+    // A moved sale is under its new date from here on, and so is what is said about it.
+    tk.msgs[tkKey(store, (r.j.friday && r.j.friday.date) || date)] = [typeof okText === 'function' ? okText(r.j.friday || {}) : okText, 'good'];
     tkRenderFridays();
+  }
+  // ── Change day (Brian, 2026-12-24): one week's sale on another day, e.g. Saturday when the store is closed Friday ──
+  function tkDayOpen(store, date) {
+    const key = tkKey(store, date);
+    tk.edit = { key, day: '' };
+    delete tk.msgs[key];
+    tkRenderFridays();
+    const i = el('tk-day'); if (i) i.focus();
+  }
+  function tkDaySave(store, date) {
+    const s = tkStoreOf(store); if (!s || !tk.edit) return;
+    if (!tk.edit.day) {
+      tk.msgs[tkKey(store, date)] = ['Pick the new day first.', 'bad'];
+      tkRenderFridays();
+      const i = el('tk-day'); if (i) i.focus();
+      return;
+    }
+    tkFridayWrite(store, date, { newDate: tk.edit.day }, f =>
+      `Moved from ${tkDay(date)} to ${tkDay(f.date)}. Sales open ${tkWhen(f.salesOpenAt, s.tz)} and close ${tkWhen(f.salesCloseAt, s.tz)}.`);
   }
   function tkSpotsOpen(store, date) {
     const f = tkFriday(store, date); if (!f) return;
@@ -25973,7 +26007,9 @@
         case 'reopen': return tkFridayWrite(store, date, { status: 'on_sale' }, 'Sales reopened.');
         case 'spots': return tkSpotsOpen(store, date);
         case 'spots-save': return tkSpotsSave(store, date);
-        case 'spots-cancel': tk.edit = null; return tkRenderFridays();
+        case 'day': return tkDayOpen(store, date);
+        case 'day-save': return tkDaySave(store, date);
+        case 'edit-cancel': tk.edit = null; return tkRenderFridays();
       }
     });
     page.addEventListener('input', e => {
@@ -25984,13 +26020,15 @@
     page.addEventListener('change', e => {
       const t = e.target;
       if (t.id === 'tk-set-store') return tkPickStore(t);
+      if (t.id === 'tk-day' && tk.edit) { tk.edit.day = t.value; return; }
       if (t.dataset.k && tk.form) {
         tk.form[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value;
         (t.type === 'checkbox' ? t.closest('.tk-check') : t).classList.toggle('tk-dirty', tkDirty(t.dataset.k));
       }
     });
-    // Enter saves the spots being typed; Escape puts them back.
+    // Enter saves the spots being typed; Escape puts them back (and closes "Change day").
     page.addEventListener('keydown', e => {
+      if (e.target.id === 'tk-day' && e.key === 'Escape') { tk.edit = null; return tkRenderFridays(); }
       if (e.target.id !== 'tk-spots') return;
       if (e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('#tk-fridays [data-act="spots-save"]'); if (b && !b.disabled) b.click(); }
       else if (e.key === 'Escape') { tk.edit = null; tkRenderFridays(); }
@@ -26030,6 +26068,8 @@
   const ckDay = (d, o) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))
     ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }) : String(d || '');
   const ckDayLong = d => ckDay(d, { weekday: 'long', month: 'long', day: 'numeric' });   // "Friday, December 4"
+  // The list to come is the next Friday's, or a sale moved to another day (Bin Tickets › Change day).
+  const ckNext = d => ckDay(d, { weekday: 'short' }) === 'Fri' ? 'Next Friday' : 'Next sale';
   const ckDayShort = d => ckDay(d, { month: 'short', day: 'numeric' });                  // "Dec 11"
   // "8:41 AM" on the store's own clock (the door answer's timezone).
   function ckTime(iso) {
@@ -26183,7 +26223,7 @@
       + stores.map(s => `<option value="${ckEsc(s)}"${s === d.store ? ' selected' : ''}>${ckEsc(ckStoreName(s))}</option>`).join('')
       + '</select></label>' : '';
     const note = d.isToday ? ''
-      : `<p class="ck-status">Next Friday: ${ckEsc(ckDayShort(d.date))} — check-in opens that morning. The list can be printed now.</p>`;
+      : `<p class="ck-status">${ckNext(d.date)}: ${ckEsc(ckDayShort(d.date))} — check-in opens that morning. The list can be printed now.</p>`;
     const tile = (l, v, s) => `<div class="ck-tile"><p class="ck-tile-l">${l}</p><p class="ck-tile-v">${ckNum(v)}</p><p class="ck-tile-s">${s}</p></div>`;
     const tiles = tile('Reserved', c.people, ckEsc(`people · ${ckPl(ckNum(c.reservations), 'ticket', 'tickets')}`))
       + tile('Checked in', c.admitted, 'people')
@@ -26192,7 +26232,7 @@
     const msg = ck.headMsg ? `<div class="ck-pad"><p class="ck-msg ck-msg-${ck.headMsg[1]}" role="status">${ckEsc(ck.headMsg[0])}</p></div>` : '';
     ckSet(box, `<section class="ck-panel" aria-label="${ckEsc(ckDayLong(d.date))}">`
       + `<div class="ck-bar"><span class="ck-lbl">${ckEsc(ckDayLong(d.date))}</span>`
-      + `<span class="ck-chip ${d.isToday ? 'ck-c-in' : 'ck-c-not'}">${d.isToday ? 'Today' : 'Next Friday'}</span><span class="ck-grow"></span>${pick}</div>`
+      + `<span class="ck-chip ${d.isToday ? 'ck-c-in' : 'ck-c-not'}">${d.isToday ? 'Today' : ckNext(d.date)}</span><span class="ck-grow"></span>${pick}</div>`
       + note + `<div class="ck-tiles">${tiles}</div>${msg}</section>`);
   }
 

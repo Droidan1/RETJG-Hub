@@ -1,3 +1,26 @@
+# Bin Tickets: move a week's sale to another day (2026-12-24) — BUILT, not launched
+
+**Ask (Brian):** on the Bin Tickets page, let the user change the ticket sale day, so Friday can become Saturday.
+
+**Assumptions:**
+1. One week at a time, any day from the Tuesday before that Friday to the Monday after. A week still has one sale.
+2. The sales window and line-by time move with it, from the store's ticket settings. Spots and a pause stay.
+3. Only while nobody holds a spot: their emails and QR name the day.
+4. The same people who can change that store's Fridays today.
+5. No migration: a moved sale is a row whose date isn't a Friday.
+
+**Verify:** a new suite through the real worker fails first; the browser checks for both pages in light, dark and phone; every suite.
+
+- [x] Worker: `newDate` on `ticket-event-save`, `moveTo` / `movedFrom` on each week, and reservations, emails, door and feed on the real day.
+- [x] Page: Change day. The Check in page says "Next sale" for a moved day. Cache v400.
+- [x] Tests: `test-bin-tickets-day.mjs`, and both browser checks.
+- [x] Website words follow the day (bargainlane-site, branch `claude/ticket-day-words`).
+- [ ] Launch: worker first, then merge; the website PR any time.
+
+**Review:** details in docs/plans/bin-tickets.md, "Moving a sale to another day". 22 deliberate breaks: two got through at first (the
+edge between two weeks, and the door's default day after an early sale), each now has a test.
+- Not built: moving a week that already has reservations. It needs an email to those customers.
+
 # MCP: the order match suggestions, with Confirm and Not this order (2026-12-23) — BUILT, not launched
 
 **Ask (Brian):** add the order match suggestions to the RETJG HUB MCP, with Confirm and Not this order.
