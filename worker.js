@@ -12016,10 +12016,30 @@ function ticketValidSettings(b) {
     opensAt: b.opensAt, closesAt: b.closesAt, lineBy: b.lineBy, checkInCloses: b.checkInCloses ?? null, ...c.value } };
 }
 
-// `n` Fridays from the store-local date `from`, starting with `from` itself if it is a Friday.
-function ticketFridays(from, n) {
-  const first = siteAddDays(from, (5 - new Date(from + "T00:00:00Z").getUTCDay() + 7) % 7);
-  return Array.from({ length: n }, (_, i) => siteAddDays(first, 7 * i));
+// ── Moving a week's sale to another day (Brian, 2026-12-24: "if we have to change the day from Friday to Saturday") ──
+// Every date belongs to the Friday nearest it: the Tuesday before to the Monday after, seven days, so no date is in two
+// weeks. A week has ONE sale: its ticket_events row, on whichever of those days it is, or its Friday while it has no row.
+// 🔑 No new column: a moved sale is a row whose event_date isn't a Friday. ticketEventInsert keeps a week to one row.
+const ticketFridayOf = (date) => siteAddDays(date, 3 - (new Date(date + "T00:00:00Z").getUTCDay() - 5 + 10) % 7);
+const ticketWeekSpan = (date) => { const f = ticketFridayOf(date); return [siteAddDays(f, -3), siteAddDays(f, 3)]; };
+// The next `n` sale days of a store from the store-local date `from` (itself included), moved ones on the day they moved to.
+async function ticketSaleDays(env, store, from, n) {
+  const first = ticketFridayOf(from), weeks = Array.from({ length: n + 1 }, (_, i) => siteAddDays(first, 7 * i));
+  const { results } = await env.DB.prepare("SELECT event_date FROM ticket_events WHERE store = ? AND event_date BETWEEN ? AND ?")
+    .bind(store, siteAddDays(first, -3), siteAddDays(weeks[n], 3)).all();
+  const moved = new Map((results || []).map(r => [ticketFridayOf(r.event_date), r.event_date]));
+  return weeks.map(f => moved.get(f) ?? f).filter(d => d >= from).slice(0, n);
+}
+// A week's row, made from `f` (ticketPlanned's shape). Writes nothing if that week has one already, on any of its days:
+// one statement, so a move and the website making the same week's row can't leave two sales.
+function ticketEventInsert(env, store, date, f, by, nowIso, staff) {
+  return env.DB.prepare(
+    `INSERT INTO ticket_events (store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision,
+       created_by, created_at, updated_by, updated_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM ticket_events WHERE store = ? AND event_date BETWEEN ? AND ?)`
+  ).bind(store, date, f.capacity, f.maxPerOrder, f.salesOpenAt, f.salesCloseAt, f.lineBy, f.status, by, nowIso, staff ? by : null, staff ? nowIso : null,
+    store, ...ticketWeekSpan(date));
 }
 // A store-local wall time as an ISO instant. Spring-forward's skipped hour resolves as etWallClockToUtc
 // does (forward); no default window touches it (Thursday 00:00 and Friday 08:30 are never skipped).
@@ -12067,7 +12087,8 @@ async function ticketLoad(env, store, dates, nowMs) {
   ).bind(store, from, to).all();
   const byDate = new Map((results || []).map(r => [r.event_date, r]));
   const counts = await ticketCounts(env, (results || []).map(r => r.id), nowIso);
-  const overrides = await siteOverrides(env, store, from, to);
+  const overrides = await siteOverrides(env, store, ticketWeekSpan(from)[0], ticketWeekSpan(to)[1]);
+  const today = siteLocal(nowMs, tz).date;
   const fridays = dates.map(date => {
     const r = byDate.get(date);
     const f = r
@@ -12079,9 +12100,16 @@ async function ticketLoad(env, store, dates, nowMs) {
     out.left = Math.max(0, out.capacity - out.taken);
     const o = overrides.get(date);
     out.state = ticketState(out, nowIso, !!(o && o.closed), s.enabled);
+    const friday = ticketFridayOf(date);
+    out.movedFrom = date === friday ? null : friday;
+    // The days this week's sale can move to: the page offers these, and ticket-event-save takes no other. None once
+    // anyone holds a spot: their emails and tickets name the day.
+    out.moveTo = !s.enabled || out.taken > 0 || out.status === "cancelled" ? []
+      : Array.from({ length: 7 }, (_, i) => siteAddDays(friday, i - 3)).filter(d => d !== date && d >= today
+        && !(overrides.get(d) && overrides.get(d).closed) && ticketAt(d, s.closesAt, tz) > nowIso);
     return out;
   });
-  return { store, tz, today: siteLocal(nowMs, tz).date, settings: s, public: !!(site && site.public), fridays };
+  return { store, tz, today, settings: s, public: !!(site && site.public), fridays };
 }
 // Who may change one store's Fridays: an admin of Bargain Lane, or a manager of that store.
 function ticketCanEdit(user, store) {
@@ -12104,8 +12132,8 @@ async function servePublicTickets(request, env, url, base) {
   const out = [], bounds = [];
   for (const store of stores) {
     const tz = (await siteSettings(env, store))?.tz || "America/New_York";
-    const loaded = await ticketLoad(env, store, ticketFridays(siteLocal(now, tz).date, 2), now);
-    // The Friday the site talks about: the first whose sales haven't closed.
+    const loaded = await ticketLoad(env, store, await ticketSaleDays(env, store, siteLocal(now, tz).date, 2), now);
+    // The sale (a Friday, unless it was moved) the site talks about: the first whose sales haven't closed.
     const f = loaded.fridays.find(x => x.state !== "ended");
     if (!f) continue;
     bounds.push(Date.parse(f.salesOpenAt), Date.parse(f.salesCloseAt));
@@ -12279,6 +12307,8 @@ async function ticketView(env, o, nowIso) {
 function ticketDayLong(date) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(new Date(`${date}T12:00:00Z`));
 }
+// "Friday", or the day a sale was moved to.
+const ticketWeekday = (date) => ticketDayLong(date).split(",")[0];
 function ticketClock(hm) {
   const [h, m] = String(hm).split(":").map(Number);
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
@@ -12360,7 +12390,7 @@ function brandMail(paras, foot, text) {
 // 🛑 No name in it: this email goes to whatever address was typed, before anyone has shown it is theirs.
 function ticketHoldEmail(v, link) {
   const day = ticketDayLong(v.date), until = ticketTimeAt(v.holdUntil, v.timezone);
-  const subject = `Confirm your Friday bin ticket: ${v.storeName}, ${day}`;
+  const subject = `Confirm your ${ticketWeekday(v.date)} bin ticket: ${v.storeName}, ${day}`;
   const lead = `Tap the button by ${until} to confirm your ticket for the Bargain Bins at ${v.storeName} on ${day}${v.qty > 1 ? ` for ${v.qty} people` : ""}.`;
   const after = "If you don't confirm by then, the spot goes back to others. If you didn't ask for a ticket, you can ignore this email.";
   return { subject, ...ticketMail(
@@ -12369,7 +12399,7 @@ function ticketHoldEmail(v, link) {
 }
 function ticketTicketEmail(v, link, unsubLink) {
   const day = ticketDayLong(v.date), nums = ticketNumbersText(v.numbers), lineBy = ticketClock(v.lineBy);
-  const subject = `Your Friday bin ticket: ${nums} at ${v.storeName}, ${day}`;
+  const subject = `Your ${ticketWeekday(v.date)} bin ticket: ${nums} at ${v.storeName}, ${day}`;
   const where = [v.storeName, ticketAddressLine(v)].filter(Boolean).join(", ");
   const rule = `Be in line before ${lineBy}. Anyone not in line by then forfeits their ticket and joins the line without tickets.`;
   const who = v.qty > 1 ? `Your ticket is for ${v.qty} people.` : "Your ticket is for 1 person.";
@@ -12386,7 +12416,8 @@ function ticketTicketEmail(v, link, unsubLink) {
     paras.push({ small: "You're on our deals emails.", href: unsubLink, hrefLabel: "Unsubscribe" });
     text += `\nYou're on our deals emails. Unsubscribe: ${unsubLink}\n`;
   }
-  paras.push({ text: "See you Friday! Bargain Lane" }); text += "\nSee you Friday! Bargain Lane\n";
+  const bye = `See you ${ticketWeekday(v.date)}! Bargain Lane`;
+  paras.push({ text: bye }); text += `\n${bye}\n`;
   return { subject, ...ticketMail(paras, text) };
 }
 function ticketSendMail(env, to, mail, key) {
@@ -12435,7 +12466,7 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
   if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
   const invalid = (field, error) => send(400, { ok: false, code: "INVALID", field, error });
   if (typeof b.store !== "string" || !ALL_STORES.includes(b.store)) return invalid("store", "Unknown store");
-  if (!siteValidDate(b.date) || siteWeekday(b.date) !== "fri") return invalid("date", "date must be a Friday, YYYY-MM-DD");
+  if (!siteValidDate(b.date)) return invalid("date", "date is YYYY-MM-DD");
   if (typeof b.formNonce !== "string" || !TICKET_NONCE_RE.test(b.formNonce)) return invalid("formNonce", "formNonce is missing");
   const name = ticketCleanName(b.name);
   if (!name) return invalid("name", `Your name, up to ${TICKET_NAME_MAX} characters`);
@@ -12450,7 +12481,7 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
   // 🛑 Tickets on and the store on the website, checked HERE: a Friday's row outlives tickets being turned off.
   const loaded = await ticketLoad(env, b.store, [b.date], nowMs);
   const f = loaded.fridays[0];
-  const open = loaded.settings.enabled && loaded.public && ticketFridays(loaded.today, TICKET_WEEKS).includes(b.date);
+  const open = loaded.settings.enabled && loaded.public && (await ticketSaleDays(env, b.store, loaded.today, TICKET_WEEKS)).includes(b.date);
   if (!open || (f.state !== "on_sale" && f.state !== "full")) return send(409, { ok: false, code: "NOT_ON_SALE" });
   if (b.qty > f.maxPerOrder) return invalid("qty", `At most ${f.maxPerOrder} people on one reservation`);
   if (f.state === "full") return send(409, { ok: false, code: "FULL", left: 0 });
@@ -12458,11 +12489,10 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
   // A Friday nobody has changed has no row yet: make it from the settings, as a staff change would.
   let eventId = f.id;
   if (eventId === null) {
-    await env.DB.prepare(
-      `INSERT INTO ticket_events (store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'on_sale', 1, 'website', ?) ON CONFLICT (store, event_date) DO NOTHING`
-    ).bind(b.store, b.date, f.capacity, f.maxPerOrder, f.salesOpenAt, f.salesCloseAt, f.lineBy, nowIso).run();
-    eventId = (await env.DB.prepare("SELECT id FROM ticket_events WHERE store = ? AND event_date = ?").bind(b.store, b.date).first()).id;
+    await ticketEventInsert(env, b.store, b.date, f, "website", nowIso, false).run();
+    const made = await env.DB.prepare("SELECT id FROM ticket_events WHERE store = ? AND event_date = ?").bind(b.store, b.date).first();
+    if (!made) return send(409, { ok: false, code: "NOT_ON_SALE" });   // staff moved this week's sale at the same moment
+    eventId = made.id;
   }
   const ipHash = await ticketAddrHash(env, eventId, request.headers.get("X-Client-IP"));
   const emailKey = ticketEmailKey(email);
@@ -12480,14 +12510,14 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
         env.DB.prepare(
           `INSERT INTO ticket_orders (event_id, qty, name, email, status, form_nonce, hold_until, token_hash, short_code, ip_hash, marketing_opt_in, created_at)
            SELECT ?, ?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?
-           WHERE EXISTS (SELECT 1 FROM ticket_events e WHERE e.id = ? AND e.status = 'on_sale' AND e.sales_open_at <= ? AND e.sales_close_at > ?
+           WHERE EXISTS (SELECT 1 FROM ticket_events e WHERE e.id = ? AND e.event_date = ? AND e.status = 'on_sale' AND e.sales_open_at <= ? AND e.sales_close_at > ?
              AND ? <= e.max_per_order
              AND e.capacity >= ? + (SELECT COALESCE(SUM(o.qty), 0) FROM ticket_orders o
                WHERE o.event_id = e.id AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))
              AND (? IS NULL OR (SELECT COUNT(*) FROM ticket_orders o WHERE o.event_id = e.id AND o.ip_hash = ?
                AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?))) < ?))`
         ).bind(eventId, b.qty, name, email, b.formNonce, holdUntil, tokenHash, ticketNewCode(), ipHash, b.deals ? 1 : 0, nowIso,
-          eventId, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_ORDERS_PER_ADDRESS),
+          eventId, b.date, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_ORDERS_PER_ADDRESS),
         // 🔑 Once per Friday per address (Brian, 2026-12-09): this key's PRIMARY KEY fails the whole batch for an address
         // that already reserved this Friday, live or cancelled, +tags included.
         env.DB.prepare(
@@ -12706,9 +12736,12 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     if (!store) return send(200, { ok: true, stores: [], store: null, canEdit: false });
     if (!storeOk(store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
     const tz = await tzOf(store), today = siteLocal(nowMs, tz).date;
-    const date = url.searchParams.get("date") || ticketFridays(today, 1)[0];
-    if (!siteValidDate(date) || siteWeekday(date) !== "fri") return send(400, { error: "date must be a Friday, YYYY-MM-DD" });
-    const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date = ?").bind(store, date).first();
+    const asked = url.searchParams.get("date") || (await ticketSaleDays(env, store, today, 1))[0];
+    if (!siteValidDate(asked)) return send(400, { error: "date is YYYY-MM-DD" });
+    // That week's sale, on whichever day it is: a phone left open on a Friday that has moved follows it.
+    const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date BETWEEN ? AND ?").bind(store, ...ticketWeekSpan(asked)).first();
+    if (!ev && siteWeekday(asked) !== "fri") return send(400, { error: "There is no ticket sale that day." });
+    const date = ev ? ev.event_date : asked;
     const settings = ticketSettingsView(await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first());
     const lineBy = ev ? ev.line_by : settings.lineBy;
     const lineByAt = ticketAt(date, lineBy, tz);
@@ -12801,7 +12834,7 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     if (bad) return send(400, { error: bad });
     if (!storeOk(b.store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
     const tz = await tzOf(b.store), today = siteLocal(nowMs, tz).date;
-    if (b.date !== today) return send(409, { error: "Only today's Friday can be released.", code: "NOT_TODAY" });
+    if (b.date !== today) return send(409, { error: "Only today's tickets can be released.", code: "NOT_TODAY" });
     const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date = ?").bind(b.store, b.date).first();
     if (!ev) return send(200, { ok: true, released: 0 });
     const lineByAt = ticketAt(b.date, ev.line_by, tz);
@@ -12846,6 +12879,41 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     return send(200, { ok: true, item });
   }
   return send(404, { error: "Unknown action" });
+}
+
+// ticket-event-save { store, date, newDate, expectedRevision }: this week's sale moves to another day of its week. Its sales
+// window and line-by time are worked out again from the store's settings for the new day; its spots and a pause stay.
+// 🛑 Never once anyone holds a spot: their emails, and a ticket's QR, name the day. The statement decides, so a
+// reservation landing after f was read still stops it.
+async function ticketMoveDay(env, b, f, settings, tz, user, send, nowMs, nowIso) {
+  const held = (n) => send(409, { error: `${n} ${n === 1 ? "spot is" : "spots are"} already reserved for ${ticketDayLong(f.date)}, so its day can't change.`, code: "HAS_RESERVATIONS", taken: n });
+  const stale = () => send(409, { error: "This day changed since you opened it. Reload and try again.", code: "STALE" });
+  if (!settings.enabled) return send(409, { error: "Tickets are off for this store. Turn them on in its ticket settings first.", code: "TICKETS_OFF" });
+  if (f.taken > 0) return held(f.taken);
+  if (f.revision !== b.expectedRevision) return stale();
+  if (!f.moveTo.includes(b.newDate)) {
+    const o = (await siteOverrides(env, b.store, b.newDate, b.newDate)).get(b.newDate);
+    if (o && o.closed) return send(409, { error: `The store is closed on ${ticketDayLong(b.newDate)}.`, code: "DAY_CLOSED" });
+    return send(400, { error: "newDate must be another day of the same week (Tuesday before to Monday after its Friday) whose sales haven't closed" });
+  }
+  const p = ticketPlanned(settings, b.newDate, tz);
+  const res = await env.DB.batch([
+    f.revision === 0
+      ? ticketEventInsert(env, b.store, b.newDate, p, user.email, nowIso, true)
+      : env.DB.prepare(
+        `UPDATE ticket_events SET event_date = ?, sales_open_at = ?, sales_close_at = ?, line_by = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+         WHERE store = ? AND event_date = ? AND revision = ? AND status != 'cancelled'
+           AND NOT EXISTS (SELECT 1 FROM ticket_orders o WHERE o.event_id = ticket_events.id
+             AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))`
+      ).bind(b.newDate, p.salesOpenAt, p.salesCloseAt, p.lineBy, user.email, nowIso, b.store, b.date, b.expectedRevision, nowIso),
+    siteAuditStmt(env, "ticket_event", `${b.store}:${b.date}`, "move", user, { date: b.date, newDate: b.newDate }),
+  ]);
+  if (res[0].meta.changes !== 1) {
+    const [cur] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
+    return cur.revision === b.expectedRevision && cur.taken > 0 ? held(cur.taken) : stale();
+  }
+  const [saved] = (await ticketLoad(env, b.store, [b.newDate], nowMs)).fridays;
+  return send(200, { ok: true, store: b.store, friday: saved });
 }
 
 // ── Hub actions ──────────────────────────────────────────────────────────────
@@ -12923,19 +12991,19 @@ async function handleTicketAction(request, env, url, currentUser, corsJson) {
     const out = [];
     for (const store of stores) {
       const tz = (await siteSettings(env, store))?.tz || "America/New_York";
-      const loaded = await ticketLoad(env, store, ticketFridays(siteLocal(nowMs, tz).date, TICKET_WEEKS), nowMs);
+      const loaded = await ticketLoad(env, store, await ticketSaleDays(env, store, siteLocal(nowMs, tz).date, TICKET_WEEKS), nowMs);
       out.push({ ...loaded, canEdit: ticketCanEdit(currentUser, store) });
     }
     return send(200, { ok: true, now: nowIso, canEditSettings: isSiteReviewer(currentUser), stores: out });
   }
 
   if (action === "ticket-event-save") {
-    const bad = siteOnlyKeys(b, ["store", "date", "capacity", "maxPerOrder", "status", "expectedRevision"]);
+    const bad = siteOnlyKeys(b, ["store", "date", "newDate", "capacity", "maxPerOrder", "status", "expectedRevision"]);
     if (bad) return send(400, { error: bad });
     if (!storeOk(b.store)) return send(400, { error: "Unknown store" });
     // 🔑 The store comes from the body, so access is checked against exactly that store.
     if (!ticketCanEdit(currentUser, b.store)) return send(403, { error: "Forbidden", code: "EDIT" });
-    if (!siteValidDate(b.date) || siteWeekday(b.date) !== "fri") return send(400, { error: "date must be a Friday, YYYY-MM-DD" });
+    if (!siteValidDate(b.date)) return send(400, { error: "date is YYYY-MM-DD" });
     if (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 0) return send(400, { error: "expectedRevision is required (0 for a Friday with no changes yet)" });
     if (b.capacity !== undefined && (!Number.isInteger(b.capacity) || b.capacity < 0 || b.capacity > TICKET_MAX_CAPACITY)) {
       return send(400, { error: `capacity is a whole number from 0 to ${TICKET_MAX_CAPACITY}` });
@@ -12944,15 +13012,24 @@ async function handleTicketAction(request, env, url, currentUser, corsJson) {
       return send(400, { error: `maxPerOrder is a whole number from 1 to ${TICKET_MAX_PER_ORDER}` });
     }
     if (b.status !== undefined && !TICKET_STATUSES.includes(b.status)) return send(400, { error: "status is on_sale or paused" });
-    if (b.capacity === undefined && b.maxPerOrder === undefined && b.status === undefined) return send(400, { error: "Nothing to change" });
+    const moving = b.newDate !== undefined;
+    if (moving && !siteValidDate(b.newDate)) return send(400, { error: "newDate is YYYY-MM-DD" });
+    if (moving && !(b.capacity === undefined && b.maxPerOrder === undefined && b.status === undefined)) return send(400, { error: "Change the day on its own" });
+    if (!moving && b.capacity === undefined && b.maxPerOrder === undefined && b.status === undefined) return send(400, { error: "Nothing to change" });
     const tz = (await siteSettings(env, b.store))?.tz || "America/New_York";
     const today = siteLocal(nowMs, tz).date;
-    // Only the Fridays the list shows, so every Friday that can be changed can also be seen.
-    if (!ticketFridays(today, TICKET_WEEKS).includes(b.date)) {
-      return send(400, { error: `date must be one of the next ${TICKET_WEEKS} Fridays` });
+    // Only the sale days the list shows, so every one that can be changed can also be seen.
+    const saleDays = await ticketSaleDays(env, b.store, today, TICKET_WEEKS);
+    if (!saleDays.includes(b.date)) {
+      // A screen from before someone moved that week's sale.
+      const now = saleDays.find(d => ticketFridayOf(d) === ticketFridayOf(b.date));
+      if (now) return send(409, { error: `That week's sale is on ${ticketDayLong(now)}.`, code: "STALE" });
+      return send(400, { error: `date must be one of the next ${TICKET_WEEKS} sale days` });
     }
-    const [f] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
-    if (nowIso >= f.salesCloseAt) return send(409, { error: "This Friday's ticket sales have closed.", code: "ENDED" });
+    const loaded = await ticketLoad(env, b.store, [b.date], nowMs);
+    const [f] = loaded.fridays;
+    if (moving) return await ticketMoveDay(env, b, f, loaded.settings, tz, currentUser, send, nowMs, nowIso);
+    if (nowIso >= f.salesCloseAt) return send(409, { error: "Ticket sales for this day have closed.", code: "ENDED" });
     const detail = { date: b.date, capacity: b.capacity, maxPerOrder: b.maxPerOrder, status: b.status };
     const audit = siteAuditStmt(env, "ticket_event", `${b.store}:${b.date}`, "save", currentUser, detail);
     let res;
@@ -12960,15 +13037,8 @@ async function handleTicketAction(request, env, url, currentUser, corsJson) {
       const sRow = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(b.store).first();
       if (!sRow || sRow.enabled !== 1) return send(409, { error: "Tickets are off for this store. Turn them on in its ticket settings first.", code: "TICKETS_OFF" });
       const p = ticketPlanned(ticketSettingsView(sRow), b.date, tz);
-      res = await env.DB.batch([
-        env.DB.prepare(
-          `INSERT INTO ticket_events (store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision,
-             created_by, created_at, updated_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (store, event_date) DO NOTHING`
-        ).bind(b.store, b.date, b.capacity ?? p.capacity, b.maxPerOrder ?? p.maxPerOrder, p.salesOpenAt, p.salesCloseAt, p.lineBy,
-          b.status ?? "on_sale", currentUser.email, nowIso, currentUser.email, nowIso),
-        audit,
-      ]);
+      const row = { ...p, capacity: b.capacity ?? p.capacity, maxPerOrder: b.maxPerOrder ?? p.maxPerOrder, status: b.status ?? p.status };
+      res = await env.DB.batch([ticketEventInsert(env, b.store, b.date, row, currentUser.email, nowIso, true), audit]);
     } else {
       // 🔑 One statement decides, so a reservation landing between a read and this write can't leave
       // the Friday with fewer spots than people already holding them.
@@ -12987,9 +13057,9 @@ async function handleTicketAction(request, env, url, currentUser, corsJson) {
     if (res[0].meta.changes !== 1) {
       const [cur] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
       if (cur.revision === b.expectedRevision && (b.capacity ?? cur.capacity) < cur.taken) {
-        return send(409, { error: `${cur.taken} spots are already reserved for this Friday, so it can't have fewer.`, code: "BELOW_TAKEN", taken: cur.taken });
+        return send(409, { error: `${cur.taken} spots are already reserved for this day, so it can't have fewer.`, code: "BELOW_TAKEN", taken: cur.taken });
       }
-      return send(409, { error: "This Friday changed since you opened it. Reload and try again.", code: "STALE" });
+      return send(409, { error: "This day changed since you opened it. Reload and try again.", code: "STALE" });
     }
     const [saved] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
     return send(200, { ok: true, store: b.store, friday: saved });

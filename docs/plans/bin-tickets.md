@@ -445,6 +445,27 @@ override); the Check in page shows it in the subtitle and drops every Admit and 
 server's clock, not the phone's); the customer's ticket page then reads Forfeited for whoever isn't in. Release at the
 line-by time works as before.
 
+### Moving a sale to another day (2026-12-24)
+Brian: "add the feature for user to change or edit the ticket sale day. So if we have to change the day from Friday to
+Saturday." Hub › Bin Tickets has **Change day** on each coming week.
+
+- **Where it can go:** any day from the Tuesday before that Friday to the Monday after (`ticketWeekSpan`), so every date
+  belongs to one week and a week has one sale. Not a day gone by, a day the store is closed, or one whose sales would
+  already be over. The Hub sends the days it allows (`moveTo`); the page offers only those.
+- **What moves with it:** the sales window and the line-by time are worked out again for the new day from the store's
+  ticket settings (Coliseum: opens 4 PM the day before, closes 8:30 AM). Spots and a pause stay as they were.
+- **🛑 Only while nobody holds a spot.** The emails and the QR name the day, so a week with a reservation (or a live
+  30-minute hold) answers 409 `HAS_RESERVATIONS`. The UPDATE checks it again, so a reservation landing at that moment
+  wins. Moving a week people have already reserved would mean emailing them: not built, Brian's call.
+- **Who:** the people who can already change that store's Fridays.
+- **No migration.** A moved sale is a `ticket_events` row whose `event_date` isn't a Friday; `ticketEventInsert` writes one
+  row a week at most, so a move and the website can't make two sales. The audit row is `move`, from and to.
+- **Where it shows:** the public feed (still under the key `friday`: a contract with the site), the emails' words, the Check
+  in page and its door list. A page left open on the old day is told, or taken to, the new one.
+- **Order:** worker first (it works with the old page), then the page. The site's words follow the day in a PR of its own
+  (bargainlane-site `claude/ticket-day-words`); until that is live the site shows the right date under "Friday" headings.
+- Bin prices don't move with it: they follow the store's own weekday prices.
+
 ### Risks
 Email landing in spam (test Gmail, Outlook and Yahoo before Thursday); a 4 PM rush (5 posts a minute per address,
 4 reservations per address, one reservation per inbox per Friday); a household of more than 4 reservations sharing one
