@@ -1,4 +1,4 @@
-# New bins and bin tickets on any day of the week (2026-12-24) — BUILT, not launched
+# New bins and bin tickets on any day of the week (2026-12-24) — LIVE (#533, worker be4c11c6, MCP 6c7eb843, cache v402)
 
 **Ask (Brian):** "Today the bin setting is setup for tickets to always have a set day. I want it to be universal and setup for any day of
 the week." "Do the samething for the bin start day … if we are closed on friday or just want to change the start of the bin on a Sunday."
@@ -19,7 +19,10 @@ the website against a Hub with and without the change; every suite; an independe
 - [x] Hub pages: Store Settings (bin weeks, start day, prices from it) and Bin Tickets (sale days). Cache bump.
 - [x] Agent tools: the same settings, read and write.
 - [x] Website: ladder and words from the store's start day; every open sale on /tickets (bargainlane-site `claude/any-bin-day`).
-- [ ] Launch: migration, worker, website, merge the page, MCP worker. Change a start day only after the website is live.
+- [x] Launch: migration (staging, production), worker, website (bargainlane-site #59, version 0265917e), MCP worker, then both merges.
+  Checked live: the feeds and the Hub page three times in a row, 13 website pages; prices, hours and the open sale as before.
+- [ ] Brian, in Store Settings: move the Dec 25 week to Dec 26 (only possible on Dec 24) and the Jan 1 week to Jan 2.
+- [ ] See the start-day options in a new chat: the one open during the launch still had the old store tool.
 
 **Review (2026-12-24):** two independent reviews, one a repo, found 18 things between them; all fixed or listed below, each with a
 check that fails without the fix.
