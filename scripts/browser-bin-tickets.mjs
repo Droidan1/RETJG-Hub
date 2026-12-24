@@ -322,7 +322,8 @@ for (const dark of [true, false]) {
       check(await page.evaluate(() => !document.getElementById('nav-bin-tickets').classList.contains('hidden')
         && document.getElementById('nav-bin-tickets').closest('#nav-website-sub') !== null), `[${tw}] an admin has Bin Tickets in the Website group`);
       eq(await visiblePages(page), ['page-bin-tickets'], `[${tw}] the page opens`);
-      check(/doesn't take reservations yet/.test(await text(page, '#page-bin-tickets h1 + p')), `[${tw}] the line under the title says the website doesn't take reservations yet`);
+      const sub = await text(page, '#page-bin-tickets h1 + p');
+      check(/customers reserve on bargainlane\.com/i.test(sub) && !/yet/.test(sub), `[${tw}] the line under the title says customers reserve on the website — ${sub}`);
       eq(await page.$$eval('#tk-fridays section.tk-panel', s => s.map(x => x.dataset.store)), ['BL1', 'BL4', 'BL16'], `[${tw}] one panel per store, in the worker's order`);
       check(/Fridays · Coliseum\s*Tickets on/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-bar')), `[${tw}] a store's bar names it, with "Tickets on"`);
       check(/Tickets off/.test(await text(page, '#tk-fridays section[data-store="BL4"] .tk-bar')), `[${tw}] and "Tickets off" for a store with them off`);
