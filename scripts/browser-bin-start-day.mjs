@@ -161,6 +161,8 @@ for (const phone of [false, true]) for (const dark of [true, false]) section(`1 
   check(/New bins every Friday\./.test(await text(p, '#sst-weeks .bp-status')), `[${p.t}] the usual day is said`);
   eq(await tiles(p, '2026-12-25'), ['Fri 25 Closed', 'Sat 26 $6', 'Sun 27 $4', 'Mon 28 $2', 'Tue 29 $1', 'Wed 30 $0.50', 'Thu 31 No bins'], `[${p.t}] a tile a day`);
   check(/Closed on the start day, so customers' first price would be \$6 on Saturday\./.test(await text(p, wk('2026-12-25'))) && /Closed that day/.test(await text(p, `${wk('2026-12-25')} .sst-st`)), `[${p.t}] 🛑 the closed Friday says what customers would see`);
+  // 🛑 It said "Change start day", the usual day's own words, and one was pressed for the other (Brian, 2026-12-24).
+  eq([...new Set(await p.$$eval('#sst-weeks [data-act="week-edit"]', x => x.map(y => y.textContent.trim())))], ['Move this week'], `[${p.t}] 🛑 a week's button says it moves that week`);
   await tap(p, `${wk('2026-12-25')} [data-act="week-edit"]`);
   eq(await p.$$eval('#sst-to option', x => x.map(y => y.textContent)), ['Pick a day', 'Thu Dec 24', 'Sat Dec 26', 'Sun Dec 27', 'Mon Dec 28'], `[${p.t}] the days are the server's`);
   eq(await p.evaluate(() => document.activeElement.id), 'sst-to', `[${p.t}] the picker has the focus`);
@@ -246,7 +248,8 @@ section('3b manager', async o => {
 section('4 every store', async o => {
   const env = fresh(); reserveOn(env.db, 'BL4', '2026-12-25', 2);
   const p = await o('store-settings', { env }), moved = () => env.db.prepare("SELECT store, bin_schedule_json AS j FROM store_settings WHERE bin_schedule_json LIKE '%2026-12-26%' ORDER BY store").all().map(r => r.store);
-  await tap(p, `${wk('2026-12-25')} [data-act="week-edit"]`); await p.selectOption('#sst-to', '2026-12-26'); await p.check('#sst-to-all'); await tap(p, '#sst-weeks [data-act="week-save"]'); await settle(p);
+  await tap(p, `${wk('2026-12-25')} [data-act="week-edit"]`); await p.selectOption('#sst-to', '2026-12-26'); await p.check('#sst-to-all'); await tap(p, '#sst-weeks [data-act="week-save"]');
+  await p.waitForFunction(() => /New bins moved/.test(document.querySelector('#sst-weeks .sst-msgrow')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});   // the stores save one after another
   eq(await under(p, wk('2026-12-25')), 'New bins moved from Fri Dec 25 to Sat Dec 26. The ticket sale moved too. Not moved: Dupont.', '🛑 the store with reservations is named, not skipped quietly');
   eq(moved(), ['BL1', 'BL14', 'BL16'], 'the others moved');
   check(!env.db.prepare("SELECT 1 FROM store_settings WHERE store = 'BL2'").get(), '🛑 a store that is not on the website gets no settings made for it');

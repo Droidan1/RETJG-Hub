@@ -1,3 +1,12 @@
+# Store Settings: a week's button says "Move this week" (2026-12-24) — BUILT (cache v403)
+
+**Ask (Brian):** "Rename it". The button on each bin week said "Change start day", the same words as the setting for every week, and one
+was used for the other while setting the holiday weeks.
+
+- [x] The button says "Move this week". `browser-bin-start-day.mjs` pins it, and failed on the old words first.
+- [x] That script's "every store" check now waits for the last store to save; it had read the page too early once.
+- [ ] Merge (the page only: no worker deploy, no migration).
+
 # New bins and bin tickets on any day of the week (2026-12-24) — LIVE (#533, worker be4c11c6, MCP 6c7eb843, cache v402)
 
 **Ask (Brian):** "Today the bin setting is setup for tickets to always have a set day. I want it to be universal and setup for any day of
@@ -21,7 +30,8 @@ the website against a Hub with and without the change; every suite; an independe
 - [x] Website: ladder and words from the store's start day; every open sale on /tickets (bargainlane-site `claude/any-bin-day`).
 - [x] Launch: migration (staging, production), worker, website (bargainlane-site #59, version 0265917e), MCP worker, then both merges.
   Checked live: the feeds and the Hub page three times in a row, 13 website pages; prices, hours and the open sale as before.
-- [ ] Brian, in Store Settings: move the Dec 25 week to Dec 26 (only possible on Dec 24) and the Jan 1 week to Jan 2.
+- [x] The holiday weeks (Brian, Store Settings, 2026-12-24): Sat Dec 26, Sat Jan 2, then every Friday again from Jan 8. Read back at all
+  four stores and on the website.
 - [ ] See the start-day options in a new chat: the one open during the launch still had the old store tool.
 
 **Review (2026-12-24):** two independent reviews, one a repo, found 18 things between them; all fixed or listed below, each with a
