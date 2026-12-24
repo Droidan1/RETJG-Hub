@@ -287,7 +287,7 @@ let main;
   const ALLOWED = new Set(['version', 'store', 'generatedAt', 'timezone', 'profile', 'displayName', 'address', 'street', 'city', 'state', 'zip',
     'phone', 'mapsUrl', 'today', 'date', 'weekday', 'closed', 'open', 'close', 'note', 'binPrice', 'price', 'until', 'next', 'week', 'binPrices',
     'from', 'binPreviews', 'id', 'saleDate', 'caption', 'startsAt', 'endsAt', 'images',
-    'retailLine', 'retailHighlights', 'showFrom', 'earlier', 'hours', 'specialHours', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']);
+    'retailLine', 'retailHighlights', 'showFrom', 'earlier', 'hours', 'specialHours', 'bins', 'startDay', 'weeks', 'start', 'usual', 'days', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']);
   const keys = new Set();
   const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { keys.add(k); walk(x); } };
   walk(live.body);

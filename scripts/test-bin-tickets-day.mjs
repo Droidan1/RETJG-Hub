@@ -1,10 +1,11 @@
-// Bin tickets: moving one week's sale to another day (Brian, 2026-12-24: "if we have to change the day from Friday to
-// Saturday"). Driven through the REAL worker.fetch on real sqlite, Resend faked at fetch, the clock pinned.
+// Bin tickets: moving one sale to another day (Brian, 2026-12-24: "if we have to change the day from Friday to Saturday"),
+// at a store that picks its own sale days (here, Fridays). A store that follows the bin start moves the bins instead:
+// test-bin-start-day.mjs, with every other weekday. Driven through the REAL worker.fetch on real sqlite, Resend faked at fetch, the clock pinned.
 //
 // What it pins (docs/plans/bin-tickets.md, "Moving a sale to another day"):
-// - a week's sale moves to any day from the Tuesday before its Friday to the Monday after, and its sales window with it
-// - never once anyone holds a spot, never to a day the store is closed, gone by, or in another week
-// - a week has ONE sale: moving never leaves its Friday on sale too, for staff or for the website
+// - a sale moves up to three days either way of its usual day, and its sales window with it
+// - never once anyone holds a spot, never to a day the store is closed, gone by, or on another sale
+// - a planned day has ONE sale: moving never leaves its Friday on sale too, for staff or for the website
 // - the whole path works on the new day: the public feed, a reservation, both emails' words, the door, the release
 // - who: the people who can already change that store's Fridays, and nobody else
 import fs from 'node:fs';
@@ -45,7 +46,7 @@ function fresh() {
   db.prepare("UPDATE sessions SET expires_at = '2099-01-01T00:00:00.000Z'").run();
   const ss = db.prepare("INSERT INTO store_settings (store, tz, profile_json, hours_json, bin_prices_json, preview_defaults_json, public, revision, updated_at) VALUES (?, 'America/New_York', ?, '{}', '{}', '{}', 1, 1, 'x')");
   ss.run('BL1', JSON.stringify({ displayName: 'Coliseum' })); ss.run('BL4', JSON.stringify({ displayName: 'Dupont' }));
-  db.prepare("INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, revision, updated_at) VALUES ('BL1', 1, 50, 2, 1, '16:00', '08:30', '08:45', 1, 'x'), ('BL4', 1, 50, 2, 1, '16:00', '08:30', '08:45', 1, 'x')").run();
+  db.prepare("INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, sale_days, revision, updated_at) VALUES ('BL1', 1, 50, 2, 1, '16:00', '08:30', '08:45', '[\"fri\"]', 1, 'x'), ('BL4', 1, 50, 2, 1, '16:00', '08:30', '08:45', '[\"fri\"]', 1, 'x')").run();
   mail.length = 0;
 }
 async function call(action, { user = 'u-mgr1', body, secret, qs = '' } = {}) {
@@ -213,7 +214,7 @@ await section('W. A moved sale is changed, moved again and moved back', async ()
   let r = await move('2026-12-18', '2026-12-20', 2);
   eq([r.body.friday?.date, r.body.friday?.capacity, r.body.friday?.state, r.body.friday?.revision], ['2026-12-20', 30, 'paused', 3], 'a move keeps its spots and its pause');
   const second = await move('2026-12-18', '2026-12-19', 2);
-  eq([second.status, second.body?.code, second.body?.error], [409, 'STALE', "That week's sale is on Sunday, December 20."], 'a second screen still showing Friday is told where the sale is');
+  eq([second.status, second.body?.code, second.body?.error], [409, 'STALE', "There's no ticket sale on Friday, December 18 now. The nearest one is Sunday, December 20."], 'a second screen still showing Friday is told where the sale is');
   eq((await save('2026-12-18', 0, { capacity: 10 })).body?.code, 'STALE', '🛑 the old Friday can\'t be started again beside it');
   eq((await save('2026-12-20', 3, { status: 'on_sale', capacity: 40 })).body.friday?.capacity, 40, 'the moved day changes like any other');
   r = await move('2026-12-20', '2026-12-18', 4);

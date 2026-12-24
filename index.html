@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v401';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v402';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -6452,6 +6452,62 @@
           :is(#page-bin-preview,#page-store-settings) .bp-days{grid-template-columns:minmax(0,1fr);gap:4px}
           :is(#page-bin-preview,#page-store-settings) .bp-day{margin-top:6px}
         }
+        /* Store Settings: the day new bins start (2026-12-24). The weeks table is Bin Tickets' (.tk-tbl), rows that stack
+           on a phone; one tile a day in it. */
+        #page-store-settings .sst-days{border:0;margin:0;padding:0;min-width:0}
+        #page-store-settings .sst-days legend{padding:0;margin:0 0 6px;font-size:12px;font-weight:500;color:var(--bp-dim)}
+        #page-store-settings .sst-dayrow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:520px}
+        #page-store-settings .sst-dayrow button{appearance:none;font:inherit;font-size:13px;font-weight:600;min-height:44px;padding:0;border-radius:9px;cursor:pointer;
+          border:1px solid var(--bp-border);background:var(--bp-field);color:var(--bp-ink)}
+        #page-store-settings .sst-dayrow button:hover{border-color:var(--bp-dim)}
+        #page-store-settings .sst-dayrow button[aria-pressed="true"]{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        #page-store-settings .sst-dayrow button.bp-dirty{box-shadow:0 0 0 2px var(--bp-panel),0 0 0 4px var(--bp-warnB)}
+        #page-store-settings .sst-form{padding:16px 18px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+        #page-store-settings .sst-form>*{max-width:100%}
+        #page-store-settings .sst-form>.sst-days,#page-store-settings .sst-form>.sst-prices{width:100%}
+        #page-store-settings .sst-form p{margin:0}
+        #page-store-settings .sst-after{padding:10px 12px;border-radius:9px;border:1px solid var(--bp-warnB);background:var(--bp-warnBg);font-size:13px;line-height:1.55;color:var(--bp-ink)}
+        #page-store-settings .sst-after b{font-weight:600}
+        #page-store-settings .sst-prices{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;align-items:center;font-size:13px;margin:0}
+        #page-store-settings .sst-prices dt{font-weight:600;color:var(--bp-ink)}
+        #page-store-settings .sst-prices dt span{font-weight:500;color:var(--bp-dim)}
+        #page-store-settings .sst-prices dd{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;color:var(--bp-dim)}
+        #page-store-settings .sst-tbl{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;color:var(--bp-ink)}
+        #page-store-settings .sst-tbl th,#page-store-settings .sst-tbl td{padding:8px 10px;white-space:nowrap;text-align:left;border-bottom:1px solid var(--bp-hair);font-size:12px;color:var(--bp-ink)}
+        #page-store-settings .sst-tbl thead th{height:34px;padding:0 10px;background:var(--bp-panelHi);font-size:11px;font-weight:600;color:var(--bp-dim)}
+        #page-store-settings .sst-tbl .k{position:sticky;left:0;background:var(--bp-panel);z-index:1;font-weight:600}
+        #page-store-settings .sst-tbl thead .k{background:var(--bp-panelHi);z-index:3}
+        #page-store-settings .sst-tbl .sst-wk{white-space:normal}
+        #page-store-settings .sst-tbl .sst-was{display:block;font-size:11px;line-height:1.4;font-weight:500;color:var(--bp-dim)}
+        #page-store-settings .sst-tbl tr.sst-hasmsg td{border-bottom:0}
+        #page-store-settings .sst-tbl .sst-msgrow td{padding:0 10px 10px;white-space:normal}
+        #page-store-settings .sst-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+        #page-store-settings .sst-acts .bp-btn-sm,#page-store-settings .sst-acts .bp-in{min-height:32px;padding-top:0;padding-bottom:0}
+        #page-store-settings .sst-tiles{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+        #page-store-settings .sst-tiles li{min-width:50px;padding:4px 7px 5px;border-radius:8px;border:1px solid var(--bp-border);text-align:center;font-size:12px;line-height:1.35;font-weight:600}
+        #page-store-settings .sst-tiles span{display:block;font-size:11px;font-weight:500;color:var(--bp-dim)}
+        #page-store-settings .sst-tiles .no{border-style:dashed;font-weight:500;color:var(--bp-dim)}
+        #page-store-settings .sst-tiles .one{border-color:rgb(var(--accent-green))}
+        #page-store-settings .sst-warn{margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--bp-warn)}
+        @media (max-width:640px){
+          #page-store-settings .sst-form{padding:12px}
+          #page-store-settings .sst-form .bp-in,#page-store-settings .sst-acts .bp-in{min-height:44px;font-size:16px}
+          #page-store-settings .sst-form .bp-btn,#page-store-settings .sst-acts .bp-btn-sm{min-height:44px;font-size:14px}
+          #page-store-settings .sst-form input[type="time"].bp-in{width:148px}
+          #page-store-settings .sst-prices{grid-template-columns:minmax(0,1fr);gap:4px}
+          #page-store-settings .sst-prices dt{margin-top:8px}
+          #page-store-settings .sst-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+          #page-store-settings .sst-tbl,#page-store-settings .sst-tbl tbody{display:block}
+          #page-store-settings .sst-tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px;border-bottom:1px solid var(--bp-hair)}
+          #page-store-settings .sst-tbl tr.sst-hasmsg{border-bottom:0;padding-bottom:6px}
+          #page-store-settings .sst-tbl td{display:block;padding:0;border:0;white-space:normal}
+          #page-store-settings .sst-tbl .k{position:static;background:none;font-size:13px;order:0}
+          #page-store-settings .sst-tbl .sst-st{order:1;margin-left:auto}
+          #page-store-settings .sst-tbl .sst-wk{order:2;flex-basis:100%}
+          #page-store-settings .sst-tbl .sst-act{order:3;flex-basis:100%}
+          #page-store-settings .sst-tbl .sst-msgrow{padding:0 12px 12px}
+          #page-store-settings .sst-tbl .sst-msgrow td{padding:0}
+        }
       </style>
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
         <div class="max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3">
@@ -6471,8 +6527,9 @@
       </div>
     </div><!-- end #page-bin-preview -->
     <!-- Website › Store Settings (Brian, 2026-12-07: off Store Preview, onto a page of its own): what each store's page
-         on the new website is built from. Admins and superusers, as the card was. One render target, owned by
-         sstRender: #bp-settings. Styled by Store Preview's page-scoped <style> above (its scope names both pages). -->
+         on the new website is built from. Admins and superusers, as the card was. Three render targets, each owned by one
+         function: the coming bin weeks (#sst-weeks, sstRenderWeeks), the day new bins start and its prices (#sst-bins,
+         sstRenderBins), and the rest (#bp-settings, sstRender). Styled by Store Preview's page-scoped <style> above (its scope names both pages). -->
     <div id="page-store-settings" class="hidden">
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
         <div class="max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3">
@@ -6487,6 +6544,8 @@
       </div>
 
       <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 bp-stack">
+        <div id="sst-weeks" class="bp-panel hidden"></div>
+        <div id="sst-bins" class="bp-panel hidden"></div>
         <div id="bp-settings" class="bp-panel"></div>
       </div>
     </div><!-- end #page-store-settings -->
@@ -6656,8 +6715,8 @@
         <div id="sld-detail" class="sld-panel hidden"></div>
       </div>
     </div><!-- end #page-home-slides -->
-    <!-- Website › Bin Tickets: slice T1 of Friday bin tickets (docs/plans/bin-tickets.md §5). Each store's
-         next four Fridays (spots, reserved, pause / reopen, change spots) and, for admins, the store's
+    <!-- Website › Bin Tickets: slice T1 of the bin tickets (docs/plans/bin-tickets.md §5). Each store's
+         next sale days (spots, reserved, pause / reopen, change spots) and, for admins, the store's
          ticket settings. Bin Preview's look (panel + bar + legend, the same chips) with its own page-scoped
          colours. Two render targets, each owned by one function (DESIGN.md §4.8 trap 7): #tk-fridays
          (tkRenderFridays) and #tk-settings (tkRenderSettings). -->
@@ -6743,7 +6802,7 @@
         #page-bin-tickets .tk-c-off{color:var(--tk-dim);border-style:dashed}
         #page-bin-tickets .tk-c-cancel{border-color:var(--tk-badB);color:var(--tk-bad)}
 
-        /* The Fridays table (§4.8: sticky header, sticky first column with its own background). */
+        /* The sale days table (§4.8: sticky header, sticky first column with its own background). */
         #page-bin-tickets .tk-tblwrap{overflow-x:auto}
         #page-bin-tickets .tk-tbl{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;color:var(--tk-ink)}
         #page-bin-tickets .tk-tbl th,#page-bin-tickets .tk-tbl td{padding:0 10px;height:42px;white-space:nowrap;
@@ -6768,10 +6827,33 @@
         #page-bin-tickets .tk-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--tk-ink)}
         #page-bin-tickets .tk-line .tk-lead{min-width:92px;font-size:12px;font-weight:500;color:var(--tk-dim)}
 
+        /* The sale days: the bin start, or the weekdays picked. */
+        #page-bin-tickets .tk-days{border:0;margin:0;padding:0;min-width:0}
+        #page-bin-tickets .tk-days legend{padding:0;margin:0 0 6px;font-size:12px;font-weight:500;color:var(--tk-dim)}
+        #page-bin-tickets .tk-radios{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 10px}
+        #page-bin-tickets .tk-dayrow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:520px}
+        #page-bin-tickets .tk-dayrow.hidden{display:none}
+        #page-bin-tickets .tk-dayrow button{appearance:none;font:inherit;font-size:13px;font-weight:600;min-height:44px;padding:0;border-radius:9px;cursor:pointer;
+          border:1px solid var(--tk-border);background:var(--tk-field);color:var(--tk-ink)}
+        #page-bin-tickets .tk-dayrow button:hover{border-color:var(--tk-dim)}
+        #page-bin-tickets .tk-dayrow button[aria-pressed="true"]{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        #page-bin-tickets .tk-dayrow button.tk-dirty{box-shadow:0 0 0 2px var(--tk-panel),0 0 0 4px var(--tk-warnB)}
+        #page-bin-tickets .tk-sum{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--tk-ink)}
+        #page-bin-tickets .tk-after{margin:0;padding:10px 12px;border-radius:9px;border:1px solid var(--tk-warnB);background:var(--tk-warnBg);font-size:13px;line-height:1.55;color:var(--tk-ink)}
+        #page-bin-tickets .tk-after.hidden{display:none}
+        #page-bin-tickets .tk-after b{font-weight:600}
+        #page-bin-tickets .tk-link{appearance:none;font:inherit;font-size:13px;font-weight:600;background:none;border:0;padding:0;min-height:32px;color:var(--tk-ink);
+          text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+        #page-bin-tickets .tk-sec .tk-in,#page-bin-tickets .tk-sec .tk-btn,#page-bin-tickets #tk-set-store{min-height:40px}
+
         @media (max-width:640px){
+          #page-bin-tickets .tk-in,#page-bin-tickets .tk-sec .tk-in,#page-bin-tickets #tk-set-store{min-height:44px;font-size:16px}
+          #page-bin-tickets .tk-btn,#page-bin-tickets .tk-sec .tk-btn{min-height:44px;font-size:14px}
+          #page-bin-tickets input[type="time"].tk-in{width:148px}
+          #page-bin-tickets .tk-link{min-height:44px}
           #page-bin-tickets .tk-bar,#page-bin-tickets .tk-status,#page-bin-tickets .tk-legend,#page-bin-tickets .tk-sec,
           #page-bin-tickets .tk-empty,#page-bin-tickets .tk-err{padding-left:12px;padding-right:12px}
-          /* A phone stacks each Friday: date and state, then the window, the counts, the actions. */
+          /* A phone stacks each sale day: date and state, then the window, the counts, the actions. */
           #page-bin-tickets .tk-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
           #page-bin-tickets .tk-tbl,#page-bin-tickets .tk-tbl tbody{display:block}
           #page-bin-tickets .tk-tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px;border-bottom:1px solid var(--tk-hair)}
@@ -6785,13 +6867,13 @@
           #page-bin-tickets .tk-tbl .tk-msgrow{padding:0 12px 12px}
           #page-bin-tickets .tk-tbl .tk-msgrow td{padding:0}
           #page-bin-tickets .tk-l{display:inline;color:var(--tk-dim);font-weight:500}
-          #page-bin-tickets .tk-btn-sm,#page-bin-tickets .tk-spots,#page-bin-tickets .tk-day{min-height:40px}
+          #page-bin-tickets .tk-btn-sm,#page-bin-tickets .tk-spots,#page-bin-tickets .tk-day{min-height:44px}
         }
       </style>
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
         <div class="max-w-6xl mx-auto">
           <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Bin Tickets</h1>
-          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Friday-morning line tickets for the bins. Customers reserve on bargainlane.com; this page sets up each store and its sale days.</p>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Morning line tickets for the bins. Customers reserve on bargainlane.com; this page sets up each store and its sale days.</p>
         </div>
       </div>
 
@@ -6971,7 +7053,7 @@
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
         <div class="max-w-4xl mx-auto min-w-0">
           <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Check in</h1>
-          <p id="ck-sub" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Friday bin tickets at the door: scan or type a ticket, check people in.</p>
+          <p id="ck-sub" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Bin tickets at the door: scan or type a ticket, check people in.</p>
         </div>
       </div>
 
@@ -23712,7 +23794,7 @@
     pickWeek: null,   // the picker's open week folder (its Sunday, or 'earlier'); null = the folder wall
     // The store's settings, read for the preview's time zone, default window and holiday hours. Editing them is
     // Website › Store Settings (sst, below) since 2026-12-07.
-    settings: null, overrides: [],
+    settings: null, overrides: [], bins: null,
     seq: 0, wired: false,
   };
 
@@ -23745,11 +23827,12 @@
   };
   const bpKindOf = p => (p && p.kind === 'retail') ? 'retail' : 'bins';
   const bpToday = () => bpParts(Date.now(), bpTz()).date;
-  // New bins go out on Friday: a new preview starts on the next one, in the store's own calendar.
-  function bpNextFriday() {
-    const today = bpParts(Date.now(), bpTz()).date;
+  // A new preview is for the store's next bin start after today, as the worker lists them. Without that list (it failed to
+  // load, or an older worker), the next Friday.
+  function bpNextStart() {
+    const today = bpToday(), w = ((bp.bins && bp.bins.weeks) || []).find(x => x.date > today);
     const dow = new Date(today + 'T12:00:00Z').getUTCDay();
-    return bpAddDays(today, ((5 - dow + 7) % 7) || 7);
+    return w ? w.date : bpAddDays(today, ((5 - dow + 7) % 7) || 7);
   }
 
   // One worker call. Never throws: { j } when the worker said ok, else { err, code, status }.
@@ -23794,7 +23877,7 @@
   async function bpLoad() {
     const seq = ++bp.seq, store = bp.store;
     Object.assign(bp, { previews: null, listErr: null, sel: null, editing: false, form: null, msg: null, social: null, pickWeek: null,
-      photos: { bins: null, retail: null }, photosErr: { bins: null, retail: null }, settings: null, overrides: [] });
+      photos: { bins: null, retail: null }, photosErr: { bins: null, retail: null }, settings: null, overrides: [], bins: null });
     bpRender();
     // The store's bin photos for the picker: bin-preview-photos is store-scoped, so it serves a
     // pilot store's manager as well as an admin (marketing-photos is admins' only).
@@ -23807,7 +23890,7 @@
     if (seq !== bp.seq) return;   // a later store pick won
     if (l.err) bp.listErr = l.err; else bp.previews = bpSorted(l.j.previews);
     // Without them the preview still works, on the defaults (its windows are the worker's to decide anyway).
-    if (!s.err) { bp.settings = s.j.settings || bpDefaultSettings(store); bp.overrides = s.j.overrides || []; }
+    if (!s.err) { bp.settings = s.j.settings || bpDefaultSettings(store); bp.overrides = s.j.overrides || []; bp.bins = s.j.bins || null; }
     // The worker leaves out rejected ones.
     if (ph.err) bp.photosErr.bins = ph.err; else bp.photos.bins = ph.j.photos || [];
     if (rph.err) bp.photosErr.retail = rph.err; else bp.photos.retail = rph.j.photos || [];
@@ -23881,7 +23964,7 @@
   }
   function bpNew() {
     bp.sel = 'new'; bp.editing = true; bp.msg = null; bp.social = null; bp.pickWeek = null;
-    bp.form = { kind: 'bins', saleDate: bpNextFriday(), photoIds: [], caption: '' };
+    bp.form = { kind: 'bins', saleDate: bpNextStart(), photoIds: [], caption: '' };
     bpRenderList(); bpRenderDetail();
     el('bp-detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
@@ -24271,7 +24354,6 @@
       tz: s.tz || 'America/New_York', public: !!s.public,
       profile: { displayName: p.displayName || '', street: a.street || '', city: a.city || '', state: a.state || '', zip: a.zip || '', phone: p.phone || '', mapsUrl: p.mapsUrl || '', retailLine: p.retailLine || '' },
       hours: Object.fromEntries(BP_DAYS.map(([k]) => { const h = (s.hours || {})[k]; return [k, h ? { open: h.open, close: h.close, closed: false } : { open: '', close: '', closed: true }]; })),
-      binPrices: Object.fromEntries(BP_DAYS.map(([k]) => [k, ((s.binPrices || {})[k] || []).map(t => ({ from: t.from, price: String(t.price) }))])),
       days: String(Number.isInteger(d.startDaysBefore) ? d.startDaysBefore : 1), startTime: d.startTime || '12:00',
     };
   }
@@ -24282,33 +24364,21 @@
   function bpSetPayload(f) {
     const v = x => String(x || '').trim() || null;
     const a = { street: v(f.profile.street), city: v(f.profile.city), state: v(f.profile.state), zip: v(f.profile.zip) };
-    const hours = {}, binPrices = {};
+    const hours = {};
     for (const [k] of BP_DAYS) {
       const h = f.hours[k];
       if (!h.closed && h.open && h.close) hours[k] = { open: h.open, close: h.close };
-      const tiers = f.binPrices[k].filter(t => String(t.price).trim() !== '');
-      // A day's first price runs from midnight (the worker's siteTiers rule), so it has no time of its own here.
-      if (tiers.length) binPrices[k] = tiers.map((t, i) => ({ from: i === 0 ? '00:00' : t.from, price: Number(t.price) }));
     }
     return {
       tz: f.tz, public: !!f.public,
       profile: { displayName: v(f.profile.displayName), address: Object.values(a).some(Boolean) ? a : null, phone: v(f.profile.phone), mapsUrl: v(f.profile.mapsUrl), retailLine: v(f.profile.retailLine) },
-      hours, binPrices, previewDefaults: { startDaysBefore: Number(f.days), startTime: f.startTime },
+      hours, previewDefaults: { startDaysBefore: Number(f.days), startTime: f.startTime },
     };
   }
   function bpSetProblem(f) {
     for (const [k, l] of BP_DAYS) {
       const h = f.hours[k];
       if (!h.closed && (!h.open || !h.close)) return `Give ${l} both an opening and a closing time, or tick Closed.`;
-      const tiers = f.binPrices[k];
-      const priced = tiers.filter(t => String(t.price).trim() !== '').length;
-      for (let i = 0; i < tiers.length; i++) {
-        const t = tiers[i];
-        // Dropping an empty first price would move the next change to midnight without a word.
-        if (String(t.price).trim() === '') { if (priced) return `${l}: fill in or remove the empty price.`; continue; }
-        if (!/^\d{1,4}(\.\d{1,2})?$/.test(String(t.price).trim())) return `${l}: a bin price is a number, like 12 or 0.50.`;
-        if (i > 0 && !t.from) return `${l}: give each price change a time.`;
-      }
     }
     return null;
   }
@@ -24334,7 +24404,7 @@
     const head = `<div class="bp-bar"><span class="bp-lbl">Store page settings · ${bpEsc(name)}</span>`
       + (sst.setForm ? `<span class="bp-chip ${sst.settings.public ? 'bp-c-live' : 'bp-c-draft'}">${sst.settings.public ? 'Page switched on' : 'Page switched off'}</span>` : '')
       + `<span class="bp-grow"></span><button type="button" class="bp-btn bp-btn-pri" data-act="save-settings"${sst.setForm && !sst.setBusy ? '' : ' disabled'}>Save settings</button></div>`
-      + `<p class="bp-status">These build ${bpEsc(name)}'s page on the new website: hours, bin prices and when previews show. Saved changes reach the store feed at once; the page stays hidden until it is switched on.</p>`;
+      + `<p class="bp-status">These build ${bpEsc(name)}'s page on the new website: its details, hours and when previews show. Saved changes reach the store feed at once; the page stays hidden until it is switched on.</p>`;
     if (sst.setErr) { box.innerHTML = head + `<div class="bp-err">Couldn't load settings. ${bpEsc(sst.setErr)} <button type="button" class="bp-btn" data-act="retry-settings">Retry</button></div>`; return; }
     if (!sst.setForm) { box.innerHTML = head + '<div class="bp-skrow skel"></div><div class="bp-skrow skel"></div>'; return; }
     const f = sst.setForm;
@@ -24358,16 +24428,6 @@
         return `<span class="bp-day">${l}</span><span class="bp-dayrow">${sstIn(`hours.${k}.open`, 'time', `aria-label="${l} opens"${dis}`)} to `
           + `${sstIn(`hours.${k}.close`, 'time', `aria-label="${l} closes"${dis}`)}`
           + `<label class="bp-check${sstIsDirty(`hours.${k}.closed`) ? ' bp-dirty' : ''}"><input type="checkbox" data-path="hours.${k}.closed"${h.closed ? ' checked' : ''}> Closed</label></span>`;
-      }).join('') + '</div></div>';
-    html += `<div class="bp-sec"><div class="bp-h">Bin prices</div><p class="bp-dim">The first price runs from opening. Add a price change for each time it drops that day.</p><div class="bp-days">`
-      + BP_DAYS.map(([k, l]) => {
-        const tiers = f.binPrices[k];
-        const cells = tiers.map((t, i) => `<span class="bp-tier" data-tier="${k}:${i}">${i === 0 ? 'From open $' : `from ${sstIn(`binPrices.${k}.${i}.from`, 'time', `data-k="from" aria-label="${l} price change ${i} time"`)} $`}`
-          + `${sstIn(`binPrices.${k}.${i}.price`, 'text', `data-k="price" inputmode="decimal" aria-label="${l} price ${i + 1}"`)}`
-          + (i > 0 || tiers.length === 1 ? `<button type="button" class="bp-btn bp-btn-sm" data-act="del-tier" data-tier="${k}:${i}" aria-label="Remove this ${l} price">Remove</button>` : '') + '</span>').join('');
-        const changed = tiers.length !== sst.setOrig.binPrices[k].length;   // a price added or removed; edits mark their own input
-        return `<span class="bp-day">${l}</span><span class="bp-dayrow">${cells || '<span class="bp-dim">No bin price</span>'}`
-          + `<button type="button" class="bp-btn bp-btn-sm${changed ? ' bp-dirty' : ''}" data-act="add-tier" data-day="${k}">${tiers.length ? 'Add a price change' : 'Add a price'}</button></span>`;
       }).join('') + '</div></div>';
     html += `<div class="bp-sec"><div class="bp-h">When previews show</div><div class="bp-dayrow">By default, from ${sstIn('startTime', 'time', 'aria-label="Preview start time"')}`
       + `<select class="bp-in${sstIsDirty('days') ? ' bp-dirty' : ''}" data-path="days" aria-label="Days before the sale">`
@@ -24423,13 +24483,15 @@
       if (r.status === 409) {
         await uiAlert(`${r.err} Your unsaved changes were not kept.`, { title: 'Settings changed' });
         const s = await bpApi('store-settings', { store: sst.store });
-        if (!s.err) { sst.settings = s.j.settings || bpDefaultSettings(sst.store); sst.overrides = s.j.overrides || []; sstResetForm(); sst.setMsg = null; }
+        if (!s.err) { sstTake(s.j); sst.overrides = s.j.overrides || []; sstResetForm(); sst.setMsg = null; }
+        sstRenderBinPanels();
         return sstRender();
       }
       return sstSay(r.err, 'bad');
     }
-    sst.settings = r.j.settings; sstResetForm(); sst.setMsg = ['Saved.', 'good'];
-    sstRender();
+    // Hours decide which days are closed, so the bin weeks are drawn again; what is typed there stays.
+    sstTakeKeepingBins(r.j); sstResetForm(); sst.setMsg = ['Saved.', 'good'];
+    sstRenderBinPanels(); sstRender();
   }
   async function sstAddOverride() {
     const o = sst.ov, date = o.date.trim(), closed = o.closed, open = o.open.trim(), close = o.close.trim(), price = o.price.trim(), note = o.note.trim();
@@ -24466,6 +24528,218 @@
     await sstReloadOverrides();
   }
 
+  // ── The day new bins start (Brian, 2026-12-24: "if we are closed on friday or just want to change the start of the bin on
+  // a Sunday") ── Two panels of their own, with their own Save: the coming bin weeks, any of which can move, and the usual
+  // start day with its prices. The worker (siteBinsView) says which weeks there are and which dates each change can take;
+  // this page offers those and sends one back. Prices are a ladder: day 1 is the start day.
+  const SST_DAYS = [['sun', 'Sunday'], ['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday']];
+  const sstDayName = k => (SST_DAYS.find(d => d[0] === k) || ['', k])[1];
+  const sstAfter = (k, n) => SST_DAYS[(SST_DAYS.findIndex(d => d[0] === k) + n) % 7][0];   // the weekday n days after
+  const sstWeekday = d => SST_DAYS[new Date(d + 'T12:00:00Z').getUTCDay()][0];
+  const sstList = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const SST_STATE = {
+    on:       ['On now', 'bp-c-live', "This week's bins are out."],
+    upcoming: ['Upcoming', 'bp-c-sched', "The new bins aren't out yet."],
+    closed:   ['Closed that day', 'bp-c-wait', 'The store is closed on the start day. Move the start.'],
+  };
+  const sstBinDay = () => (sst.bins && sst.bins.day) || 'fri';
+  // The store's ticket sale goes where its bins go, unless it sells on days it picked.
+  const sstSaleFollows = () => { const t = sst.bins && sst.bins.tickets; return !!t && t.enabled && !t.saleDays; };
+  function sstBinForm() {
+    const day = sstBinDay(), p = (sst.settings && sst.settings.binPrices) || {};
+    return { day, first: '', all: false, ladder: SST_DAYS.map((_, k) => (p[sstAfter(day, k)] || []).map(t => ({ from: t.from, price: String(t.price) }))) };
+  }
+  function sstResetBins() { sst.binForm = sstBinForm(); sst.binOrig = JSON.parse(JSON.stringify(sst.binForm)); }
+  const sstLadderChanged = () => JSON.stringify(sst.binForm.ladder) !== JSON.stringify(sst.binOrig.ladder);
+  // What the store-settings answer says about the bins, taken in one place.
+  function sstTake(j) {
+    sst.settings = j.settings || bpDefaultSettings(sst.store);
+    sst.bins = j.bins || null;   // an older worker sends none: the weeks and the day buttons stay away
+    sstResetBins();
+  }
+  function sstRenderBinPanels() { sstRenderWeeks(); sstRenderBins(); }
+
+  function sstRenderWeeks() {
+    const box = el('sst-weeks'); if (!box) return;
+    const on = bpIsReviewer() && !!sst.bins && !!sst.setForm;
+    box.classList.toggle('hidden', !on);
+    if (!on) { box.innerHTML = ''; return; }
+    const name = bpStoreName(sst.store), codes = spStores();
+    const rows = sst.bins.weeks.map(w => {
+      const at = `data-usual="${bpEsc(w.usual)}"`, dis = sst.binBusy ? ' disabled' : '';
+      const note = [w.date !== w.usual && `Moved from ${tkDay(w.usual)}`, w.sale && 'Ticket sale'].filter(Boolean).join(' · ');
+      const tiles = w.days.map((d, k) => `<li class="${d.closed || !d.binPrices.length ? 'no' : k ? '' : 'one'}"><span>${bpEsc(tkDay(d.date).replace(/ [A-Z][a-z]+ /, ' '))}</span>`
+        + `${d.closed ? 'Closed' : d.binPrices.map(t => bpMoney(t.price)).join(' / ') || 'No bins'}</li>`).join('');
+      const first = w.days.find(d => !d.closed && d.binPrices.length);
+      const lines = [w.state === 'closed' && first && `Closed on the start day, so customers' first price would be ${bpMoney(first.binPrices[0].price)} on ${sstDayName(sstWeekday(first.date))}.`,
+        w.unused.length && `Cut short by the next start: ${sstList(w.unused.map(bpMoney))} ${w.unused.length > 1 ? "aren't" : "isn't"} used.`].filter(Boolean);
+      const act = sst.weekEdit && sst.weekEdit.usual === w.usual && w.moveTo.length
+        ? `<select id="sst-to" class="bp-in" aria-label="New start for the week of ${bpEsc(tkDay(w.date))}"${dis}><option value="">Pick a day</option>`
+          + w.moveTo.map(d => `<option value="${bpEsc(d)}"${d === sst.weekEdit.to ? ' selected' : ''}>${bpEsc(tkDay(d))}</option>`).join('') + '</select>'
+          + (codes.length > 1 ? `<label class="bp-check"><input type="checkbox" id="sst-to-all"${sst.weekEdit.all ? ' checked' : ''}${dis}> Every store on the website</label>` : '')
+          + `<button type="button" class="bp-btn bp-btn-sm bp-btn-pri" data-act="week-save" ${at}${dis}>Save</button><button type="button" class="bp-btn bp-btn-sm" data-act="week-cancel"${dis}>Cancel</button>`
+        : w.moveTo.length ? `<button type="button" class="bp-btn bp-btn-sm" data-act="week-edit" ${at}${dis}>Change start day</button>` : '';
+      const msg = sst.weekMsg && sst.weekMsg[0] === w.usual ? sst.weekMsg : null, st = SST_STATE[w.state] || [w.state, ''];
+      return `<tr data-usual="${bpEsc(w.usual)}"${msg ? ' class="sst-hasmsg"' : ''}><td class="k">${bpEsc(tkDay(w.date))}${note ? `<span class="sst-was">${bpEsc(note)}</span>` : ''}</td>`
+        + `<td class="sst-wk"><ul class="sst-tiles">${tiles}</ul>${lines.map(l => `<p class="sst-warn">${bpEsc(l)}</p>`).join('')}</td>`
+        + `<td class="sst-st"><span class="bp-chip ${st[1]}">${bpEsc(st[0])}</span></td>`
+        + `<td class="sst-act">${act ? `<span class="sst-acts">${act}</span>` : `<span class="bp-dim">${w.reserved ? `Can't move: ${w.reserved} ${w.reserved === 1 ? 'ticket' : 'tickets'} reserved` : '—'}</span>`}</td></tr>`
+        + (msg ? `<tr class="sst-msgrow"><td colspan="4"><p class="bp-msg bp-msg-${msg[2]}" role="status">${bpEsc(msg[1])}</p></td></tr>` : '');
+    }).join('');
+    box.innerHTML = `<div class="bp-bar"><span class="bp-lbl">Bin weeks · ${bpEsc(name)}</span></div>`
+      + `<p class="bp-status"><strong>New bins every ${sstDayName(sst.bins.day)}${sst.bins.from ? `, from ${bpEsc(tkDay(sst.bins.from))}` : ''}.</strong> Move one week for a holiday, or change the usual day below. The prices follow the start.</p>`
+      + '<div class="bp-tblwrap"><table class="sst-tbl"><thead><tr><th class="k" scope="col">New bins start</th><th scope="col">Days and prices</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>'
+      + `<tbody>${rows}</tbody></table></div>`
+      + `<div class="bp-legend">${Object.values(SST_STATE).map(([l, c, d]) => `<div class="bp-lgr"><span class="bp-chip ${c}">${l}</span><span>${d}</span></div>`).join('')}</div>`;
+  }
+
+  function sstRenderBins() {
+    const box = el('sst-bins'); if (!box) return;
+    const on = bpIsReviewer() && !!sst.binForm;
+    box.classList.toggle('hidden', !on);
+    if (!on) { box.innerHTML = ''; return; }
+    const f = sst.binForm, o = sst.binOrig, changed = f.day !== o.day, name = bpStoreName(sst.store), codes = spStores();
+    const opts = changed ? sst.bins.startDays[f.day].options : [], dis = sst.binBusy ? ' disabled' : '';
+    const val = (k, i, key) => (o.ladder[k][i] || {})[key];
+    const tier = (t, k, i, l) => {
+      const inp = (key, type, label, x) => `<input type="${type}" class="bp-in${t[key] !== val(k, i, key) ? ' bp-dirty' : ''}" data-tier="${k}:${i}" data-k="${key}" value="${bpEsc(t[key])}" aria-label="${label}"${x || ''}>`;
+      return `<span class="bp-tier" data-tier="${k}:${i}">${i ? `from ${inp('from', 'time', `${l} price change ${i} time`)} $` : 'From open $'}${inp('price', 'text', `${l} price ${i + 1}`, ' inputmode="decimal"')}`
+        + (i || f.ladder[k].length === 1 ? `<button type="button" class="bp-btn bp-btn-sm" data-act="del-tier" data-tier="${k}:${i}" aria-label="Remove this ${l} price">Remove</button>` : '') + '</span>';
+    };
+    const prices = f.ladder.map((tiers, k) => {
+      const l = sstDayName(sstAfter(f.day, k));
+      return `<dt>${l.slice(0, 3)} <span>· day ${k + 1}</span></dt><dd>${tiers.map((t, i) => tier(t, k, i, l)).join('') || 'No bins'}`
+        + `<button type="button" class="bp-btn bp-btn-sm${tiers.length !== o.ladder[k].length ? ' bp-dirty' : ''}" data-act="add-tier" data-day="${k}">${tiers.length ? 'Add a price change' : 'Add a price'}</button></dd>`;
+    }).join('');
+    box.innerHTML = `<div class="bp-bar"><span class="bp-lbl">Bin start day and prices · ${bpEsc(name)}</span></div><div class="sst-form">`
+      + (sst.bins ? `<fieldset class="sst-days"><legend>New bins start on</legend><div class="sst-dayrow">${SST_DAYS.map(([k, l]) =>
+          `<button type="button" data-bday="${k}" aria-label="${l}" aria-pressed="${f.day === k}"${changed && f.day === k ? ' class="bp-dirty"' : ''}${dis}>${l.slice(0, 3)}</button>`).join('')}</div></fieldset>` : '')
+      + (changed ? `<label class="bp-field">First ${sstDayName(f.day)} start<select id="sst-first" class="bp-in bp-dirty">${opts.map(x =>
+          `<option value="${bpEsc(x.first)}"${x.first === f.first ? ' selected' : ''}>${bpEsc(tkDay(x.first))}, in place of ${bpEsc(tkDay(x.inPlaceOf))}</option>`).join('')}</select></label>`
+        + (codes.length > 1 ? `<label class="bp-check"><input type="checkbox" id="sst-first-all"${f.all ? ' checked' : ''}> Use this start day at every store on the website</label>` : '') : '')
+      + `<p class="sst-after hidden" id="sst-after"></p>`
+      + `<p class="bp-dim">Prices count from the start day, so they move when it does. A day with no price has no bins.</p><dl class="sst-prices">${prices}</dl>`
+      + `<div class="bp-actions"><button type="button" class="bp-btn bp-btn-pri" data-act="save-bins"${dis}>Save start day and prices</button></div>`
+      + `<p class="bp-msg sst-binmsg${sst.binMsg && sst.binMsg[1] ? ' bp-msg-' + sst.binMsg[1] : ''}" role="status">${sst.binMsg ? bpEsc(sst.binMsg[0]) : ''}</p></div>`;
+    sstBinWords();
+  }
+  function sstBinSay(text, tone) { sst.binMsg = text ? [text, tone || ''] : null; sstRenderBins(); }
+  function sstBinProblem(f) {
+    if (!f.ladder[0].length || !String(f.ladder[0][0].price).trim()) return 'Give the start day a price.';
+    for (let k = 0; k < 7; k++) for (const [i, t] of f.ladder[k].entries()) {
+      const l = sstDayName(sstAfter(f.day, k));
+      if (!/^\d{1,4}(\.\d{1,2})?$/.test(String(t.price).trim())) return `${l}: a bin price is a number, like 12 or 0.50.`;
+      if (i && !/^\d{2}:\d{2}$/.test(t.from)) return `${l}: give the price change a time.`;
+      if (i && t.from <= (i > 1 ? f.ladder[k][i - 1].from : '00:00')) return `${l}: put the price changes in time order.`;
+    }
+    return f.day !== sst.binOrig.day && !f.first ? 'Pick the first new start.' : null;
+  }
+  // "What will this do?", as it is typed: the starts the worker worked out, with this form's prices.
+  function sstBinWords() {
+    const box = el('sst-after'); if (!box) return;
+    const f = sst.binForm, show = f.day !== sst.binOrig.day && !sstBinProblem(f);
+    box.classList.toggle('hidden', !show);
+    if (!show) { box.innerHTML = ''; return; }
+    const o = sst.bins.startDays[f.day].options.find(x => x.first === f.first), t = sst.bins.tickets, name = bpStoreName(sst.store);
+    if (!o) return box.classList.add('hidden');
+    const weeks = o.starts.filter(w => w.date > sst.bins.today).slice(0, 4);
+    const cut = weeks.find(w => f.ladder.some((p, k) => p.length && k >= w.days));
+    box.innerHTML = `<b>After you save, new bins start:</b> ${weeks.map(w => bpEsc(tkDay(w.date)) + (w.closed ? ' (store closed)' : '')).join(', ')}.`
+      + (cut ? ` The week of ${bpEsc(tkDay(cut.date))} is cut short.` : '')
+      + (!t || !t.enabled ? '' : !t.saleDays ? ` ${bpEsc(name)}'s ticket sales move to the same days.`
+        : ` ${bpEsc(name)}'s ticket sales stay on the days you picked (${sstList(t.saleDays.map(sstDayName))}).`)
+      + (sstLadderChanged() ? ' The prices you changed start right away, this week too.' : '');
+  }
+  // "Every store on the website", one at a time: another store's own answer first (its revision, and whether it can take the
+  // same change). A store that isn't on the site has nothing to move.
+  async function sstOther(code, body) {
+    const s = await bpApi('store-settings', { store: code });
+    if (!s.err && !(s.j.settings && s.j.settings.public)) return true;
+    const change = s.err || !s.j.bins ? null : body(s.j.bins);
+    if (!change) return false;
+    if (change === true) return true;   // already there
+    return !(await bpApi('store-settings-save', null, { store: code, expectedRevision: s.j.settings.revision, ...change })).err;
+  }
+  // A refusal: the reason, with the store as the server has it now when what was on screen is out of date.
+  async function sstBinRefused(r, seq) {
+    if (r.status === 409) {
+      const s = await bpApi('store-settings', { store: sst.store });
+      if (seq !== sst.seq) return false;
+      // What is typed is kept ('kept'), unless someone else changed the settings under it.
+      if (!s.err && sst.settings.revision === (s.j.settings || { revision: 0 }).revision) { sstTakeKeepingBins(s.j); return 'kept'; }
+      if (!s.err) { sstTake(s.j); sst.overrides = s.j.overrides || []; sstResetForm(); sstRender(); }
+    }
+    return true;
+  }
+  async function sstMoveWeek(usual) {
+    const e = sst.weekEdit, w = sst.bins.weeks.find(x => x.usual === usual);
+    if (sst.binBusy || !e || !w) return;
+    if (!e.to) { sst.weekMsg = [usual, 'Pick the new day first.', 'bad']; sstRenderWeeks(); return el('sst-to').focus(); }
+    const seq = sst.seq, store = sst.store, from = w.date, follows = sstSaleFollows(), not = [];
+    sst.binBusy = true; sst.weekMsg = null; sstRenderBinPanels();
+    const r = await bpApi('store-settings-save', null, { store, expectedRevision: sst.settings.revision, binMove: { usual, to: e.to } });
+    if (!r.err && e.all) for (const c of spStores()) {
+      if (c !== store && !(await sstOther(c, b => { const x = b.weeks.find(y => y.usual === usual);
+        return !x ? null : x.date === e.to ? true : x.moveTo.includes(e.to) ? { binMove: { usual, to: e.to } } : null; }))) not.push(bpStoreName(c));
+    }
+    sst.binBusy = false;
+    if (seq !== sst.seq) return;   // another store is on screen now
+    if (r.err) {
+      if (!(await sstBinRefused(r, seq))) return;
+      sst.weekEdit = r.status === 409 ? null : e; sst.weekMsg = [usual, r.err, 'bad'];
+      return sstRenderBinPanels();
+    }
+    sstTakeKeepingBins(r.j);
+    sst.weekEdit = null;
+    sst.weekMsg = [usual, `New bins moved from ${tkDay(from)} to ${tkDay(e.to)}${e.all && !not.length ? ' at every store' : ''}.${follows ? ' The ticket sale moved too.' : ''}${not.length ? ` Not moved: ${not.join(', ')}.` : ''}`, 'good'];
+    sstRenderBinPanels();
+  }
+  // Something else on the page was saved: a start day and prices being typed stay.
+  function sstTakeKeepingBins(j) {
+    const typed = sst.binForm, was = sst.binOrig;
+    sstTake(j);
+    if (!typed || !sst.bins || was.day !== sst.binOrig.day) return;
+    sst.binForm = typed; sstCheckFirst();
+  }
+  // The first start picked can stop being offered (its week moved, or someone reserved a ticket): back to the suggested one.
+  function sstCheckFirst() {
+    const f = sst.binForm, s = f && sst.bins.startDays[f.day];
+    if (s && !s.options.some(x => x.first === f.first)) f.first = s.first || '';
+  }
+  async function sstSaveBins() {
+    if (sst.binBusy) return;
+    const f = sst.binForm, bad = sstBinProblem(f), dayChanged = f.day !== sst.binOrig.day;
+    if (bad) return sstBinSay(bad, 'bad');
+    if (!dayChanged && !sstLadderChanged()) return sstBinSay('Nothing has changed.');
+    const seq = sst.seq, store = sst.store, follows = sstSaleFollows(), not = [];
+    const start = { binStart: { day: f.day, first: f.first } };
+    const body = { store, expectedRevision: sst.settings.revision, ...(dayChanged && start) };
+    // The prices only when they changed: left out, the worker takes the ones it has along to the new day.
+    if (sstLadderChanged()) body.binPrices = Object.fromEntries(f.ladder.map((t, k) => [sstAfter(f.day, k), t.map((x, i) => ({ from: i ? x.from : '00:00', price: Number(x.price) }))]).filter(([, t]) => t.length));
+    sst.binBusy = true; sstBinSay('Saving…');
+    const r = await bpApi('store-settings-save', null, body);
+    if (!r.err && dayChanged && f.all) for (const c of spStores()) {
+      if (c !== store && !(await sstOther(c, b => b.day === f.day ? true : b.startDays[f.day].options.some(x => x.first === f.first) ? start : null))) not.push(bpStoreName(c));
+    }
+    sst.binBusy = false;
+    if (seq !== sst.seq) return;
+    if (r.err) {
+      const now = await sstBinRefused(r, seq);
+      if (!now) return;
+      sst.binMsg = [r.status === 409 && now !== 'kept' ? `${r.err} The latest is shown now; your changes here were not kept.` : r.err, 'bad'];
+      return sstRenderBinPanels();
+    }
+    sstTake(r.j); sst.weekEdit = null; sst.weekMsg = null;
+    sst.binMsg = [`Saved. ${dayChanged ? `New bins start every ${sstDayName(f.day)} from ${tkDay(f.first)}${f.all && !not.length ? ' at every store' : ''}.${follows ? ' The ticket sales moved too.' : ''}` : 'The new prices are in.'}${not.length ? ` Not changed: ${not.join(', ')}.` : ''}`, 'good'];
+    sstRenderBinPanels();
+  }
+  // From Bin Tickets: this store, with that week's start open to change.
+  function sstOpenWeek(store, date) { sst.store = store; sst.wantWeek = date || null; navigateToPage('store-settings'); }
+  function sstEditWeek(usual) {
+    sst.weekEdit = { usual, to: '', all: false }; sst.weekMsg = null; sstRenderWeeks();
+    const i = el('sst-to'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); }
+  }
+
   // ── Store Settings (Website › Store Settings, 2026-12-07) ────────────────
   // The store page settings card, moved off Store Preview onto a page of its own (Brian). Admins and superusers, as
   // the card was (bpIsReviewer); the worker's store-settings-save / store-override-save are reviewer-only anyway.
@@ -24473,6 +24747,8 @@
   const sst = {
     store: null, settings: null, overrides: [], setForm: null, setOrig: null, setErr: null, setMsg: null, setBusy: false,
     ov: null,   // the half-typed holiday entry, kept so a re-render of the panel does not wipe it
+    bins: null, binForm: null, binOrig: null, binMsg: null, binBusy: false,   // the worker's bin weeks; the start day and prices being typed
+    weekEdit: null, weekMsg: null, wantWeek: null,   // the week whose start is being moved ({ usual, to, all }); what was said about one; one to open on
     seq: 0, wired: false,
   };
   function initStoreSettings() {
@@ -24489,24 +24765,39 @@
   window.initStoreSettings = initStoreSettings;
   async function sstLoad() {
     const seq = ++sst.seq, store = sst.store;
-    Object.assign(sst, { settings: null, overrides: [], setForm: null, setOrig: null, setErr: null, setMsg: null, ov: bpOvBlank() });
-    sstRender();
+    Object.assign(sst, { settings: null, overrides: [], setForm: null, setOrig: null, setErr: null, setMsg: null, ov: bpOvBlank(),
+      bins: null, binForm: null, binOrig: null, binMsg: null, binBusy: false, weekEdit: null, weekMsg: null });
+    sstRenderBinPanels(); sstRender();
     const s = await bpApi('store-settings', { store });
     if (seq !== sst.seq) return;   // a later store pick won
     if (s.err) sst.setErr = s.err;
-    else { sst.settings = s.j.settings || bpDefaultSettings(store); sst.overrides = s.j.overrides || []; sstResetForm(); }
-    sstRender();
+    else { sstTake(s.j); sst.overrides = s.j.overrides || []; sstResetForm(); }
+    sstRenderBinPanels(); sstRender();
+    const want = sst.wantWeek; sst.wantWeek = null;
+    const w = want && sst.bins && sst.bins.weeks.find(x => x.date === want && x.moveTo.length);
+    if (w) sstEditWeek(w.usual);
   }
   async function sstReloadOverrides() {
     const seq = sst.seq, r = await bpApi('store-settings', { store: sst.store });
     if (seq !== sst.seq) return;
-    if (!r.err) sst.overrides = r.j.overrides || [];
-    sstRender();
+    // A closed day, or a day's own price, changes what the bin weeks show.
+    // Settings someone else changed meanwhile wait: the next save here is refused, and shows them.
+    if (!r.err) {
+      sst.overrides = r.j.overrides || [];
+      if (r.j.bins && sst.settings && (r.j.settings || { revision: 0 }).revision === sst.settings.revision) { sst.bins = r.j.bins; sstCheckFirst(); }
+    }
+    sstRenderBinPanels(); sstRender();
   }
-  // One set of listeners for the page: #bp-settings is replaced wholesale on every render.
+  // One set of listeners for the page: each panel is replaced wholesale on every render.
   function sstWire(page) {
     page.addEventListener('click', e => {
       const t = e.target;
+      const bd = t.closest('[data-bday]');
+      if (bd && !bd.disabled) {
+        const k = bd.dataset.bday, f = sst.binForm;
+        f.day = k; f.first = k === sst.binOrig.day ? '' : sst.bins.startDays[k].first || ''; sst.binMsg = null;
+        sstRenderBins(); return document.querySelector(`#sst-bins [data-bday="${k}"]`).focus();
+      }
       const ov = t.closest('[data-ov]');
       if (ov) return sstRemoveOverride(ov.dataset.ov);
       const a = t.closest('[data-act]');
@@ -24515,15 +24806,25 @@
         case 'retry-settings': return sstLoad();
         case 'save-settings': return sstSave();
         case 'add-override': return sstAddOverride();
-        case 'add-tier': { const k = a.dataset.day, tiers = sst.setForm.binPrices[k];
-          if (tiers.length >= 6) return sstSay('A day holds up to 6 prices.', 'bad');
-          tiers.push({ from: tiers.length ? '' : '00:00', price: '' }); return sstRender(); }
-        case 'del-tier': { const [k, i] = a.dataset.tier.split(':'); sst.setForm.binPrices[k].splice(+i, 1); return sstRender(); }
+        case 'week-edit': return sstEditWeek(a.dataset.usual);
+        case 'week-cancel': sst.weekEdit = null; sst.weekMsg = null; return sstRenderWeeks();
+        case 'week-save': return sstMoveWeek(a.dataset.usual);
+        case 'save-bins': return sstSaveBins();
+        case 'add-tier': { const k = +a.dataset.day, tiers = sst.binForm.ladder[k], i = tiers.length;
+          if (i >= 6) return sstBinSay('A day holds up to 6 prices.', 'bad');
+          tiers.push({ from: i ? (i === 1 ? '14:00' : '') : '00:00', price: '' }); sst.binMsg = null; sstRenderBins();
+          return document.querySelector(`#sst-bins input[data-tier="${k}:${i}"][data-k="price"]`).focus(); }
+        case 'del-tier': { const [k, i] = a.dataset.tier.split(':'); sst.binForm.ladder[k].splice(+i, 1); sst.binMsg = null; return sstRenderBins(); }
       }
     });
     page.addEventListener('input', e => {
       const t = e.target;
       if (/^bp-ov-(date|open|close|price|note)$/.test(t.id)) { sst.ov[t.id.slice(6)] = t.value; return; }
+      if (t.dataset.tier) {
+        const [k, i] = t.dataset.tier.split(':'), was = (sst.binOrig.ladder[k][i] || {})[t.dataset.k];
+        sst.binForm.ladder[k][i][t.dataset.k] = t.value; t.classList.toggle('bp-dirty', t.value !== was);
+        return sstBinWords();
+      }
       if (t.dataset.path && t.type !== 'checkbox') {
         bpPut(sst.setForm, t.dataset.path, t.value);
         t.classList.toggle('bp-dirty', sstIsDirty(t.dataset.path));
@@ -24533,6 +24834,10 @@
       const t = e.target;
       if (t.id === 'sst-store') { sst.store = t.value; return sstLoad(); }
       if (t.id === 'bp-public') return sstPublicChanged(t);
+      if (t.id === 'sst-to') { sst.weekEdit.to = t.value; return; }
+      if (t.id === 'sst-to-all') { sst.weekEdit.all = t.checked; return; }
+      if (t.id === 'sst-first') { sst.binForm.first = t.value; return sstBinWords(); }
+      if (t.id === 'sst-first-all') { sst.binForm.all = t.checked; return; }
       if (t.id === 'bp-ov-closed') { sst.ov.closed = t.checked; return; }
       if (/^bp-ov-(date|open|close)$/.test(t.id)) { sst.ov[t.id.slice(6)] = t.value; return; }
       if (t.dataset.path && t.type === 'checkbox') {
@@ -24557,7 +24862,7 @@
       if (kb && bp.form && bp.sel === 'new' && kb.dataset.kind !== bp.form.kind) {
         // Photos are one kind or the other, so a switch starts the picks over.
         const k = kb.dataset.kind;
-        bp.form = { kind: k, saleDate: k === 'retail' ? bpToday() : bpNextFriday(), photoIds: [], caption: bp.form.caption };
+        bp.form = { kind: k, saleDate: k === 'retail' ? bpToday() : bpNextStart(), photoIds: [], caption: bp.form.caption };
         bp.msg = null; bp.pickWeek = null;
         return bpRenderDetail();
       }
@@ -25595,8 +25900,10 @@
   }
 
   // ── Bin Tickets (Website › Bin Tickets) ─────────────────────────────────
-  // Slice T1 of Friday bin tickets (docs/plans/bin-tickets.md §5): each store's next four Fridays, with
-  // pause / reopen and change spots, and an admin's ticket settings per store. Customers
+  // Slice T1 of the bin tickets (docs/plans/bin-tickets.md §5): each store's next sale days, with
+  // pause / reopen and change spots, and an admin's ticket settings per store.
+  // 🔑 A sale day is the day new bins start (Store Settings), or the weekdays the store picked (2026-12-24, "Any day of the
+  // week" there). They were all Fridays once: `fridays` in the answers, and in the names here, is the list of sales. Customers
   // reserve on bargainlane.com (T2). The worker (handleTicketAction) decides who may do what and checks every
   // revision; this page draws what it answers, sends back the revision it showed, and takes canEdit /
   // canEditSettings from the answer rather than guessing them from the role.
@@ -25618,17 +25925,18 @@
     paused:    ['Paused', 'tk-c-wait', 'Sales stopped by staff. Reopen starts them again.'],
     ended:     ['Ended', 'tk-c-ended', 'Its sales have closed.'],
     off:       ['Off', 'tk-c-off', 'Tickets are off for this store.'],
-    closed:    ['Store closed', '', "The store is closed that day (a holiday in Bin Preview's store page settings)."],
-    cancelled: ['Cancelled', 'tk-c-cancel', 'This Friday was cancelled.'],
+    closed:    ['Store closed', '', 'The store is closed that day.'],
+    cancelled: ['Cancelled', 'tk-c-cancel', 'This sale was cancelled.'],
   };
-  // A Friday in one of these offers nothing. The worker refuses ended and cancelled; closed and off it would
+  // A sale in one of these offers nothing but another day. The worker refuses ended and cancelled; closed and off it would
   // allow, but a change there does nothing for customers, so the page is stricter on purpose.
   const TK_FIXED = ['ended', 'closed', 'cancelled', 'off'];
-  const TK_DAYS = ['0 days (Friday)', '1 day (Thursday)', '2 days (Wednesday)', '3 days (Tuesday)', '4 days (Monday)', '5 days (Sunday)', '6 days (Saturday)'];
+  const TK_DAYS = ['The same day', '1 day before', '2 days before', '3 days before', '4 days before', '5 days before', '6 days before'];
   const tk = {
     data: null, err: null, code: null,   // the last ticket-events answer, or why it failed
     edit: null,                          // the open "Change spots" ({ key, value, min }) or "Change day" ({ key, day }), kept so a re-render keeps the typing
-    msgs: {}, busy: null,                // per Friday ("BL1|2026-12-04"): its last answer; the one being saved
+    peek: {}, binDay: 'fri',             // the settings store: what its next sales would be, by the days asked about; the day its bins start
+    msgs: {}, busy: null,                // per sale ("BL1|2026-12-04"): its last answer; the one being saved
     setStore: 'BL1', settings: null, setErr: null, form: null, orig: null, setMsg: null, setBusy: false,
     seq: 0, setSeq: 0, wired: false,
   };
@@ -25660,7 +25968,7 @@
       case 'UNCLASSIFIED_ACTION': return "Bin Tickets isn't switched on: the server half of this update is missing.";
       case 'NOT_MIGRATED':        return "Bin tickets aren't set up on the server yet.";
       case 'REVIEWER_ONLY':       return 'Only a Bargain Lane admin can change ticket settings.';
-      case 'EDIT':                return "Your account can't change this store's Fridays.";
+      case 'EDIT':                return "Your account can't change this store's sale days.";
       case 'STORE':               return "Your account can't work on this store.";
       case 'NO_BUSINESS_ACCESS':  return "Your account can't work on Bargain Lane.";
       case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
@@ -25691,7 +25999,7 @@
   }
   window.initBinTickets = initBinTickets;
 
-  // Everything again: the Fridays, then (for an admin) the settings of the store picked there.
+  // Everything again: the sale days, then (for an admin) the settings of the store picked there.
   async function tkLoad() {
     const seq = ++tk.seq;
     Object.assign(tk, { data: null, err: null, code: null, edit: null, msgs: {}, busy: null });
@@ -25703,7 +26011,7 @@
     if (tk.data && tk.data.canEditSettings) tkLoadSettings();
     else tkRenderSettings();
   }
-  // The Fridays only (after a settings save): a store just set up joins the list.
+  // The sale days only (after a settings save): a store just set up joins the list.
   async function tkReloadFridays() {
     const seq = tk.seq, r = await tkApi('ticket-events');
     if (seq !== tk.seq) return;
@@ -25711,7 +26019,7 @@
     else { tk.err = null; tk.code = null; tk.data = r.j; }
     tkRenderFridays();
   }
-  // One store again, after a write found its Fridays out of date.
+  // One store again, after a write found its sales out of date.
   async function tkReloadStore(code) {
     const seq = tk.seq, r = await tkApi('ticket-events', { store: code });
     if (seq !== tk.seq || r.err || !tk.data) return;
@@ -25721,26 +26029,29 @@
 
   function tkRenderFridays() {
     const box = el('tk-fridays'); if (!box) return;
-    const solo = inner => `<div class="tk-panel"><div class="tk-bar"><span class="tk-lbl">Fridays</span></div>${inner}</div>`;
+    const solo = inner => `<div class="tk-panel"><div class="tk-bar"><span class="tk-lbl">Sale days</span></div>${inner}</div>`;
     if (tk.code === 'NOT_MIGRATED') { box.innerHTML = solo(`<p class="tk-empty">Bin tickets aren't set up on the server yet.</p>`); return; }
-    if (tk.err) { box.innerHTML = solo(`<div class="tk-err">Couldn't load the Fridays. ${tkEsc(tk.err)} <button type="button" class="tk-btn" data-act="retry">Retry</button></div>`); return; }
+    if (tk.err) { box.innerHTML = solo(`<div class="tk-err">Couldn't load the sale days. ${tkEsc(tk.err)} <button type="button" class="tk-btn" data-act="retry">Retry</button></div>`); return; }
     if (!tk.data) { box.innerHTML = solo('<div class="tk-skrow skel"></div><div class="tk-skrow skel"></div><div class="tk-skrow skel"></div>'); return; }
     const stores = tk.data.stores || [];
     if (!stores.length) {
       box.innerHTML = solo(`<p class="tk-empty">${tk.data.canEditSettings
-        ? 'No store has ticket settings yet. Pick a store under Ticket settings, turn tickets on and save: its Fridays show here.'
+        ? 'No store has ticket settings yet. Pick a store under Ticket settings, turn tickets on and save: its sale days show here.'
         : 'None of your stores has tickets set up yet. A Bargain Lane admin turns them on.'}</p>`);
       return;
     }
-    // The legend once, in the last panel: four copies of it would bury the Fridays.
+    // The legend once, in the last panel: four copies of it would bury the sales.
     box.innerHTML = stores.map((s, i) => tkPanelHtml(s, i === stores.length - 1)).join('');
   }
   function tkPanelHtml(s, withLegend) {
     const name = bpStoreName(s.store), st = s.settings || {}, on = !!st.enabled;
-    const status = (on ? `${tkNum(st.capacity)} spots each Friday, up to ${tkNum(st.maxPerOrder)} people per reservation, in line by ${tkEsc(tkClock(st.lineBy))}.`
+    const days = tkDaysText(st.saleDays, s.binDay, s.binNext);
+    const status = (on ? `${days ? `<strong>${tkEsc(days)}.</strong> ` : ''}${tkNum(st.capacity)} spots each sale day, up to ${tkNum(st.maxPerOrder)} people per reservation, in line by ${tkEsc(tkClock(st.lineBy))}.`
         : `Tickets are off for ${tkEsc(name)}.`)
       + ` Times are ${tkEsc(name)}'s local time.`
-      + (on && !s.public ? " Its store page is switched off on the website, so these Fridays aren't listed there." : '');
+      + (on && !s.public ? " Its store page is switched off on the website, so these sales aren't listed there." : '')
+      // A manager can't move the bins, so the page says who can.
+      + (on && s.canEdit && st.saleDays === null && !tk.data.canEditSettings ? ' To move a sale to another day, ask an admin to move the bin start.' : '');
     const cols = s.canEdit ? 8 : 7;
     const head = '<tr><th class="k tk-left" scope="col">Day</th><th class="tk-left" scope="col">Sales window</th>'
       + '<th class="num" scope="col">Spots</th><th class="num" scope="col">Reserved</th><th class="num" scope="col">Left</th>'
@@ -25748,8 +26059,8 @@
       + (s.canEdit ? '<th class="tk-left" scope="col">Actions</th>' : '') + '</tr>';
     const legend = withLegend ? '<div class="tk-legend">' + Object.values(TK_STATE).map(([l, c, d]) =>
       `<div class="tk-lgr"><span class="tk-chip ${c}">${tkEsc(l)}</span><span>${tkEsc(d)}</span></div>`).join('') + '</div>' : '';
-    return `<section class="tk-panel" data-store="${tkEsc(s.store)}" aria-label="Fridays at ${tkEsc(name)}">`
-      + `<div class="tk-bar"><span class="tk-lbl">Fridays · ${tkEsc(name)}</span><span class="tk-chip ${on ? 'tk-c-live' : 'tk-c-off'}">${on ? 'Tickets on' : 'Tickets off'}</span></div>`
+    return `<section class="tk-panel" data-store="${tkEsc(s.store)}" aria-label="Sale days at ${tkEsc(name)}">`
+      + `<div class="tk-bar"><span class="tk-lbl">Sale days · ${tkEsc(name)}</span><span class="tk-chip ${on ? 'tk-c-live' : 'tk-c-off'}">${on ? 'Tickets on' : 'Tickets off'}</span></div>`
       + `<p class="tk-status">${status}</p>`
       + `<div class="tk-tblwrap"><table class="tk-tbl"><thead>${head}</thead><tbody>`
       + (s.fridays || []).map(f => tkRowHtml(s, f, cols)).join('') + `</tbody></table></div>${legend}</section>`;
@@ -25760,10 +26071,14 @@
     const can = s.canEdit && TK_STATE[f.state] && !TK_FIXED.includes(f.state);
     const dis = tk.busy ? ' disabled' : '';
     const at = `data-store="${tkEsc(s.store)}" data-date="${tkEsc(f.date)}"`;
-    // The days the worker will take for this week (none once anyone holds a spot; an older worker sends no list). A
-    // closed Friday can be moved too: that is mostly what this is for.
+    // The days the worker will take for this sale (none once anyone holds a spot, or while the sale follows the bins; an
+    // older worker sends no list). A closed day's sale can be moved too: that is mostly what this is for.
     const days = s.canEdit && Array.isArray(f.moveTo) ? f.moveTo : [];
-    const dayBtn = days.length ? `<button type="button" class="tk-btn tk-btn-sm" data-act="day" ${at}${dis}>Change day</button>` : '';
+    // A sale that follows the bin start moves with the bins: an admin gets there from here.
+    const withBins = !!(s.settings && s.settings.saleDays === null && s.settings.enabled && tk.data.canEditSettings) && !f.taken && f.date > s.today && f.state !== 'cancelled';
+    const dayBtn = days.length ? `<button type="button" class="tk-btn tk-btn-sm" data-act="day" ${at}${dis}>Change day</button>`
+      : withBins ? `<button type="button" class="tk-btn tk-btn-sm" data-act="to-bins" ${at}${dis}>Move the bin start</button>` : '';
+    const note = [f.movedFrom && `Moved from ${tkDay(f.movedFrom)}`, f.kept && `Kept: ${tkSpots(f.taken)} reserved`].filter(Boolean).join(' · ');
     let act = '';
     if (s.canEdit) {
       if (tk.edit && tk.edit.key === key && tk.edit.day !== undefined && days.length) {
@@ -25785,7 +26100,7 @@
       }
     }
     return `<tr data-key="${tkEsc(key)}"${msg ? ' class="tk-hasmsg"' : ''}>`
-      + `<td class="k tk-left">${tkEsc(day)}${f.movedFrom ? `<span class="tk-was">Moved from ${tkEsc(tkDay(f.movedFrom))}</span>` : ''}</td>`
+      + `<td class="k tk-left">${tkEsc(day)}${note ? `<span class="tk-was">${tkEsc(note)}</span>` : ''}</td>`
       + `<td class="tk-win tk-left"><span class="tk-l">Sales </span>${tkEsc(tkWhen(f.salesOpenAt, s.tz))} → ${tkEsc(tkWhen(f.salesCloseAt, s.tz))}</td>`
       + `<td class="num"><span class="tk-l">Spots </span>${tkNum(f.capacity)}</td>`
       + `<td class="num"><span class="tk-l">Reserved </span>${tkNum(f.taken)}</td>`
@@ -25796,9 +26111,9 @@
       + (msg ? `<tr class="tk-msgrow"><td colspan="${cols}"><p class="tk-msg tk-msg-${msg[1]}" role="status">${tkEsc(msg[0])}</p></td></tr>` : '');
   }
 
-  // Every Friday write goes through here. A 409 means the Friday on screen is out of date (someone changed
+  // Every change to a sale goes through here. A 409 means the sale on screen is out of date (someone changed
   // it, its sales closed, tickets went off, more people hold spots than it showed): fetch that store again,
-  // then say the server's reason under the Friday. Anything else is said in place, keeping the typing.
+  // then say the server's reason under the sale. Anything else is said in place, keeping the typing.
   async function tkFridayWrite(store, date, change, okText) {
     const f = tkFriday(store, date);
     if (tk.busy || !f) return;
@@ -25811,11 +26126,11 @@
     if (r.err) {
       if (r.status === 409) await tkReloadStore(store);
       if (seq !== tk.seq) return;
-      // Someone else may have moved this week's sale: say why under the row it is on now.
+      // Someone else may have moved this sale: say why under the row it is on now.
       const week = x => x.movedFrom || x.date, now = ((tkStoreOf(store) || {}).fridays || []).find(x => week(x) === week(f));
       const key = tkKey(store, now ? now.date : date);
       const taken = r.j && Number.isInteger(r.j.taken) ? r.j.taken : null;
-      // A Pause or Reopen can be refused too, when the Friday already holds more people than its spots.
+      // A Pause or Reopen can be refused too, when the sale already holds more people than its spots.
       tk.msgs[key] = [r.code === 'STALE' ? `${r.err} The latest is shown now.`
         : r.code === 'BELOW_TAKEN' && change.capacity === undefined && taken !== null ? `${r.err} Change its spots to at least ${taken} first.`
         : r.err, 'bad'];
@@ -25824,12 +26139,12 @@
     }
     const s = tkStoreOf(store), i = s ? s.fridays.findIndex(x => x.date === date) : -1;
     if (i >= 0 && r.j.friday) s.fridays[i] = r.j.friday;
-    if (tk.edit && tk.edit.key === key) tk.edit = null;   // another Friday's open "Change spots" keeps its typing
+    if (tk.edit && tk.edit.key === key) tk.edit = null;   // another sale's open "Change spots" keeps its typing
     // A moved sale is under its new date from here on, and so is what is said about it.
     tk.msgs[tkKey(store, (r.j.friday && r.j.friday.date) || date)] = [typeof okText === 'function' ? okText(r.j.friday || {}) : okText, 'good'];
     tkRenderFridays();
   }
-  // ── Change day (Brian, 2026-12-24): one week's sale on another day, e.g. Saturday when the store is closed Friday ──
+  // ── Change day (Brian, 2026-12-24): one picked day's sale on another day, e.g. Saturday when the store is closed Friday ──
   function tkDayOpen(store, date) {
     const key = tkKey(store, date);
     tk.edit = { key, day: '' };
@@ -25872,17 +26187,25 @@
     // Check-in closes (migration-115, 2026-12-17): only when the server sends it, so this page never sends a field an
     // older worker would refuse.
     ...(s.checkInCloses !== undefined ? { checkInCloses: s.checkInCloses || '' } : {}),
+    // The sale days (migration-122, 2026-12-24): the bin start, or days picked. Only when the server sends them, as above.
+    ...(s.saleDays !== undefined ? { follow: !s.saleDays, days: s.saleDays || [] } : {}),
     couponText: s.couponText || '', couponCode: s.couponCode || '' });
-  const tkDirty = k => !!tk.form && String(tk.form[k]) !== String(tk.orig[k]);
+  const tkDirty = k => !!tk.form && String(tk.form[k]) !== String(tk.orig[k]) && !(k === 'days' && tk.form.follow);
+  const tkSpots = n => `${tkNum(n)} ${Number(n) === 1 ? 'spot' : 'spots'}`;
+  // "Every Tuesday and Saturday": a list of weekday codes, in week order.
+  const tkEvery = days => days.length === 7 ? 'Every day' : 'Every ' + sstList(days.map(sstDayName));
+  // "Fridays now", and a new start day still to come: "Fridays now, Sundays from Sun Jan 10".
+  const tkBinDays = (day, next) => `${sstDayName(day || 'fri')}s now${next ? `, ${sstDayName(next.day)}s from ${tkDay(next.from)}` : ''}`;
+  const tkDaysText = (saleDays, binDay, binNext) => saleDays === undefined ? '' : saleDays ? tkEvery(saleDays) : `Every day new bins start (${tkBinDays(binDay, binNext)})`;
   const tkChanged = () => !!tk.form && Object.keys(tk.form).some(tkDirty);
   async function tkLoadSettings(keepMsg) {
     const seq = ++tk.setSeq, store = tk.setStore;
-    Object.assign(tk, { settings: null, setErr: null, form: null, orig: null, setMsg: keepMsg || null, setBusy: false });
+    Object.assign(tk, { settings: null, setErr: null, form: null, orig: null, setMsg: keepMsg || null, setBusy: false, peek: {} });
     tkRenderSettings();
     const r = await tkApi('ticket-settings', { store });
     if (seq !== tk.setSeq) return;   // a later store pick won
     if (r.err) tk.setErr = r.err;
-    else { tk.settings = r.j.settings || {}; tk.form = tkFormOf(tk.settings); tk.orig = { ...tk.form }; }
+    else { tk.settings = r.j.settings || {}; tk.binDay = r.j.binDay || 'fri'; tk.binNext = r.j.binNext || null; tk.form = tkFormOf(tk.settings); tk.orig = { ...tk.form }; }
     tkRenderSettings();
   }
   function tkSetSay(text, tone) {
@@ -25915,16 +26238,22 @@
     const num = (k, min, max, label) => `<label class="tk-field">${label}<input type="number" class="tk-in${d(k)}" data-k="${k}" min="${min}" max="${max}" step="1" inputmode="numeric" value="${tkEsc(f[k])}"></label>`;
     const time = (k, label) => `<input type="time" class="tk-in${d(k)}" data-k="${k}" value="${tkEsc(f[k])}" aria-label="${label}">`;
     box.innerHTML = head
-      + `<p class="tk-status">Each Friday starts from these. A Friday someone has already changed keeps its own spots and times. ${saved}</p>`
+      + `<p class="tk-status">Each sale day starts from these. A day someone has already changed or reserved keeps its own spots and times. ${saved}</p>`
       + '<div class="tk-sec">'
       + `<label class="tk-check${d('enabled')}"><input type="checkbox" data-k="enabled"${f.enabled ? ' checked' : ''}> Tickets on for ${tkEsc(name)}</label>`
-      + `<div class="tk-fields">${num('capacity', 0, 2000, 'Spots each Friday')}${num('maxPerOrder', 1, 20, 'Most people per reservation')}</div>`
-      + `<div class="tk-line"><span class="tk-lead">Sales open</span><select class="tk-in${d('opensDaysBefore')}" data-k="opensDaysBefore" aria-label="How many days before Friday sales open">`
+      + (f.follow === undefined ? '' : `<fieldset class="tk-days"><legend>Sale days</legend><div class="tk-radios">`
+        + [[true, 'The day new bins start'], [false, 'Days I pick']].map(([v, l]) => `<label class="tk-check${tkDirty('follow') && f.follow === v ? ' tk-dirty' : ''}"><input type="radio" name="tk-follow" id="tk-follow-${v}" value="${v}"${f.follow === v ? ' checked' : ''}> ${l}</label>`).join('')
+        + `</div><div class="tk-dayrow${f.follow ? ' hidden' : ''}">` + SST_DAYS.map(([k, l]) => `<button type="button" data-day="${k}" aria-label="${l}" aria-pressed="${f.days.includes(k)}"${f.days.includes(k) !== tk.orig.days.includes(k) ? ' class="tk-dirty"' : ''}>${l.slice(0, 3)}</button>`).join('')
+        + `</div><p class="tk-sum" id="tk-sum" aria-live="polite"></p>${f.follow ? '<button type="button" class="tk-link" data-act="bins-page">Change the bin start day</button>' : ''}</fieldset>`
+        + '<p class="tk-after hidden" id="tk-after"></p>')
+      + `<div class="tk-fields">${num('capacity', 0, 2000, 'Spots each sale day')}${num('maxPerOrder', 1, 20, 'Most people per reservation')}</div>`
+      + `<div class="tk-line"><span class="tk-lead">Sales open</span><select class="tk-in${d('opensDaysBefore')}" data-k="opensDaysBefore" aria-label="How long before the sale day sales open">`
       + TK_DAYS.map((l, i) => `<option value="${i}"${String(i) === f.opensDaysBefore ? ' selected' : ''}>${l}</option>`).join('')
-      + `</select><span>before Friday at</span>${time('opensAt', 'Time sales open')}</div>`
-      + `<div class="tk-line"><span class="tk-lead">Sales close</span><span>Friday at</span>${time('closesAt', 'Time sales close on Friday')}</div>`
-      + `<div class="tk-line"><span class="tk-lead">Line by</span>${time('lineBy', 'Time to be in line by on Friday')}<span class="tk-dim">Anyone not in line by then forfeits their ticket.</span></div>`
-      + (f.checkInCloses !== undefined ? `<div class="tk-line"><span class="tk-lead">Check-in closes</span><span>Friday at</span>${time('checkInCloses', 'Time check-in closes on Friday')}<span class="tk-dim">After this, nobody can check a ticket in, managers included.</span></div>` : '')
+      + `</select><span>at</span>${time('opensAt', 'Time sales open')}</div>`
+      + '<p class="tk-dim" id="tk-eg"></p>'
+      + `<div class="tk-line"><span class="tk-lead">Sales close</span>${time('closesAt', 'Time sales close on the sale day')}<span>on the sale day</span></div>`
+      + `<div class="tk-line"><span class="tk-lead">Line by</span>${time('lineBy', 'Time to be in line by on the sale day')}<span class="tk-dim">Anyone not in line by then forfeits their ticket.</span></div>`
+      + (f.checkInCloses !== undefined ? `<div class="tk-line"><span class="tk-lead">Check-in closes</span>${time('checkInCloses', 'Time check-in closes on the sale day')}<span class="tk-dim">After this, nobody can check a ticket in, managers included.</span></div>` : '')
       // The coupon (Brian, 2026-12-09): one offer and code per store, changed any week. It goes on the ticket
       // email and page (T2), never on the public website.
       + `<div class="tk-fields"><label class="tk-field tk-wide">Coupon on the ticket<input type="text" class="tk-in${d('couponText')}" data-k="couponText" maxlength="140" autocomplete="off" placeholder="e.g. $5 off $25 with your ticket" value="${tkEsc(f.couponText)}"></label>`
@@ -25932,12 +26261,40 @@
       + `<p class="tk-dim">On each ticket's email and page once reservations open. Leave both blank for no coupon. Ring it at the register as a Clover discount with its own name, so the Discounts page counts it.</p>`
       + `<div class="tk-actions"><button type="button" class="tk-btn tk-btn-pri" data-act="save-settings"${tk.setBusy ? ' disabled' : ''}>Save settings</button>`
       + `<p class="tk-msg tk-setmsg${tk.setMsg ? ' tk-msg-' + tk.setMsg[1] : ''}" role="status">${tk.setMsg ? tkEsc(tk.setMsg[0]) : ''}</p></div></div>`;
+    tkWords();
+  }
+  // The lines that answer "what will this do?" as the form changes: the sale days in words, when each opens, and (from the
+  // worker, which knows the bins, the closed days and who has reserved) the next sales once these are saved.
+  function tkWords() {
+    const f = tk.form, eg = el('tk-eg'); if (!f || !eg) return;
+    const days = f.follow === undefined ? ['fri'] : f.follow ? [tk.binDay] : f.days, before = Number(f.opensDaysBefore), at = tkClock(f.opensAt);
+    eg.textContent = !days.length || !f.opensAt ? '' : days.length < 4 ? days.map(d => `${sstDayName(d)}'s sale opens ${sstDayName(sstAfter(d, (7 - before) % 7))} at ${at}.`).join(' ')
+      : `Each sale opens ${before === 0 ? 'the same day' : before === 1 ? 'the day before' : `${before} days before`} at ${at}.`;
+    if (f.follow === undefined) return;
+    el('tk-sum').textContent = f.follow ? `${tkBinDays(tk.binDay, tk.binNext)}. When the bin start moves, the ticket sale moves with it.`
+      : f.days.length ? `${tkEvery(f.days)}.${f.days.length > 1 ? ' Each day is its own sale, with its own spots.' : ''}` : 'No sale days picked.';
+    const box = el('tk-after'), key = f.follow ? 'bins' : f.days.join(',');
+    const ask = f.enabled && (tkDirty('follow') || tkDirty('days')) && !tkSetProblem(Number(f.capacity) ? f : { ...f, capacity: '1' });
+    if (ask && !tk.peek[key]) tkPeek(key);
+    const next = ask && Array.isArray(tk.peek[key]) ? tk.peek[key].filter(x => x.state !== 'ended').slice(0, 4) : [];
+    box.classList.toggle('hidden', !next.length);
+    box.innerHTML = !next.length ? '' : `<b>After you save, the next sales are:</b> ${next.map(x => tkEsc(tkDay(x.date)) + (x.state === 'closed' ? ' (store closed)' : '')).join(', ')}.`
+      + next.filter(x => x.kept).map(x => ` ${tkEsc(tkDay(x.date))} stays because ${tkSpots(x.taken)} ${x.taken === 1 ? 'is' : 'are'} reserved.`).join('');
+  }
+  async function tkPeek(key) {
+    const seq = tk.setSeq, store = tk.setStore;
+    tk.peek[key] = 'asked';
+    const r = await tkApi('ticket-events', { store, saleDays: key });
+    if (seq !== tk.setSeq) return;
+    const s = !r.err && (r.j.stores || []).find(x => x.store === store);
+    if (s) { tk.peek[key] = s.fridays || []; tkWords(); } else delete tk.peek[key];   // asked again on the next change
   }
   // The worker's ticketValidSettings, in words a store can act on. The worker still decides.
   function tkSetProblem(f) {
     const int = (v, lo, hi) => /^\d{1,4}$/.test(String(v).trim()) && Number(v) >= lo && Number(v) <= hi;
-    if (!int(f.capacity, 0, 2000)) return 'Spots each Friday is a whole number from 0 to 2000.';
-    if (f.enabled && Number(f.capacity) < 1) return 'Turning tickets on needs at least 1 spot each Friday.';
+    if (f.follow === false && !f.days.length) return 'Pick at least one sale day.';
+    if (!int(f.capacity, 0, 2000)) return 'Spots each sale day is a whole number from 0 to 2000.';
+    if (f.enabled && Number(f.capacity) < 1) return 'Turning tickets on needs at least 1 spot each sale day.';
     if (!int(f.maxPerOrder, 1, 20)) return 'Most people per reservation is a whole number from 1 to 20.';
     for (const [k, l] of [['opensAt', 'sales open'], ['closesAt', 'sales close'], ['lineBy', 'the line forms']]) {
       if (!/^\d{2}:\d{2}$/.test(f[k])) return `Give the time ${l}.`;
@@ -25967,6 +26324,7 @@
     const r = await tkApi('ticket-settings-save', null, { store, enabled: !!f.enabled, capacity: Number(f.capacity), maxPerOrder: Number(f.maxPerOrder),
       opensDaysBefore: Number(f.opensDaysBefore), opensAt: f.opensAt, closesAt: f.closesAt, lineBy: f.lineBy,
       ...(f.checkInCloses !== undefined ? { checkInCloses: f.checkInCloses } : {}),
+      ...(f.follow !== undefined ? { saleDays: f.follow ? null : f.days } : {}),
       couponText: String(f.couponText).trim() || null, couponCode: String(f.couponCode).trim() || null, expectedRevision: tk.settings.revision });
     tk.setBusy = false;
     if (seq !== tk.setSeq) return;   // another store is on screen now; its own load is drawing it
@@ -25975,7 +26333,10 @@
       if (btn) btn.disabled = false;
       return tkSetSay(r.err, 'bad');
     }
-    tk.settings = r.j.settings || {}; tk.form = tkFormOf(tk.settings); tk.orig = { ...tk.form }; tk.setMsg = ['Saved.', 'good'];
+    tk.settings = r.j.settings || {}; tk.form = tkFormOf(tk.settings); tk.orig = { ...tk.form }; tk.peek = {};
+    const days = tk.settings.saleDays, name = bpStoreName(store);
+    tk.setMsg = [!tk.settings.enabled ? 'Saved. Tickets are off.' : days === undefined ? 'Saved.' : days ? `Saved. ${name}'s sale days: ${tkEvery(days).toLowerCase().replace(/[a-z]+day/g, d => d[0].toUpperCase() + d.slice(1)).replace('every Day', 'every day')}.`
+      : `Saved. ${name}'s ticket sales follow the bin start day.`, 'good'];
     tkRenderSettings();
     tkReloadFridays();
   }
@@ -25996,10 +26357,18 @@
   // so nothing inside one can hold a listener of its own.
   function tkWire(page) {
     page.addEventListener('click', e => {
+      const d = e.target.closest('[data-day]');
+      if (d && tk.form) {
+        const k = d.dataset.day, had = tk.form.days;
+        tk.form.days = SST_DAYS.map(x => x[0]).filter(x => (x === k) !== had.includes(x)); tk.setMsg = null;
+        tkRenderSettings(); return document.querySelector(`#tk-settings [data-day="${k}"]`).focus();
+      }
       const a = e.target.closest('[data-act]');
       if (!a || a.disabled) return;
       const store = a.dataset.store, date = a.dataset.date;
       switch (a.dataset.act) {
+        case 'to-bins': return sstOpenWeek(store, date);
+        case 'bins-page': return sstOpenWeek(tk.setStore);
         case 'retry': return tkLoad();
         case 'retry-settings': return tkLoadSettings();
         case 'save-settings': return tkSaveSettings();
@@ -26015,15 +26384,21 @@
     page.addEventListener('input', e => {
       const t = e.target;
       if (t.id === 'tk-spots' && tk.edit) { tk.edit.value = t.value; return; }
-      if (t.dataset.k && tk.form && t.type !== 'checkbox') { tk.form[t.dataset.k] = t.value; t.classList.toggle('tk-dirty', tkDirty(t.dataset.k)); }
+      if (t.dataset.k && tk.form && t.type !== 'checkbox') { tk.form[t.dataset.k] = t.value; t.classList.toggle('tk-dirty', tkDirty(t.dataset.k)); tkWords(); }
     });
     page.addEventListener('change', e => {
       const t = e.target;
       if (t.id === 'tk-set-store') return tkPickStore(t);
       if (t.id === 'tk-day' && tk.edit) { tk.edit.day = t.value; return; }
+      if (t.name === 'tk-follow' && tk.form) {
+        tk.form.follow = t.value === 'true'; tk.setMsg = null;
+        if (!tk.form.follow && !tk.form.days.length) tk.form.days = [tk.binDay];
+        tkRenderSettings(); return el(t.id).focus();
+      }
       if (t.dataset.k && tk.form) {
         tk.form[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value;
         (t.type === 'checkbox' ? t.closest('.tk-check') : t).classList.toggle('tk-dirty', tkDirty(t.dataset.k));
+        tkWords();
       }
     });
     // Enter saves the spots being typed; Escape puts them back (and closes "Change day").
@@ -26068,8 +26443,6 @@
   const ckDay = (d, o) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))
     ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }) : String(d || '');
   const ckDayLong = d => ckDay(d, { weekday: 'long', month: 'long', day: 'numeric' });   // "Friday, December 4"
-  // The list to come is the next Friday's, or a sale moved to another day (Bin Tickets › Change day).
-  const ckNext = d => ckDay(d, { weekday: 'short' }) === 'Fri' ? 'Next Friday' : 'Next sale';
   const ckDayShort = d => ckDay(d, { month: 'short', day: 'numeric' });                  // "Dec 11"
   // "8:41 AM" on the store's own clock (the door answer's timezone).
   function ckTime(iso) {
@@ -26206,7 +26579,7 @@
     const d = ck.data;
     s.textContent = d && d.store ? `${ckStoreName(d.store)} · ${ckDayLong(d.date)} · line by ${ckLineBy()}`
         + (d.checkInCloses ? ` · check-in closes ${ckCloses()}` : '')
-      : 'Friday bin tickets at the door: scan or type a ticket, check people in.';
+      : 'Bin tickets at the door: scan or type a ticket, check people in.';
   }
   function ckRenderHead() {
     const box = el('ck-head'); if (!box) return;
@@ -26216,14 +26589,14 @@
     if (!ck.data) return ckSet(box, solo('<div class="ck-skrow skel"></div><div class="ck-skrow skel"></div>'));
     const d = ck.data, stores = Array.isArray(d.stores) ? d.stores : [];
     if (!d.store) {
-      return ckSet(box, solo('<p class="ck-empty">No store you work at has Friday tickets turned on. When one does, its Friday list shows here.</p>'));
+      return ckSet(box, solo('<p class="ck-empty">No store you work at has bin tickets turned on. When one does, its list shows here.</p>'));
     }
     const c = d.counts || {};
     const pick = stores.length > 1 ? `<label class="ck-field ck-inline">Store<select id="ck-store" class="ck-in">`
       + stores.map(s => `<option value="${ckEsc(s)}"${s === d.store ? ' selected' : ''}>${ckEsc(ckStoreName(s))}</option>`).join('')
       + '</select></label>' : '';
     const note = d.isToday ? ''
-      : `<p class="ck-status">${ckNext(d.date)}: ${ckEsc(ckDayShort(d.date))} — check-in opens that morning. The list can be printed now.</p>`;
+      : `<p class="ck-status">Next sale: ${ckEsc(ckDayShort(d.date))} — check-in opens that morning. The list can be printed now.</p>`;
     const tile = (l, v, s) => `<div class="ck-tile"><p class="ck-tile-l">${l}</p><p class="ck-tile-v">${ckNum(v)}</p><p class="ck-tile-s">${s}</p></div>`;
     const tiles = tile('Reserved', c.people, ckEsc(`people · ${ckPl(ckNum(c.reservations), 'ticket', 'tickets')}`))
       + tile('Checked in', c.admitted, 'people')
@@ -26232,7 +26605,7 @@
     const msg = ck.headMsg ? `<div class="ck-pad"><p class="ck-msg ck-msg-${ck.headMsg[1]}" role="status">${ckEsc(ck.headMsg[0])}</p></div>` : '';
     ckSet(box, `<section class="ck-panel" aria-label="${ckEsc(ckDayLong(d.date))}">`
       + `<div class="ck-bar"><span class="ck-lbl">${ckEsc(ckDayLong(d.date))}</span>`
-      + `<span class="ck-chip ${d.isToday ? 'ck-c-in' : 'ck-c-not'}">${d.isToday ? 'Today' : ckNext(d.date)}</span><span class="ck-grow"></span>${pick}</div>`
+      + `<span class="ck-chip ${d.isToday ? 'ck-c-in' : 'ck-c-not'}">${d.isToday ? 'Today' : 'Next sale'}</span><span class="ck-grow"></span>${pick}</div>`
       + note + `<div class="ck-tiles">${tiles}</div>${msg}</section>`);
   }
 

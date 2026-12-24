@@ -9327,6 +9327,7 @@ async function servePublicPhoto(request, env, url) {
 // migration-095. `test` sends a Facebook draft only, always to Battle Creek's Page (Brian's test
 // channel), whatever the store.
 const SITE_WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const SITE_DAY_NAMES = { sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday" };
 const SITE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SITE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SITE_STORE_PATH = /^\/public\/v1\/stores\/(BL\d{1,2})$/;
@@ -9471,11 +9472,11 @@ async function siteSettings(env, store) {
     store, tz: siteValidTz(row.tz) ? row.tz : "America/New_York",
     profile: siteJson(row.profile_json, {}), hours: siteJson(row.hours_json, {}),
     binPrices: siteJson(row.bin_prices_json, {}), previewDefaults: siteJson(row.preview_defaults_json, {}),
-    public: row.public === 1, revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at,
+    binStart: siteBinStart(row.bin_schedule_json), public: row.public === 1, revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at,
   };
 }
 function siteDefaultSettings(store) {
-  return { store, tz: "America/New_York", profile: {}, hours: {}, binPrices: {}, previewDefaults: {}, public: false, revision: 0, updatedBy: null, updatedAt: null };
+  return { store, tz: "America/New_York", profile: {}, hours: {}, binPrices: {}, previewDefaults: {}, binStart: siteBinStart(null), public: false, revision: 0, updatedBy: null, updatedAt: null };
 }
 async function siteOverrides(env, store, from, to) {
   const { results } = await env.DB.prepare(
@@ -9483,12 +9484,170 @@ async function siteOverrides(env, store, from, to) {
   ).bind(store, from, to).all();
   return new Map((results || []).map(r => [r.date, r]));
 }
+
+// ── Bin weeks: the day new bins start (migration-122; Brian, 2026-12-24: "universal and setup for any day of the week") ──
+// New bins start on one weekday, Friday until a store changes it, and one week's start can move up to three days either
+// way. `usual` is the date a week's start would be on, and names the week; `date` is the day it is on.
+// 🔑 Prices are a ladder counted from the start. bin_prices_json stays by weekday, and the start weekday's prices are the
+// first day's, whatever date that week starts on: a Friday week moved to Saturday opens at Friday's price.
+const SITE_BIN_MOVE = 3;
+const SITE_BIN_BACK = 21;       // days of past starts kept when the start day changes
+const siteDaysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
+const siteWeekdayAfter = (day, k) => SITE_WEEKDAYS[(SITE_WEEKDAYS.indexOf(day) + k) % 7];
+// bin_schedule_json in full. Missing or unreadable reads as every Friday, no week moved.
+function siteBinStart(text) {
+  const v = siteJson(text, {}), pair = (p) => Array.isArray(p) && siteValidDate(p[0]) && siteValidDate(p[1]);
+  return { day: SITE_WEEKDAYS.includes(v.day) ? v.day : "fri", from: siteValidDate(v.from) ? v.from : null,
+    before: Array.isArray(v.before) ? v.before.filter(pair) : [], moves: Object.fromEntries(Object.entries(v.moves || {}).filter(pair)) };
+}
+// Every start from one date to another, in order: [{ usual, date }].
+function siteBinStarts(bs, from, to) {
+  const out = bs.before.map(([usual, date]) => ({ usual, date }));
+  let d = siteAddDays(from, -SITE_BIN_MOVE);
+  if (bs.from && bs.from > d) d = bs.from;
+  while (siteWeekday(d) !== bs.day) d = siteAddDays(d, 1);
+  for (const last = siteAddDays(to, SITE_BIN_MOVE); d <= last; d = siteAddDays(d, 7)) out.push({ usual: d, date: bs.moves[d] || d });
+  return out.filter(w => w.date >= from && w.date <= to).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+// The usual prices on a date: its place in the ladder. None past the seventh day of a week a move made longer.
+function siteBinTiers(settings, date) {
+  const start = siteBinStarts(settings.binStart, siteAddDays(date, -6), date).pop();
+  const t = start && settings.binPrices[siteWeekdayAfter(settings.binStart.day, siteDaysBetween(start.date, date))];
+  return Array.isArray(t) ? t : [];
+}
+// Prices by weekday with the start on another one: day 1's stay day 1's.
+const siteBinShift = (prices, from, to) =>
+  Object.fromEntries(SITE_WEEKDAYS.map((_, k) => [siteWeekdayAfter(to, k), prices[siteWeekdayAfter(from, k)]]).filter(([, t]) => t));
+// The start day and prices by weekday in effect on a date: until a new start day's first week, still the ones before it,
+// with the new one as `next`.
+function siteBinNow(settings, today) {
+  const bs = settings.binStart, was = bs.from && today < bs.from ? bs.before.filter(w => w[1] <= today).pop() || bs.before[0] : null;
+  const day = was ? siteWeekday(was[0]) : bs.day;
+  return { day, next: was ? { day: bs.day, from: bs.from } : null, binPrices: siteBinShift(settings.binPrices, bs.day, day) };
+}
+// Closed that date? A one-off day decides; else the week's hours do. A store with no hours typed yet isn't "closed" all week.
+function siteClosedOn(settings, override, date) {
+  if (override && override.closed) return true;
+  if (override && override.open && override.close) return false;
+  return Object.keys(settings.hours).length > 0 && !settings.hours[siteWeekday(date)];
+}
+// The schedule with new bins starting every `day`, the week named `usual` being the first: it starts on `first`.
+// The weeks before it keep the days they are on. 🔑 `usual` names a week, so no two share one: a week moved earlier, whose
+// usual date the new weeks now reach, is named by the day it is on.
+function siteBinRestart(bs, day, usual, first, today) {
+  const before = siteBinStarts(bs, siteAddDays(today, -SITE_BIN_BACK), siteAddDays(usual, SITE_BIN_MOVE)).filter(w => w.usual < usual);
+  for (let i = before.length - 1, next = first; i >= 0; next = before[i--].usual) if (before[i].usual >= next) before[i].usual = before[i].date;
+  return { day, from: first, before: before.map(w => [w.usual, w.date]), moves: {} };
+}
+// What Store Settings and the agents' tools show, and the only start changes store-settings-save takes: the coming bin
+// weeks with the days each can move to, and for every other weekday the dates its first week could start on.
+// 🛑 Tickets that follow the bin start move with it, so a week with spots reserved stays put (its people's emails name the day).
+async function siteBinsView(env, settings, nowMs) {
+  const store = settings.store, bs = settings.binStart, today = siteLocal(nowMs, settings.tz).date;
+  const overrides = await siteOverrides(env, store, siteAddDays(today, -14), siteAddDays(today, 120));
+  const closed = (d) => siteClosedOn(settings, overrides.get(d), d);
+  const tk = (await ticketHasTables(env)) ? await ticketLoad(env, store, nowMs) : null;
+  const follows = !!tk && tk.settings.enabled && !tk.settings.saleDays;
+  const ladder = SITE_WEEKDAYS.map((_, k) => settings.binPrices[siteWeekdayAfter(bs.day, k)] || []);
+  const starts = siteBinStarts(bs, siteAddDays(today, -SITE_BIN_BACK), siteAddDays(today, 84));
+  let weeks = starts.slice(0, -1).map((w, i) => {
+    const prev = i ? starts[i - 1].date : "", next = starts[i + 1].date, days = [];
+    for (let d = w.date; d < next; d = siteAddDays(d, 1)) days.push({ date: d, closed: closed(d), binPrices: closed(d) ? [] : siteDay(settings, overrides.get(d), d).binPrices });
+    const sale = tk && tk.settings.enabled ? tk.all.find(f => (follows ? (f.movedFrom || f.date) === w.usual || f.date === w.date : f.date === w.date)) : null;
+    const reserved = follows && sale ? sale.taken : 0;
+    const moveTo = w.date <= today ? [] : Array.from({ length: 2 * SITE_BIN_MOVE + 1 }, (_, n) => siteAddDays(w.usual, n - SITE_BIN_MOVE))
+      .filter(d => d !== w.date && d > today && d > prev && d < next && !closed(d) && (!reserved || d === sale.date)
+        && !(follows && tk.rows.some(r => r.date === d && r.usual !== w.usual && (r.counted || r.orders))));
+    return { usual: w.usual, date: w.date, prev, state: w.date <= today ? "on" : closed(w.date) ? "closed" : "upcoming", days,
+      unused: [...new Set(ladder.slice(days.length).flat().map(t => t.price))], sale: !!sale && sale.date === w.date, reserved, moveTo };
+  });
+  // From the week that still has a price to come. A store with no prices yet: from the week it is in.
+  const priced = ladder.some(t => t.length);
+  weeks = weeks.filter((w, i) => (priced ? w.days.some(d => d.date >= today && d.binPrices.length) : (starts[i + 1].date > today)));
+  const held = weeks.map(w => w.reserved > 0).lastIndexOf(true);
+  const startDays = {};
+  for (const day of SITE_WEEKDAYS) {
+    if (day === bs.day) continue;
+    const options = weeks.slice(0, 6).filter((w, i) => i > held && w.date > today).map(w => {
+      const off = (SITE_WEEKDAYS.indexOf(day) - SITE_WEEKDAYS.indexOf(siteWeekday(w.usual)) + 10) % 7 - 3, first = siteAddDays(w.usual, off);
+      return { first, usual: w.usual, inPlaceOf: w.date, prev: w.prev };
+    }).filter(o => o.first > today && o.first > o.prev)
+      // Two weeks can offer the same date while an earlier change is still to come: the later one, which keeps more starts.
+      .filter((o, i, a) => !a.slice(i + 1).some(x => x.first === o.first)).slice(0, 4).map(({ prev, ...o }) => {
+      const after = siteBinStarts(siteBinRestart(bs, day, o.usual, o.first, today), siteAddDays(today, -SITE_BIN_BACK), siteAddDays(o.first, 42));
+      const now = Math.max(0, after.filter(w => w.date <= today).length - 1);
+      return { ...o, full: siteDaysBetween(prev || today, o.first) > SITE_BIN_MOVE,
+        starts: after.slice(now, now + 7).map((w, i, a) => ({ date: w.date, closed: closed(w.date), days: a[i + 1] ? siteDaysBetween(w.date, a[i + 1].date) : 7 })) };
+    });
+    // The one the page picks first: a week nobody moved, that doesn't cut the one before it to three days.
+    const pick = options.find(o => o.full && o.usual === o.inPlaceOf) || options[0];
+    startDays[day] = { first: pick ? pick.first : null, options: options.map(({ full, ...o }) => o) };
+  }
+  // now: the day the week under way started (on its last days, with no price left to come, it isn't in `weeks`).
+  return { day: bs.day, from: bs.from && bs.from > today ? bs.from : null, today, now: starts.filter(w => w.date <= today).pop()?.date ?? null, weeks: weeks.slice(0, 8).map(({ prev, ...w }) => w), startDays,
+    tickets: tk ? { enabled: tk.settings.enabled, saleDays: tk.settings.saleDays } : null, closed, load: tk };
+}
+// The part of it that leaves the server.
+const siteBinsOut = ({ closed, load, weeks, ...v }) => ({ ...v, weeks: weeks.slice(0, 4) });
+// binMove or binStart of a store-settings-save, checked against that view. { error, code, status } or
+// { set, where, binds, after(landed) }: the columns, what must still be true when they are written, and what goes with them.
+async function siteBinChange(env, b, cur, user, nowMs) {
+  const nowIso = new Date(nowMs).toISOString(), view = await siteBinsView(env, cur, nowMs), tk = view.load, today = view.today;
+  const follows = !!tk && !tk.settings.saleDays;
+  const fail = (status, error, code, more) => ({ status, error, code, ...more });
+  const held = (n, d) => fail(409, `${n} ${n === 1 ? "spot is" : "spots are"} already reserved for ${ticketDayLong(d)}, so that week's start can't change.`, "HAS_RESERVATIONS", { taken: n });
+  // Nobody may hold a spot in these weeks when the write happens, except on the day `to` the bins are moving to.
+  const guard = (usuals, to) => (follows && tk.settings.enabled ? {
+    where: ` AND NOT EXISTS (SELECT 1 FROM ticket_events e JOIN ticket_orders o ON o.event_id = e.id WHERE e.store = store_settings.store AND e.event_date != ?
+       AND e.event_date >= ? AND ${ticketUsualSql("e")} IN (SELECT value FROM json_each(?)) AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))`,
+    binds: [to || "", today, JSON.stringify(usuals), nowIso] } : { where: "", binds: [] });
+  if (b.binMove !== undefined) {
+    const m = b.binMove;
+    if (!m || typeof m !== "object" || Array.isArray(m) || siteOnlyKeys(m, ["usual", "to"]) || !siteValidDate(m.usual) || !siteValidDate(m.to)) return fail(400, "binMove is {usual, to}, both YYYY-MM-DD");
+    const w = view.weeks.find(x => x.usual === m.usual);
+    if (!w) return fail(409, "That bin week changed since you opened it. Reload and try again.", "STALE");
+    if (w.date === m.to) return fail(409, `New bins already start on ${ticketDayLong(m.to)} that week.`, "SAME_DAY");
+    if (!w.moveTo.includes(m.to)) {
+      if (w.reserved) return held(w.reserved, w.date);
+      if (view.closed(m.to)) return fail(409, `The store is closed on ${ticketDayLong(m.to)}.`, "DAY_CLOSED");
+      return fail(400, w.date <= today ? "That week's bins are already out." : `That week's start can go up to three days from ${ticketDayLong(w.usual)}: after today, and between the weeks on either side.`);
+    }
+    const bs = { ...cur.binStart, moves: Object.fromEntries(Object.entries(cur.binStart.moves).filter(([u]) => u >= siteAddDays(today, -SITE_BIN_BACK))) };
+    if (bs.before.some(([u]) => u === m.usual)) bs.before = bs.before.map(([u, d]) => [u, u === m.usual ? m.to : d]);
+    else if (m.to === m.usual) delete bs.moves[m.usual];
+    else bs.moves[m.usual] = m.to;
+    return { set: { bin_schedule_json: JSON.stringify(bs) }, ...guard([m.usual], m.to),
+      after: (landed) => (follows ? ticketFollowStmts(env, tk, [{ was: w, usual: m.usual, to: m.to }], user, nowIso, landed) : []) };
+  }
+  const n = b.binStart;
+  if (!n || typeof n !== "object" || Array.isArray(n) || siteOnlyKeys(n, ["day", "first"]) || !SITE_WEEKDAYS.includes(n.day) || !siteValidDate(n.first)) return fail(400, "binStart is {day, first}: a weekday (sun to sat) and the date of its first start, YYYY-MM-DD");
+  if (n.day === cur.binStart.day) return fail(409, `New bins already start on ${SITE_DAY_NAMES[n.day]}s.`, "SAME_DAY");
+  const o = view.startDays[n.day].options.find(x => x.first === n.first);
+  if (!o) {
+    const w = view.weeks.find(x => x.reserved && x.usual >= siteAddDays(n.first, -SITE_BIN_MOVE));
+    if (w) return held(w.reserved, w.date);
+    return fail(400, `The first ${SITE_DAY_NAMES[n.day]} start can be: ${view.startDays[n.day].options.map(x => x.first).join(", ") || "none yet"}.`);
+  }
+  const next = siteBinRestart(cur.binStart, n.day, o.usual, o.first, today), set = { bin_schedule_json: JSON.stringify(next) };
+  // 🔑 The prices go with the start: day 1 stays day 1. Prices sent along are already on the new day's weekdays.
+  if (b.binPrices === undefined) {
+    set.bin_prices_json = JSON.stringify(siteBinShift(cur.binPrices, cur.binStart.day, n.day));
+  }
+  // Each week from the first new one takes the place of the old one beside it, its ticket sale too.
+  const end = siteAddDays(today, TICKET_AHEAD), old = siteBinStarts(cur.binStart, today, end).filter(w => w.usual >= o.usual);
+  const weeks = siteBinStarts(next, o.first, end).map((w, i) => ({ was: old[i], usual: w.usual, to: w.date }));
+  // A week before it that got a new name (siteBinRestart): its sale's row takes the name.
+  const named = new Map(siteBinStarts(cur.binStart, today, o.first).map(w => [w.date, w]));
+  weeks.unshift(...next.before.filter(([u, d]) => named.has(d) && named.get(d).usual !== u).map(([u, d]) => ({ was: named.get(d), usual: u, to: d })));
+  return { set, ...guard(view.weeks.filter(w => w.usual >= o.usual).map(w => w.usual)),
+    after: (landed) => (follows ? ticketFollowStmts(env, tk, weeks, user, nowIso, landed) : []) };
+}
 // One store-local date with its override applied: hours and the bin price tiers.
 function siteDay(settings, override, date) {
   const weekday = siteWeekday(date);
   const h = settings.hours[weekday];
   let closed = !h, open = h ? h.open : null, close = h ? h.close : null;
-  let binPrices = Array.isArray(settings.binPrices[weekday]) ? settings.binPrices[weekday] : [];
+  let binPrices = siteBinTiers(settings, date);
   let note = null;
   if (override) {
     note = override.note || null;
@@ -9549,10 +9708,17 @@ async function servePublicSite(request, env, url, ctx) {
     // The six days before today as well (Brian, 2026-12-08): the site's bins card shows the whole Fri→Wed
     // cycle, and a day already gone still needs its own date's price (a holiday override, not next week's).
     // And the next SITE_SPECIAL_DAYS days, for `specialHours`: one read covers both.
-    const overrides = await siteOverrides(env, store, siteAddDays(local.date, -6), siteAddDays(local.date, SITE_SPECIAL_DAYS - 1));
+    // (From SITE_BIN_BACK days back: a bin week that changes made longer can have started then.)
+    const overrides = await siteOverrides(env, store, siteAddDays(local.date, -SITE_BIN_BACK), siteAddDays(local.date, SITE_SPECIAL_DAYS - 1));
     const week = [], earlier = [];
     for (let i = 0; i < 7; i++) { const d = siteAddDays(local.date, i); week.push(siteDay(settings, overrides.get(d), d)); }
     for (let i = -6; i < 0; i++) { const d = siteAddDays(local.date, i); earlier.push(siteDay(settings, overrides.get(d), d)); }
+    const starts = siteBinStarts(settings.binStart, siteAddDays(local.date, -SITE_BIN_BACK), siteAddDays(local.date, 34));
+    const under = Math.max(0, starts.filter(w => w.date <= local.date).length - 1);
+    const binWeeks = starts.slice(under, under + 2).map((w, i) => {
+      const n = siteDaysBetween(w.date, starts[under + i + 1].date);
+      return { ...w, days: Array.from({ length: n }, (_, k) => { const d = siteAddDays(w.date, k); return siteDay(settings, overrides.get(d), d); }) };
+    });
     const today = week[0];
     const binPrice = today.closed ? null : sitePriceAt(today.binPrices, local.hm);
     // SEO plan (Brian, 2026-12-18): `week` has every override already applied, so a holiday there reads as the usual
@@ -9618,6 +9784,10 @@ async function servePublicSite(request, env, url, ctx) {
       week: week.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })),
       // The six days before today, oldest first, in the same shape as `week`.
       earlier: earlier.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })),
+      // The day new bins start (2026-12-24): the usual weekday now (a new one counts from its first week), then the bin week under way and the next one, every day of
+      // each. `usual` differs from `start` in a week whose start was moved.
+      bins: { startDay: siteBinNow(settings, local.date).day, weeks: binWeeks.map(w => ({ start: w.date, usual: w.usual,
+        days: w.days.map(d => ({ ...dayOut(d), binPrices: d.binPrices.map(t => ({ from: t.from, price: t.price })) })) })) },
       // 🛑 Bins only: the site calls everything in this list "Sneak peek: bins".
       binPreviews: active.filter(p => siteKind(p) === "bins").map(p => ({
         id: p.id, saleDate: p.sale_date, caption: p.caption || null, startsAt: p.starts_at, endsAt: p.ends_at,
@@ -10398,7 +10568,7 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson, r
     const today = siteLocal(Date.now(), settings ? settings.tz : "America/New_York").date;
     const overrides = await siteOverrides(env, store, today, siteAddDays(today, 120));
     return send(200, {
-      ok: true, settings,
+      ok: true, settings, bins: siteBinsOut(await siteBinsView(env, settings || siteDefaultSettings(store), Date.now())),
       overrides: [...overrides.values()].map(o => ({ date: o.date, closed: !!o.closed, open: o.open, close: o.close,
         binPrices: o.bin_prices_json == null ? null : siteJson(o.bin_prices_json, []), note: o.note, createdBy: o.created_by, createdAt: o.created_at })),
     });
@@ -10406,7 +10576,7 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson, r
 
   if (action === "store-settings-save") {
     if (!reviewer) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
-    const bad = siteOnlyKeys(b, ["store", "tz", "profile", "hours", "binPrices", "previewDefaults", "public", "expectedRevision"]);
+    const bad = siteOnlyKeys(b, ["store", "tz", "profile", "hours", "binPrices", "binStart", "binMove", "previewDefaults", "public", "expectedRevision"]);
     if (bad) return send(400, { error: bad });
     if (!storeOk(b.store)) return send(400, { error: "Unknown store" });
     if (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 0) return send(400, { error: "expectedRevision is required (0 for a new store)" });
@@ -10424,11 +10594,24 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson, r
       set[column] = JSON.stringify(r.value);
     }
     if (b.public !== undefined) { if (typeof b.public !== "boolean") return send(400, { error: "public is true or false" }); set.public = b.public ? 1 : 0; }
+    // The day new bins start, for good (binStart) or for one week (binMove, on its own): siteBinChange holds the rules.
+    let bins = null;
+    if (b.binMove !== undefined && Object.keys(b).some(k => !["store", "binMove", "expectedRevision"].includes(k))) return send(400, { error: "Move one week's start on its own" });
+    if (b.binStart !== undefined || b.binMove !== undefined) {
+      const cur = (await siteSettings(env, b.store)) || siteDefaultSettings(b.store);
+      if (cur.revision !== b.expectedRevision) return send(409, { error: "These settings changed since you opened them. Reload and try again.", code: "STALE" });
+      const has = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('store_settings') WHERE name = 'bin_schedule_json'").first();
+      if (!has || !has.n) return send(503, { error: "The bin start day isn't set up on the server yet: migration-122 has not run.", code: "NOT_MIGRATED" });
+      bins = await siteBinChange(env, b, cur, currentUser, Date.now());
+      if (bins.error) { const { status, ...why } = bins; return send(status, why); }
+      Object.assign(set, bins.set);
+    }
     if (!Object.keys(set).length) return send(400, { error: "Nothing to change" });
     const audit = siteAuditStmt(env, "store_settings", b.store, "save", currentUser, { changed: Object.keys(set), ...b, expectedRevision: undefined });
+    const landed = { sql: "EXISTS (SELECT 1 FROM store_settings WHERE store = ? AND revision = ? AND bin_schedule_json = ?)", binds: [b.store, b.expectedRevision + 1, set.bin_schedule_json] };
     let res;
     if (b.expectedRevision === 0) {
-      const cols = ["tz", "profile_json", "hours_json", "bin_prices_json", "preview_defaults_json", "public"];
+      const cols = ["tz", "profile_json", "hours_json", "bin_prices_json", "preview_defaults_json", "public", ...(bins ? ["bin_schedule_json"] : [])];
       const vals = cols.map(c => set[c] !== undefined ? set[c] : c === "tz" ? "America/New_York" : c === "public" ? 0 : "{}");
       res = await env.DB.batch([
         env.DB.prepare(
@@ -10436,6 +10619,7 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson, r
            VALUES (?, ${cols.map(() => "?").join(", ")}, 1, ?, ?) ON CONFLICT (store) DO NOTHING`
         ).bind(b.store, ...vals, currentUser.email, nowIso),
         audit,
+        ...(bins ? bins.after(landed) : []),
       ]);
     } else {
       // Column names come from the fixed list above, never from the body.
@@ -10443,13 +10627,18 @@ async function handleSitePilotAction(request, env, url, currentUser, corsJson, r
       res = await env.DB.batch([
         env.DB.prepare(
           `UPDATE store_settings SET ${cols.map(c => `${c} = ?`).join(", ")}, revision = revision + 1, updated_by = ?, updated_at = ?
-           WHERE store = ? AND revision = ?`
-        ).bind(...cols.map(c => set[c]), currentUser.email, nowIso, b.store, b.expectedRevision),
+           WHERE store = ? AND revision = ?${bins ? bins.where : ""}`
+        ).bind(...cols.map(c => set[c]), currentUser.email, nowIso, b.store, b.expectedRevision, ...(bins ? bins.binds : [])),
         audit,
+        ...(bins ? bins.after(landed) : []),
       ]);
     }
+    if (res[0].meta.changes !== 1 && bins && bins.where && (await siteSettings(env, b.store))?.revision === b.expectedRevision) {
+      return send(409, { error: "Someone just reserved a ticket for that week, so its start can't change.", code: "HAS_RESERVATIONS" });
+    }
     if (res[0].meta.changes !== 1) return send(409, { error: "These settings changed since you opened them. Reload and try again.", code: "STALE" });
-    return send(200, { ok: true, settings: await siteSettings(env, b.store) });
+    const saved = await siteSettings(env, b.store);
+    return send(200, { ok: true, settings: saved, bins: siteBinsOut(await siteBinsView(env, saved, Date.now())) });
   }
 
   if (action === "store-override-save") {
@@ -11932,18 +12121,22 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson, r
 // ── Friday Bargain Bins tickets (free reservations, migration-107) ───────────
 // Plan: docs/plans/bin-tickets.md. Slice T1: each store's ticket settings, its Fridays, and the list
 // the website reads, GET /public/v1/tickets. Reservations (ticket_orders) arrive in T2; T1 counts them.
+// 🔑 Any day of the week (Brian, 2026-12-24; migration-122): a store sells tickets for the day its new bins start, or for
+// the weekdays it picked (ticketPlan). The names still say Friday in places: `fridays` and `friday` are the keys the page,
+// the agents' tools and the website read.
 // 🔑 A Friday needs no row. Its spots and sales window come from the store's ticket settings until
 // someone changes that Friday (ticket-event-save) or, in T2, reserves a spot. The row is then made
 // from the settings of that moment and keeps them, so changing a store's settings never moves a
 // Friday people have already reserved for. No cron makes Fridays.
 // 🛑 /public/v1/tickets is answered ABOVE every auth gate, like the store feed: its body is built field
 // by field, and it never carries a name, an email or a row id.
-const TICKET_WEEKS = 4;                 // Fridays shown to staff, and the only ones they can change: this one (or the next) and three more
+const TICKET_WEEKS = 4;                 // sale days shown to staff, and the only ones they can change: the next four, or two weeks' worth
+const TICKET_AHEAD = 70, TICKET_BACK = 10;   // days looked through for them, ahead of today and behind it
 const TICKET_MAX_CAPACITY = 2000;
 const TICKET_MAX_PER_ORDER = 20;
 const TICKET_STATUSES = ["on_sale", "paused"]; // "cancelled" comes with T2, which emails the people it affects
 const TICKET_SETTING_DEFAULTS = { enabled: false, capacity: 0, maxPerOrder: 2, opensDaysBefore: 1, opensAt: "00:00", closesAt: "08:30", lineBy: "08:45",
-  checkInCloses: "09:00", couponText: null, couponCode: null };
+  checkInCloses: "09:00", couponText: null, couponCode: null, saleDays: null };
 const TICKET_COUPON_TEXT_MAX = 140;
 const TICKET_COUPON_CODE_MAX = 24;
 
@@ -11964,8 +12157,13 @@ function ticketSettingsView(row) {
   if (!row) return { ...TICKET_SETTING_DEFAULTS, revision: 0, updatedBy: null, updatedAt: null };
   return { enabled: row.enabled === 1, capacity: row.capacity, maxPerOrder: row.max_per_order, opensDaysBefore: row.opens_days_before,
     opensAt: row.opens_at, closesAt: row.closes_at, lineBy: row.line_by, checkInCloses: ticketCheckInCloses(row),
-    couponText: row.coupon_text ?? null, couponCode: row.coupon_code ?? null,
+    couponText: row.coupon_text ?? null, couponCode: row.coupon_code ?? null, saleDays: ticketDays(siteJson(row.sale_days, null)),
     revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at };
+}
+// The weekdays a store picked, in week order; null = the day its new bins start.
+function ticketDays(v) {
+  const days = Array.isArray(v) ? SITE_WEEKDAYS.filter(d => v.includes(d)) : [];
+  return days.length ? days : null;
 }
 // Check-in closes at this store-local time on its Friday (migration-115; Brian, 2026-12-17): after it nobody can check
 // a ticket in, a manager included. Read from the settings row live; a row from before migration-115 reads 09:00.
@@ -12010,36 +12208,71 @@ function ticketValidSettings(b) {
     if (typeof b.checkInCloses !== "string" || !SITE_HM.test(b.checkInCloses)) return { error: "checkInCloses is HH:MM" };
     if (b.checkInCloses <= b.lineBy) return { error: "Check-in must close after the line forms (lineBy)" };
   }
+  // The sale days: a list of weekdays, or null for the day new bins start. Left out (a page from before it): kept.
+  if (b.saleDays !== undefined && b.saleDays !== null) {
+    if (!Array.isArray(b.saleDays) || b.saleDays.some(d => !SITE_WEEKDAYS.includes(d))) return { error: "saleDays is a list of weekdays (sun to sat), or null for the day new bins start" };
+    if (!b.saleDays.length) return { error: "Pick at least one sale day" };
+  }
   const c = ticketValidCoupon(b);
   if (c.error) return c;
   return { value: { enabled: b.enabled, capacity: b.capacity, maxPerOrder: b.maxPerOrder, opensDaysBefore: b.opensDaysBefore,
     opensAt: b.opensAt, closesAt: b.closesAt, lineBy: b.lineBy, checkInCloses: b.checkInCloses ?? null, ...c.value } };
 }
 
-// ── Moving a week's sale to another day (Brian, 2026-12-24: "if we have to change the day from Friday to Saturday") ──
-// Every date belongs to the Friday nearest it: the Tuesday before to the Monday after, seven days, so no date is in two
-// weeks. A week has ONE sale: its ticket_events row, on whichever of those days it is, or its Friday while it has no row.
-// 🔑 No new column: a moved sale is a row whose event_date isn't a Friday. ticketEventInsert keeps a week to one row.
+// ── Which days are sale days (Brian, 2026-12-24: "universal and setup for any day of the week") ──
+// A sale is planned for each bin start, or for each picked weekday. `usual` names it: the date it would be on; `date` is the
+// day it is on (a moved bin week's own day). A ticket_events row stands for the planned sale its usual_date names, and its
+// event_date wins: that is a sale staff moved. A row whose day is no longer a sale day counts only while people hold spots.
+// usual_date NULL is a row from before migration-122, when every sale stood for the Friday nearest it.
 const ticketFridayOf = (date) => siteAddDays(date, 3 - (new Date(date + "T00:00:00Z").getUTCDay() - 5 + 10) % 7);
-const ticketWeekSpan = (date) => { const f = ticketFridayOf(date); return [siteAddDays(f, -3), siteAddDays(f, 3)]; };
-// The next `n` sale days of a store from the store-local date `from` (itself included), moved ones on the day they moved to.
-async function ticketSaleDays(env, store, from, n) {
-  const first = ticketFridayOf(from), weeks = Array.from({ length: n + 1 }, (_, i) => siteAddDays(first, 7 * i));
-  const { results } = await env.DB.prepare("SELECT event_date FROM ticket_events WHERE store = ? AND event_date BETWEEN ? AND ?")
-    .bind(store, siteAddDays(first, -3), siteAddDays(weeks[n], 3)).all();
-  const moved = new Map((results || []).map(r => [ticketFridayOf(r.event_date), r.event_date]));
-  return weeks.map(f => moved.get(f) ?? f).filter(d => d >= from).slice(0, n);
+const ticketUsual = (row) => row.usual_date || ticketFridayOf(row.event_date);
+const ticketUsualSql = (t) => `COALESCE(${t}.usual_date, date(${t}.event_date, '-3 days', 'weekday 5'))`;
+function ticketPlan(saleDays, binStart, from, to) {
+  if (!saleDays) return siteBinStarts(binStart, from, to);
+  const out = [];
+  for (let d = from; d <= to; d = siteAddDays(d, 1)) if (saleDays.includes(siteWeekday(d))) out.push({ usual: d, date: d });
+  return out;
 }
-// A week's row, made from `f` (ticketPlanned's shape). Writes nothing if that week has one already, on any of its days:
-// one statement, so a move and the website making the same week's row can't leave two sales.
-function ticketEventInsert(env, store, date, f, by, nowIso, staff) {
+const ticketLive = (t) => `EXISTS (SELECT 1 FROM ticket_orders o WHERE o.event_id = ${t}.id AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))`;
+// A sale's row, made from `f` (ticketPlanned's shape). Writes nothing if that day, or that planned sale, has a row already,
+// or if the store's ticket settings or bin start changed since they were read: one statement, so a move and the website
+// making the same sale's row can't leave two sales, or one on the old day.
+async function ticketEventInsert(env, loaded, sale, f, by, nowIso, staff) {
+  const usual = sale.movedFrom || sale.date, vals = [f.capacity, f.maxPerOrder, f.salesOpenAt, f.salesCloseAt, f.lineBy, f.status, by, nowIso, staff ? by : null, staff ? nowIso : null];
+  const has = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('ticket_events') WHERE name = 'usual_date'").first())?.n > 0;
   return env.DB.prepare(
     `INSERT INTO ticket_events (store, event_date, capacity, max_per_order, sales_open_at, sales_close_at, line_by, status, revision,
-       created_by, created_at, updated_by, updated_at)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
-     WHERE NOT EXISTS (SELECT 1 FROM ticket_events WHERE store = ? AND event_date BETWEEN ? AND ?)`
-  ).bind(store, date, f.capacity, f.maxPerOrder, f.salesOpenAt, f.salesCloseAt, f.lineBy, f.status, by, nowIso, staff ? by : null, staff ? nowIso : null,
-    store, ...ticketWeekSpan(date));
+       created_by, created_at, updated_by, updated_at${has ? ", usual_date" : ""})
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?${has ? ", ?" : ""}
+     WHERE NOT EXISTS (SELECT 1 FROM ticket_events e WHERE e.store = ? AND (e.event_date = ? OR ${has ? ticketUsualSql("e") : "date(e.event_date, '-3 days', 'weekday 5')"} = ?))
+       AND COALESCE((SELECT revision FROM ticket_settings WHERE store = ?), 0) = ? AND COALESCE((SELECT revision FROM store_settings WHERE store = ?), 0) = ?`
+  ).bind(loaded.store, sale.date, ...vals, ...(has ? [usual] : []), loaded.store, sale.date, usual, loaded.store, loaded.settings.revision, loaded.store, loaded.siteRevision);
+}
+// A leftover row in the way of a move: its day stopped being a sale day, and nobody ever reserved it.
+function ticketClearStmts(env, loaded, date, landed = { sql: "1", binds: [] }) {
+  return loaded.rows.some(r => r.date === date && !r.counted && !r.orders)
+    ? [env.DB.prepare(`DELETE FROM ticket_events WHERE store = ? AND event_date = ? AND NOT EXISTS (SELECT 1 FROM ticket_orders o WHERE o.event_id = ticket_events.id) AND ${landed.sql}`)
+      .bind(loaded.store, date, ...landed.binds)] : [];
+}
+// A bin week's ticket sale goes to the day its new bins start: its spots and a pause stay, its times are the new day's.
+// `weeks`: [{ was, usual, to }], in date order: the bin week now (`usual`, on `to`), and the one it takes the place of
+// (`was`, {usual, date}), if it does. The row is found when it is written, on the old day or standing for either week, so
+// one the website makes meanwhile moves too. Only a row nobody holds a spot in, and only once `landed` (the settings
+// change this belongs to) is there. A row already on the day stays; it stands for this week now.
+function ticketFollowStmts(env, loaded, weeks, user, nowIso, landed) {
+  const store = loaded.store, usualOf = ticketUsualSql("e");
+  return weeks.filter(({ was, usual, to }, i) => i < TICKET_WEEKS || loaded.rows.some(r => [was?.date, to].includes(r.date) || [was?.usual, usual].includes(r.usual))).flatMap(({ was, usual, to }) => {
+    const p = ticketPlanned(loaded.settings, to, loaded.tz), day = was?.date ?? null, stood = was?.usual ?? usual;
+    return [...ticketClearStmts(env, loaded, to, landed),
+      env.DB.prepare(
+        `UPDATE ticket_events SET event_date = ?, usual_date = ?, sales_open_at = ?, sales_close_at = ?, line_by = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+         WHERE id = (SELECT e.id FROM ticket_events e WHERE e.store = ? AND (e.event_date = ? OR ${usualOf} IN (?, ?)) ORDER BY e.event_date = ? DESC, ${usualOf} = ? DESC LIMIT 1)
+           AND event_date != ? AND status != 'cancelled' AND NOT ${ticketLive("ticket_events")}
+           AND NOT EXISTS (SELECT 1 FROM ticket_events x WHERE x.store = ? AND x.event_date = ?) AND ${landed.sql}`
+      ).bind(to, usual, p.salesOpenAt, p.salesCloseAt, p.lineBy, user.email, nowIso, store, day, stood, usual, day, stood, to, nowIso, store, to, ...landed.binds),
+      siteAuditStmt(env, "ticket_event", `${store}:${day || usual}`, "move", user, { date: day || usual, newDate: to, withBins: true }),
+      env.DB.prepare(`UPDATE ticket_events SET usual_date = ? WHERE store = ? AND event_date = ? AND usual_date IS NOT ? AND ${landed.sql}`).bind(usual, store, to, usual, ...landed.binds)];
+  });
 }
 // A store-local wall time as an ISO instant. Spring-forward's skipped hour resolves as etWallClockToUtc
 // does (forward); no default window touches it (Thursday 00:00 and Friday 08:30 are never skipped).
@@ -12075,41 +12308,69 @@ function ticketState(f, nowIso, closedDay, enabled) {
   if (nowIso < f.salesOpenAt) return "upcoming";
   return f.taken >= f.capacity ? "full" : "on_sale";
 }
-// A store's settings and the given Fridays, each with its row (if any), counts and state.
-async function ticketLoad(env, store, dates, nowMs) {
+// A store's settings and its sales, each with its row (if any), counts and state. `fridays` is what staff see: today's sale
+// and the coming ones. `all` also has the last few days and everything to TICKET_AHEAD; `rows` is every row read.
+// saleDays: as if the store had picked these (null = the bin start); left out, its own.
+async function ticketLoad(env, store, nowMs, { saleDays } = {}) {
   const nowIso = new Date(nowMs).toISOString();
   const s = ticketSettingsView(await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first());
-  const site = await siteSettings(env, store);
-  const tz = site ? site.tz : "America/New_York";
-  const from = dates[0], to = dates[dates.length - 1];
+  const site = (await siteSettings(env, store)) || siteDefaultSettings(store), tz = site.tz;
+  const picked = saleDays === undefined ? s.saleDays : saleDays;
+  const today = siteLocal(nowMs, tz).date, from = siteAddDays(today, -TICKET_BACK), to = siteAddDays(today, TICKET_AHEAD);
   const { results } = await env.DB.prepare(
     "SELECT * FROM ticket_events WHERE store = ? AND event_date >= ? AND event_date <= ?"
   ).bind(store, from, to).all();
-  const byDate = new Map((results || []).map(r => [r.event_date, r]));
+  const dates = new Set((results || []).map(r => r.event_date));
+  const asFollow = saleDays === null && !!s.saleDays;   // "as if" back to the bin start: the save moves each sale nobody holds to its bin week's day
   const counts = await ticketCounts(env, (results || []).map(r => r.id), nowIso);
-  const overrides = await siteOverrides(env, store, ticketWeekSpan(from)[0], ticketWeekSpan(to)[1]);
-  const today = siteLocal(nowMs, tz).date;
-  const fridays = dates.map(date => {
-    const r = byDate.get(date);
-    const f = r
-      ? { id: r.id, capacity: r.capacity, maxPerOrder: r.max_per_order, lineBy: r.line_by, status: r.status,
-          salesOpenAt: r.sales_open_at, salesCloseAt: r.sales_close_at, revision: r.revision }
-      : { id: null, ...ticketPlanned(s, date, tz), revision: 0 };
-    const c = (r && counts.get(r.id)) || { held: 0, confirmed: 0, admitted: 0 };
-    const out = { date, ...f, held: c.held, confirmed: c.confirmed, admitted: c.admitted, taken: c.held + c.confirmed };
+  const overrides = await siteOverrides(env, store, from, siteAddDays(to, SITE_BIN_MOVE));
+  const closed = (d) => siteClosedOn(site, overrides.get(d), d);
+  const plan = ticketPlan(picked, site.binStart, from, to);
+  const byUsual = new Map(plan.map(p => [p.usual, p])), byDate = new Map(plan.map(p => [p.date, p]));
+  const sale = (date, f, c, movedFrom, kept) => {
+    const out = { date, ...f, held: c.held, confirmed: c.confirmed, admitted: c.admitted, taken: c.held + c.confirmed, movedFrom, kept };
     out.left = Math.max(0, out.capacity - out.taken);
-    const o = overrides.get(date);
-    out.state = ticketState(out, nowIso, !!(o && o.closed), s.enabled);
-    const friday = ticketFridayOf(date);
-    out.movedFrom = date === friday ? null : friday;
-    // The days this week's sale can move to: the page offers these, and ticket-event-save takes no other. None once
-    // anyone holds a spot: their emails and tickets name the day.
-    out.moveTo = !s.enabled || out.taken > 0 || out.status === "cancelled" ? []
-      : Array.from({ length: 7 }, (_, i) => siteAddDays(friday, i - 3)).filter(d => d !== date && d >= today
-        && !(overrides.get(d) && overrides.get(d).closed) && ticketAt(d, s.closesAt, tz) > nowIso);
+    out.state = ticketState(out, nowIso, closed(date), s.enabled || saleDays !== undefined);   // "as if" is as if tickets were on
     return out;
-  });
-  return { store, tz, today, settings: s, public: !!(site && site.public), fridays };
+  };
+  const none = { held: 0, confirmed: 0, admitted: 0 }, rows = [], all = [], stand = new Set();   // stand: the planned sales that have a row
+  for (const r of results || []) {
+    // A planned sale's row is the one on its day; else the one that stands for it, moved off that day.
+    const c = counts.get(r.id) || none, usual = ticketUsual(r), on = byDate.get(r.event_date), its = byUsual.get(usual);
+    const planned = on || (its && !dates.has(its.date) ? its : null);
+    const counted = !!planned || c.held + c.confirmed > 0;
+    rows.push({ date: r.event_date, usual, counted, orders: counts.has(r.id) });
+    if (!counted) continue;
+    if (planned) stand.add(planned);
+    if (its && picked) stand.add(its);   // moved off a picked day, even onto another one: that day has no second sale
+    // The day it stands for: with the bins, its bin week's; with picked days, the one it was moved off.
+    const home = on && !picked ? on.usual : its ? usual : on ? on.usual : r.event_date;
+    if (asFollow && planned && !on && !(c.held + c.confirmed)) {
+      all.push(sale(planned.date, { ...ticketPlanned(s, planned.date, tz), id: r.id, capacity: r.capacity, maxPerOrder: r.max_per_order, status: r.status, revision: r.revision }, c,
+        planned.usual !== planned.date ? planned.usual : null, false));
+      continue;
+    }
+    all.push(sale(r.event_date, { id: r.id, capacity: r.capacity, maxPerOrder: r.max_per_order, lineBy: r.line_by, status: r.status,
+      salesOpenAt: r.sales_open_at, salesCloseAt: r.sales_close_at, revision: r.revision }, c,
+      home !== r.event_date ? home : null, !planned));
+  }
+  for (const p of plan) {
+    if (stand.has(p)) continue;
+    all.push(sale(p.date, { id: null, ...ticketPlanned(s, p.date, tz), revision: 0 }, none, p.usual !== p.date ? p.usual : null, false));
+  }
+  all.sort((x, y) => (x.date < y.date ? -1 : 1));
+  // The days a sale can move to: the page offers these, and ticket-event-save takes no other. Up to three days either way
+  // of its usual one, never onto another sale. None once anyone holds a spot (their emails and tickets name the day), and
+  // none for a store that follows the bin start: there the bins move, and the sale with them (Store Settings).
+  const busy = new Set([...all.map(f => f.date), ...rows.filter(r => r.orders).map(r => r.date)]);
+  for (const f of all) {
+    const home = f.movedFrom || f.date;
+    f.moveTo = !picked || !s.enabled || f.taken > 0 || f.status === "cancelled" ? []
+      : Array.from({ length: 2 * SITE_BIN_MOVE + 1 }, (_, i) => siteAddDays(home, i - SITE_BIN_MOVE)).filter(d => d >= today
+        && !busy.has(d) && !closed(d) && ticketAt(d, s.closesAt, tz) > nowIso);
+  }
+  return { store, tz, today, settings: s, public: site.public, siteRevision: site.revision, binStart: site.binStart, binDay: siteBinNow(site, today).day, binNext: siteBinNow(site, today).next, all, rows,
+    fridays: all.filter(f => f.date >= today).slice(0, Math.max(TICKET_WEEKS, picked ? 2 * picked.length : 0)) };
 }
 // Who may change one store's Fridays: an admin of Bargain Lane, or a manager of that store.
 function ticketCanEdit(user, store) {
@@ -12131,17 +12392,20 @@ async function servePublicTickets(request, env, url, base) {
   const stores = ALL_STORES.filter(code => (results || []).some(r => r.store === code));
   const out = [], bounds = [];
   for (const store of stores) {
-    const tz = (await siteSettings(env, store))?.tz || "America/New_York";
-    const loaded = await ticketLoad(env, store, await ticketSaleDays(env, store, siteLocal(now, tz).date, 2), now);
-    // The sale (a Friday, unless it was moved) the site talks about: the first whose sales haven't closed.
-    const f = loaded.fridays.find(x => x.state !== "ended");
+    const loaded = await ticketLoad(env, store, now);
+    // The sale (the bin start, or a picked day) the site talks about: the first whose sales haven't closed.
+    const coming = loaded.fridays.filter(x => x.state !== "ended"), f = coming[0];
     if (!f) continue;
-    bounds.push(Date.parse(f.salesOpenAt), Date.parse(f.salesCloseAt));
+    for (const x of coming) bounds.push(Date.parse(x.salesOpenAt), Date.parse(x.salesCloseAt));
+    // Every sale people can reserve now (or that is full or paused in its sales window); if none, the next one. A day the
+    // store is closed is left out. `friday` is the same first sale as always, for a site from before `sales`.
+    const windowed = coming.filter(x => ["on_sale", "full", "paused"].includes(x.state) && nowIso >= x.salesOpenAt);
+    const next = coming.find(x => x.state !== "closed" && x.state !== "cancelled");
     // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
-    out.push({ store, timezone: loaded.tz, friday: {
-      date: f.date, lineBy: f.lineBy, salesOpenAt: f.salesOpenAt, salesCloseAt: f.salesCloseAt, state: f.state,
-      left: f.state === "on_sale" || f.state === "full" ? f.left : null, maxPerOrder: f.maxPerOrder,
-    } });
+    const view = (x) => ({ date: x.date, lineBy: x.lineBy, salesOpenAt: x.salesOpenAt, salesCloseAt: x.salesCloseAt, state: x.state,
+      left: x.state === "on_sale" || x.state === "full" ? x.left : null, maxPerOrder: x.maxPerOrder });
+    out.push({ store, timezone: loaded.tz, friday: view(f), sales: (windowed.length ? windowed : next ? [next] : []).map(view),
+      saleDays: loaded.settings.saleDays || [loaded.binDay] });
   }
   return reply({ version: 1, generatedAt: nowIso, dealsLabel: TICKET_DEALS_LABEL, stores: out }, siteMaxAge(now, bounds));
 }
@@ -12461,7 +12725,7 @@ async function servePublicTicketPost(request, env, url, ctx) {
   }
 }
 
-async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
+async function ticketReserve(env, request, b, send, nowMs, nowIso, origin, again = false) {
   const bad = siteOnlyKeys(b, ["store", "date", "qty", "name", "email", "deals", "formNonce", "siteOrigin"]);
   if (bad) return send(400, { ok: false, code: "INVALID", error: bad });
   const invalid = (field, error) => send(400, { ok: false, code: "INVALID", field, error });
@@ -12479,19 +12743,18 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
   if (prior) return prior.email === email ? send(200, { ok: true, sent: true }) : send(409, { ok: false, code: "FORM_USED" });
 
   // 🛑 Tickets on and the store on the website, checked HERE: a Friday's row outlives tickets being turned off.
-  const loaded = await ticketLoad(env, b.store, [b.date], nowMs);
-  const f = loaded.fridays[0];
-  const open = loaded.settings.enabled && loaded.public && (await ticketSaleDays(env, b.store, loaded.today, TICKET_WEEKS)).includes(b.date);
-  if (!open || (f.state !== "on_sale" && f.state !== "full")) return send(409, { ok: false, code: "NOT_ON_SALE" });
+  const loaded = await ticketLoad(env, b.store, nowMs);
+  const f = loaded.fridays.find(x => x.date === b.date);
+  if (!f || !loaded.settings.enabled || !loaded.public || (f.state !== "on_sale" && f.state !== "full")) return send(409, { ok: false, code: "NOT_ON_SALE" });
   if (b.qty > f.maxPerOrder) return invalid("qty", `At most ${f.maxPerOrder} people on one reservation`);
   if (f.state === "full") return send(409, { ok: false, code: "FULL", left: 0 });
 
   // A Friday nobody has changed has no row yet: make it from the settings, as a staff change would.
   let eventId = f.id;
   if (eventId === null) {
-    await ticketEventInsert(env, b.store, b.date, f, "website", nowIso, false).run();
+    await (await ticketEventInsert(env, loaded, f, f, "website", nowIso, false)).run();
     const made = await env.DB.prepare("SELECT id FROM ticket_events WHERE store = ? AND event_date = ?").bind(b.store, b.date).first();
-    if (!made) return send(409, { ok: false, code: "NOT_ON_SALE" });   // staff moved this week's sale at the same moment
+    if (!made) return send(409, { ok: false, code: "NOT_ON_SALE" });   // staff moved this sale, or changed the sale days, at the same moment
     eventId = made.id;
   }
   const ipHash = await ticketAddrHash(env, eventId, request.headers.get("X-Client-IP"));
@@ -12506,7 +12769,8 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
         // A hold past its time stops counting already; marking it frees its email for a new reservation.
         env.DB.prepare("UPDATE ticket_orders SET status = 'expired' WHERE event_id = ? AND status = 'held' AND hold_until <= ?").bind(eventId, nowIso),
         env.DB.prepare("DELETE FROM ticket_email_keys WHERE event_id = ? AND order_id IN (SELECT id FROM ticket_orders WHERE event_id = ? AND status = 'expired')").bind(eventId, eventId),
-        // 🔑 One statement decides (§6.2): another reservation can't land between the count and the write.
+        // 🔑 One statement decides (§6.2): another reservation can't land between the count and the write, nor can a change to
+        // the store's tickets or bin start that takes this day off sale.
         env.DB.prepare(
           `INSERT INTO ticket_orders (event_id, qty, name, email, status, form_nonce, hold_until, token_hash, short_code, ip_hash, marketing_opt_in, created_at)
            SELECT ?, ?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?
@@ -12515,9 +12779,11 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
              AND e.capacity >= ? + (SELECT COALESCE(SUM(o.qty), 0) FROM ticket_orders o
                WHERE o.event_id = e.id AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))
              AND (? IS NULL OR (SELECT COUNT(*) FROM ticket_orders o WHERE o.event_id = e.id AND o.ip_hash = ?
-               AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?))) < ?))`
+               AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?))) < ?))
+             AND COALESCE((SELECT revision FROM ticket_settings WHERE store = ?), 0) = ? AND COALESCE((SELECT revision FROM store_settings WHERE store = ?), 0) = ?`
         ).bind(eventId, b.qty, name, email, b.formNonce, holdUntil, tokenHash, ticketNewCode(), ipHash, b.deals ? 1 : 0, nowIso,
-          eventId, b.date, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_ORDERS_PER_ADDRESS),
+          eventId, b.date, nowIso, nowIso, b.qty, b.qty, nowIso, ipHash, ipHash, nowIso, TICKET_ORDERS_PER_ADDRESS,
+          b.store, loaded.settings.revision, b.store, loaded.siteRevision),
         // 🔑 Once per Friday per address (Brian, 2026-12-09): this key's PRIMARY KEY fails the whole batch for an address
         // that already reserved this Friday, live or cancelled, +tags included.
         env.DB.prepare(
@@ -12542,7 +12808,12 @@ async function ticketReserve(env, request, b, send, nowMs, nowIso, origin) {
         .bind(eventId, ipHash, nowIso).first();
       if (h && h.n >= TICKET_ORDERS_PER_ADDRESS) return send(409, { ok: false, code: "ADDRESS_LIMIT" });
     }
-    const cur = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays[0];
+    const now = await ticketLoad(env, b.store, nowMs), cur = now.all.find(x => x.date === b.date);
+    if (!cur) return send(409, { ok: false, code: "NOT_ON_SALE" });
+    // The store's settings were saved at this moment and the day is still on sale: once more, with them as they are now.
+    if (!again && cur.state === "on_sale" && cur.left >= b.qty && (now.settings.revision !== loaded.settings.revision || now.siteRevision !== loaded.siteRevision)) {
+      return await ticketReserve(env, request, b, send, nowMs, nowIso, origin, true);
+    }
     if (cur.state === "full" || (cur.state === "on_sale" && cur.left < b.qty)) return send(409, { ok: false, code: "FULL", left: cur.state === "on_sale" ? cur.left : 0 });
     return send(409, { ok: false, code: "NOT_ON_SALE" });
   }
@@ -12736,12 +13007,17 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
     if (!store) return send(200, { ok: true, stores: [], store: null, canEdit: false });
     if (!storeOk(store)) return send(403, { error: "Forbidden for this store", code: "STORE" });
     const tz = await tzOf(store), today = siteLocal(nowMs, tz).date;
-    const asked = url.searchParams.get("date") || (await ticketSaleDays(env, store, today, 1))[0];
+    const { all, fridays } = await ticketLoad(env, store, nowMs);
+    const asked = url.searchParams.get("date") || (fridays[0] || {}).date || today;
     if (!siteValidDate(asked)) return send(400, { error: "date is YYYY-MM-DD" });
-    // That week's sale, on whichever day it is: a phone left open on a Friday that has moved follows it.
-    const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date BETWEEN ? AND ?").bind(store, ...ticketWeekSpan(asked)).first();
-    if (!ev && siteWeekday(asked) !== "fri") return send(400, { error: "There is no ticket sale that day." });
-    const date = ev ? ev.event_date : asked;
+    // That day's sale; else the one moved off it, or the nearest within three days: a phone left open on a day whose sale
+    // has moved follows it.
+    const far = (f) => Math.abs(siteDaysBetween(asked, f.date));
+    const f = all.find(x => x.date === asked) || all.find(x => x.movedFrom === asked)
+      || all.filter(x => far(x) <= SITE_BIN_MOVE).sort((x, y) => far(x) - far(y))[0];
+    const date = f ? f.date : asked;
+    const ev = await env.DB.prepare("SELECT * FROM ticket_events WHERE store = ? AND event_date = ?").bind(store, date).first();
+    if (!ev && !f) return send(400, { error: "There is no ticket sale that day." });
     const settings = ticketSettingsView(await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first());
     const lineBy = ev ? ev.line_by : settings.lineBy;
     const lineByAt = ticketAt(date, lineBy, tz);
@@ -12886,39 +13162,43 @@ async function handleTicketDoorAction(request, env, url, currentUser, corsJson) 
   return send(404, { error: "Unknown action" });
 }
 
-// ticket-event-save { store, date, newDate, expectedRevision }: this week's sale moves to another day of its week. Its sales
-// window and line-by time are worked out again from the store's settings for the new day; its spots and a pause stay.
+// ticket-event-save { store, date, newDate, expectedRevision }: one sale moves to another day, up to three days from its usual
+// one. Its sales window and line-by time are worked out again from the store's settings for the new day; its spots and a
+// pause stay. Only where the store picks its own sale days: a sale that follows the bin start moves with the bins.
 // 🛑 Never once anyone holds a spot: their emails, and a ticket's QR, name the day. The statement decides, so a
 // reservation landing after f was read still stops it.
-async function ticketMoveDay(env, b, f, settings, tz, user, send, nowMs, nowIso) {
+async function ticketMoveDay(env, b, f, loaded, user, send, nowMs, nowIso) {
+  const { settings, tz } = loaded;
   const held = (n) => send(409, { error: `${n} ${n === 1 ? "spot is" : "spots are"} already reserved for ${ticketDayLong(f.date)}, so its day can't change.`, code: "HAS_RESERVATIONS", taken: n });
   const stale = () => send(409, { error: "This day changed since you opened it. Reload and try again.", code: "STALE" });
   if (!settings.enabled) return send(409, { error: "Tickets are off for this store. Turn them on in its ticket settings first.", code: "TICKETS_OFF" });
+  if (!settings.saleDays) return send(409, { error: "This store's ticket sale is on the day its new bins start. Move the bin start in Store Settings, and the sale moves with it.", code: "FOLLOWS_BINS" });
   if (f.taken > 0) return held(f.taken);
   if (f.revision !== b.expectedRevision) return stale();
+  const usual = f.movedFrom || f.date;
   if (!f.moveTo.includes(b.newDate)) {
     const o = (await siteOverrides(env, b.store, b.newDate, b.newDate)).get(b.newDate);
     if (o && o.closed) return send(409, { error: `The store is closed on ${ticketDayLong(b.newDate)}.`, code: "DAY_CLOSED" });
-    return send(400, { error: "newDate must be another day of the same week (Tuesday before to Monday after its Friday) whose sales haven't closed" });
+    return send(400, { error: `newDate must be another day within three days of ${ticketDayLong(usual)} whose sales haven't closed, with no other sale on it` });
   }
-  const p = ticketPlanned(settings, b.newDate, tz);
+  const p = ticketPlanned(settings, b.newDate, tz), clear = ticketClearStmts(env, loaded, b.newDate);
   const res = await env.DB.batch([
+    ...clear,
     f.revision === 0
-      ? ticketEventInsert(env, b.store, b.newDate, p, user.email, nowIso, true)
+      ? await ticketEventInsert(env, loaded, { date: b.newDate, movedFrom: usual }, p, user.email, nowIso, true)
       : env.DB.prepare(
-        `UPDATE ticket_events SET event_date = ?, sales_open_at = ?, sales_close_at = ?, line_by = ?, revision = revision + 1, updated_by = ?, updated_at = ?
-         WHERE store = ? AND event_date = ? AND revision = ? AND status != 'cancelled'
-           AND NOT EXISTS (SELECT 1 FROM ticket_orders o WHERE o.event_id = ticket_events.id
-             AND (o.status = 'confirmed' OR (o.status = 'held' AND o.hold_until > ?)))`
-      ).bind(b.newDate, p.salesOpenAt, p.salesCloseAt, p.lineBy, user.email, nowIso, b.store, b.date, b.expectedRevision, nowIso),
+        `UPDATE ticket_events SET event_date = ?, usual_date = ?, sales_open_at = ?, sales_close_at = ?, line_by = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+         WHERE store = ? AND event_date = ? AND revision = ? AND status != 'cancelled' AND NOT ${ticketLive("ticket_events")}
+           AND NOT EXISTS (SELECT 1 FROM ticket_events x WHERE x.store = ? AND x.event_date = ?)`
+      ).bind(b.newDate, usual, p.salesOpenAt, p.salesCloseAt, p.lineBy, user.email, nowIso, b.store, b.date, b.expectedRevision, nowIso, b.store, b.newDate),
     siteAuditStmt(env, "ticket_event", `${b.store}:${b.date}`, "move", user, { date: b.date, newDate: b.newDate }),
   ]);
-  if (res[0].meta.changes !== 1) {
-    const [cur] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
-    return cur.revision === b.expectedRevision && cur.taken > 0 ? held(cur.taken) : stale();
+  const after = (await ticketLoad(env, b.store, nowMs)).all;
+  if (res[clear.length].meta.changes !== 1) {
+    const cur = after.find(x => x.date === b.date);
+    return cur && cur.revision === b.expectedRevision && cur.taken > 0 ? held(cur.taken) : stale();
   }
-  const [saved] = (await ticketLoad(env, b.store, [b.newDate], nowMs)).fridays;
-  return send(200, { ok: true, store: b.store, friday: saved });
+  return send(200, { ok: true, store: b.store, friday: after.find(x => x.date === b.newDate) });
 }
 
 // ── Hub actions ──────────────────────────────────────────────────────────────
@@ -12948,12 +13228,16 @@ async function handleTicketAction(request, env, url, currentUser, corsJson, read
     if (!storeOk(store)) return send(400, { error: "Unknown store" });
     if (!canAccessStore(currentUser, store)) return send(403, { error: "Forbidden", code: "STORE" });
     const row = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(store).first();
-    return send(200, { ok: true, store, settings: ticketSettingsView(row), canEditSettings: isSiteReviewer(currentUser) });
+    const site = (await siteSettings(env, store)) || siteDefaultSettings(store);
+    // binDay: the weekday its new bins start, which is its sale day until it picks its own. binNext: a new one still to come.
+    const bin = siteBinNow(site, siteLocal(nowMs, site.tz).date);
+    return send(200, { ok: true, store, settings: ticketSettingsView(row), binDay: bin.day, binNext: bin.next,
+      canEditSettings: isSiteReviewer(currentUser) });
   }
 
   if (action === "ticket-settings-save") {
     if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
-    const bad = siteOnlyKeys(b, ["store", "enabled", "capacity", "maxPerOrder", "opensDaysBefore", "opensAt", "closesAt", "lineBy", "checkInCloses", "couponText", "couponCode", "expectedRevision"]);
+    const bad = siteOnlyKeys(b, ["store", "enabled", "capacity", "maxPerOrder", "opensDaysBefore", "opensAt", "closesAt", "lineBy", "checkInCloses", "couponText", "couponCode", "saleDays", "expectedRevision"]);
     if (bad) return send(400, { error: bad });
     if (!storeOk(b.store)) return send(400, { error: "Unknown store" });
     if (!Number.isInteger(b.expectedRevision) || b.expectedRevision < 0) return send(400, { error: "expectedRevision is required (0 for a store with no ticket settings yet)" });
@@ -12961,21 +13245,33 @@ async function handleTicketAction(request, env, url, currentUser, corsJson, read
     if (v.error) return send(400, { error: v.error });
     const s = v.value;
     const vals = [s.enabled ? 1 : 0, s.capacity, s.maxPerOrder, s.opensDaysBefore, s.opensAt, s.closesAt, s.lineBy, s.checkInCloses, s.couponText, s.couponCode];
-    const audit = siteAuditStmt(env, "ticket_settings", b.store, "save", currentUser, s);
-    const res = await env.DB.batch([
+    // Written only when they change: before migration-122 a save that leaves the sale days alone still works.
+    const loaded = await ticketLoad(env, b.store, nowMs), days = b.saleDays === undefined ? loaded.settings.saleDays : ticketDays(b.saleDays);
+    const newDays = JSON.stringify(days) !== JSON.stringify(loaded.settings.saleDays), dayVal = newDays ? [days && JSON.stringify(days)] : [];
+    const audit = siteAuditStmt(env, "ticket_settings", b.store, "save", currentUser, newDays ? { ...s, saleDays: days } : s);
+    // Back to the bin start: a sale nobody has reserved goes to the day its week's bins start.
+    const landed = { sql: "EXISTS (SELECT 1 FROM ticket_settings WHERE store = ? AND revision = ? AND sale_days IS NULL)", binds: [b.store, b.expectedRevision + 1] };
+    const follow = newDays && !days ? ticketFollowStmts(env, { ...loaded, settings: { ...loaded.settings, ...s } },
+      siteBinStarts(loaded.binStart, loaded.today, siteAddDays(loaded.today, TICKET_AHEAD)).map(w => ({ usual: w.usual, to: w.date })), currentUser, nowIso, landed) : [];
+    let res;
+    try { res = await env.DB.batch([
       b.expectedRevision === 0
         ? env.DB.prepare(
           `INSERT INTO ticket_settings (store, enabled, capacity, max_per_order, opens_days_before, opens_at, closes_at, line_by, checkin_closes,
-             coupon_text, coupon_code, revision, updated_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '09:00'), ?, ?, 1, ?, ?) ON CONFLICT (store) DO NOTHING`
-        ).bind(b.store, ...vals, currentUser.email, nowIso)
+             coupon_text, coupon_code,${newDays ? " sale_days," : ""} revision, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '09:00'), ?, ?,${newDays ? " ?," : ""} 1, ?, ?) ON CONFLICT (store) DO NOTHING`
+        ).bind(b.store, ...vals, ...dayVal, currentUser.email, nowIso)
         : env.DB.prepare(
           `UPDATE ticket_settings SET enabled = ?, capacity = ?, max_per_order = ?, opens_days_before = ?, opens_at = ?, closes_at = ?, line_by = ?,
-             checkin_closes = COALESCE(?, checkin_closes), coupon_text = ?, coupon_code = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+             checkin_closes = COALESCE(?, checkin_closes), coupon_text = ?, coupon_code = ?,${newDays ? " sale_days = ?," : ""} revision = revision + 1, updated_by = ?, updated_at = ?
            WHERE store = ? AND revision = ?`
-        ).bind(...vals, currentUser.email, nowIso, b.store, b.expectedRevision),
+        ).bind(...vals, ...dayVal, currentUser.email, nowIso, b.store, b.expectedRevision),
       audit,
-    ]);
+      ...follow,
+    ]); } catch (e) {
+      if (newDays && /no such column|has no column/i.test(String((e && e.message) || e))) return send(503, { error: "Sale days aren't set up on the server yet: migration-122 has not run.", code: "NOT_MIGRATED" });
+      throw e;
+    }
     if (res[0].meta.changes !== 1) return send(409, { error: "These settings changed since you opened them. Reload and try again.", code: "STALE" });
     const row = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(b.store).first();
     return send(200, { ok: true, store: b.store, settings: ticketSettingsView(row), canEditSettings: true });
@@ -12993,11 +13289,18 @@ async function handleTicketAction(request, env, url, currentUser, corsJson, read
       const { results } = await env.DB.prepare("SELECT store FROM ticket_settings").all();
       stores = ALL_STORES.filter(s => (results || []).some(r => r.store === s) && canAccessStore(currentUser, s));
     }
+    // &saleDays=tue,sat (or bins) with a store: its sales as they would be with those days, so the page and the agents' tools
+    // can show them before a save. Nothing is written.
+    const asIf = url.searchParams.get("saleDays"), opts = {};
+    if (asIf !== null) {
+      const list = asIf.split(",");
+      if (one === null || (asIf !== "bins" && list.some(d => !SITE_WEEKDAYS.includes(d)))) return send(400, { error: "saleDays is weekdays (tue,sat) or bins, with one store" });
+      opts.saleDays = asIf === "bins" ? null : ticketDays(list);
+    }
     const out = [];
     for (const store of stores) {
-      const tz = (await siteSettings(env, store))?.tz || "America/New_York";
-      const loaded = await ticketLoad(env, store, await ticketSaleDays(env, store, siteLocal(nowMs, tz).date, TICKET_WEEKS), nowMs);
-      out.push({ ...loaded, canEdit: ticketCanEdit(currentUser, store) });
+      const { tz, today, settings, public: onSite, binDay, binNext, fridays } = await ticketLoad(env, store, nowMs, opts);
+      out.push({ store, tz, today, settings, public: onSite, binDay, binNext, fridays, canEdit: ticketCanEdit(currentUser, store) });
     }
     return send(200, { ok: true, now: nowIso, canEditSettings: isSiteReviewer(currentUser), stores: out });
   }
@@ -13021,29 +13324,26 @@ async function handleTicketAction(request, env, url, currentUser, corsJson, read
     if (moving && !siteValidDate(b.newDate)) return send(400, { error: "newDate is YYYY-MM-DD" });
     if (moving && !(b.capacity === undefined && b.maxPerOrder === undefined && b.status === undefined)) return send(400, { error: "Change the day on its own" });
     if (!moving && b.capacity === undefined && b.maxPerOrder === undefined && b.status === undefined) return send(400, { error: "Nothing to change" });
-    const tz = (await siteSettings(env, b.store))?.tz || "America/New_York";
-    const today = siteLocal(nowMs, tz).date;
     // Only the sale days the list shows, so every one that can be changed can also be seen.
-    const saleDays = await ticketSaleDays(env, b.store, today, TICKET_WEEKS);
-    if (!saleDays.includes(b.date)) {
-      // A screen from before someone moved that week's sale.
-      const now = saleDays.find(d => ticketFridayOf(d) === ticketFridayOf(b.date));
-      if (now) return send(409, { error: `That week's sale is on ${ticketDayLong(now)}.`, code: "STALE" });
-      return send(400, { error: `date must be one of the next ${TICKET_WEEKS} sale days` });
+    const loaded = await ticketLoad(env, b.store, nowMs), { tz } = loaded;
+    const f = loaded.fridays.find(x => x.date === b.date);
+    if (!f) {
+      // A screen from before someone moved that sale, or changed the sale days: name the one it became, or the nearest.
+      const near = (x) => Math.min(...[x.date, x.movedFrom || x.date].map(d => Math.abs(siteDaysBetween(b.date, d))));
+      const gone = loaded.fridays.filter(x => near(x) <= SITE_BIN_MOVE).sort((x, y) => near(x) - near(y))[0];
+      if (gone) return send(409, { error: `There's no ticket sale on ${ticketDayLong(b.date)} now. The nearest one is ${ticketDayLong(gone.date)}.`, code: "STALE" });
+      return send(400, { error: "date must be one of the sale days shown" });
     }
-    const loaded = await ticketLoad(env, b.store, [b.date], nowMs);
-    const [f] = loaded.fridays;
-    if (moving) return await ticketMoveDay(env, b, f, loaded.settings, tz, currentUser, send, nowMs, nowIso);
+    if (moving) return await ticketMoveDay(env, b, f, loaded, currentUser, send, nowMs, nowIso);
     if (nowIso >= f.salesCloseAt) return send(409, { error: "Ticket sales for this day have closed.", code: "ENDED" });
     const detail = { date: b.date, capacity: b.capacity, maxPerOrder: b.maxPerOrder, status: b.status };
     const audit = siteAuditStmt(env, "ticket_event", `${b.store}:${b.date}`, "save", currentUser, detail);
     let res;
     if (b.expectedRevision === 0) {
-      const sRow = await env.DB.prepare("SELECT * FROM ticket_settings WHERE store = ?").bind(b.store).first();
-      if (!sRow || sRow.enabled !== 1) return send(409, { error: "Tickets are off for this store. Turn them on in its ticket settings first.", code: "TICKETS_OFF" });
-      const p = ticketPlanned(ticketSettingsView(sRow), b.date, tz);
+      if (!loaded.settings.enabled) return send(409, { error: "Tickets are off for this store. Turn them on in its ticket settings first.", code: "TICKETS_OFF" });
+      const p = ticketPlanned(loaded.settings, b.date, tz);
       const row = { ...p, capacity: b.capacity ?? p.capacity, maxPerOrder: b.maxPerOrder ?? p.maxPerOrder, status: b.status ?? p.status };
-      res = await env.DB.batch([ticketEventInsert(env, b.store, b.date, row, currentUser.email, nowIso, true), audit]);
+      res = await env.DB.batch([await ticketEventInsert(env, loaded, f, row, currentUser.email, nowIso, true), audit]);
     } else {
       // 🔑 One statement decides, so a reservation landing between a read and this write can't leave
       // the Friday with fewer spots than people already holding them.
@@ -13060,14 +13360,13 @@ async function handleTicketAction(request, env, url, currentUser, corsJson, read
       ]);
     }
     if (res[0].meta.changes !== 1) {
-      const [cur] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
-      if (cur.revision === b.expectedRevision && (b.capacity ?? cur.capacity) < cur.taken) {
+      const cur = (await ticketLoad(env, b.store, nowMs)).all.find(x => x.date === b.date);
+      if (cur && cur.revision === b.expectedRevision && (b.capacity ?? cur.capacity) < cur.taken) {
         return send(409, { error: `${cur.taken} spots are already reserved for this day, so it can't have fewer.`, code: "BELOW_TAKEN", taken: cur.taken });
       }
       return send(409, { error: "This day changed since you opened it. Reload and try again.", code: "STALE" });
     }
-    const [saved] = (await ticketLoad(env, b.store, [b.date], nowMs)).fridays;
-    return send(200, { ok: true, store: b.store, friday: saved });
+    return send(200, { ok: true, store: b.store, friday: (await ticketLoad(env, b.store, nowMs)).all.find(x => x.date === b.date) });
   }
 
   return send(404, { error: "Unknown action" });
@@ -13842,11 +14141,11 @@ function signupConfirmEmail(link) {
     `Hello,\n\n${lead}\n\nConfirm: ${link}\n\n${after}\n\nBargain Lane\n`) };
 }
 const signupMoney = (p) => `$${Number.isInteger(p) ? p : p.toFixed(2)}`;
-// A store's weekly bin prices (store_settings.bin_prices_json, as the feed reads it) as one line, from Friday, where the
-// site's bins card starts the cycle: "Friday $10 · Saturday $8 · …". A day with a later price too: "Friday $10, $8 from
+// A store's weekly bin prices (store_settings.bin_prices_json, as the feed reads it) as one line, from the day its new bins
+// start, where the site's bins card starts the cycle: "Friday $10 · Saturday $8 · …". A day with a later price too: "Friday $10, $8 from
 // 2:00 PM". A day with no price is left out; null when no day has one.
-function signupLadder(binPrices) {
-  const days = ["fri", "sat", "sun", "mon", "tue", "wed", "thu"].map(d => {
+function signupLadder(binPrices, startDay = "fri") {
+  const days = SITE_WEEKDAYS.map((_, k) => siteWeekdayAfter(startDay, k)).map(d => {
     const tiers = (Array.isArray(binPrices && binPrices[d]) ? binPrices[d] : [])
       .filter(t => t && typeof t.price === "number" && Number.isFinite(t.price) && SITE_HM.test(t.from || ""));
     if (!tiers.length) return null;
@@ -14011,7 +14310,7 @@ async function signupConfirm(env, b, send, nowIso, origin, ctx) {
     // up on the page (this branch runs once per request row). A failure is logged by id, never by address.
     const job = (async () => {
       const site = row.store ? await siteSettings(env, row.store) : null;
-      const ladder = site && site.public ? signupLadder(site.binPrices) : null;
+      const now = site && siteBinNow(site, siteLocal(Date.now(), site.tz).date), ladder = site && site.public ? signupLadder(now.binPrices, now.day) : null;
       const unsubLink = `${origin}/unsubscribe/${ut}`;
       const mail = signupWelcomeEmail(origin, unsubLink, (site && site.profile && site.profile.displayName) || "your store", ladder);
       const sent = await resendSend(env, { from: env.SIGNUP_FROM, to: [row.email], reply_to: TICKET_REPLY_TO,
@@ -29460,7 +29759,7 @@ export default {
     const READ_THROUGH_PARAMS = new Set([
       "action", "key", "from", "to", "store", "level", "grain", "week", "year", "end", "endWeek", "weeks",
       "offset", "filter", "months", "limit", "id", "status", "month", "cursor",
-      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped", "type", "range",
+      "category", "employee", "class", "search", "kind", "fresh", "threshold", "basis", "unmapped", "type", "range", "saleDays",
     ]);
     const reportingAction = url.searchParams.get("action");
     const reportingKeyGiven = request.headers.has("X-API-Key") || url.searchParams.has("key");

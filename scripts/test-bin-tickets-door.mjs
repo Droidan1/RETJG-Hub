@@ -90,7 +90,8 @@ await section('L', async () => {
   eq((await call('ticket-door', { user: 'u-mgr2' })).body?.stores, ['BL1', 'BL4'], 'L   a manager of two stores gets both (tickets on)');
   eq((await call('ticket-door', { user: 'u-admin', qs: '&store=BL4' })).body?.orders?.map(o => o.name), ['Dupont Person'], 'L   an admin reaches any store');
   eq((await call('ticket-door', { qs: '&date=2026-12-11' })).body?.orders?.map(o => o.name), ['Next Week'], 'L   another Friday by date');
-  eq((await call('ticket-door', { qs: '&date=2026-12-19' })).status, 400, 'L   a date that isn\'t a Friday, in a week with no sale moved, is refused');
+  eq((await call('ticket-door', { qs: '&date=2026-12-19' })).body?.date, '2026-12-18', 'L   a date with no sale opens the nearest one within three days');
+  eq((await call('ticket-door', { qs: '&date=2027-06-04' })).status, 400, 'L   and one with none near it is refused');
 });
 
 // ── P: who reaches the door ──────────────────────────────────────────────────

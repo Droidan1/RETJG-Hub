@@ -444,18 +444,22 @@ await section('5 new', async () => {
 await section('6 settings', async () => {
   const { page } = await open(SUPER, { dark: true });
   await openSS(page);
-  await page.fill('#bp-settings [data-tier="fri:1"] input[data-k="price"]', '8'); await settle(page);
-  check(await page.evaluate(() => document.querySelector('#bp-settings [data-tier="fri:1"] input[data-k="price"]').classList.contains('bp-dirty')), 'a changed price is marked as changed');
+  // The bin prices are a panel of their own since 2026-12-24, counted from the start day (day 1 = 0). This stub sends no
+  // `bins`, as a worker from before then: no weeks and no start-day buttons, and prices still save. With them: browser-bin-start-day.
+  check(!(await shown(page, '#sst-weeks')) && !(await page.$('#sst-bins [data-bday]')), 'an older worker: no bin weeks, no start-day buttons');
+  const P1 = '#sst-bins input[data-tier="0:1"][data-k="price"]';
+  await page.fill(P1, '8'); await settle(page);
+  check(await page.evaluate(q => document.querySelector(q).classList.contains('bp-dirty'), P1), 'a changed price is marked as changed');
   await page.check('#bp-public');
   const q = await answer(page, 'Cancel');
   check(/public/i.test(q), `turning the store public asks first (${q.slice(0, 70)})`);
   check(!(await page.evaluate(() => document.getElementById('bp-public').checked)), 'and cancelling leaves it off');
-  await page.click('#bp-settings [data-act="save-settings"]'); await settle(page);
+  await page.click('#sst-bins [data-act="save-bins"]'); await settle(page);
   const s = (await posts(page, 'store-settings-save'))[0];
   check(s && JSON.stringify(Object.keys(s).sort()) === '["binPrices","expectedRevision","store"]', `🛑 only the changed part is sent (${s && Object.keys(s)})`);
   check(s && s.expectedRevision === 3 && JSON.stringify(s.binPrices.fri) === '[{"from":"00:00","price":12},{"from":"14:00","price":8}]'
     && JSON.stringify(s.binPrices.sat) === '[{"from":"00:00","price":6}]', `with the other days intact (${JSON.stringify(s && s.binPrices)})`);
-  check(!(await page.evaluate(() => document.querySelector('#bp-settings .bp-dirty'))), 'after saving nothing is marked changed (second render)');
+  check(!(await page.evaluate(() => document.querySelector('#page-store-settings .bp-dirty'))), 'after saving nothing is marked changed (second render)');
   await page.fill('#bp-ov-date', '2026-12-31'); await page.fill('#bp-ov-open', '09:00'); await page.fill('#bp-ov-close', '17:00');
   await page.fill('#bp-ov-note', "New Year's Eve hours");
   await page.click('#bp-settings [data-act="add-override"]'); await settle(page);
@@ -577,18 +581,18 @@ await section('8d settings save once', async () => {
 await section('8e empty first price', async () => {
   const { page } = await open(SUPER, { dark: false });
   await openSS(page);
-  await page.fill('#bp-settings [data-tier="fri:0"] input[data-k="price"]', '');
-  await page.click('#bp-settings [data-act="save-settings"]'); await settle(page);
+  await page.fill('#sst-bins input[data-tier="0:0"][data-k="price"]', '');
+  await page.click('#sst-bins [data-act="save-bins"]'); await settle(page);
   check((await posts(page, 'store-settings-save')).length === 0, '🛑 clearing the first of two prices sends nothing');
-  check(/Fri: fill in or remove the empty price/.test(await text(page, '#bp-settings .bp-setmsg')), 'and says which day');
+  check(/Give the start day a price\./.test(await text(page, '#sst-bins .sst-binmsg')), 'and says why');
 });
 await section('8f holiday entry', async () => {
   const { page } = await open(SUPER, { dark: true });
   await openSS(page);
   await page.fill('#bp-ov-date', '2026-12-24'); await page.fill('#bp-ov-note', 'Closing early');
-  await page.click('#bp-settings [data-act="add-tier"][data-day="mon"]'); await settle(page);
+  await page.click('#sst-bins [data-act="add-tier"][data-day="3"]'); await settle(page);
   check(await page.evaluate(() => [document.getElementById('bp-ov-date').value, document.getElementById('bp-ov-note').value].join('|')) === '2026-12-24|Closing early',
-    'a half-typed holiday entry survives adding a price elsewhere in the panel');
+    'a half-typed holiday entry survives adding a price elsewhere on the page');
   await page.fill('#bp-ov-date', '2026-12-25');
   await page.click('#bp-settings [data-act="add-override"]');
   const q = await answer(page, 'Cancel');
