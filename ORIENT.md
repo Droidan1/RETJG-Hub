@@ -53,7 +53,7 @@ Google account that gets the emails and posts their text to `?action=supply-emai
 unclear it is on Supply Request › Orders under "Needs a look". Anything not from Amazon is added there by hand.
 
 **Give an agent sales, labor, inventory and supply data** — every question an agent can ask is defined once, in
-`cli/reporting.mjs` (`QUERIES`: thirty-seven read-only queries, including `get_bin_split`, `get_live_item_sales`, `get_ticket_sizes` (retail tickets over a dollar amount) and the five `get_website_*` reads (store pages, photo previews, home slides, photo ids, the site's visitors), the reading rules, and how each answer is
+`cli/reporting.mjs` (`QUERIES`: thirty-nine read-only queries, including `get_bin_split`, `get_live_item_sales`, `get_ticket_sizes` (retail tickets over a dollar amount) and the six `get_website_*` reads (store pages, photo previews, home slides, photo ids, the site's visitors, bin tickets), the reading rules, and how each answer is
 trimmed; a query with `next` reads every page, run once in `runQuery`). Two surfaces are generated from it, so they cannot drift:
 
 - **CLI** `retjg` (`cli/retjg.mjs`) for agents with a shell (Claude Code, Codex, Muse): `retjg --help`
@@ -77,8 +77,8 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   Either way it reads through the main worker by service binding with its own `REPORTING_API_KEY`.
   **One write (2026-10-30):** `update_supply_request` (`mcp/writes.mjs`) sets a supply request's status, cost
   and invoice number through the page's own handlers, so the store manager gets the usual email. Offered ONLY
-  to Claude's static key, acting as `MCP_KEY_USER` (Brian, a var in `mcp/wrangler.toml`); OAuth stays read-only
-  (its consent says so). It goes upstream with a separate secret, `AGENT_WRITE_KEY` (same value on both
+  to Claude's static key, acting as `MCP_KEY_USER` (Brian, a var in `mcp/wrangler.toml`); a signed-in person can
+  only ever change the website (below). It goes upstream with a separate secret, `AGENT_WRITE_KEY` (same value on both
   workers), to the main worker's agent door (`AGENT_WRITE_ACTIONS` in `worker.js`): PATCH, those two actions,
   active non-associate superuser only. Without `AGENT_WRITE_KEY` on retjg-mcp, nobody is offered it.
   **The rest of Supply Request (2026-12-23):** `mcp/supply.mjs` adds ten tools (create, comment, add / change / remove an
@@ -98,8 +98,16 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   key's read-through. Photos (2026-12-07): `upload_website_photo` (retjg-mcp downloads an https link, then the Hub's
   own `photo-upload` stores it) and `create_website_photo_upload_link` / `check_website_photo_upload` (a one-time
   `api.retjghub.com/u/<token>` page, 15 minutes, one photo; migration-102 keeps only the token's SHA-256).
-  Every action routed to a `handleSite*Action` handler must be in `WEBSITE_EXPOSED`:
-  `scripts/test-mcp-website.mjs` fails until it is. Deploy it
+  **Bin Tickets and Check in, and other people's agents (2026-12-24):** `get_website_tickets` reads the settings and sale
+  days; `update_website_ticket_settings` and `change_website_ticket_day` (move, pause, spots) change them;
+  `get_website_checkin` / `change_website_checkin` work the door. The Check in list has customers' names, so it goes through
+  the agent door (`ticket-door`, a GET) and is never on the reporting key.
+  An owner or admin can now change the website from their own assistant: at sign-in they tick "Also let … change the Bargain
+  Lane website as me" (scope `website:write`, never ticked for them), get `WEBSITE_TOOLS` and no other write, and act as
+  themselves. The main worker re-checks them on every call (`AGENT_WEBSITE_ACTIONS`, `isSiteReviewer`). Connections made
+  before this stay read-only until the person connects again and ticks the box.
+  Every action routed to a `handleSite*Action` or `handleTicket*Action` handler must be in `WEBSITE_EXPOSED`, and every page
+  of the Website menu in `WEBSITE_PAGES`: `scripts/test-mcp-website.mjs` fails until they are. Deploy it
   with `npx wrangler deploy -c <repo>/mcp/wrangler.toml` (dry-run first: ~282 KiB, bindings `API` and
   `OAUTH_KV`). 🛑 A bare `npx wrangler deploy` from the repo root deploys the MAIN worker.
   🛑 Every retjg-mcp deploy is a mixed-rollout risk: a client that settled on 2026-07-28 with a new instance

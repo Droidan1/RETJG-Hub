@@ -195,7 +195,7 @@ let chat;
   ok(t.body?.access_token && t.body?.refresh_token, 'an access token and a refresh token');
   chat = t.body;
   const tl = await rpc(chat.access_token, 'tools/list');
-  eq([tl.body?.result?.tools?.length, tl.body?.result?.tools?.some(x => ['get_supply_orders', 'get_supply_matches'].includes(x.name))], [36, false], "an admin's token reads the 38 tools but two: orders and their matches are the superuser's, as on the page");
+  eq([tl.body?.result?.tools?.length, tl.body?.result?.tools?.some(x => ['get_supply_orders', 'get_supply_matches'].includes(x.name))], [37, false], "an admin's token reads the 39 tools but two: orders and their matches are the superuser's, as on the page");
   for (const name of ['get_supply_orders', 'get_supply_matches']) eq((await rpc(chat.access_token, 'tools/call', { name, arguments: {} })).body?.error?.code, -32602, `and cannot call ${name} by name`);
   ok(tl.body?.result?.tools?.every(x => x.annotations?.readOnlyHint === true), 'all read-only (ChatGPT asks to confirm anything else)');
   const before = upstream.length;
@@ -260,7 +260,7 @@ let claude;
   const t = await token(CLAUDE, { grant_type: 'authorization_code', code: loc.searchParams.get('code'), redirect_uri: CLAUDE_CB, code_verifier: verifier });
   eq(t.status, 200, 'public client + PKCE → tokens');
   claude = t.body;
-  eq((await rpc(claude.access_token, 'tools/list')).body?.result?.tools?.length, 36, 'and they work');
+  eq((await rpc(claude.access_token, 'tools/list')).body?.result?.tools?.length, 37, 'and they work');
 }
 
 // Both grants exist now; once section 6 revokes them, their records are gone, so the
@@ -459,9 +459,67 @@ let claude;
     'mcp/wrangler.toml really sets global_fetch_strictly_public (the test stubs force it on)');
 }
 
+// ════ 7d. "Also let it change the website" (Brian, 2026-12-24) ═════════════
+// The box is the only way to website:write: never ticked for them, never granted because a client asked.
+{
+  const { WEBSITE_TOOLS } = await import(pathToFileURL(path.join(repo, 'mcp', 'website.mjs')).href);
+  env.AGENT_WRITE_KEY = 'agent-key'; mainEnv.AGENT_WRITE_KEY = 'agent-key';
+  const site = new Set(WEBSITE_TOOLS.map(t => t.name));
+  const extra = async (t) => (await rpc(t, 'tools/list')).body?.result?.tools?.filter(x => site.has(x.name)).length;
+  const box = (html) => [...html.matchAll(/<input type="checkbox"[^>]*>/g)].map(m => m[0]);
+  const connect = async (client, fields, scope) => {
+    const b = browser({ session: 'sess-u-admin' });
+    const { verifier, challenge } = await pkce();
+    const html = await (await b.go(authorizeUrl(client, challenge, { scope }).url)).text();
+    const r = await b.post({ step: 'allow', ...hiddenOf(html), ...fields });
+    const code = new URL(r.headers.get('Location') || 'about:blank').searchParams.get('code');
+    return { html, t: await token(client, { grant_type: 'authorization_code', code, redirect_uri: client === CHATGPT ? CHATGPT_CB : CLAUDE_CB, code_verifier: verifier }) };
+  };
+  const as = await (await call(new Request(ORIGIN + '/.well-known/oauth-authorization-server'))).json();
+  ok(as.scopes_supported?.includes('website:write'), 'website:write is advertised');
+  // A client that asks for everything on offer, box left alone.
+  const no = await connect(CHATGPT, {}, 'mcp:read website:write offline_access');
+  ok(box(no.html).length === 1 && !box(no.html)[0].includes('checked'), 'the page has the box, not ticked, even when the client asked for the scope');
+  ok(/change the Bargain Lane website as me/.test(no.html) && /names of people holding tickets/.test(no.html) && /ask before making it/.test(no.html), 'and says what it allows, whose names it shows, and that it asks first');
+  eq([no.t.status, no.t.body?.scope?.split(' ').includes('website:write'), await extra(no.t.body?.access_token)], [200, false, 0], '🛑 not ticked → read-only, whatever the client asked for');
+  eq((await rpc(no.t.body.access_token, 'tools/call', { name: 'change_website_ticket_day', arguments: {} })).body?.error?.code, -32602, '🛑 and no website change by name');
+  for (const v of ['', 'on', 'no']) eq(await extra((await connect(CLAUDE, { website: v })).t.body?.access_token), 0, `🛑 a box value of "${v}" is not a tick`);
+  // Ticked, by a client that asked only to read.
+  const yes = await connect(CHATGPT, { website: 'yes' });
+  eq([yes.t.status, yes.t.body?.scope?.split(' ').includes('website:write'), await extra(yes.t.body?.access_token)], [200, true, WEBSITE_TOOLS.length], 'ticked → every website tool, and the token says so');
+  const list = (await rpc(yes.t.body.access_token, 'tools/list')).body.result.tools;
+  eq(list.filter(x => !x.annotations.readOnlyHint && !site.has(x.name)).map(x => x.name), [], '🛑 and no other write');
+  const n = upstream.length;
+  const r = await rpc(yes.t.body.access_token, 'tools/call', { name: 'get_website_checkin', arguments: {} });
+  ok(upstream.length === n + 1 && r.body?.result, 'a website call reaches the main worker');
+  ok(logs.some(l => l.includes('"mcp_oauth_granted"') && l.includes('"website":true')) && logs.some(l => l.includes('"mcp_oauth_granted"') && l.includes('"website":false')), 'the log says who allowed changes');
+  // It lasts through a refresh, and only what was allowed.
+  const re = await token(CHATGPT, { grant_type: 'refresh_token', refresh_token: yes.t.body.refresh_token });
+  eq([re.status, await extra(re.body?.access_token)], [200, WEBSITE_TOOLS.length], 'a refresh keeps it');
+  const up = await token(CHATGPT, { grant_type: 'refresh_token', refresh_token: no.t.body.refresh_token, scope: 'mcp:read website:write offline_access' });
+  eq(await extra(up.body?.access_token) || 0, 0, '🛑 a read-only connection cannot ask for it at a refresh');
+  // By email code: the box is on that form too (an owner this time: a code goes to one address once a minute), and a mistyped code keeps the person's own tick.
+  {
+    const b = browser();
+    const { verifier, challenge } = await pkce();
+    const h = hiddenOf(await (await b.go(authorizeUrl(CLAUDE, challenge).url)).text());
+    for (const k of (await env.OAUTH_KV.list({ prefix: 'retjg:code-sent:' })).keys) await env.OAUTH_KV.delete(k.name);
+    const sent = await (await b.post({ step: 'send-code', email: 'bhoward@bargainlane.com', ...h })).text();
+    await settle();
+    ok(box(sent).length === 1 && !box(sent)[0].includes('checked'), 'the code page has the box, not ticked');
+    const code = codeFor('bhoward@bargainlane.com');
+    const bad = await (await b.post({ step: 'verify', email: 'bhoward@bargainlane.com', code: code === '123456' ? '654321' : '123456', website: 'yes', ...h })).text();
+    ok(box(bad)[0]?.includes('checked'), 'a wrong code keeps their tick');
+    const r2 = await b.post({ step: 'verify', email: 'bhoward@bargainlane.com', code, website: 'yes', ...h });
+    const t2 = await token(CLAUDE, { grant_type: 'authorization_code', code: new URL(r2.headers.get('Location') || 'about:blank').searchParams.get('code'), redirect_uri: CLAUDE_CB, code_verifier: verifier });
+    eq(await extra(t2.body?.access_token), WEBSITE_TOOLS.length, 'ticked by code → every website tool');
+  }
+  delete env.AGENT_WRITE_KEY;
+}
+
 // ════ 8. Claude's static key still works, and an unset key never opens ═════
 {
-  eq((await rpc(MCP_KEY, 'tools/list')).body?.result?.tools?.length, 38, 'Bearer MCP_KEY still reads the tools');
+  eq((await rpc(MCP_KEY, 'tools/list')).body?.result?.tools?.length, 39, 'Bearer MCP_KEY still reads the tools');
   eq((await rpc('Bearer ' + MCP_KEY, 'tools/list')).status, 200, '"Bearer Bearer key" still works');
   const saved = env.MCP_KEY;
   env.MCP_KEY = '';

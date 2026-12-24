@@ -795,6 +795,12 @@ function shapeWebsiteStore(b, a) {
     ...(!settings && { note: 'No website settings are saved for this store yet, so it has no page on the site.' }),
     overrides: overrides || [], overridesCover: 'today to 120 days ahead, store time' };
 }
+// The ticket settings and the next sale days, without row ids or the signed-in person's rights.
+const weekdayOf = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+function shapeWebsiteTickets(b) {
+  return { now: b.now, stores: (b.stores || []).map(({ canEdit, fridays, ...s }) => ({ ...s,
+    saleDays: (fridays || []).map(({ id, date, ...d }) => ({ date, weekday: weekdayOf(date), ...d })) })) };
+}
 function shapeWebsitePreviews(b, a) {
   const all = (b.previews || []).filter(p => !a.previewKind || p.kind === a.previewKind);
   const limit = a.limit ?? 100;
@@ -1207,5 +1213,15 @@ export const QUERIES = [
     args: [opt('analyticsRange')],
     request: (a) => ({ action: 'site-analytics', range: a.analyticsRange }),
     shape: withoutOk,
+  },
+  {
+    name: 'get_website_tickets', cli: 'website-tickets', title: 'Bin tickets: settings and sale days',
+    description: "Website › Bin Tickets: each store's ticket settings (on or off, spots, per person, when sales open and close, line-by "
+      + 'and check-in times, coupon) and its next four sale days: state (upcoming, on_sale, full, paused, ended, closed, cancelled, off), '
+      + 'spots, confirmed and held reservations, spots left, people checked in, sales times (UTC), movedFrom and the days it can move to '
+      + '(moveTo). revision 0 = the day still follows the settings; higher = it keeps its own numbers. Counts only, no customer names.',
+    args: [opt('storeId')],
+    request: (a) => ({ action: 'ticket-events', store: upper(a.storeId) }),
+    shape: shapeWebsiteTickets,
   },
 ];

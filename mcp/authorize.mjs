@@ -29,7 +29,10 @@ export const ALLOWED_CLIENTS = new Map([
 // (every store), so admitting anyone narrower would hand them the whole chain. Managers are
 // deliberately not admitted (Brian, 2026-10-14: managers do not use agent access).
 export const AGENT_ROLES = new Set(['superuser', 'admin']);
-export const SCOPES = ['mcp:read', 'offline_access'];
+// website:write (Brian, 2026-12-24: "users can make changes to the website using there agents"): only from the box on
+// the consent page, which is never ticked for them, whatever scope the client asks for. Reading needs no box.
+export const WEBSITE_SCOPE = 'website:write';
+export const SCOPES = ['mcp:read', WEBSITE_SCOPE, 'offline_access'];
 
 const ORIGIN = 'https://mcp.retjghub.com';
 const API = 'https://api.retjghub.com/';
@@ -107,7 +110,7 @@ async function step(request, env, ctx) {
   const q = field('q'), handle = field('handle'), action = field('step');
   const authReq = await parse(env, q);
   if (authReq instanceof Response) return authReq;
-  const view = { handle, q, authReq };
+  const view = { handle, q, authReq, website: field('website') === 'yes' };
 
   {
     if (action === 'deny') {
@@ -188,7 +191,7 @@ async function grant(request, env, view, email) {
   catch { return message(503, 'RETJG HUB is not answering', 'Try again in a minute.'); }
   if (!admitted(who)) return render(env, { ...view, state: 'refused', who: who.found ? who : { email } });
   const requested = view.authReq.scope || [];
-  const scope = ['mcp:read', ...(requested.includes('offline_access') ? ['offline_access'] : [])];
+  const scope = ['mcp:read', ...(view.website ? [WEBSITE_SCOPE] : []), ...(requested.includes('offline_access') ? ['offline_access'] : [])];
   const approved = await env.OAUTH_PROVIDER.approveConsent(request, view.handle, { scope });
   if (approved.request.clientId !== view.authReq.clientId || approved.request.redirectUri !== view.authReq.redirectUri) {
     return message(400, 'This sign-in has expired', 'Start again from ChatGPT or Claude.');
@@ -201,7 +204,7 @@ async function grant(request, env, view, email) {
   });
   const headers = secure(approved.headers);
   headers.set('Location', redirectTo);
-  console.log(JSON.stringify({ event: 'mcp_oauth_granted', user: who.id, client: ALLOWED_CLIENTS.get(approved.request.clientId) }));
+  console.log(JSON.stringify({ event: 'mcp_oauth_granted', user: who.id, client: ALLOWED_CLIENTS.get(approved.request.clientId), website: view.website }));
   return new Response(null, { status: 302, headers });
 }
 
@@ -235,6 +238,7 @@ h1{font-size:20px;margin:0 0 8px}p{margin:0 0 12px}.dim{color:var(--dim)}.bad{co
 label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
 input[type=email],input[type=text]{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--field);color:var(--ink);font:inherit}
 .row{display:flex;gap:8px;margin-top:16px}button{font:inherit;font-weight:600;padding:10px 16px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--ink);cursor:pointer}
+label.tick{display:flex;gap:10px;align-items:flex-start;font-size:15px;color:var(--ink);cursor:pointer}label.tick input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--onaccent)}
 details{margin-top:16px}summary{cursor:pointer;color:var(--dim)}
 `;
@@ -250,7 +254,7 @@ function message(status, title, detail) {
     { status, headers: secure(new Headers({ 'Content-Type': 'text/html; charset=utf-8' })) });
 }
 
-async function render(env, { handle, q, authReq, state, who, email, error }, consentHeaders) {
+async function render(env, { handle, q, authReq, state, who, email, error, website }, consentHeaders) {
   const d = await env.OAUTH_PROVIDER.describeConsent(authReq);
   const client = esc(d.clientName || ALLOWED_CLIENTS.get(authReq.clientId));
   const hidden = `<input type="hidden" name="handle" value="${esc(handle)}"><input type="hidden" name="q" value="${esc(q)}">`;
@@ -261,6 +265,10 @@ async function render(env, { handle, q, authReq, state, who, email, error }, con
   const emailForm = (value = '') => form('send-code',
     `<label for="email">Your RETJG HUB email</label><input id="email" type="email" name="email" autocomplete="email" required value="${esc(value)}">`,
     'Email me a code');
+  const tick = `<label class="tick"><input type="checkbox" name="website" value="yes"${website ? ' checked' : ''}>`
+    + `<span>Also let ${client} change the Bargain Lane website as me</span></label>`
+    + `<p class="dim">Store pages, photo previews, home slides, bin tickets and check-in, including the names of people holding tickets. `
+    + `${client} is told to show you each change and ask before making it. Changes can show on the website right away. Leave this off to only read.</p>`;
   let body = `<h1>Connect ${client} to RETJG HUB</h1>`
     + `<p class="dim">${client}${d.clientDomain ? ` (${esc(d.clientDomain)})` : ''} wants read-only access to Bargain Lane sales, `
     + `Retail Summary, Labor and Inventory data for every store, including item costs and the names of staff who logged entries. It will be sent back to <strong>${esc(d.redirectHost)}</strong>.</p>`
@@ -268,7 +276,7 @@ async function render(env, { handle, q, authReq, state, who, email, error }, con
     + (d.redirectIsLoopback ? `<p class="bad">This sends access to an app on this computer, not to ${client}'s website.</p>` : '');
   if (error) body += `<p class="bad">${esc(error)}</p>`;
   if (state === 'signed-in') {
-    body += `<p>Signed in as <strong>${esc(who.email)}</strong>.</p>` + form('allow', '', 'Allow') + deny
+    body += `<p>Signed in as <strong>${esc(who.email)}</strong>.</p>` + form('allow', tick, 'Allow') + deny
       + `<details><summary>Use a different account</summary>${emailForm()}</details>`;
   } else if (state === 'refused') {
     body += `<p class="bad"><strong>${esc(who && who.email)}</strong> can't connect AI assistants yet: owner and admin accounts only.</p>`
@@ -276,7 +284,7 @@ async function render(env, { handle, q, authReq, state, who, email, error }, con
   } else if (state === 'code') {
     body += `<p>If <strong>${esc(email)}</strong> has an account, we've emailed a 6-digit code. It works for 15 minutes.</p>`
       + form('verify', `<input type="hidden" name="email" value="${esc(email)}"><label for="code">Code</label>`
-        + `<input id="code" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>`, 'Allow')
+        + `<input id="code" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>${tick}`, 'Allow')
       + form('send-code', `<input type="hidden" name="email" value="${esc(email)}">`, 'Send a new code', false) + deny;
   } else {
     body += `<p class="dim">Sign in with the account you use for RETJG HUB.</p>` + emailForm(email) + deny;

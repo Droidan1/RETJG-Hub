@@ -151,7 +151,7 @@ const data = (r) => {
     'get_whatnot_shows', 'get_whatnot_items', 'get_whatnot_products',
     'get_discounts', 'get_discount_classes', 'get_returns', 'get_bin_split', 'get_live_item_sales', 'get_ticket_sizes',
     'get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos',
-    'get_website_analytics'].join(), 'thirty-eight tools, in a fixed order');
+    'get_website_analytics', 'get_website_tickets'].join(), 'thirty-nine tools, in a fixed order');
   eq(tools?.map(t => t.name).join(), QUERIES.map(q => q.name).join(), 'the tools ARE the shared query table');
   ok(tools?.every(t => t.inputSchema?.type === 'object' && t.description), 'every tool has a description and an object schema');
   ok(tools?.every(t => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false), 'every tool is marked read-only');
