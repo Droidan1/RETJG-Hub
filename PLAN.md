@@ -22,7 +22,7 @@ _Scoped to the agent-access workstream. Other workstreams were not re-verified t
     - `get_item_mapping`: the app's own per-item record, showing each item's Clover category, the L2/L3 it
       was filed under, and how it was matched. It lives in D1 `item_day_lines` (migration-078), recorded
       nightly from 2026-10-16.
-- **How agents connect:** Claude uses a static key. ChatGPT (Pro, developer mode) and Codex use OAuth,
+- **How agents connect:** Claude uses a static key. ChatGPT (Pro, developer mode), Codex and Gemini use OAuth,
   signing in with RETJG HUB, owners and admins only.
 - **Protocol:** MCP 2026-07-28 natively; the 2025 versions still work.
 - **Sign-in hardening** (#332, #334) and the **catch-all route fix** (#335) are live.

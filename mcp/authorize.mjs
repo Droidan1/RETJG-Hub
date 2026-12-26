@@ -1,4 +1,4 @@
-// /authorize for retjg-mcp's OAuth (phase 2a, 2026-10-13): ChatGPT or Claude asks to
+// /authorize for retjg-mcp's OAuth (phase 2a, 2026-10-13): ChatGPT, Claude or Gemini asks to
 // read RETJG HUB data, and an owner or admin signs in with their RETJG HUB account
 // and says yes. The OAuth machinery (discovery, codes, tokens, refresh, revocation) is
 // @cloudflare/workers-oauth-provider; this file is only who-are-you and may-they.
@@ -13,11 +13,12 @@
 //     session must not outlive one use or land in ChatGPT's sign-in window.
 // Then agent-identity (key-gated) says whether they may connect: admitted().
 //
-// 🛑 Only two clients exist: ChatGPT and Claude, by their Client ID Metadata Document
-// URLs. Any other client_id is refused BEFORE the library fetches its document, here
-// and at the token endpoint (worker.mjs), so nobody can register a look-alike client
-// and show a signed-in admin a consent page that sends the code to their own server,
-// or make this worker fetch arbitrary URLs. Dynamic registration is off.
+// 🛑 Only three clients exist. ChatGPT and Claude, by their Client ID Metadata Document
+// URLs; and Gemini (2026-12-26), which reads no such document and registers itself at
+// /oauth/register, known by the redirect it asks for. Any other client_id is refused
+// BEFORE the library fetches its document, here and at the token endpoint (worker.mjs),
+// so nobody can register a look-alike client and show a signed-in admin a consent page
+// that sends the code to their own server, or make this worker fetch arbitrary URLs.
 
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider';
 
@@ -25,6 +26,41 @@ export const ALLOWED_CLIENTS = new Map([
   ['https://chatgpt.com/oauth/client.json', 'ChatGPT'],
   ['https://claude.ai/oauth/mcp-oauth-client-metadata', 'Claude'],
 ]);
+const ASSISTANTS = 'ChatGPT, Claude or Gemini';
+
+// Gemini's custom connectors come back to /r/ or /a/user_bound_custom-mcp-<id> on Google's redirect host. 🛑 That host
+// also redirects for anybody's own Google project (/r/<project>), whose owner would then get the code, so the host alone
+// proves nothing: the user_bound_custom-mcp- part is the guard. Gemini registers all three of Google's hosts at once
+// (production, sandbox, test) and refusing one refuses it, so registering takes them all; only production gets a code.
+const geminiRedirect = (host) => new RegExp(`^https://oauth-redirect${host}\\.googleusercontent\\.com/[ar]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,200}$`);
+const GEMINI_REDIRECT = geminiRedirect(''), GEMINI_REGISTERS = geminiRedirect('(?:-sandbox|-test)?');
+// The library's own id for a client that registered: never a URL, so looking one up never fetches anything.
+const REGISTERED_ID = /^[A-Za-z0-9_-]{16}$/;
+export const knownClientId = (id) => ALLOWED_CLIENTS.has(id) || REGISTERED_ID.test(id);
+// Which assistant a sign-in is for, or null. Never by the name a registration gives itself (Gemini's says "Google").
+const assistant = (clientId, redirectUri) => ALLOWED_CLIENTS.get(clientId)
+  || (REGISTERED_ID.test(clientId) && GEMINI_REDIRECT.test(redirectUri) ? 'Gemini' : null);
+
+// A redirect address for the log: its host, first folder and the plain words that start its name, never the id after them.
+const shapeOf = (u) => {
+  try {
+    const { origin, pathname } = new URL(u), [, folder, name = ''] = pathname.split('/');
+    return `${origin}/${folder}/${(name.match(/^(?:[a-z]+[_-])+/) || [''])[0]}…`.slice(0, 160);
+  } catch { return 'not a URL'; }
+};
+
+// The library's clientRegistrationCallback: nothing lets the registration through, an object refuses it.
+export function registerOnlyGemini({ clientMetadata }) {
+  const uris = clientMetadata.redirect_uris;
+  const asked = Array.isArray(uris) ? uris : [];
+  // Gemini sends about 800 characters; what is stored here is kept for 90 days.
+  if (asked.length && asked.every(u => GEMINI_REGISTERS.test(u)) && JSON.stringify(clientMetadata).length < 4096) return;
+  // So a change at Google shows in the logs.
+  console.log(JSON.stringify({ event: 'mcp_register_refused', count: asked.length,
+    redirects: asked.slice(0, 6).map(shapeOf) }));
+  return { code: 'invalid_redirect_uri', description: 'Only Gemini can register with RETJG HUB.', status: 400 };
+}
+
 // 🛑 Only accounts that already see every store: the data path reads with REPORTING_API_KEY
 // (every store), so admitting anyone narrower would hand them the whole chain. Managers are
 // deliberately not admitted (Brian, 2026-10-14: managers do not use agent access).
@@ -87,12 +123,12 @@ export async function authorize(request, env, ctx) {
   }
   try {
     if (request.method === 'GET') return await start(request, env, url.search);
-    if (request.method !== 'POST') return message(405, 'Method not allowed', 'Start again from ChatGPT or Claude.');
+    if (request.method !== 'POST') return message(405, 'Method not allowed', `Start again from ${ASSISTANTS}.`);
     return await step(request, env, ctx);
   } catch (e) {
-    if (e instanceof AuthorizationError) return message(400, 'This sign-in has expired', 'Start again from ChatGPT or Claude.');
+    if (e instanceof AuthorizationError) return message(400, 'This sign-in has expired', `Start again from ${ASSISTANTS}.`);
     console.log(JSON.stringify({ event: 'mcp_authorize_error', message: String(e && e.message).slice(0, 120) }));
-    return message(500, 'Something went wrong', 'Start again from ChatGPT or Claude.');
+    return message(500, 'Something went wrong', `Start again from ${ASSISTANTS}.`);
   }
 }
 
@@ -160,18 +196,19 @@ async function step(request, env, ctx) {
 }
 
 // The original authorization request, re-parsed and re-validated on every step:
-// allowlisted client first, then the library (exact redirect URI, PKCE S256, resource).
+// known client first, then the library (exact redirect URI, resource, and PKCE, S256 only: required of ChatGPT and Claude,
+// optional for Gemini, whose client secret stands in for it if Google ever leaves it out).
 async function parse(env, search) {
   const params = new URLSearchParams(search);
-  if (!ALLOWED_CLIENTS.has(params.get('client_id') || '')) {
-    return message(400, "This sign-in link isn't from ChatGPT or Claude", 'Only those two assistants can connect to RETJG HUB.');
+  if (!assistant(params.get('client_id') || '', params.get('redirect_uri') || '')) {
+    return message(400, `This sign-in link isn't from ${ASSISTANTS}`, 'Only those assistants can connect to RETJG HUB.');
   }
   try {
     const authReq = await env.OAUTH_PROVIDER.parseAuthRequest(new Request(`${ORIGIN}/authorize${search}`));
-    if (!ALLOWED_CLIENTS.has(authReq.clientId)) throw new Error('client changed');
+    if (!assistant(authReq.clientId, authReq.redirectUri)) throw new Error('client changed');
     return authReq;
   } catch (e) {
-    return message(400, 'This sign-in link is not valid', 'Start again from ChatGPT or Claude.');
+    return message(400, 'This sign-in link is not valid', `Start again from ${ASSISTANTS}.`);
   }
 }
 
@@ -194,17 +231,18 @@ async function grant(request, env, view, email) {
   const scope = ['mcp:read', ...(view.website ? [WEBSITE_SCOPE] : []), ...(requested.includes('offline_access') ? ['offline_access'] : [])];
   const approved = await env.OAUTH_PROVIDER.approveConsent(request, view.handle, { scope });
   if (approved.request.clientId !== view.authReq.clientId || approved.request.redirectUri !== view.authReq.redirectUri) {
-    return message(400, 'This sign-in has expired', 'Start again from ChatGPT or Claude.');
+    return message(400, 'This sign-in has expired', `Start again from ${ASSISTANTS}.`);
   }
+  const client = assistant(approved.request.clientId, approved.request.redirectUri);
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request: approved.request, userId: who.id, scope,
     // props are encrypted at rest; metadata is not, so no email there.
     props: { userId: who.id, email: who.email, role: who.role },
-    metadata: { client: ALLOWED_CLIENTS.get(approved.request.clientId) },
+    metadata: { client },
   });
   const headers = secure(approved.headers);
   headers.set('Location', redirectTo);
-  console.log(JSON.stringify({ event: 'mcp_oauth_granted', user: who.id, client: ALLOWED_CLIENTS.get(approved.request.clientId), website: view.website }));
+  console.log(JSON.stringify({ event: 'mcp_oauth_granted', user: who.id, client, website: view.website }));
   return new Response(null, { status: 302, headers });
 }
 
@@ -214,13 +252,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 function secure(headers = new Headers()) {
   const h = new Headers(headers);
   // 🛑 No form-action: browsers apply it to the 302 that follows a form post, which
-  // would block the redirect back to chatgpt.com / claude.ai.
+  // would block the redirect back to the assistant.
   h.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
   h.set('X-Frame-Options', 'DENY');
   h.set('Cache-Control', 'no-store');
   // 🛑 same-origin, not no-referrer: no-referrer makes a browser send Origin: null on
   // this page's own form posts, which the Origin check refuses. same-origin still
-  // sends nothing to chatgpt.com / claude.ai on the redirect.
+  // sends nothing to the assistant's site on the redirect.
   h.set('Referrer-Policy', 'same-origin');
   h.set('X-Content-Type-Options', 'nosniff');
   return h;
@@ -256,7 +294,9 @@ function message(status, title, detail) {
 
 async function render(env, { handle, q, authReq, state, who, email, error, website }, consentHeaders) {
   const d = await env.OAUTH_PROVIDER.describeConsent(authReq);
-  const client = esc(d.clientName || ALLOWED_CLIENTS.get(authReq.clientId));
+  // A document's own name for ChatGPT and Claude; ours for a client that registered itself.
+  const name = (ALLOWED_CLIENTS.has(authReq.clientId) && d.clientName) || assistant(authReq.clientId, authReq.redirectUri);
+  const client = esc(name);
   const hidden = `<input type="hidden" name="handle" value="${esc(handle)}"><input type="hidden" name="q" value="${esc(q)}">`;
   const form = (step, inner, button, primary = true) =>
     `<form method="post" action="/authorize">${hidden}<input type="hidden" name="step" value="${step}">${inner}`
@@ -291,5 +331,5 @@ async function render(env, { handle, q, authReq, state, who, email, error, websi
   }
   const headers = secure(consentHeaders);
   headers.set('Content-Type', 'text/html; charset=utf-8');
-  return new Response(shell(`Connect ${d.clientName || 'an assistant'} to RETJG HUB`, body), { status: 200, headers });
+  return new Response(shell(`Connect ${name} to RETJG HUB`, body), { status: 200, headers });
 }

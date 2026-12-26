@@ -1,11 +1,39 @@
-# Store Settings: a week's button says "Move this week" (2026-12-24) — BUILT (cache v403)
+# Gemini can connect to the RETJG HUB MCP (2026-12-26) — BUILT (MCP 1.15.0)
+
+**Ask (Brian):** "Let Google gemini to connect to the RETJG Hub MCP".
+
+**Why it couldn't:** Gemini reads no client document, which is how ChatGPT and Claude identify themselves here. It registers itself
+first (RFC 7591), and Google's guide says it won't connect to a server with no registration endpoint. Ours had none, on purpose.
+
+**Assumptions:**
+1. The Gemini app (gemini.google.com and the phone app), not Gemini Enterprise or the Gemini CLI.
+2. The same people and the same access as ChatGPT: owners and admins, read-only unless they tick the website box.
+
+- [x] `/oauth/register`, for Gemini only. The guard is the redirect address: Google's redirect host also serves anybody's own Google
+  project, so only the `user_bound_custom-mcp-` addresses of Gemini's custom connectors pass, and only the production host gets a code.
+- [x] The sign-in page says Gemini, never the name a registration gives itself ("Google").
+- [x] `set_website_store_day` says what its price list holds: Gemini's API refuses a list that doesn't.
+- [x] Tests: Gemini's registration as two other servers captured it, sign-in, tokens, the same refresh token three times, a demotion,
+  and the addresses that must be refused. Planted breaks caught, with an unbroken control. Also run in Cloudflare's local runtime.
+- [ ] Deploy retjg-mcp (`npx wrangler deploy -c mcp/wrangler.toml`), then merge. No migration, no main worker, no page.
+- [ ] Connect a real Gemini account. Until then the exact address Google sends is known only from other servers' reports.
+
+**Review (2026-12-26):** an independent review found no way for anyone but Gemini to get a client, a code or a token. Fixed, each with
+a check that failed first:
+- The library logs its own errors raw, and they can quote what was sent, so a stranger could write a forged or a huge log line. Now one
+  short JSON line (`onError`).
+- An empty `client_id` in front of another got past the token endpoint's guard and made the worker fetch any address. Already on main.
+- The refusal log hid Google ids only in the two forms seen so far.
+- Left: registration has no rate limit (each one is a small record kept 90 days; `/authorize` could already be written to by anyone).
+
+# Store Settings: a week's button says "Move this week" (2026-12-24) — LIVE (#535, cache v403)
 
 **Ask (Brian):** "Rename it". The button on each bin week said "Change start day", the same words as the setting for every week, and one
 was used for the other while setting the holiday weeks.
 
 - [x] The button says "Move this week". `browser-bin-start-day.mjs` pins it, and failed on the old words first.
 - [x] That script's "every store" check now waits for the last store to save; it had read the page too early once.
-- [ ] Merge (the page only: no worker deploy, no migration).
+- [x] Merge (the page only: no worker deploy, no migration): #535, live and checked.
 
 # New bins and bin tickets on any day of the week (2026-12-24) — LIVE (#533, worker be4c11c6, MCP 6c7eb843, cache v402)
 
