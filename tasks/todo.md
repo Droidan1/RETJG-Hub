@@ -1,4 +1,4 @@
-# Gemini can connect to the RETJG HUB MCP (2026-12-26) — BUILT (MCP 1.15.0)
+# Gemini can connect to the RETJG HUB MCP (2026-12-26) — LIVE 2026-12-27 (#536, MCP 8ec0906d)
 
 **Ask (Brian):** "Let Google gemini to connect to the RETJG Hub MCP".
 
@@ -15,8 +15,10 @@ first (RFC 7591), and Google's guide says it won't connect to a server with no r
 - [x] `set_website_store_day` says what its price list holds: Gemini's API refuses a list that doesn't.
 - [x] Tests: Gemini's registration as two other servers captured it, sign-in, tokens, the same refresh token three times, a demotion,
   and the addresses that must be refused. Planted breaks caught, with an unbroken control. Also run in Cloudflare's local runtime.
-- [ ] Deploy retjg-mcp (`npx wrangler deploy -c mcp/wrangler.toml`), then merge. No migration, no main worker, no page.
-- [ ] Connect a real Gemini account. Until then the exact address Google sends is known only from other servers' reports.
+- [x] Deploy retjg-mcp: 8ec0906d, 10 of 10 live checks clean, ChatGPT's and Claude's sign-in unchanged. No migration, no main worker, no page.
+- [ ] Merge #536.
+- [x] Connect a real Gemini account: done 2026-12-27. Google registered the six addresses the guard expects, and has renewed its access
+  once. A sign-in lasts 30 days, like ChatGPT's.
 
 **Review (2026-12-26):** an independent review found no way for anyone but Gemini to get a client, a code or a token. Fixed, each with
 a check that failed first:
