@@ -1,3 +1,27 @@
+# A sale returned in full is counted once, not lost (2026-12-28) — BUILT, not deployed
+
+**Ask (Brian):** "Fix the code": how the Hub handles fully returned orders, on a new branch with a test. Past days stay as they are.
+
+**What was wrong:** Clover sets an order's total to 0 when it is refunded in full. The Hub skipped every order totalling 0, so a day saved
+again after the return lost the sale, and the refund was still taken off on the day it was given: one return, subtracted twice. The nightly
+sweep saves each day again on the next two nights, so this was still happening. The September review had it as `worker-core-10`, unconfirmed;
+it is confirmed now: on several June days the Hub's gap to Clover equals one full return to the cent.
+
+- [x] `scripts/test-returned-sales.mjs` drives the stored day, the sweep's path, the live figure and the hourly chart. Fails without the fix.
+- [x] Worker: an order Clover totals at 0 counts at what was paid, when a payment stands. Refunds come off once, on the day given.
+- [x] Live figure: no longer skips refunds "already in the order's total"; the orders are counted before refunds, so none are.
+- [x] Independent review. It found a failed or voided card attempt beside the good one doubling a returned sale: fixed, with a case for it.
+- [ ] Merge, then deploy the worker (no migration, no page change, any order).
+
+**Left alone, on purpose:**
+- Days already saved. The first sweep after the deploy corrects the last two days; older ones need their own approval (Destructive Operations).
+- The hourly chart still shows a fully returned sale as $0 in its hour, while tapping the hour lists it. It takes off no refunds of its own.
+- `clientdate-probe` is gross of refunds, as its note says, and now includes fully returned sales too.
+- `backfill-item-hours` and `bank-discounts` run by hand over a day saved under the old rule will not reconcile with it. The first refuses the
+  day; the second, with `dry=0`, would mark its discount record incomplete.
+- On an order that was NOT returned, a failed payment beside the good one is still summed, as before. Not seen in real data.
+- `fetchRefundsTotal`'s `sameDayOrders` argument: every caller passes null, so its skip is dead code. Not removed.
+
 # Store Settings: a week's button says "Move this week" (2026-12-24) — BUILT (cache v403)
 
 **Ask (Brian):** "Rename it". The button on each bin week said "Change start day", the same words as the setting for every week, and one
