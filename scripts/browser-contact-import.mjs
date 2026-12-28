@@ -970,9 +970,9 @@ await section('L2. store required', async () => {
   const { page } = await open({ who: SU });
   await openTool(page);
   // The other admin store pickers are filled by adStoreOptions from the page's own store list; this one offers their
-  // open stores only (CLOSED_STORES: Holland and Wyoming have no Loyalzoo export to import).
-  const openCodes = await page.$$eval('#mso-store > option', os => os.map(o => o.value));
-  const closed = await page.evaluate(() => Object.keys(CLOSED_STORES));
+  // open stores only (closed by today's date in CLOSED_STORES: they have no Loyalzoo export to import).
+  const closed = await page.evaluate(() => Object.keys(CLOSED_STORES).filter(storeClosedNow));
+  const openCodes = (await page.$$eval('#mso-store > option', os => os.map(o => o.value))).filter(v => !closed.includes(v));
   eq(await storeOpts(page), [''].concat(openCodes), `🔑 the picker offers a blank, then the open stores every other admin picker offers (${openCodes.join(', ')})`);
   check(openCodes.length >= 4 && openCodes.includes('BL1') && closed.includes('BL8') && closed.includes('BL12') && !(await storeOpts(page)).some(v => closed.includes(v))
     && !(await page.$('#cim-store optgroup')), `🔑 …and no closed store (${closed.join(', ')}), not even under "Closed"`);

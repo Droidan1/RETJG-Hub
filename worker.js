@@ -6784,7 +6784,14 @@ const STORE_CLOSED_FROM = {
   // and reads −100% every day, ON PURPOSE. Do not "fix" it by nulling the
   // budget without asking — that decision has already been made once.
   BL8: '2026-07-25',
+  // South Bend — closed for good, last trading day Mon 2026-12-28 (Brian, 2026-12-28).
+  // Unlike Holland, nothing is carried after it closed: its 2026 budget rows end
+  // 2026-12-26 and it gets none for 2027. Whatever covers its open days keeps its sales.
+  BL2: '2026-12-29',
 };
+const storeClosedOn = (store, ymd) => !!STORE_CLOSED_FROM[store] && ymd >= STORE_CLOSED_FROM[store];
+// Closed as of today, Eastern. A closing date can be entered ahead of time: the store works until then.
+const storeClosedNow = (store) => !!STORE_CLOSED_FROM[store] && storeClosedOn(store, etYmd(new Date()));
 
 // The stores Merchandising plans for.
 //
@@ -6801,7 +6808,7 @@ const STORE_CLOSED_FROM = {
 // ALL_STORES; a const up there referencing it would sit in the temporal dead zone and
 // throw at module load. Function declarations hoist, so this is safe to call anywhere.
 function merchStores() {
-  return ALL_STORES.filter(s => !STORE_CLOSED_FROM[s]);
+  return ALL_STORES.filter(s => !storeClosedNow(s));
 }
 
 // row may be undefined (no daily_sales row at all for that store-day).
@@ -7458,12 +7465,14 @@ const EXEC_SUMMARY_STORES = ["BL1", "BL4", "BL2", "BL14", "BL16"];
 // when the scope holds none of the summary's stores. `ecom: true` adds E-Commerce's
 // figures for the DTC copy (chain-wide only; see ecomExecFigures).
 async function buildExecSummaryData(env, through, scopeStores = null, { ecom = false } = {}) {
-  const stores = EXEC_SUMMARY_STORES.filter(s => !scopeStores || scopeStores.includes(s));
-  if (!stores.length) return null;
-
   const weekStart = addDaysYmd(through, -new Date(through + "T12:00:00Z").getUTCDay());   // Sunday
   const weekEnd = addDaysYmd(weekStart, 6);
   const monthStart = through.slice(0, 8) + "01";
+  // A closed store stays while the week or month shown still holds a day it was open. A scope with
+  // nothing open on the day reported gets no email.
+  const stores = EXEC_SUMMARY_STORES.filter(s => (!scopeStores || scopeStores.includes(s))
+    && !storeClosedOn(s, [monthStart, weekStart].sort()[0]));
+  if (stores.every(s => storeClosedOn(s, through))) return null;
   const monthEnd = addDaysYmd(addDaysYmd(monthStart, 32).slice(0, 8) + "01", -1);
   const from = [monthStart, addDaysYmd(weekStart, -7)].sort()[0];
   const to = [monthEnd, weekEnd].sort()[1];
@@ -7478,7 +7487,8 @@ async function buildExecSummaryData(env, through, scopeStores = null, { ecom = f
   for (const r of (results || [])) row[r.store + "|" + r.date] = r;
 
   const table = (salesDates, planDates = salesDates) => {
-    const rows = stores.map(store => {
+    // No row for a store that closed before the table's first day.
+    const rows = stores.filter(s => !storeClosedOn(s, salesDates[0])).map(store => {
       let sales = 0, live = 0, plan = 0;
       for (const d of salesDates) {
         const r = row[store + "|" + d];
@@ -7500,15 +7510,18 @@ async function buildExecSummaryData(env, through, scopeStores = null, { ecom = f
   const yday = table([through]);
   const mtd = table(range(monthStart, through), range(monthStart, monthEnd));
   // Pace: WTD actual + LAST week's actual for the days still to come this week,
-  // against the full week's plan.
+  // against the full week's plan. A store that closed has no days still to come.
   const remaining = through < weekEnd ? range(addDaysYmd(through, 1), weekEnd) : [];
-  const projected = wtd.tot.sales + table(remaining.map(d => addDaysYmd(d, -7))).tot.sales;
+  const projected = wtd.tot.sales + stores.reduce((n, s) => n + Math.round(remaining.reduce((m, d) => {
+    const r = storeClosedOn(s, d) ? null : row[s + "|" + addDaysYmd(d, -7)];
+    return m + (r ? (Number(r.total) || 0) + (Number(r.auction) || 0) : 0);
+  }, 0)), 0);
   const fullWeekPlan = table(range(weekStart, weekEnd)).tot.plan;
 
   // A store with no POS figure for the day would read as a −100% day. In prod a
   // day's row exists BEFORE it is reported (total 0, or NULL for Indy East);
   // only the nightly snapshot sets snapshot_time, so that is the test.
-  const missing = stores.filter(s => { const r = row[s + "|" + through]; return !r || r.total == null || !r.snapshot_time; })
+  const missing = stores.filter(s => { const r = row[s + "|" + through]; return !storeClosedOn(s, through) && (!r || r.total == null || !r.snapshot_time); })
     .map(s => STORE_LABELS[s] || s);
 
   // Whatnot's sales come from the hourly Whatnot sync (syncWhatnotDaily). A sync that has not run in
@@ -7528,7 +7541,7 @@ async function buildExecSummaryData(env, through, scopeStores = null, { ecom = f
   const ecomFig = wantEcom ? await ecomExecFigures(env, through, weekStart, weekEnd) : null;
 
   return {
-    ecom: ecomFig, ecomError: wantEcom && !ecomFig,
+    ecom: ecomFig, ecomError: wantEcom && !ecomFig, stores,
     reportDate: addDaysYmd(through, 1), through, weekStart, weekEnd, wtd, yday, mtd, missing, whatnotStale,
     // No plan (no budget rows yet, e.g. a new year) is not "on track".
     pace: { projected, fullWeekPlan, onTrack: fullWeekPlan > 0 ? projected >= fullWeekPlan : null },
@@ -8345,8 +8358,9 @@ function rbL3Label(l2Short, l3) {
 }
 
 async function retailBinsDailyReport(env, through) {
-  const stores = EXEC_SUMMARY_STORES;
   const weekStart = addDaysYmd(through, -new Date(through + "T12:00:00Z").getUTCDay());
+  // As buildExecSummaryData: a closed store stays while the week or month still holds its sales.
+  const stores = EXEC_SUMMARY_STORES.filter(s => !storeClosedOn(s, [through.slice(0, 8) + "01", weekStart].sort()[0]));
   const monthStart = through.slice(0, 8) + "01", lastWeek = addDaysYmd(through, -7), lwStart = addDaysYmd(weekStart, -7);
   const inList = stores.map(() => "?").join(",");
   const rows = (await env.DB.prepare(
@@ -8362,7 +8376,7 @@ async function retailBinsDailyReport(env, through) {
   const per = stores.map(s => {
     const d = at[s + "|" + through] || {}, l = at[s + "|" + lastWeek] || {};
     return {
-      store: s, label: STORE_LABELS[s] || s,
+      store: s, label: STORE_LABELS[s] || s, closed: storeClosedOn(s, through),
       retail: num(d.retail), bin: num(d.bin), tx: num(d.order_count), plan: num(d.budget),
       lw: { retail: num(l.retail), bin: num(l.bin), tx: num(l.order_count) },
       wtd: { net: sumOver(s, weekStart, through, net), retail: sumOver(s, weekStart, through, r => num(r.retail)), bin: sumOver(s, weekStart, through, r => num(r.bin)),
@@ -8419,7 +8433,7 @@ function retailBinsDailyPdfBytes(rep) {
   const monthName = dt.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
   const int = (n) => Math.round(n).toLocaleString("en-US");
   const signed = (n) => `${n >= 0 ? "+" : "-"}${usd0(Math.abs(n))}`;
-  const S = rep.stores, n = S.length;
+  const S = rep.stores, open = S.filter(s => !s.closed), n = open.length;
   // Whole dollars per store; every total is the sum of the rows it sits under.
   const rows = S.map(s => ({ ...s, r: { retail: Math.round(s.retail), bin: Math.round(s.bin), net: Math.round(s.retail + s.bin),
     wtd: Math.round(s.wtd.net), mtd: Math.round(s.mtd.net) } }));
@@ -8454,7 +8468,7 @@ function retailBinsDailyPdfBytes(rep) {
 
   const dBin = day.bin - lw.bin, dRet = day.retail - lw.retail;
   const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-  const down = S.filter(s => s.retail + s.bin < s.lw.retail + s.lw.bin).length, up = S.filter(s => s.retail + s.bin > s.lw.retail + s.lw.bin).length;
+  const down = open.filter(s => s.retail + s.bin < s.lw.retail + s.lw.bin).length, up = open.filter(s => s.retail + s.bin > s.lw.retail + s.lw.bin).length;
   const storesLine = down === n ? `All ${words[n] || n} stores were down in combined sales.` : up === n ? `All ${words[n] || n} stores were up in combined sales.`
     : `${up} of ${n} stores were up in combined sales.`;
   let y = cBot - 28;
@@ -8464,7 +8478,7 @@ function retailBinsDailyPdfBytes(rep) {
   y -= 20; ink(INK); page.text(M, y, "Stores", 11, true);
   y = K.table(y, [[M, "Store", "l"], [M + 140, "Retail", "r"], [M + 195, "Bins", "r"], [M + 260, "Net sales", "r"], [M + 325, `vs last ${wk}`, "r"],
                   [M + 395, "vs store plan", "r"], [M + 460, "WTD sales", "r"], [R, "MTD sales", "r"]],
-    rows.map(s => [s.label, usd0(s.r.retail), usd0(s.r.bin), usd0(s.r.net), pct(change(s.retail + s.bin, s.lw.retail + s.lw.bin)),
+    rows.map(s => [s.closed ? `${s.label} (closed)` : s.label, usd0(s.r.retail), usd0(s.r.bin), usd0(s.r.net), pct(change(s.retail + s.bin, s.lw.retail + s.lw.bin)),
                    pct(change(s.retail + s.bin, s.plan)), usd0(s.r.wtd), usd0(s.r.mtd)]),
     ["Total", usd0(shown.retail), usd0(shown.bin), usd0(shown.net), pct(change(day.net, lw.net)), pct(change(day.net, day.plan)), usd0(shown.wtd), usd0(shown.mtd)],
     { rowH: 13 });
@@ -8582,7 +8596,7 @@ async function dispatchScopedDailySummaries(env, date, prefMapAll, livePdf = nul
 
     // Labels follow the stores the summary SHOWS: a Coliseum + Holland manager
     // sees one row, so it is a single-store body named "Coliseum".
-    const shown = EXEC_SUMMARY_STORES.filter(s => stores.includes(s));
+    const shown = exec.stores;
     const labels = shown.map(s => STORE_LABELS[s] || s);
     // One store: the only body row already names it, so the footer says "Total"
     // and the header carries the name. Several: both say "My Stores".
@@ -8809,7 +8823,8 @@ async function buildWeeklyDigestData(env, startDate, endDate) {
   for (const r of (priorWeek || [])) priorMap[r.store] = r.sales;
 
   let totalSales = 0, totalBudget = 0, totalPrior = 0, totalOrders = 0;
-  const stores = ALL_STORES.map(store => {
+  // A store that closed before the week, with no budget carried for it, has left the digest.
+  const stores = ALL_STORES.filter(s => !storeClosedOn(s, startDate) || (thisMap[s] && thisMap[s].budget > 0)).map(store => {
     const row    = thisMap[store] || {};
     const sales  = row.sales  ?? null;
     const budget = row.budget ?? null;
@@ -16072,7 +16087,7 @@ function storeActionGuard(storeRaw, currentUser, isAdminSecret, corsJson, opts) 
   }
   // Reading back an existing row is still allowed for a store that has since closed —
   // otherwise closing a store would hide history that was correct when it was written.
-  if (!opts?.allowClosed && STORE_CLOSED_FROM[store]) {
+  if (!opts?.allowClosed && storeClosedNow(store)) {
     const what = opts?.closedMsg || "there are no bins to dump into";
     return new Response(JSON.stringify({
       error: `${STORE_LABELS[store] || store} closed on ${STORE_CLOSED_FROM[store]} — ${what}`,
@@ -16118,12 +16133,12 @@ const backroomLabel = (st) => STORE_LABELS[st] || (backroomIsLocation(st) ? BACK
 const backroomNotYet = (st, due) => backroomIsLocation(st) && due < BACKROOM_LOCATIONS[st].from;
 const backroomTeamOf = (st) => (backroomIsLocation(st) && BACKROOM_LOCATIONS[st].business) || null;
 // Every location, in the order the page lists them: the open stores, then FW2, then Live Sales.
-const backroomAllLocations = () => ALL_STORES.filter(st => !STORE_CLOSED_FROM[st]).concat(Object.keys(BACKROOM_LOCATIONS));
+const backroomAllLocations = () => ALL_STORES.filter(st => !storeClosedNow(st)).concat(Object.keys(BACKROOM_LOCATIONS));
 // Admins and superusers, and an executive who holds every open store ("executives see all stores").
 // An executive scoped to some stores does not see the warehouse.
 const backroomSeesWarehouse = (user) => backroomIsAdmin(user) || (!!user && user.role === "executive" && (() => {
   const allow = allowedStores(user);
-  return allow === null || ALL_STORES.every(st => STORE_CLOSED_FROM[st] || allow.includes(st));
+  return allow === null || ALL_STORES.every(st => storeClosedNow(st) || allow.includes(st));
 })());
 // A Backroom-only location is SEEN by those who see the warehouse, and by anyone holding its team's business.
 // 🛑 "Sees the warehouse" needs Bargain Lane too: backroomIsAdmin reads users.role, which an admin invited into
@@ -16943,7 +16958,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const isOff = backroomIsOff(off, store, due);
     // A Backroom-only location is read-only to anyone who sees it but may not count it (an executive, or a team
     // grant at executive or staff): the same rule backroomStoreGuard holds a submit to.
-    const editReason = STORE_CLOSED_FROM[store] || (backroomIsLocation(store) && !backroomCountsLocation(currentUser, store)) ? "read_only"
+    const editReason = storeClosedNow(store) || (backroomIsLocation(store) && !backroomCountsLocation(currentUser, store)) ? "read_only"
       : isOff ? "off" : backroomWriteDenied(currentUser, isAdminSecret, state, !!sub);
     return out({
       ok: true, store, storeLabel: backroomLabel(store), due, state, off: isOff,
@@ -17122,7 +17137,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
     const allow = currentUser ? allowedStores(currentUser) : null;
     // FW2 and Live Sales for those who see the warehouse (backroomStoreGuard's rule), after the stores. Only
     // admins, superusers and executives reach this, so a Live Sales team member never does.
-    let stores = ALL_STORES.filter(st => !STORE_CLOSED_FROM[st] && (allow === null || allow.includes(st)))
+    let stores = ALL_STORES.filter(st => !storeClosedNow(st) && (allow === null || allow.includes(st)))
       .concat(backroomSeesWarehouse(currentUser) ? Object.keys(BACKROOM_LOCATIONS) : []);
     const up = backroomUpcomingDue(now, s);
     const firstDue = await backroomFirstDue(env);
@@ -18205,7 +18220,9 @@ async function dispatchIntervalSummary(env) {
       : [];
 
     const allow = allowedStores(user);          // null = every store
-    const userStores = allow === null ? ALL_STORES : ALL_STORES.filter(s => allow.includes(s));
+    // A closed store stays only while the chain still carries a budget for it (Holland, through 2026).
+    const userStores = ALL_STORES.filter(s => (allow === null || allow.includes(s))
+      && (!storeClosedOn(s, todayET) || (snapshotMap[s] && Number(snapshotMap[s].budget) > 0)));
     if (!userStores.length) { summary.skipped++; continue; }
 
     // Build summary lines (notification-preview-v3 format):
@@ -18853,7 +18870,7 @@ function truckEmailNorm(raw) {
 }
 // The stores a truck can come into: truck-open refuses a closed one (storeActionGuard).
 function truckStores() {
-  return ALL_STORES.filter(s => !STORE_CLOSED_FROM[s]);
+  return ALL_STORES.filter(s => !storeClosedNow(s));
 }
 // A stored store list, kept to real truck stores in truckStores' order. null stays null (every store).
 function truckStoreList(v) {
@@ -23463,7 +23480,7 @@ function psBuyRow(r) {
 // The stores a buy can be sent to: every store that is not closed (Brian, 2026-10-02: BL1, BL2,
 // BL4, BL14, BL16). The report's columns start here and add a closed store only if it still
 // has data, so history never silently drops out of a total.
-const OB_STORES = ALL_STORES.filter(s => !STORE_CLOSED_FROM[s]);
+const obStores = () => ALL_STORES.filter(s => !storeClosedNow(s));
 
 // Units per store (migration-076) for one buy, or for every buy: Map po → { store: units }.
 // 🔑 A MISSING TABLE MEANS "NO UNITS SET", NEVER A 500. migration-076 lands before this worker,
@@ -31640,7 +31657,7 @@ export default {
       if (!env.DB) return new Response(JSON.stringify({ error: "D1 not configured" }), { status: 500, headers: corsJson });
       try {
         const allow = currentUser ? allowedStores(currentUser) : null;
-        const stores = EXEC_SUMMARY_STORES.filter(s => !allow || allow.includes(s));
+        const stores = EXEC_SUMMARY_STORES.filter(s => (!allow || allow.includes(s)) && !storeClosedNow(s));
         const week = uploadWeekOf(new Date().toISOString());
         const targets = await readUploadTargets(env);
         const byStore = new Map(stores.map(s => [s, { store: s, label: STORE_LABELS[s] || s, retail: 0, bins: 0, store_walk: 0, people: 0 }]));
@@ -36631,14 +36648,13 @@ export default {
       }
       // Mirrors dispatchScopedDailySummaries so the preview cannot drift from
       // what is actually sent: labels follow the stores the summary shows.
-      const shown = scope && EXEC_SUMMARY_STORES.filter(s => scope.includes(s));
-      const single = shown && shown.length === 1;
-      const scopeLabel  = scope ? (single ? (STORE_LABELS[shown[0]] || shown[0]) : 'My Stores') : 'All Stores';
-      const totalsLabel = scope ? (single ? 'Total' : 'My Stores') : 'All Stores';
       try {
         // &ecom=1 renders the DTC copy an E-Commerce reader gets (chain-wide only; a scope never has it).
         const exec = await buildExecSummaryData(env, dateParam, scope, { ecom: url.searchParams.get("ecom") === "1" && !!currentUser && currentUser.role === 'superuser' });
         if (!exec) return new Response(JSON.stringify({ error: "None of those stores is in the Executive Summary" }), { status: 400, headers: corsJson });
+        const shown = exec.stores, single = shown.length === 1;
+        const scopeLabel  = scope ? (single ? (STORE_LABELS[shown[0]] || shown[0]) : 'My Stores') : 'All Stores';
+        const totalsLabel = scope ? (single ? 'Total' : 'My Stores') : 'All Stores';
         const html = buildExecSummaryEmailHtml(exec, totalsLabel, scopeLabel);
         return new Response(html, { headers: { ...corsHeaders, "Content-Type": "text/html; charset=utf-8" } });
       } catch (e) {
@@ -39098,7 +39114,7 @@ export default {
           // Units per store (migration-076), for the Edit dialog; {} when none are set. And the
           // stores that dialog offers: the open ones.
           alloc,
-          store_list: OB_STORES,
+          store_list: obStores(),
           // NULL until the first day is banked under Phase 3's worker. The client reads a
           // null here as "nothing is attributable yet", not as "nothing sold".
           tracked_from: (tracked && tracked.from_date) || null,
@@ -39201,9 +39217,9 @@ export default {
           can_edit: obMayEdit(currentUser, isAdminSecret),
           tracked_from: (tracked && tracked.from_date) || null,
           // The columns, in store order: the open stores, and a closed one only with history.
-          stores: ALL_STORES.filter(st => OB_STORES.includes(st) || seen.has(st)),
+          stores: ALL_STORES.filter(st => obStores().includes(st) || seen.has(st)),
           // The stores a buy can be given units in (the Edit dialog's rows): the open ones.
-          store_list: OB_STORES,
+          store_list: obStores(),
           buys: buys.map(r => {
             const b = obBuyRow(r);
             const m = per.get(b.po) || {};
@@ -39329,7 +39345,7 @@ export default {
         const stores = {};
         for (const [k, v] of Object.entries(given)) {
           const store = String(k).trim().toUpperCase();
-          if (!OB_STORES.includes(store)) {
+          if (!obStores().includes(store)) {
             return bad(ALL_STORES.includes(store) ? `${store} is closed` : `${store} is not a store`, "BAD_STORE");
           }
           if (v === null || v === undefined || v === "") continue;

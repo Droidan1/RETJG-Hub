@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v403';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v404';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -12652,7 +12652,13 @@
   // Closed stores, mirroring STORE_CLOSED_FROM in worker.js. The worker owns what a
   // closure MEANS (reporting status, refusing writes); this only answers "is it
   // closed", for the badge on its Retail Summary tab. One line per future closure.
-  const CLOSED_STORES = { BL8: '2026-07-25', BL12: '2026-06-15' };
+  const CLOSED_STORES = { BL8: '2026-07-25', BL12: '2026-06-15', BL2: '2026-12-29' };
+  const storeClosedBy = (s, day) => { const c = CLOSED_STORES[s.split('/')[0]]; return !!c && day >= c; };
+  const storeClosedNow = (s) => storeClosedBy(s, etTodayStr());   // a closing date can be entered ahead of time
+  // South Bend closed after Mon 2026-12-28. It stays in STORES, so every sum that covers its open
+  // days keeps its sales (this page adds sales up from STORES alone). What is drawn, polled and
+  // counted for a view starting on `from` is this list, which leaves it out from the day it closed.
+  const storesOpenSince = (from) => STORES.filter(s => !storeClosedBy(s, from));
   // The budget rows BUDGET_ONLY_STORES carry, for the chain totals that must include
   // them. `keep` filters rows exactly as the caller filters its own; omit it to take
   // every row. Returns the ROWS rather than a sum because two callers fold budget
@@ -13487,7 +13493,7 @@
     liveDataLoading = true;
 
     // Start loading Clover API data concurrently
-    const cloverPromise = Promise.all(STORES.map(async (s) => {
+    const cloverPromise = Promise.all(storesOpenSince(liveDay).map(async (s) => {
       const storeKey = s.split('/')[0].toLowerCase();
       try {
         liveCloverData[s] = await fetchLiveCloverSales(storeKey);
@@ -14068,7 +14074,7 @@
     const metrics = STORES.map((s, i) => ({
       store: s, name: shortName(s), color: COLORS[i],
       ...sumRows(filterRows(allStoreData[s] || [])),
-    }));
+    })).filter(m => !storeClosedBy(m.store, dateRange.from));   // after the map: COLORS goes by index
 
     // Labor calc uses the day-filtered metrics (the labor chart respects
     // the day selector). Weekly tA/tB are computed separately below so
@@ -14206,7 +14212,7 @@
       barEl.style.width = '0%';
     }
     const repEl = el("h-reporting");
-    repEl.textContent = hasData ? `${storesWithData} of ${STORES.length} reporting` : '';
+    repEl.textContent = hasData ? `${storesWithData} of ${storesOpenSince(dateRange.from).length} reporting` : '';
     repEl.className = 'mt-1.5 text-[12px] ' + (darkNote
       ? 'font-semibold text-op-warn'
       : 'text-opl-inkDim dark:text-op-inkDim');
@@ -14882,6 +14888,7 @@
     const container = el("store-cards");
     container.innerHTML = "";
     dashCardLY = {};   // fresh TY stash — cards are rebuilt below
+    dashCardPrint = {};   // and the print's: a card not drawn for this range must not print the last one's
 
     const isCurrentWeek = selIncludesToday();
     const todayStr = etTodayStr();
@@ -16551,7 +16558,7 @@
       { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 
     let chainSales = 0, chainBudget = 0, anyData = false;
-    const rows = STORES.map(s => {
+    const rows = storesOpenSince(etTodayStr()).map(s => {
       const live = liveCloverData[s];
       const today = getTodayRow(s);
       // rowAuction — aAuction is null on today's row, and this card is only ever today.
@@ -19887,13 +19894,15 @@
     const SHORT_LABEL = { BL1:'Coliseum', BL2:'South Bend', BL4:'Dupont', BL8:'Holland', BL12:'Wyoming', BL14:'Battle Creek', BL16:'Indy East' };
     const perStore = [];
     let totalSales = 0, totalBudget = 0;
-    let storesReporting = 0;
+    let storesReporting = 0, storeCount = 0;
     let anyLive = false;
     const dateKeysReported = new Set(); // days with at least one store posting sales
     let daysInWeek = 0;
     for (const s of STORES) {
       const data = allStoreData[s] || [];
       const weekRows = data.filter(r => r.week === selectedWeek);
+      if (CLOSED_STORES[s.split('/')[0]] && weekRows.every(r => storeClosedBy(s, rowDayKey(r)))) continue;   // closed all week
+      storeCount++;
       daysInWeek = Math.max(daysInWeek, weekRows.length);
       let storeSales = 0, storeBudget = 0;
       let reported = false;
@@ -19933,7 +19942,7 @@
     }
     return {
       perStore, totalSales, totalBudget,
-      storesReporting, daysReported: dateKeysReported.size,
+      storesReporting, storeCount, daysReported: dateKeysReported.size,
       daysInWeek: daysInWeek || 7, isCurrentWeek, anyLive,
     };
   }
@@ -19988,7 +19997,7 @@
           <div class="mt-5 pt-5 border-t border-[rgba(20,16,8,0.08)] dark:border-op-border grid grid-cols-3 gap-2">
             <div class="rounded-[8px] border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-[rgba(20,16,8,0.03)] dark:bg-[rgba(255,255,255,0.025)] px-2.5 py-2.5 text-center">
               <div class="text-[11px] font-medium text-opl-inkDim dark:text-op-inkDim">Stores reporting</div>
-              <div class="mt-1 text-sm font-semibold tabular-nums text-opl-ink dark:text-op-ink">${t.storesReporting} / ${STORES.length}</div>
+              <div class="mt-1 text-sm font-semibold tabular-nums text-opl-ink dark:text-op-ink">${t.storesReporting} / ${t.storeCount}</div>
             </div>
             <div class="rounded-[8px] border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-[rgba(20,16,8,0.03)] dark:bg-[rgba(255,255,255,0.025)] px-2.5 py-2.5 text-center">
               <div class="text-[11px] font-medium text-opl-inkDim dark:text-op-inkDim">Days reported</div>
@@ -22620,7 +22629,7 @@
   const MK_STORE_CODES = { 'Coliseum/Dupont': ['BL1', 'BL4'], 'South Bend': ['BL2'], 'Holland': ['BL8'],
     'Battle Creek': ['BL14'], 'Indianapolis': ['BL16'] };
   const mkStoreName = s => { const c = MK_STORE_CODES[s]; return (c && c.length === 1 && WRS_STORE_NAMES[c[0]]) || s; };
-  const mkStoreClosed = s => !!MK_STORE_CODES[s] && MK_STORE_CODES[s].every(c => CLOSED_STORES[c]);
+  const mkStoreClosed = s => !!MK_STORE_CODES[s] && MK_STORE_CODES[s].every(storeClosedNow);
   // Per-store accent for the Campaigns table's Store indicator (dot + name).
   // Extra/unknown location tags and the brand-wide "Unattributed" bucket fall
   // back to neutral gray.
@@ -31551,7 +31560,7 @@
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <h2 class="text-lg font-semibold text-opl-ink dark:text-op-ink truncate">${escapeHtml(storeName)}</h2>
-            ${CLOSED_STORES[storeKey] ? `<span class="flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[rgba(20,16,8,0.12)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">Closed · historical</span>` : ''}
+            ${storeClosedNow(storeKey) ? `<span class="flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[rgba(20,16,8,0.12)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">Closed · historical</span>` : ''}
           </div>
           <div class="flex-shrink-0 px-2.5 py-1 rounded-[11px] border border-[rgba(20,16,8,0.08)] dark:border-op-border bg-[rgba(20,16,8,0.04)] dark:bg-[rgba(255,255,255,0.04)] text-[12px] font-semibold tabular-nums text-opl-ink dark:text-op-ink whitespace-nowrap">${escapeHtml(wrsRangeLabel())}</div>
         </div>
@@ -32267,14 +32276,14 @@
   // Every store picker on the page, filled from the dashboard's own store list rather than
   // seven typed-out copies of it. Closed stores (BUDGET_ONLY_STORES: Holland) come last,
   // under "Closed", and stay pickable — their history can still need a fix.
-  // openOnly leaves out every store CLOSED_STORES names (and so the Closed group), for a picker where a closed one has
+  // openOnly leaves out every store closed today (and so the Closed group), for a picker where a closed one has
   // nothing to offer.
   function adStoreOptions(withAll, { openOnly = false } = {}) {
     const split = s => { const m = String(s).match(/^([^/\s]+)\/\S+\s+(.+)$/); return m ? [m[1], m[2]] : null; };
     const opt = ([code, name]) => `<option value="${code}">${code} – ${name}</option>`;
     const closed = openOnly ? [] : BUDGET_ONLY_STORES.map(split).filter(Boolean);
     return (withAll ? '<option value="all">All Stores</option>' : '')
-      + STORES.map(split).filter(Boolean).filter(([code]) => !openOnly || !CLOSED_STORES[code]).map(opt).join('')
+      + STORES.map(split).filter(Boolean).filter(([code]) => !openOnly || !storeClosedNow(code)).map(opt).join('')
       + (closed.length ? `<optgroup label="Closed">${closed.map(opt).join('')}</optgroup>` : '');
   }
   document.querySelectorAll('#page-admin-settings select[data-ad-stores]')
@@ -48719,7 +48728,7 @@
     const total = T.todayTotal + T.todayAuction, budget = T.todayTotalBudget, orders = T.allOrderCount;
     return {
       total, retail: T.todayRetail, bin: T.todayBin, auction: T.todayAuction, orders, budget,
-      reporting: T.reportingStores.size, storeCount: STORES.length,
+      reporting: T.reportingStores.size, storeCount: storesOpenSince(range.from).length,
       avgCart: orders > 0 ? T.allCartTotal / orders : null,
       avgItems: orders > 0 ? T.allItemCount / orders : null,
       pace: budget > 0 ? (total / budget) * 100 : null,
@@ -51721,7 +51730,7 @@
     const total = retail + bin + auction;
     return {
       total, retail, bin, auction, orders, budget,
-      reporting, storeCount: STORES.length,
+      reporting, storeCount: storesOpenSince(todayStr).length,
       avgCart: orders > 0 ? total / orders : null,
       avgItems: itemsDen > 0 ? itemsNum / itemsDen : null,
       pace: budget > 0 ? (total / budget) * 100 : null,

@@ -15,6 +15,7 @@
 //     reads — past Cloudflare's 1,000-subrequest ceiling. The endpoint must
 //     touch KV zero times, so it cannot 500 exactly when the most history is
 //     asked for.
+import './lib/south-bend-open.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, ctx, blockNetwork } from './lib/worker-harness.mjs';

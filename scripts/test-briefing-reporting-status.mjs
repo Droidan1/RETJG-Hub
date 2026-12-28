@@ -21,6 +21,7 @@
 //   total>0, no snapshot ..... 137 rows of Sheet-sourced actuals (Jan 2026)
 //   auction>0, no snapshot ... 22 rows from the Drive auction feed
 //   is_manual_override=1 ..... 272 rows, all with snapshot_time set
+import './lib/south-bend-open.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, ctx, blockNetwork } from './lib/worker-harness.mjs';

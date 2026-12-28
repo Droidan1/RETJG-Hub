@@ -1,3 +1,24 @@
+# South Bend (BL2) closes after Mon 2026-12-28 (2026-12-28) — BUILT, not merged, not deployed
+
+**Ask (Brian):** South Bend's last trading day is Dec 28: "keep its sales through today and remove it from Dec 29".
+
+**The trap:** the dashboard adds sales up from the stores it draws. Holland was simply taken off that list; doing the same here would have
+taken South Bend's December out of month to date. So it stays on the list, and is left out by date.
+
+- [x] Worker: `STORE_CLOSED_FROM.BL2`. The Executive Summary, the Retail & Bins PDF, the weekly digest and the hourly push keep it while the
+  week or month they show holds a day it was open, then drop it. No "no sales data" warning, no projected sales after it closed.
+- [x] "Is this store closed" now goes by today's date (`storeClosedNow`), so the deploy can go out while South Bend is still open. From
+  Dec 29 it takes no trucks, bin dumps, backroom counts, buys or photos, as Holland.
+- [x] Page: `storesOpenSince(from)` decides which cards are drawn, polled and counted ("4 of 4 reporting"). Cache v404.
+- [x] The page's "Closed" badge and open-store pickers go by today's date too (`storeClosedNow`), so merging early changes nothing before Dec 29.
+- [x] The print no longer carries over a card from the range shown before.
+- [x] `scripts/test-south-bend-closed.mjs` and `scripts/browser-south-bend-closed.mjs`: Dec 28, 29, 30, Jan 1, 3 and 5, figures by hand. Both
+  fail on main. Suite also run with the clock 10 days ahead: five tests that use the real date now run as of Dec 15 (`lib/south-bend-open.mjs`).
+- [ ] Merge, and deploy the worker (no migration, either order).
+
+**Left for the 2027 budget change** (docs: memory `remove-south-bend-holland-2027`): store pickers, the Labor page, supply budgets, Clover item
+tools and the MCP's wording still offer South Bend. Last year's side of 2027 comparisons is Brian's call.
+
 # A sale returned in full is counted once, not lost (2026-12-28) — BUILT, not deployed
 
 **Ask (Brian):** "Fix the code": how the Hub handles fully returned orders, on a new branch with a test. Past days stay as they are.
