@@ -111,7 +111,11 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   Lane website as me" (scope `website:write`, never ticked for them), get `WEBSITE_TOOLS` and no other write, and act as
   themselves. The main worker re-checks them on every call (`AGENT_WEBSITE_ACTIONS`, `isSiteReviewer`). Connections made
   before this stay read-only until the person connects again and ticks the box.
-  Every action routed to a `handleSite*Action` or `handleTicket*Action` handler must be in `WEBSITE_EXPOSED`, and every page
+  **Deals Emails (2026-12-28):** `get_website_emails`, `save_website_email` (a draft, and a test to yourself if asked) and
+  `change_website_email` (test, send, schedule, pause, resume, cancel, delete). Superusers only: an admin's assistant is not
+  offered them (`websiteToolsFor`) and the door refuses it (they are not in `AGENT_WEBSITE_ACTIONS`). Sending to customers is
+  never part of saving; its preview says how many people get it, and the worker still wants a test of that exact version.
+  Every action routed to a `handleSite*Action`, `handleTicket*Action` or `handleMarketingCampaignAction` handler must be in `WEBSITE_EXPOSED`, and every page
   of the Website menu in `WEBSITE_PAGES`: `scripts/test-mcp-website.mjs` fails until they are. Deploy it
   with `npx wrangler deploy -c <repo>/mcp/wrangler.toml` (dry-run first: ~282 KiB, bindings `API` and
   `OAUTH_KV`). 🛑 A bare `npx wrangler deploy` from the repo root deploys the MAIN worker.

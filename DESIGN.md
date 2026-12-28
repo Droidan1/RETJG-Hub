@@ -842,7 +842,7 @@ lightbox's reasoning, reversed). Focus starts on Close and stays inside, Escape 
 Preview. It sits at z-70, under uiConfirm. On a phone the email scrolls inside the frame, and the page never scrolls
 sideways.
 
-**Compose + preview variant (Admin › Deals emails, `#dle-pane`, superusers only, 2026-12-16)**: the §4.8 list of
+**Compose + preview variant (Website › Deals Emails, `#dle-pane`, superusers only, 2026-12-16; Admin's until 2026-12-28, whose `.ad-*` look it keeps)**: the §4.8 list of
 campaigns (sticky first column, a status badge per state, `—` for counts not sent yet, a legend), then the open one: an
 editor panel and, beside it from 1280px (stacked below that), a Preview panel. The editor is fields, then **blocks** as
 `panelHi` cards, each with Up / Down / Remove (36px) and its own boxes; `+ Headline`, `+ Text`… add one. Typing repaints

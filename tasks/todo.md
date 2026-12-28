@@ -1,3 +1,28 @@
+# Deals emails: its own Website page, and in the MCP (2026-12-28) — BUILT, not merged, not deployed
+
+**Ask (Brian):** "Move the Deals Email from the settings page to the Bargain Lane Website sidebar as its own page, then add this page to the
+MCP as read and write access."
+
+**Decided:** still superusers only (the worker's rule for campaigns is unchanged). Contact import stays in Admin. No migration.
+**Plugin match:** knowledge-work-plugins' email drafting + claim check fits the MCP half. Trap: it knows nothing of the test-before-send rule.
+
+- [x] Page: `#page-deals-emails` in the Website group (nav, router guard, business map, group audience); gone from Admin's rail and tools
+- [x] MCP read: `get_website_emails` (list, or one email), through the agent door as the user, never the shared reporting key
+- [x] MCP writes: save a draft (images by https link) and, apart from it, test / send / schedule / pause / resume / cancel / delete, each previewed, then confirmed
+- [x] The door stays superuser-only for campaigns; an admin's agent is neither offered the tools nor let through
+- [x] `test-mcp-website.mjs` watches the campaign handler too, so a new campaign action can't be left out of the MCP
+- [x] `npm test`, the browser checks, contrast in both themes, phone width; docs
+
+**Deploy order:** the page needs no worker change, so the merge can go first. Then the main worker (backward compatible: it only lets
+superusers' agents reach what their page already does), then retjg-mcp (`-c mcp/wrangler.toml`), then reconnect the MCP to see the new
+tools. No migration. The CLI has nothing new.
+
+**Review:** saving can never send: "then" is draft or test, and a test goes only to the acting person's Hub address. Send and schedule
+state how many people first, want a test of that exact version, and are confirmed on their own. The rendered email is not returned, as it
+holds a live unsubscribe link. Found on the way and fixed: a send date like the 32nd crashed instead of being refused.
+**Checks:** `scripts/test-mcp-website-emails.mjs` (new: real MCP worker → real worker → D1, up to the sender mailing exactly the people
+the preview counted), `browser-deals-emails`, `browser-website-nav`, `browser-admin-page`, `browser-mobile-menu`, `browser-contact-import`.
+
 # South Bend (BL2) closes after Mon 2026-12-28 (2026-12-28) — BUILT, not merged, not deployed
 
 **Ask (Brian):** South Bend's last trading day is Dec 28: "keep its sales through today and remove it from Dec 29".

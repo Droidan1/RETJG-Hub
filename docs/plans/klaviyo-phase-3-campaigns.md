@@ -169,7 +169,10 @@ CREATE TABLE IF NOT EXISTS resend_webhook_events (svix_id TEXT PRIMARY KEY, type
 5. **Finish.** When no rows are `queued` or `sending`, the status becomes `sent`, `totals_json` is written, and
    superusers get a one-line email with the totals.
 
-## 6. Compose page: Admin › Bargain Lane › Deals emails (superusers; grep the prefix before choosing one)
+## 6. Compose page: Website › Deals Emails (superusers; grep the prefix before choosing one)
+
+It was Admin › Bargain Lane › Deals emails until 2026-12-28. The same day it joined the retjg MCP: `get_website_emails`,
+`save_website_email`, `change_website_email` (mcp/website.mjs), superusers only, sending always its own confirmed step.
 
 **Fields:**
 - Name, subject, preheader.

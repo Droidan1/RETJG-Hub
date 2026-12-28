@@ -98,14 +98,14 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
 {
   const names = (e) => rpc('tools/list', {}, e).then(b => b.result.tools.map(t => t.name));
   const all = await names(env);
-  eq(all.length, 67, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 39 reads and the 28 tools that act as a person');
+  eq(all.length, 70, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 39 reads and the 31 tools that act as a person');
   eq(all.slice(39), ['update_supply_request', 'create_clover_item', 'update_clover_item', 'delete_clover_item',
     'create_supply_request', 'comment_on_supply_request', 'confirm_supply_match', 'reject_supply_match', 'add_supply_order', 'change_supply_order', 'remove_supply_order',
     'set_supply_budget', 'delete_supply_request', 'clear_supply_requests',
     'save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day', 'save_website_slide',
     'change_website_slide', 'order_website_slides', 'upload_website_photo', 'create_website_photo_upload_link',
     'check_website_photo_upload', 'update_website_ticket_settings', 'change_website_ticket_day',
-    'get_website_checkin', 'change_website_checkin'], 'the write tools are listed last');
+    'get_website_checkin', 'change_website_checkin', 'get_website_emails', 'save_website_email', 'change_website_email'], 'the write tools are listed last');
   const t = (await rpc('tools/list')).result.tools.find(x => x.name === 'update_supply_request');
   eq(t.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, 'and marked as a write');
   ok(!(await names({ ...env, MCP_KEY_USER: undefined })).includes('update_supply_request'), 'no MCP_KEY_USER → not offered');

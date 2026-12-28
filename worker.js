@@ -30676,6 +30676,8 @@ export default {
     // users can make changes to the website using there agents"). So AGENT_WEBSITE_ACTIONS also take an admin who may
     // change the website in the app (isSiteReviewer), as themselves; every other action is still a superuser's only.
     // ticket-door is a read, here and not in the read-through because its list has customers' names.
+    // 2026-12-28: the deals emails (Brian: Website › Deals Emails "to the MCP as read and write access"). Superusers only, as
+    // the page is, so they are NOT in AGENT_WEBSITE_ACTIONS; their two reads are here because the reporting key is shared.
     //
     // 🛑 Its own key, never MORNING_BRIEFING_KEY: the Chief of Staff tool and the
     // retjg CLI hold that one too, and it stays read-only.
@@ -30697,8 +30699,12 @@ export default {
       ["photo-upload", "POST"], ["photo-upload-link-create", "POST"], ["photo-upload-link-status", "POST"],
       ["ticket-settings-save", "POST"], ["ticket-event-save", "POST"], ["ticket-door", "GET"], ["ticket-lookup", "POST"],
       ["ticket-admit", "POST"], ["ticket-release", "POST"], ["ticket-unrelease", "POST"],
+      ["marketing-campaigns", "GET"], ["marketing-campaign-get", "GET"], ["marketing-campaign-save", "POST"],
+      ["marketing-campaign-image", "POST"], ["marketing-campaign-test", "POST"], ["marketing-campaign-send", "POST"],
+      ["marketing-campaign-pause", "POST"], ["marketing-campaign-resume", "POST"], ["marketing-campaign-cancel", "POST"],
+      ["marketing-campaign-delete", "POST"],
     ]);
-    const AGENT_READ_PARAMS = { "ticket-door": ["store", "date"] };
+    const AGENT_READ_PARAMS = { "ticket-door": ["store", "date"], "marketing-campaign-get": ["id"] };
     const AGENT_WEBSITE_ACTIONS = new Set([
       "bin-preview-save", "bin-preview-submit", "bin-preview-review", "bin-preview-pull", "bin-preview-social",
       "store-settings-save", "store-override-save", "site-slide-save", "site-slide-approve", "site-slide-pull", "site-slide-order",

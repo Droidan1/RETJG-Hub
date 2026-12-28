@@ -308,6 +308,7 @@ async function render(env, { handle, q, authReq, state, who, email, error, websi
   const tick = `<label class="tick"><input type="checkbox" name="website" value="yes"${website ? ' checked' : ''}>`
     + `<span>Also let ${client} change the Bargain Lane website as me</span></label>`
     + `<p class="dim">Store pages, photo previews, home slides, bin tickets and check-in, including the names of people holding tickets. `
+    + `For an owner account, also the deals emails, including sending them to customers. `
     + `${client} is told to show you each change and ask before making it. Changes can show on the website right away. Leave this off to only read.</p>`;
   let body = `<h1>Connect ${client} to RETJG HUB</h1>`
     + `<p class="dim">${client}${d.clientDomain ? ` (${esc(d.clientDomain)})` : ''} wants read-only access to Bargain Lane sales, `

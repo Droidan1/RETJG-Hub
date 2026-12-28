@@ -120,7 +120,7 @@ async function open({ theme = 'dark', width = 1400, height = 900, live = true, w
   if (clock) await page.clock.setFixedTime(clock);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  // 🔑 Not ours: page.clock injects its fake clock into EVERY frame, and Admin's Deals emails preview (#dle-pvf, static
+  // 🔑 Not ours: page.clock injects its fake clock into EVERY frame, and Website › Deals Emails' preview (#dle-pvf, static
   // markup since #490, 2026-12-16) is an <iframe sandbox="">, so Chrome blocks the injection and logs this. A bare load
   // logs nothing (measured 2026-12-18); only the clocked sections did.
   const harness = /^Blocked script execution in 'about:blank' because the document's frame is sandboxed/;
