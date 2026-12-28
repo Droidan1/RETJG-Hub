@@ -2985,13 +2985,23 @@ async function fetchCloverOrders(store, env, sinceTimestamp, untilTimestamp = nu
 // orders that sold nothing (abandoned, declined) and keep these. The money then reaches no
 // item, so aggregateItemSales files it as "Other / Non-Item", as it already did custom amounts.
 // scripts/test-unitemized-orders.mjs drives the live, stored and hourly readers with one.
+//
+// A total of 0 is read the same way. Clover sets it to 0 when the whole order is refunded, even
+// weeks later, and leaves the payment alone. The sale still happened that day, and every total
+// built on this subtracts the refund itself on the day it was given, so skipping the order took
+// one return off twice. A 0 with no payment that stands (voided, declined, free) is still null.
+// scripts/test-returned-sales.mjs drives the stored, live and hourly readers with returns.
 function orderTotalCents(order) {
-  if (order.total != null) return order.total;
-  let paid = 0;
-  for (const p of (order.payments?.elements || [])) {
-    if (p.result === "SUCCESS") paid += (p.amount || 0);
-  }
+  if (order.total) return order.total;
+  const paid = salePayments(order).reduce((s, p) => s + (p.amount || 0), 0);
   return paid > 0 ? paid : null;
+}
+
+// The payments an order's sale and tax are summed from. With no total to go by, only those that
+// stand: a failed or voided attempt beside the one that worked is not a second sale.
+function salePayments(order) {
+  const all = order.payments?.elements || [];
+  return order.total ? all : all.filter(p => p.result === "SUCCESS" && p.voided !== true);
 }
 
 // ─── Aggregate raw orders into summary metrics ───────────────────
@@ -3004,7 +3014,7 @@ function aggregateOrders(elements, sinceTimestamp) {
 
   for (const order of elements) {
     const orderTotal = orderTotalCents(order);
-    if (orderTotal == null || orderTotal === 0) continue;
+    if (orderTotal == null) continue;
     if (order.state !== "locked") continue;
     if (order.createdTime < sinceTimestamp) continue;
 
@@ -3017,11 +3027,9 @@ function aggregateOrders(elements, sinceTimestamp) {
     // this, same-day refunded orders contribute too little to total.
     let taxCents = 0;
     let pmtSumCents = 0;
-    if (order.payments?.elements) {
-      for (const pmt of order.payments.elements) {
-        taxCents += (pmt.taxAmount || 0);
-        pmtSumCents += (pmt.amount || 0);
-      }
+    for (const pmt of salePayments(order)) {
+      taxCents += (pmt.taxAmount || 0);
+      pmtSumCents += (pmt.amount || 0);
     }
     const totalCents = pmtSumCents > 0 ? pmtSumCents : orderTotal;
     const orderNet = totalCents - taxCents;
@@ -4309,7 +4317,7 @@ function aggregateItemSales(allElements, itemCatMap, store, dateStr, overrides, 
   }
 
   for (const order of allElements) {
-    // Skip null / zero / NEGATIVE orders. Negative-total orders are Clover's
+    // Skip orders that sold nothing, and NEGATIVE ones. Negative-total orders are Clover's
     // representation of manual refunds (an "order" with a "Manual Transaction"
     // negative line item). aggregateOrders skips these via adjustedOrderNet<=0
     // and accounts for the refund via /v3/credits in fetchRefundsTotal. If we
@@ -4317,7 +4325,7 @@ function aggregateItemSales(allElements, itemCatMap, store, dateStr, overrides, 
     // AND the same dollars get subtracted AGAIN as "Manual Refund" L2 — a
     // double-deduction equal to the manual-refund total per day.
     const orderTotal = orderTotalCents(order);
-    if (orderTotal == null || orderTotal <= 0) continue;
+    if (orderTotal == null || orderTotal < 0) continue;
     if (order.state !== "locked") continue;
 
     // Phase 2G: compute orderNetCents from payment.amount (original, pre-refund)
@@ -4329,11 +4337,9 @@ function aggregateItemSales(allElements, itemCatMap, store, dateStr, overrides, 
     // reconciliation dumps the refund-gross into "Other / Non-Item".
     let taxCents = 0;
     let pmtSumCents = 0;
-    if (order.payments?.elements) {
-      for (const pmt of order.payments.elements) {
-        taxCents += (pmt.taxAmount || 0);
-        pmtSumCents += (pmt.amount || 0);
-      }
+    for (const pmt of salePayments(order)) {
+      taxCents += (pmt.taxAmount || 0);
+      pmtSumCents += (pmt.amount || 0);
     }
     // Use payment sum when available (covers refunded orders); fall back to
     // order.total for orders with no payment data (rare — usually voids).
@@ -43121,15 +43127,14 @@ export default {
         const hours = new Array(24).fill(0);
         for (const order of elements) {
           if (order.state !== "locked") continue;
+          // This chart subtracts no refunds: it takes each order at what Clover totals it NOW,
+          // so an order refunded in full (total 0) is $0 here, not the sale orderTotalCents reads.
+          if (order.total === 0) continue;
           const orderTotal = orderTotalCents(order);
-          if (orderTotal == null || orderTotal === 0) continue;
+          if (orderTotal == null) continue;
 
           let taxCents = 0;
-          if (order.payments?.elements) {
-            for (const pmt of order.payments.elements) {
-              taxCents += (pmt.taxAmount || 0);
-            }
-          }
+          for (const pmt of salePayments(order)) taxCents += (pmt.taxAmount || 0);
           const orderNetCents = orderTotal - taxCents;
 
           // Intl formatToParts returns "24" for midnight under hour12:false in some runtimes;
@@ -45208,29 +45213,9 @@ export default {
         fetchItemOverrides(env),
         fetchItemCosts(env),
       ]);
-      // Filter out same-day refunds whose amounts are already reflected in
-      // order.total (Clover updates the order before our snapshot runs).
-      // Same logic as fetchRefundsTotal's sameDayOrders path.
-      const _sameDayReflected = new Map();
-      for (const order of (elements || [])) {
-        const pmtSum = (order.payments?.elements || []).reduce((s, p) => s + (p.amount || 0), 0);
-        const pmtTax = (order.payments?.elements || []).reduce((s, p) => s + (p.taxAmount || 0), 0);
-        if (order.total === 0 && pmtSum > 0) {
-          const preTax = pmtSum - pmtTax;
-          if (preTax > 0) _sameDayReflected.set(preTax, (_sameDayReflected.get(preTax) || 0) + 1);
-        } else if (order.total > 0 && pmtSum > order.total) {
-          const delta = pmtSum - order.total;
-          if (delta > 0) _sameDayReflected.set(delta, (_sameDayReflected.get(delta) || 0) + 1);
-        }
-      }
-      const refundCents = (refundElements || []).reduce((s, r) => {
-        const preTax = (r.amount || 0) - (r.taxAmount || 0);
-        if (_sameDayReflected.has(preTax) && _sameDayReflected.get(preTax) > 0) {
-          _sameDayReflected.set(preTax, _sameDayReflected.get(preTax) - 1);
-          return s; // already in order.total — skip
-        }
-        return s + preTax;
-      }, 0);
+      // Every refund given today comes off. aggregateOrders counts each order at what was PAID,
+      // before any refund, so none is already inside its total (as in fetchAggregateAndSnapshot).
+      const refundCents = (refundElements || []).reduce((sum, r) => sum + (r.amount || 0) - (r.taxAmount || 0), 0);
 
       // Server-side category-based bin/retail split. aggregateItemSales returns
       // categories[] keyed by L2; pull "Bin Products" netSales and treat the
