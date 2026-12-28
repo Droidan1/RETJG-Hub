@@ -1,8 +1,8 @@
-// retjg-mcp's OAuth (phase 2a): ChatGPT and Claude sign in with RETJG HUB.
+// retjg-mcp's OAuth (phase 2a): ChatGPT, Claude and Gemini sign in with RETJG HUB.
 //
 // WHAT THIS PROTECTS. A token from this server reads every store's sales, cost and
 // labor plans. So: only an active owner/admin holding Bargain Lane may grant one; only
-// ChatGPT and Claude can receive one; a demotion takes it away at the next refresh but
+// ChatGPT, Claude and Gemini can receive one; a demotion takes it away at the next refresh but
 // an outage never does; the Claude key connector keeps working; and nothing a browser,
 // a log line or KV ever sees carries a session, a key, a code or an email.
 //
@@ -154,7 +154,8 @@ const sessions = () => db.prepare('SELECT COUNT(*) n FROM sessions').get().n;
   ok(as.scopes_supported?.includes('offline_access') && as.scopes_supported?.includes('mcp:read'), 'offline_access and mcp:read advertised (ChatGPT keeps access only with offline_access)');
   eq(as.authorization_response_iss_parameter_supported, true, 'RFC 9207 iss advertised (ChatGPT then uses its stable redirect)');
   eq(as.client_id_metadata_document_supported, true, 'client metadata documents supported');
-  eq(as.registration_endpoint, undefined, 'no dynamic registration: the two allowlisted documents are the only clients');
+  eq(as.registration_endpoint, ORIGIN + '/oauth/register', 'a registration endpoint: Gemini reads no client document and will not connect without one');
+  ok(as.token_endpoint_auth_methods_supported?.includes('none'), "'none' stays advertised: without it Claude registers instead of using its document, and is refused");
   const prm = await (await call(new Request(ORIGIN + '/.well-known/oauth-protected-resource/mcp'))).json();
   eq([prm.resource, prm.authorization_servers?.[0]], [RESOURCE, ORIGIN], 'protected resource: exact URL incl. path, our issuer first');
   const n = upstream.length;
@@ -305,7 +306,7 @@ let claude;
   {
     const n = fetched.length;
     const r = await browser({ session: 'sess-u-admin' }).go(`${ORIGIN}/authorize?response_type=code&client_id=${encodeURIComponent('https://evil.example/client.json')}&redirect_uri=${encodeURIComponent('https://evil.example/cb')}&code_challenge=x&code_challenge_method=S256&state=s`);
-    eq(r.status, 400, 'a client that is not ChatGPT or Claude → 400');
+    eq(r.status, 400, 'a client that is not one of the three → 400');
     ok(!fetched.slice(n).some(u => u.includes('evil.example')), 'and its document is never fetched');
     ok(!r.headers.get('Location'), 'and nothing redirects');
   }
@@ -432,7 +433,7 @@ let claude;
   eq(none.status, 200, "ChatGPT's code with PKCE and no assertion (its document's `none`) also redeems");
 }
 
-// ════ 7b. The token endpoint serves only the two clients ═══════════════════
+// ════ 7b. The token endpoint serves only the known clients ═════════════════
 {
   const n = fetched.length;
   const r = await call(new Request(ORIGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -444,6 +445,12 @@ let claude;
   await call(new Request(ORIGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'x:y:z', client_id: forged }) }));
   ok(!logs.slice(l).some(x => x.includes('mcp_oauth_granted')), 'a client_id cannot write a forged line into the logs');
+  // An empty client_id in front, and ChatGPT's name in an unsigned assertion: the guard read one client, the library another.
+  const claim = b64u(new TextEncoder().encode(JSON.stringify({ iss: CHATGPT })));
+  const two = await call(new Request(ORIGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams([['grant_type', 'refresh_token'], ['refresh_token', 'x:y:z'], ['client_id', ''], ['client_id', 'https://evil.example/client.json'],
+      ['client_assertion_type', 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'], ['client_assertion', `x.${claim}.x`]]) }));
+  ok(two.status === 401 && !fetched.slice(n).some(u => u.includes('evil.example')), '🛑 an empty client_id in front of another cannot get its document fetched');
   const hdr = await call(new Request(ORIGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'x:y:z' }) }));
   eq(hdr.status, 401, 'a token request naming no client → invalid_client');
@@ -515,6 +522,109 @@ let claude;
     eq(await extra(t2.body?.access_token), WEBSITE_TOOLS.length, 'ticked by code → every website tool');
   }
   delete env.AGENT_WRITE_KEY;
+}
+
+// ════ 7e. Gemini registers itself (2026-12-26) ═════════════════════════════
+// It reads no client document, so it posts to /oauth/register: this body, as two other servers captured it
+// (BerriAI/litellm#46640, maximhq/bifrost#10624). Its redirect names the person's own custom connector. The same
+// Google host also redirects for anybody's Google project, so the connector part of the path is the guard.
+{
+  const G = 'https://oauth-redirect.googleusercontent.com';
+  const own = (id) => ['-sandbox', '-test', ''].flatMap(h => ['r', 'a'].map(p => `https://oauth-redirect${h}.googleusercontent.com/${p}/${id}`));
+  const ID = 'user_bound_custom-mcp-52daa21ec0e98956d5f21956', CB = `${G}/r/${ID}`;
+  const reg = (redirect_uris, more = {}) => ({ client_name: 'Google', redirect_uris, response_types: ['code'],
+    grant_types: ['authorization_code', 'refresh_token'], token_endpoint_auth_method: 'client_secret_post', ...more });
+  const register = async (body) => {
+    const r = await call(new Request(ORIGIN + '/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const clients = async () => (await env.OAUTH_KV.list({ prefix: 'client:' })).keys.length;
+  const tok = async (c, fields) => {
+    const r = await call(new Request(ORIGIN + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: c.client_id, ...(c.client_secret && { client_secret: c.client_secret }), ...fields }) }));
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+
+  const r = await register(reg(own(ID)));
+  eq([r.status, !!r.body?.client_id, !!r.body?.client_secret, r.body?.token_endpoint_auth_method], [201, true, true, 'client_secret_post'], "Gemini's own registration → a client id and secret");
+  const c = r.body || {};
+
+  // Connect, from a signed-in browser. No resource and no scope asked for: Google's guide mentions neither.
+  const b = browser({ session: 'sess-u-admin' });
+  const { verifier, challenge } = await pkce();
+  const at = (redirect, id = c.client_id) => `${ORIGIN}/authorize?${new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state: 'g-state' })}`;
+  const html = await (await b.go(at(CB))).text();
+  ok(html.includes('Connect Gemini to RETJG HUB') && html.includes('oauth-redirect.googleusercontent.com') && !html.includes('Connect Google'), 'the page says Gemini, and where it sends you back');
+  ok(html.includes('<title>Connect Gemini to RETJG HUB'), 'and so does its title');
+  const allow = await b.post({ step: 'allow', ...hiddenOf(html) });
+  const loc = new URL(allow.headers.get('Location') || 'about:blank');
+  eq([allow.status, loc.origin + loc.pathname, loc.searchParams.get('state')], [302, CB, 'g-state'], "Allow → back to that person's own Gemini connector");
+  const code = loc.searchParams.get('code');
+  eq((await tok({ client_id: c.client_id }, { grant_type: 'authorization_code', code, redirect_uri: CB, code_verifier: verifier })).status, 401, 'a code without the client secret → 401');
+  const t = await tok(c, { grant_type: 'authorization_code', code, redirect_uri: CB, code_verifier: verifier });
+  ok(t.status === 200 && t.body?.access_token && t.body?.refresh_token, 'with it → an access token and a refresh token');
+  eq((await rpc(t.body?.access_token, 'tools/list')).body?.result?.tools?.length, 37, "an admin's Gemini reads the same 37 tools as their ChatGPT, and changes nothing");
+  ok(logs.some(l => l.includes('"mcp_oauth_granted"') && l.includes('"client":"Gemini"')), 'the log says Gemini');
+
+  // Google keeps one refresh token and asks servers not to replace it: the first one has to go on working.
+  for (const n of [1, 2, 3]) {
+    const again = await tok(c, { grant_type: 'refresh_token', refresh_token: t.body?.refresh_token });
+    eq([again.status, (await rpc(again.body?.access_token, 'tools/list')).status], [200, 200], `the same refresh token works again (${n})`);
+  }
+  db.prepare("UPDATE users SET role = 'manager' WHERE id = 'u-admin'").run();
+  eq((await tok(c, { grant_type: 'refresh_token', refresh_token: t.body?.refresh_token })).body?.error, 'invalid_grant', '🛑 a demotion ends Gemini too');
+  db.prepare("UPDATE users SET role = 'admin' WHERE id = 'u-admin'").run();
+
+  // One array that does not say what it holds and Gemini's API refuses the whole tool list ("items: missing field").
+  const { WEBSITE_TOOLS } = await import(pathToFileURL(path.join(repo, 'mcp', 'website.mjs')).href);
+  const { TOOLS } = await import(pathToFileURL(path.join(repo, 'mcp', 'worker.mjs')).href);
+  const bare = (s, at) => (!s || typeof s !== 'object' ? [] : [...(s.type === 'array' && !s.items ? [at] : []), ...Object.entries(s).flatMap(([k, v]) => bare(v, `${at}.${k}`))]);
+  eq([...TOOLS, ...WEBSITE_TOOLS].flatMap(x => bare(x.inputSchema, x.name)), [], 'every list a tool takes says what is in it');
+
+  // The older form of the path, which names our host.
+  const old = 'user_bound_custom-mcp-117000000000000000001-mcp_retjghub_com';
+  eq((await register(reg(own(old)))).status, 201, 'the path form that ends in our host name registers too');
+
+  // Nobody else can register, and nothing is stored for them.
+  const n0 = await clients(), f0 = fetched.length;
+  for (const [uris, why] of [
+    [[`${G}/r/some-google-project`], "another Google project on the same host"],
+    [[...own(ID), 'https://evil.example/cb'], "Gemini's six and one more"],
+    [[CHATGPT_CB], "ChatGPT's redirect (it has its own way in)"],
+    [['http://localhost:7777/oauth/callback'], 'an app on a computer'],
+    [[`https://oauth-redirect.googleusercontent.com.evil.example/r/${ID}`], 'a look-alike host'],
+    [[`https://evil.example/r/${ID}`], 'another host with the same path'],
+    [[`https://evil.example/${CB}`], "Gemini's address inside another"],
+    [[CB.replace('redirect.', 'redirectx')], 'a host one letter off'],
+    [[`http://oauth-redirect.googleusercontent.com/r/${ID}`], 'http'],
+    [[`https://x@oauth-redirect.googleusercontent.com/r/${ID}`], 'a user name in the address'],
+    [[`${CB}/../some-google-project`], 'a path that climbs out'],
+    [[`${CB}?next=https://evil.example`], 'a query'],
+    [[], 'no redirect at all'],
+    [undefined, 'none given'],
+  ]) ok((await register(reg(uris))).status === 400, `🛑 cannot register: ${why}`);
+  eq((await register(reg(own(ID), { contacts: ['x'.repeat(20_000)] }))).status, 400, '🛑 nor can a registration far bigger than Gemini sends');
+  eq([await clients(), fetched.length], [n0, f0], 'and none of them is stored, or makes the server fetch anything');
+  const refusal = logs.filter(l => l.includes('"mcp_register_refused"'));
+  ok(refusal.some(l => l.includes('googleusercontent.com/r/some-google-…')), 'a refused registration is logged with its address, so a change at Google shows');
+  await register(reg(['https://new-host.google.com/r/user_bound_custom-mcp-Zk3QpLmN9xRt-site', 'https://new-host.google.com/r/jane.doe@gmail.com']));
+  ok(logs.some(l => l.includes('new-host.google.com')) && !logs.some(l => /Zk3QpLmN9xRt|jane\.doe/.test(l)), 'nor with an id or an email in a form not seen before');
+  // The library checks the body before ours does, and its error quotes what was sent: a line break in it was a forged line.
+  const l0 = logs.length;
+  await register(reg(own(ID), { grant_types: ['x\n{"event":"mcp_oauth_granted","user":"u-su"}'] }));
+  await register(reg(own(ID), { grant_types: ['y'.repeat(50_000)] }));
+  const wrote = logs.slice(l0);
+  ok(wrote.length >= 2 && !wrote.some(l => l.includes('\n')) && wrote.every(l => l.length < 600), '🛑 a registration cannot write a forged or a huge line into the logs');
+  ok(!logs.some(l => l.includes('52daa21ec0e98956d5f21956') || l.includes('117000000000000000001')), "and never with anybody's Google id");
+
+  // The sign-in page is the second lock: a stored client may only send a code to a production Gemini address.
+  ok((await b.go(at(CB.replace('oauth-redirect.', 'oauth-redirect-test.')))).status === 400, "🛑 Google's test host cannot receive a code");
+  const api = getOAuthApi(PROVIDER_OPTIONS, env);
+  const planted = await api.createClient({ clientName: 'Google', redirectUris: ['https://evil.example/cb'], tokenEndpointAuthMethod: 'client_secret_post' });
+  const evil = await b.go(at('https://evil.example/cb', planted.clientId));
+  ok(evil.status === 400 && !evil.headers.get('Location'), '🛑 nor can a stored client that is not Gemini');
+  eq((await b.go(at(CB, 'AAAAAAAAAAAAAAAA'))).status, 400, 'an id nobody registered → 400');
+  eq((await tok({ client_id: 'AAAAAAAAAAAAAAAA', client_secret: 'x' }, { grant_type: 'refresh_token', refresh_token: 'x:y:z' })).body?.error, 'invalid_client', 'and invalid_client for a token');
 }
 
 // ════ 8. Claude's static key still works, and an unset key never opens ═════

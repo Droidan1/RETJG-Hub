@@ -665,7 +665,7 @@ const STORE_DAY = {
       closed: { type: 'boolean', description: 'true = closed all day (no hours or prices).' },
       open: { type: 'string', pattern: HM.source, description: 'Special opening time, HH:MM (with close).' },
       close: { type: 'string', pattern: HM.source, description: 'Special closing time, HH:MM (with open), after open.' },
-      binPrices: { type: 'array', description: 'Special bin price tiers for the day: up to 6 {from HH:MM, price dollars}, the first from 00:00.' },
+      binPrices: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, price: { type: 'number' } }, required: ['from', 'price'] }, description: 'Special bin price tiers for the day: up to 6 {from HH:MM, price dollars}, the first from 00:00.' },
       note: { type: 'string', maxLength: 120, description: 'A short note shown with the day, e.g. "Closed for Christmas".' },
       remove: { type: 'boolean', description: 'true = remove the exception: the regular week applies. Nothing else with it.' },
       ...CONFIRM,
