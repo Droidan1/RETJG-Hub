@@ -6,7 +6,7 @@
 //
 // Two ways in (phase 2a, 2026-10-13):
 //   - Claude's custom connector sends a fixed `Authorization: Bearer <MCP_KEY>` (phase 1).
-//   - ChatGPT (which accepts only OAuth) and optionally Claude sign in with OAuth 2.1:
+//   - ChatGPT and Gemini (which accept only OAuth) and optionally Claude sign in with OAuth 2.1:
 //     an owner or admin signs in with RETJG HUB at /authorize (mcp/authorize.mjs) and the
 //     assistant gets a token. @cloudflare/workers-oauth-provider runs discovery, codes,
 //     tokens, refresh and revocation, storing everything hashed in OAUTH_KV.
@@ -20,7 +20,7 @@
 // 🔑 Keys stay apart. Claude's MCP_KEY and the OAuth tokens open this worker; only
 // REPORTING_API_KEY goes upstream, and it never leaves Cloudflare.
 import { OAuthProvider, OAuthError, GrantType, insufficientScope } from '@cloudflare/workers-oauth-provider';
-import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, WEBSITE_SCOPE, ALLOWED_CLIENTS } from './authorize.mjs';
+import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, WEBSITE_SCOPE, knownClientId, registerOnlyGemini } from './authorize.mjs';
 // The tools come from QUERIES in cli/reporting.mjs, the table the retjg CLI's
 // commands come from too, so the two surfaces cannot drift.
 import { QUERIES, READING_RULES, UsageError, QueryError, checkArgs, inputSchema, runQuery } from '../cli/reporting.mjs';
@@ -37,7 +37,7 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.14.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.15.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
@@ -71,8 +71,8 @@ class RpcError extends Error { constructor(code, message) { super(message); this
 // model can read it and correct itself, rather than as a protocol error.
 class ToolError extends Error {}
 
-// The token endpoint is /oauth/token; there is no registration endpoint, so the only
-// clients are the two Client ID Metadata Documents /authorize allowlists.
+// The token endpoint is /oauth/token. /oauth/register is for Gemini alone, which reads no client document and will not
+// connect without it; ChatGPT and Claude go on using theirs, which both prefer when a server offers the two.
 // Exported for the tests, which mint a grant through the same options.
 export const PROVIDER_OPTIONS = {
   apiRoute: '/mcp',
@@ -80,6 +80,8 @@ export const PROVIDER_OPTIONS = {
   defaultHandler: { fetch: (request, env, ctx) => authorize(request, env, ctx) },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/oauth/token',
+  clientRegistrationEndpoint: '/oauth/register',
+  clientRegistrationCallback: registerOnlyGemini,
   scopesSupported: SCOPES,
   resourceMetadata: {
     resource: 'https://mcp.retjghub.com/mcp',
@@ -88,6 +90,10 @@ export const PROVIDER_OPTIONS = {
   },
   clientIdMetadataDocumentEnabled: true,
   tokenExchangeCallback: recheckOnRefresh,
+  // 🛑 The library's own logger prints its description raw, and that can quote what a stranger sent: one line, cut short.
+  onError: ({ status, code, description }) => {
+    console.warn(JSON.stringify({ event: 'mcp_oauth_error', status, code, description: String(description).slice(0, 200) }));
+  },
   // Defaults: access tokens 1 hour, grants 30 days (then sign in again).
 };
 const provider = new OAuthProvider(PROVIDER_OPTIONS);
@@ -112,7 +118,7 @@ export default {
     }
     // The allowlist holds at the token endpoint too: otherwise any https client_id
     // makes the library fetch that URL, and logs it raw (a forged log line).
-    if (url.pathname === '/oauth/token' && request.method === 'POST' && !ALLOWED_CLIENTS.has(await tokenClient(request.clone()))) {
+    if (url.pathname === '/oauth/token' && request.method === 'POST' && !knownClientId(await tokenClient(request.clone()))) {
       return json({ error: 'invalid_client', error_description: 'Unknown client' }, 401);
     }
     const res = await provider.fetch(request, env, ctx);
@@ -251,7 +257,8 @@ async function answer(msg, run) {
 async function tokenClient(request) {
   try {
     const form = await request.formData();
-    const id = form.get('client_id');
+    // The first that isn't empty, as the library reads it; two of them it refuses.
+    const id = form.getAll('client_id').find(Boolean);
     if (id) return String(id);
     const jwt = String(form.get('client_assertion') || '').split('.')[1];
     return jwt ? String(JSON.parse(atob(jwt.replace(/-/g, '+').replace(/_/g, '/'))).iss || '') : '';

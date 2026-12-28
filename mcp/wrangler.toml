@@ -1,6 +1,6 @@
 # retjg-mcp — read-only MCP server over the reporting API, for Claude's custom
-# connector (static key) and, via OAuth sign-in with RETJG HUB, ChatGPT (and
-# optionally Claude). Deployed separately from the main worker:
+# connector (static key) and, via OAuth sign-in with RETJG HUB, ChatGPT and Gemini
+# (and optionally Claude). Deployed separately from the main worker:
 #   npx wrangler deploy -c <repo>/mcp/wrangler.toml
 # 🛑 Never a bare `npx wrangler deploy` from the repo root: that is the MAIN worker.
 #

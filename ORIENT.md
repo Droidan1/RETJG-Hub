@@ -67,13 +67,18 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   Two ways in:
   - Claude's connector: "No sign in" plus a request header `Authorization: Bearer <MCP_KEY>` (Keychain item
     `retjg-mcp-key`).
-  - **OAuth** (phase 2a, 2026-10-13), for ChatGPT (developer mode, web) and optionally a second Claude
+  - **OAuth** (phase 2a, 2026-10-13), for ChatGPT (developer mode, web), Gemini and optionally a second Claude
     connector: the assistant sends you to `mcp.retjghub.com/authorize`, you sign in with RETJG HUB (an
     already-signed-in browser goes straight to consent; otherwise email → 6-digit code), and press Allow.
     Only active owner/admin accounts holding Bargain Lane get in (`admitted()` in `mcp/authorize.mjs`); managers
-    never do (Brian, 2026-10-14), because the data path reads every store. Only ChatGPT and Claude can be clients. Every hourly refresh re-checks the account via the main worker's
+    never do (Brian, 2026-10-14), because the data path reads every store. Only ChatGPT, Claude and Gemini can be clients. Every hourly refresh re-checks the account via the main worker's
     `agent-identity`; a demotion revokes, an outage does not. `@cloudflare/workers-oauth-provider` (pinned
     1.2.3) runs the protocol and stores grants in the `OAUTH_KV` namespace.
+  - **Gemini** (2026-12-26) uses the same sign-in, but registers itself first at `/oauth/register`, which takes only the
+    redirect addresses of Gemini's custom connectors (`registerOnlyGemini`). To connect: gemini.google.com › Settings ›
+    Connected Apps › Add a custom app › the URL above, with the client ID and secret left empty. Google limits it to
+    personal Google accounts in the US, 18 or over, in English, with History on. A refusal logs `mcp_register_refused`
+    with the address Google asked for.
   Either way it reads through the main worker by service binding with its own `REPORTING_API_KEY`.
   **One write (2026-10-30):** `update_supply_request` (`mcp/writes.mjs`) sets a supply request's status, cost
   and invoice number through the page's own handlers, so the store manager gets the usual email. Offered ONLY
