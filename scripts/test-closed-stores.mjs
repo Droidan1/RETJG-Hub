@@ -61,7 +61,7 @@ ok(/BL8:'Holland'/.test(html.replace(/\s/g, '')), 'and Holland keeps its name');
 // ── The badge is derived, not hardcoded to one store.
 ok(/const CLOSED_STORES = \{[^}]*BL8[^}]*BL12[^}]*\}/.test(html),
   'CLOSED_STORES lists both, mirroring the worker');
-ok(/CLOSED_STORES\[storeKey\] \?/.test(html),
+ok(/storeClosedNow\(storeKey\) \?/.test(html),
   'the "Closed · historical" badge is derived from it');
 ok(!/storeKey === 'BL12' \?/.test(html),
   'and no longer hardcoded to BL12 — the next closure is one line, not a code change');
@@ -200,9 +200,17 @@ ok(/const histRoster = STORES\.concat\(BUDGET_ONLY_STORES\);/.test(html),
 ok(/Promise\.all\(histRoster\.map/.test(html), 'and the history fan-out uses that roster');
 ok(/\$\{loaded\}\/\$\{histRoster\.length\}/.test(html),
   'the progress counter counts against the same roster, so it cannot read "6/5"');
-ok(/const cloverPromise = Promise\.all\(STORES\.map/.test(html),
-  '🔑 the LIVE CLOVER fan-out still uses STORES alone — a closed merchant returns nothing '
+ok(/const cloverPromise = Promise\.all\(storesOpenSince\(liveDay\)\.map/.test(html),
+  '🔑 the LIVE CLOVER fan-out polls only stores open today — a closed merchant returns nothing '
   + 'and that poll is the expensive half of a load');
+
+// ── South Bend: closed after 2026-12-28, sales kept (Brian, 2026-12-28). ────
+// The dashboard adds sales up from STORES, so taking BL2 out of that list would take its
+// December out of month to date. It stays there; storesOpenSince leaves it out by date.
+// What people see is checked in scripts/browser-south-bend-closed.mjs.
+ok(/BL2: '2026-12-29'/.test(worker) && /CLOSED_STORES = \{[^}]*BL2: '2026-12-29'/.test(html),
+  'BL2 closes on the same day in the worker and on the page');
+ok(/BL2/.test(roster), '🔑 BL2 is STILL in STORES — that is what keeps its December sales in the totals');
 
 // ── A closed store's budget is still somebody's budget. ────────────────────
 ok(/BUDGET_ONLY_STORES\.splice\(0, BUDGET_ONLY_STORES\.length,/.test(html),

@@ -12,6 +12,7 @@
 // 🔑 The second theme is that a PO is an IDENTITY, not a string. Upper/lower case and
 // leading zeros both decide whether two buys are one buy, and getting either wrong splits a
 // buy's stock across two rows that nobody reconciles until a total comes out short.
+import './lib/south-bend-open.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

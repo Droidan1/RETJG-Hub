@@ -7,6 +7,7 @@
 // wrongly is a confident wrong answer, so the sums are checked against seeded
 // figures and against the page endpoint's own answer, not against the trimming
 // code. Defaults (the Labor weeks) are computed here independently of it.
+import './lib/south-bend-open.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
