@@ -1,4 +1,4 @@
-# Deals emails: its own Website page, and in the MCP (2026-12-28) — BUILT, not merged, not deployed
+# Deals emails: its own Website page, and in the MCP (2026-12-28) — LIVE (#539, v405, main worker a780a4f0, retjg-mcp 62fcc4c4); the new tools still to be seen in a chat
 
 **Ask (Brian):** "Move the Deals Email from the settings page to the Bargain Lane Website sidebar as its own page, then add this page to the
 MCP as read and write access."
@@ -23,7 +23,7 @@ holds a live unsubscribe link. Found on the way and fixed: a send date like the 
 **Checks:** `scripts/test-mcp-website-emails.mjs` (new: real MCP worker → real worker → D1, up to the sender mailing exactly the people
 the preview counted), `browser-deals-emails`, `browser-website-nav`, `browser-admin-page`, `browser-mobile-menu`, `browser-contact-import`.
 
-# South Bend (BL2) closes after Mon 2026-12-28 (2026-12-28) — BUILT, not merged, not deployed
+# South Bend (BL2) closes after Mon 2026-12-28 (2026-12-28) — LIVE (#538, v404, worker 15da2acd); Dec 29 dashboard and Dec 30 email checks owed
 
 **Ask (Brian):** South Bend's last trading day is Dec 28: "keep its sales through today and remove it from Dec 29".
 
@@ -39,12 +39,12 @@ taken South Bend's December out of month to date. So it stays on the list, and i
 - [x] The print no longer carries over a card from the range shown before.
 - [x] `scripts/test-south-bend-closed.mjs` and `scripts/browser-south-bend-closed.mjs`: Dec 28, 29, 30, Jan 1, 3 and 5, figures by hand. Both
   fail on main. Suite also run with the clock 10 days ahead: five tests that use the real date now run as of Dec 15 (`lib/south-bend-open.mjs`).
-- [ ] Merge, and deploy the worker (no migration, either order).
+- [x] Merge, and deploy the worker (no migration, either order).
 
 **Left for the 2027 budget change** (docs: memory `remove-south-bend-holland-2027`): store pickers, the Labor page, supply budgets, Clover item
 tools and the MCP's wording still offer South Bend. Last year's side of 2027 comparisons is Brian's call.
 
-# A sale returned in full is counted once, not lost (2026-12-28) — BUILT, not deployed
+# A sale returned in full is counted once, not lost (2026-12-28) — LIVE (#537, worker 1dade91b)
 
 **Ask (Brian):** "Fix the code": how the Hub handles fully returned orders, on a new branch with a test. Past days stay as they are.
 
@@ -57,7 +57,8 @@ it is confirmed now: on several June days the Hub's gap to Clover equals one ful
 - [x] Worker: an order Clover totals at 0 counts at what was paid, when a payment stands. Refunds come off once, on the day given.
 - [x] Live figure: no longer skips refunds "already in the order's total"; the orders are counted before refunds, so none are.
 - [x] Independent review. It found a failed or voided card attempt beside the good one doubling a returned sale: fixed, with a case for it.
-- [ ] Merge, then deploy the worker (no migration, no page change, any order).
+- [x] Merged and deployed 2026-12-28. The deploy guard passed on `main`, and today's figures read normally at every store, four reads running.
+- [ ] After the first nightly sweep: check that Dec 26, 27 and 28 kept or gained sales and lost none.
 
 **Left alone, on purpose:**
 - Days already saved. The first sweep after the deploy corrects the last two days; older ones need their own approval (Destructive Operations).
