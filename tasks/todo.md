@@ -44,7 +44,7 @@ taken South Bend's December out of month to date. So it stays on the list, and i
 **Left for the 2027 budget change** (docs: memory `remove-south-bend-holland-2027`): store pickers, the Labor page, supply budgets, Clover item
 tools and the MCP's wording still offer South Bend. Last year's side of 2027 comparisons is Brian's call.
 
-# A sale returned in full is counted once, not lost (2026-12-28) — BUILT, not deployed
+# A sale returned in full is counted once, not lost (2026-12-28) — LIVE (#537, worker 1dade91b)
 
 **Ask (Brian):** "Fix the code": how the Hub handles fully returned orders, on a new branch with a test. Past days stay as they are.
 
@@ -57,7 +57,8 @@ it is confirmed now: on several June days the Hub's gap to Clover equals one ful
 - [x] Worker: an order Clover totals at 0 counts at what was paid, when a payment stands. Refunds come off once, on the day given.
 - [x] Live figure: no longer skips refunds "already in the order's total"; the orders are counted before refunds, so none are.
 - [x] Independent review. It found a failed or voided card attempt beside the good one doubling a returned sale: fixed, with a case for it.
-- [ ] Merge, then deploy the worker (no migration, no page change, any order).
+- [x] Merged and deployed 2026-12-28. The deploy guard passed on `main`, and today's figures read normally at every store, four reads running.
+- [ ] After the first nightly sweep: check that Dec 26, 27 and 28 kept or gained sales and lost none.
 
 **Left alone, on purpose:**
 - Days already saved. The first sweep after the deploy corrects the last two days; older ones need their own approval (Destructive Operations).
