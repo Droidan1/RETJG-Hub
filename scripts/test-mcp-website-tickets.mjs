@@ -131,7 +131,7 @@ await section('A offered', async () => {
   eq(upstream.length, was, 'A   and nothing went upstream');
 
   const site2 = (await listOf(admin)).filter(t => !r.includes(t.name)).map(t => t.name);
-  eq(site2, site.WEBSITE_TOOLS.map(t => t.name), 'A 🛑 an admin who allowed website changes gets every website tool and nothing else');
+  eq(site2, site.WEBSITE_TOOLS.map(t => t.name).filter(x => !/_website_emails?$/.test(x)), 'A 🛑 an admin who allowed website changes gets every website tool but the deals emails (an owner\'s), and nothing else');
   const own = (await listOf(owner)).map(t => t.name);
   ok(NEW.every(x => own.includes(x)) && !own.some(x => /clover|supply_order$|supply_budget$|^update_supply|_supply_request$/.test(x) && !x.startsWith('get_')), 'A 🛑 a signed-in owner too: the website only, not POS items or supplies');
   for (const x of ['update_supply_request', 'delete_clover_item', 'create_supply_request']) eq((await tool(x, {}, owner)).code, -32602, `A 🛑 a signed-in owner cannot call ${x}`);
@@ -394,8 +394,9 @@ await section('G door', async () => {
     headers: { 'Content-Type': 'application/json', 'X-Agent-Write-Key': key, 'X-Agent-User': user }, ...(method !== 'GET' && { body: JSON.stringify(body) }) }), mainEnv, ctx);
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
   const all = [.../const AGENT_WRITE_ACTIONS = new Map\(\[([\s\S]*?)\]\);/.exec(src)[1].matchAll(/\["([a-z-]+)", "([A-Z]+)"\]/g)].map(m => [m[1], m[2]]);
-  const forSite = [...site.WEBSITE_WRITE_ACTIONS, ...site.WEBSITE_DOOR_READS];
-  ok(all.length > 30 && forSite.every(a => all.some(x => x[0] === a)), 'G every website action the MCP takes is on the door');
+  const taken = [...site.WEBSITE_WRITE_ACTIONS, ...site.WEBSITE_DOOR_READS];
+  const forSite = taken.filter(a => !a.startsWith('marketing-'));   // the deals emails are a superuser's
+  ok(all.length > 30 && taken.every(a => all.some(x => x[0] === a)), 'G every website action the MCP takes is on the door');
   // 🛑 The rule, action by action: an admin may do the website's and none of the others; a manager none at all.
   const was = dump();
   // The door's own "no", not a handler's (an empty call to ticket-release is refused by the handler, 403, for naming no store).

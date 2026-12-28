@@ -469,7 +469,7 @@ let claude;
 // ════ 7d. "Also let it change the website" (Brian, 2026-12-24) ═════════════
 // The box is the only way to website:write: never ticked for them, never granted because a client asked.
 {
-  const { WEBSITE_TOOLS } = await import(pathToFileURL(path.join(repo, 'mcp', 'website.mjs')).href);
+  const { WEBSITE_TOOLS, websiteToolsFor } = await import(pathToFileURL(path.join(repo, 'mcp', 'website.mjs')).href);
   env.AGENT_WRITE_KEY = 'agent-key'; mainEnv.AGENT_WRITE_KEY = 'agent-key';
   const site = new Set(WEBSITE_TOOLS.map(t => t.name));
   const extra = async (t) => (await rpc(t, 'tools/list')).body?.result?.tools?.filter(x => site.has(x.name)).length;
@@ -487,13 +487,13 @@ let claude;
   // A client that asks for everything on offer, box left alone.
   const no = await connect(CHATGPT, {}, 'mcp:read website:write offline_access');
   ok(box(no.html).length === 1 && !box(no.html)[0].includes('checked'), 'the page has the box, not ticked, even when the client asked for the scope');
-  ok(/change the Bargain Lane website as me/.test(no.html) && /names of people holding tickets/.test(no.html) && /ask before making it/.test(no.html), 'and says what it allows, whose names it shows, and that it asks first');
+  ok(/change the Bargain Lane website as me/.test(no.html) && /names of people holding tickets/.test(no.html) && /ask before making it/.test(no.html) && /For an owner account, also the deals emails, including sending them to customers/.test(no.html), 'and says what it allows, whose names it shows, that an owner\'s includes sending the deals emails, and that it asks first');
   eq([no.t.status, no.t.body?.scope?.split(' ').includes('website:write'), await extra(no.t.body?.access_token)], [200, false, 0], '🛑 not ticked → read-only, whatever the client asked for');
   eq((await rpc(no.t.body.access_token, 'tools/call', { name: 'change_website_ticket_day', arguments: {} })).body?.error?.code, -32602, '🛑 and no website change by name');
   for (const v of ['', 'on', 'no']) eq(await extra((await connect(CLAUDE, { website: v })).t.body?.access_token), 0, `🛑 a box value of "${v}" is not a tick`);
   // Ticked, by a client that asked only to read.
   const yes = await connect(CHATGPT, { website: 'yes' });
-  eq([yes.t.status, yes.t.body?.scope?.split(' ').includes('website:write'), await extra(yes.t.body?.access_token)], [200, true, WEBSITE_TOOLS.length], 'ticked → every website tool, and the token says so');
+  eq([yes.t.status, yes.t.body?.scope?.split(' ').includes('website:write'), await extra(yes.t.body?.access_token)], [200, true, websiteToolsFor('admin').length], 'ticked → every website tool an admin may use, and the token says so');
   const list = (await rpc(yes.t.body.access_token, 'tools/list')).body.result.tools;
   eq(list.filter(x => !x.annotations.readOnlyHint && !site.has(x.name)).map(x => x.name), [], '🛑 and no other write');
   const n = upstream.length;
@@ -502,7 +502,7 @@ let claude;
   ok(logs.some(l => l.includes('"mcp_oauth_granted"') && l.includes('"website":true')) && logs.some(l => l.includes('"mcp_oauth_granted"') && l.includes('"website":false')), 'the log says who allowed changes');
   // It lasts through a refresh, and only what was allowed.
   const re = await token(CHATGPT, { grant_type: 'refresh_token', refresh_token: yes.t.body.refresh_token });
-  eq([re.status, await extra(re.body?.access_token)], [200, WEBSITE_TOOLS.length], 'a refresh keeps it');
+  eq([re.status, await extra(re.body?.access_token)], [200, websiteToolsFor('admin').length], 'a refresh keeps it');
   const up = await token(CHATGPT, { grant_type: 'refresh_token', refresh_token: no.t.body.refresh_token, scope: 'mcp:read website:write offline_access' });
   eq(await extra(up.body?.access_token) || 0, 0, '🛑 a read-only connection cannot ask for it at a refresh');
   // By email code: the box is on that form too (an owner this time: a code goes to one address once a minute), and a mistyped code keeps the person's own tick.
@@ -519,7 +519,7 @@ let claude;
     ok(box(bad)[0]?.includes('checked'), 'a wrong code keeps their tick');
     const r2 = await b.post({ step: 'verify', email: 'bhoward@bargainlane.com', code, website: 'yes', ...h });
     const t2 = await token(CLAUDE, { grant_type: 'authorization_code', code: new URL(r2.headers.get('Location') || 'about:blank').searchParams.get('code'), redirect_uri: CLAUDE_CB, code_verifier: verifier });
-    eq(await extra(t2.body?.access_token), WEBSITE_TOOLS.length, 'ticked by code → every website tool');
+    eq(await extra(t2.body?.access_token), WEBSITE_TOOLS.length, 'ticked by code, by an owner → every website tool, the deals emails too');
   }
   delete env.AGENT_WRITE_KEY;
 }

@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v404';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v405';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1759,6 +1759,11 @@
             <div id="nav-site-analytics" class="nav-item nav-subitem hidden" data-page="site-analytics" onclick="navigateToPage('site-analytics')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
               <span class="nav-label">Analytics</span>
+            </div>
+            <!-- Deals Emails (Brian, 2026-12-28; it was Admin › Bargain Lane): superusers only, as the worker is. -->
+            <div id="nav-deals-emails" class="nav-item nav-subitem hidden" data-page="deals-emails" onclick="navigateToPage('deals-emails')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
+              <span class="nav-label">Deals Emails</span>
             </div>
             <div id="nav-bin-tickets" class="nav-item nav-subitem hidden" data-page="bin-tickets" onclick="navigateToPage('bin-tickets')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M13 5v2"/><path d="M13 11v2"/><path d="M13 17v2"/></svg></span>
@@ -7202,6 +7207,61 @@
       </div>
     </div><!-- end #page-site-analytics -->
 
+    <!-- ═══ Website › Deals Emails (superusers, 2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) ═══
+         Admin › Bargain Lane › Deals emails until 2026-12-28. Its look is still Admin's: the .ad-* rules it uses are
+         shared with #page-admin-settings by :is(), in that page's <style>, and .dle-* sits beside them.
+         The list (?action=marketing-campaigns), the editor and preview of one (marketing-campaign-get), and its
+         sends. Each render target holds only what its render writes (§4.8 trap 7): #dle-setup dleRenderSetup,
+         #dle-list-status and #dle-list dleRenderList, #dle-ed dleRenderEditor, #dle-pv-note dleRenderState. The
+         preview frame is static: sandbox="" (present and EMPTY), its html set through the srcdoc property. -->
+    <div id="page-deals-emails" class="hidden">
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-[1240px] mx-auto min-w-0">
+          <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Deals Emails</h1>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Write, test, send and schedule the emails to Bargain Lane's deals list.</p>
+        </div>
+      </div>
+      <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-6">
+        <div id="dle-pane">
+          <p class="ad-lede">Write a deals email from blocks, see exactly what will be sent, send yourself a test, then send it to the list or schedule it. Send stays off until a test of the current version has gone out. Bounces and complaints take people off the list by themselves, and every email has its own one-tap unsubscribe.</p>
+          <div id="dle-setup"></div>
+          <div class="ad-panel" id="dle-list-panel">
+            <div class="ad-bar"><span class="ad-ptitle">Emails</span>
+              <div class="ad-right">
+                <span class="ad-act"><button type="button" class="ad-btn ad-small" data-dle-act="refresh">Refresh</button><span class="ad-tag ad-ro">Read-only</span></span>
+                <button type="button" class="ad-btn ad-small ad-primary" id="dle-new" data-dle-act="new" disabled>New email</button>
+              </div></div>
+            <div class="dle-status" id="dle-list-status" role="status"></div>
+            <div class="ad-tbl-wrap" id="dle-list"></div>
+            <div class="dle-legend">
+              <span><span class="dle-badge dle-st-draft">Draft</span> being written</span>
+              <span><span class="dle-badge dle-st-scheduled">Scheduled</span> goes at its time; Cancel makes it a draft again</span>
+              <span><span class="dle-badge dle-st-sending">Sending</span> going out now (the counts refresh)</span>
+              <span><span class="dle-badge dle-st-paused">Paused</span> stopped until someone resumes it</span>
+              <span><span class="dle-badge dle-st-sent">Sent</span> everyone has it</span>
+              <span><span class="dle-badge dle-st-cancelled">Cancelled</span> stopped for good</span>
+              <span><span class="dle-sw">—</span> not sent yet, so nothing to count</span>
+              <span>Unsubscribed (7 days): people it went to who unsubscribed in the 7 days after it started</span>
+            </div>
+          </div>
+          <div class="dle-work" id="dle-work" hidden>
+            <div class="ad-panel" id="dle-ed-panel">
+              <div class="ad-bar"><span class="ad-ptitle" id="dle-ed-title"></span><div class="ad-right" id="dle-ed-badge"></div></div>
+              <fieldset class="ad-body" id="dle-ed"></fieldset>
+              <p class="ad-note dle-msg" id="dle-msg" role="status" aria-live="polite"></p>
+            </div>
+            <div class="ad-panel" id="dle-pv-panel">
+              <div class="ad-bar"><span class="ad-ptitle">Preview</span>
+                <div class="ad-seg" id="dle-pv-seg" role="group" aria-label="Preview in">
+                  <button type="button" data-dle-act="pv" data-v="light" aria-pressed="true">Light</button><button type="button" data-dle-act="pv" data-v="dark" aria-pressed="false">Dark</button></div></div>
+              <p class="dle-status" id="dle-pv-note"></p>
+              <iframe class="dle-pvf" id="dle-pvf" sandbox="" title="The email, as it is sent" referrerpolicy="no-referrer" hidden></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div><!-- end #page-deals-emails -->
+
     <!-- ATS, available to sell (Brian, 2026-12-22): the RM1 ATS sheet as a page in every business. -->
     <div id="page-ats" class="hidden">
       <style>
@@ -10118,25 +10178,26 @@
          with no edit here). On a phone the rail IS the page and a tool opens over it.
          🔑 Every element id the tools' code reads is unchanged: this rearranges the markup
          around them and adds the page shell (adOpenTool & co., next to the navigateToPage hook).
+         🔑 The :is(…,#page-deals-emails) rules below also style Website › Deals Emails, which was a tool here.
          Colour is stated for BOTH themes on the PAGE through --ad-* (light = opl-* literals,
          dark re-points through rgb(var(--op-*)) so pure black and Halloween follow).
          scripts/browser-admin-page.mjs measures it, never by eye. -->
     <div id="page-admin-settings" class="hidden">
       <style>
-        #page-admin-settings{--ad-panel:#ffffff;--ad-panelHi:#fafaf6;--ad-ink:#14110a;--ad-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
+        :is(#page-admin-settings,#page-deals-emails){--ad-panel:#ffffff;--ad-panelHi:#fafaf6;--ad-ink:#14110a;--ad-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
           --ad-hair:rgba(20,16,8,.10);--ad-border:rgba(20,16,8,.18);--ad-track:rgba(20,16,8,.05);
           --ad-brand:#166534;--ad-activeBg:rgba(34,197,94,.12);--ad-brandB:rgba(22,101,52,.40);       /* green-800: accent text in light */
           --ad-warn:#92400e;--ad-warnBg:rgba(245,158,11,.12);--ad-warnB:rgba(245,158,11,.55);         /* amber-800 on the amber wash */
           --ad-blue:#1d4ed8;--ad-blueBg:rgba(59,130,246,.08);--ad-blueB:rgba(59,130,246,.40);          /* blue-700 */
           --ad-bad:#c0392b;--ad-badB:rgba(192,57,43,.40);--ad-input:#ffffff;color:var(--ad-ink)}
-        .dark #page-admin-settings{--ad-panel:rgb(var(--op-panel));--ad-panelHi:rgb(var(--op-panelHi));--ad-ink:rgb(var(--op-ink));
+        .dark :is(#page-admin-settings,#page-deals-emails){--ad-panel:rgb(var(--op-panel));--ad-panelHi:rgb(var(--op-panelHi));--ad-ink:rgb(var(--op-ink));
           --ad-dim:rgb(var(--op-inkDim));--ad-hair:rgba(255,255,255,.09);--ad-border:rgba(255,255,255,.16);--ad-track:rgba(255,255,255,.04);
           --ad-brand:rgb(var(--accent-green));--ad-activeBg:rgb(var(--accent-green) / .10);--ad-brandB:rgb(var(--accent-green) / .40);
           --ad-warn:#f59e0b;--ad-warnBg:rgba(245,158,11,.10);--ad-warnB:rgba(245,158,11,.45);
           --ad-blue:#60a5fa;--ad-blueBg:rgba(96,165,250,.08);--ad-blueB:rgba(96,165,250,.38);
           --ad-bad:#f87171;--ad-badB:rgba(239,68,68,.42);--ad-input:rgba(255,255,255,.04)}
-        .dark #page-admin-settings .ad-pane, .dark #page-admin-settings .ad-rail{color-scheme:dark}   /* date pickers, unchecked boxes (§4.8 trap 4) */
-        #page-admin-settings [hidden]{display:none !important}
+        .dark #page-admin-settings .ad-pane, .dark #page-admin-settings .ad-rail, .dark #dle-pane{color-scheme:dark}   /* date pickers, unchecked boxes (§4.8 trap 4) */
+        :is(#page-admin-settings,#page-deals-emails) [hidden]{display:none !important}
         #page-admin-settings .ad-wrap{max-width:1240px;margin:0 auto;padding:20px 24px 56px;display:grid;grid-template-columns:264px minmax(0,1fr);gap:20px;align-items:start}
         #page-admin-settings .ad-rail{position:sticky;top:92px;max-height:calc(100vh - 112px);overflow-y:auto;background:var(--ad-panel);
           border:1px solid var(--ad-hair);border-radius:14px;color:var(--ad-ink)}
@@ -10161,44 +10222,44 @@
           border:1px solid var(--ad-border);border-radius:999px;padding:3px 10px;margin-bottom:8px}
         #page-admin-settings .ad-scope::before{content:"";width:6px;height:6px;border-radius:99px;background:rgb(var(--accent-green))}
         #page-admin-settings .ad-h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em;color:var(--ad-ink)}
-        #page-admin-settings .ad-lede{margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--ad-dim);max-width:760px}
-        #page-admin-settings .ad-panel{background:var(--ad-panel);border:1px solid var(--ad-hair);border-radius:14px;overflow:hidden;color:var(--ad-ink);min-width:0}
-        #page-admin-settings .ad-bar{background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);padding:13px 18px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
-        #page-admin-settings .ad-bar .ad-right{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-        #page-admin-settings .ad-ptitle{font-size:15px;font-weight:600;color:var(--ad-ink);align-self:center}
+        :is(#page-admin-settings,#page-deals-emails) .ad-lede{margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--ad-dim);max-width:760px}
+        :is(#page-admin-settings,#page-deals-emails) .ad-panel{background:var(--ad-panel);border:1px solid var(--ad-hair);border-radius:14px;overflow:hidden;color:var(--ad-ink);min-width:0}
+        :is(#page-admin-settings,#page-deals-emails) .ad-bar{background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);padding:13px 18px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+        :is(#page-admin-settings,#page-deals-emails) .ad-bar .ad-right{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+        :is(#page-admin-settings,#page-deals-emails) .ad-ptitle{font-size:15px;font-weight:600;color:var(--ad-ink);align-self:center}
         #page-admin-settings .ad-plabel{font-size:12px;font-weight:500;color:var(--ad-dim);align-self:center}
-        #page-admin-settings .ad-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px;min-width:0}
-        #page-admin-settings .ad-note{font-size:13px;line-height:1.5;color:var(--ad-dim)}
-        #page-admin-settings .ad-note b, #page-admin-settings .ad-note strong{color:var(--ad-ink);font-weight:600}
-        #page-admin-settings .ad-warnbox{border:1px solid var(--ad-warnB);background:var(--ad-warnBg);border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5;color:var(--ad-ink)}
-        #page-admin-settings .ad-warnbox b{color:var(--ad-warn);font-weight:600}
-        #page-admin-settings .ad-field{display:flex;flex-direction:column;gap:5px;min-width:0}
-        #page-admin-settings .ad-field>span{font-size:12px;font-weight:500;color:var(--ad-dim)}
-        #page-admin-settings .ad-in, #page-admin-settings .ad-sel{height:36px;border-radius:8px;border:1px solid var(--ad-border);background:var(--ad-input);color:var(--ad-ink);
+        :is(#page-admin-settings,#page-deals-emails) .ad-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px;min-width:0}
+        :is(#page-admin-settings,#page-deals-emails) .ad-note{font-size:13px;line-height:1.5;color:var(--ad-dim)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-note b, :is(#page-admin-settings,#page-deals-emails) .ad-note strong{color:var(--ad-ink);font-weight:600}
+        :is(#page-admin-settings,#page-deals-emails) .ad-warnbox{border:1px solid var(--ad-warnB);background:var(--ad-warnBg);border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5;color:var(--ad-ink)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-warnbox b{color:var(--ad-warn);font-weight:600}
+        :is(#page-admin-settings,#page-deals-emails) .ad-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+        :is(#page-admin-settings,#page-deals-emails) .ad-field>span{font-size:12px;font-weight:500;color:var(--ad-dim)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-in, :is(#page-admin-settings,#page-deals-emails) .ad-sel{height:36px;border-radius:8px;border:1px solid var(--ad-border);background:var(--ad-input);color:var(--ad-ink);
           padding:0 10px;font-size:14px;min-width:0;max-width:100%}
         #page-admin-settings .ad-sel option, #page-admin-settings .ad-sel optgroup{background:var(--ad-panel);color:var(--ad-ink)}
         #page-admin-settings .ad-ta{width:100%;border-radius:8px;border:1px solid var(--ad-border);background:var(--ad-input);color:var(--ad-ink);padding:8px 10px;
           font-family:ui-monospace,Menlo,monospace;font-size:12px;resize:vertical}
-        #page-admin-settings .ad-in::placeholder, #page-admin-settings .ad-ta::placeholder{color:var(--ad-dim)}
-        #page-admin-settings .ad-in:focus, #page-admin-settings .ad-sel:focus, #page-admin-settings .ad-ta:focus{outline:none;box-shadow:0 0 0 1px rgb(var(--accent-green))}
-        #page-admin-settings .ad-row{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
-        #page-admin-settings .ad-act{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
-        #page-admin-settings .ad-btn{height:36px;border-radius:8px;padding:0 14px;font-size:14px;font-weight:600;cursor:pointer;border:1px solid var(--ad-border);
+        :is(#page-admin-settings,#page-deals-emails) .ad-in::placeholder, :is(#page-admin-settings,#page-deals-emails) .ad-ta::placeholder{color:var(--ad-dim)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-in:focus, :is(#page-admin-settings,#page-deals-emails) .ad-sel:focus, :is(#page-admin-settings,#page-deals-emails) .ad-ta:focus{outline:none;box-shadow:0 0 0 1px rgb(var(--accent-green))}
+        :is(#page-admin-settings,#page-deals-emails) .ad-row{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+        :is(#page-admin-settings,#page-deals-emails) .ad-act{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn{height:36px;border-radius:8px;padding:0 14px;font-size:14px;font-weight:600;cursor:pointer;border:1px solid var(--ad-border);
           background:transparent;color:var(--ad-ink);display:inline-flex;align-items:center;gap:8px;white-space:nowrap;transition:border-color .15s,background-color .15s}
-        #page-admin-settings .ad-btn:hover{border-color:rgb(var(--accent-green) / .5)}
-        #page-admin-settings .ad-btn.ad-primary{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
-        #page-admin-settings .ad-btn.ad-hist{border-color:var(--ad-warnB);background:var(--ad-warnBg);color:var(--ad-warn)}
-        #page-admin-settings .ad-btn.ad-danger{border-color:var(--ad-badB);color:var(--ad-bad)}
-        #page-admin-settings .ad-btn.ad-small{height:30px;padding:0 10px;font-size:13px}
-        #page-admin-settings .ad-btn:disabled{opacity:.5;cursor:not-allowed}
-        #page-admin-settings .ad-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid}
-        #page-admin-settings .ad-tag.ad-ro{color:var(--ad-dim);border-color:var(--ad-border)}
-        #page-admin-settings .ad-tag.ad-save{color:var(--ad-blue);border-color:var(--ad-blueB);background:var(--ad-blueBg)}
-        #page-admin-settings .ad-tag.ad-hist{color:var(--ad-warn);border-color:var(--ad-warnB);background:var(--ad-warnBg)}
-        #page-admin-settings .ad-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--ad-border);border-radius:8px;overflow:hidden;align-self:flex-start}
-        #page-admin-settings .ad-seg button{background:none;border:0;padding:0 12px;min-height:32px;font-size:13px;font-weight:500;cursor:pointer;color:var(--ad-dim)}
-        #page-admin-settings .ad-seg button+button{border-left:1px solid var(--ad-hair)}
-        #page-admin-settings .ad-seg button[aria-pressed="true"]{background:rgb(var(--accent-green));color:#06210f;font-weight:600}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn:hover{border-color:rgb(var(--accent-green) / .5)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn.ad-primary{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn.ad-hist{border-color:var(--ad-warnB);background:var(--ad-warnBg);color:var(--ad-warn)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn.ad-danger{border-color:var(--ad-badB);color:var(--ad-bad)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn.ad-small{height:30px;padding:0 10px;font-size:13px}
+        :is(#page-admin-settings,#page-deals-emails) .ad-btn:disabled{opacity:.5;cursor:not-allowed}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tag.ad-ro{color:var(--ad-dim);border-color:var(--ad-border)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tag.ad-save{color:var(--ad-blue);border-color:var(--ad-blueB);background:var(--ad-blueBg)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tag.ad-hist{color:var(--ad-warn);border-color:var(--ad-warnB);background:var(--ad-warnBg)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--ad-border);border-radius:8px;overflow:hidden;align-self:flex-start}
+        :is(#page-admin-settings,#page-deals-emails) .ad-seg button{background:none;border:0;padding:0 12px;min-height:32px;font-size:13px;font-weight:500;cursor:pointer;color:var(--ad-dim)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-seg button+button{border-left:1px solid var(--ad-hair)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-seg button[aria-pressed="true"]{background:rgb(var(--accent-green));color:#06210f;font-weight:600}
         #page-admin-settings .ad-drop{display:flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:8px;
           border:1px dashed var(--ad-border);color:var(--ad-dim);font-size:13px;font-weight:500;cursor:pointer}
         #page-admin-settings .ad-drop:hover{border-color:rgb(var(--accent-green))}
@@ -10207,7 +10268,7 @@
         #page-admin-settings .ad-alist h3{margin:0;font-size:15px;font-weight:600;color:var(--ad-ink)}
         #page-admin-settings .ad-alist p{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--ad-dim);max-width:680px}
         #page-admin-settings .ad-alist p b, #page-admin-settings .ad-alist p em{color:var(--ad-ink)}
-        #page-admin-settings .ad-tbl-wrap{overflow-x:auto}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tbl-wrap{overflow-x:auto}
         /* Hub › Problem reports (2026-12-07). Every colour is an --ad-* token, which this page sets for both themes. */
         #prb-pane .prb-status{padding:10px 18px;font-size:13px;color:var(--ad-dim);border-bottom:1px solid var(--ad-hair)}
         #prb-pane .ad-tbl thead th{text-align:left}
@@ -10235,8 +10296,8 @@
         #prb-pane .prb-muted summary{cursor:pointer;color:var(--ad-ink);font-weight:600}
         #prb-pane .prb-muted ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
         #prb-pane .prb-muted li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;overflow-wrap:anywhere}
-        #page-admin-settings .ad-tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ad-ink)}
-        #page-admin-settings .ad-tbl thead th{height:34px;padding:0 12px;font-size:11px;font-weight:600;color:var(--ad-dim);background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);white-space:nowrap}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ad-ink)}
+        :is(#page-admin-settings,#page-deals-emails) .ad-tbl thead th{height:34px;padding:0 12px;font-size:11px;font-weight:600;color:var(--ad-dim);background:var(--ad-panelHi);border-bottom:1px solid var(--ad-hair);white-space:nowrap}
         /* Admin › MOS pallets (2026-12-09). Every colour from the panel's tokens (§4.8 trap 3). */
         #mp-pane .mp-h3{margin:0 0 4px;font-size:15px;font-weight:600;color:var(--ad-ink)}
         #mp-pane .mp-scroll{max-height:460px;overflow:auto;border:1px solid var(--ad-hair);border-radius:10px}
@@ -10305,10 +10366,11 @@
         #cim-pane #cim-fill-out .cim-line{border-top:0;padding:8px 0 0}
         #cim-pane #cim-fill-out .cim-line.err{color:var(--ad-bad)}
         #cim-pane #cim-fill-out .cim-line.ok{color:var(--ad-brand)}
-        /* Admin › Deals emails (2026-12-16). Every colour is an --ad-* token, which this page sets for both themes (§4.8
-           trap 3). The list is §4.8's panel + bar + table + legend: alignment on each cell (dle-l / dle-n), a sticky first
+        /* Website › Deals Emails (2026-12-16; its own page, #page-deals-emails, since 2026-12-28). Every colour is an --ad-*
+           token, which the :is() rules above set for that page too, in both themes (§4.8 trap 3). The list is §4.8's panel + bar + table + legend: alignment on each cell (dle-l / dle-n), a sticky first
            column with an opaque ground (trap 2), a count in ink, a zero in inkDim, "—" for not sent yet. The preview frame
            is fixed white in every theme: the email is judged as a mail app shows it (the Backroom preview's rule). */
+        #dle-pane{display:flex;flex-direction:column;gap:16px;min-width:0}
         #dle-pane .dle-status{margin:0;padding:10px 18px;font-size:13px;line-height:1.5;color:var(--ad-dim);border-bottom:1px solid var(--ad-hair)}
         #dle-pane .dle-status b{color:var(--ad-ink);font-weight:600}
         #dle-pane .dle-status.err{color:var(--ad-bad)}
@@ -10406,9 +10468,9 @@
           #page-admin-settings .ad-wrap.ad-open .ad-pane{display:block}
           #page-admin-settings .ad-back{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:0;background:none;padding:0;
             color:var(--ad-brand);font-size:14px;font-weight:600;cursor:pointer;align-self:flex-start}
-          #page-admin-settings .ad-bar .ad-right{margin-left:0;width:100%}
-          #page-admin-settings .ad-row>.ad-field{flex:1 1 140px}
-          #page-admin-settings .ad-bar>.ad-field{flex:1 1 140px}
+          :is(#page-admin-settings,#page-deals-emails) .ad-bar .ad-right{margin-left:0;width:100%}
+          :is(#page-admin-settings,#page-deals-emails) .ad-row>.ad-field{flex:1 1 140px}
+          :is(#page-admin-settings,#page-deals-emails) .ad-bar>.ad-field{flex:1 1 140px}
         }
       </style>
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
@@ -10462,8 +10524,6 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 15h8M8 11h5"/></svg><span>Shelf stickers</span><span class="ad-chev">›</span></button>
             <button type="button" class="ad-item" data-tool="contact-import" data-kw="contact import klaviyo email subscribers sms text messages opt-out unsubscribe suppressed csv marketing contacts">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 7v7M16 11l3 3 3-3"/></svg><span>Contact import</span><span class="ad-chev">›</span></button>
-            <button type="button" class="ad-item" data-tool="deals-emails" data-kw="deals emails campaign newsletter weekly email send schedule test warm-up resend klaviyo marketing">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span>Deals emails</span><span class="ad-chev">›</span></button>
           </div>
           <div id="ad-biz-groups"></div>
           <div class="ad-nomatch" id="ad-nomatch" hidden></div>
@@ -11166,51 +11226,6 @@
                 <p class="ad-note">Sets each contact's last-engaged date to their latest Loyalzoo purchase, where that is later than the date the Hub has. The deals emails' warm-up goes to the most recently engaged first. It never changes who is subscribed. It counts first, and writes only after you say so.</p>
                 <div class="ad-row"><span class="ad-act"><button type="button" id="cim-fill" class="ad-btn">Fill from Loyalzoo purchases</button><span class="ad-tag ad-save">Saves changes</span></span></div>
                 <div id="cim-fill-out"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- ═══ Bargain Lane › Deals emails (superuser, 2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) ═══
-               The list (?action=marketing-campaigns), the editor and preview of one (marketing-campaign-get), and its
-               sends. Each render target holds only what its render writes (§4.8 trap 7): #dle-setup dleRenderSetup,
-               #dle-list-status and #dle-list dleRenderList, #dle-ed dleRenderEditor, #dle-pv-note dleRenderState. The
-               preview frame is static: sandbox="" (present and EMPTY), its html set through the srcdoc property. -->
-          <div class="ad-tool" data-tool="deals-emails" id="dle-pane" hidden>
-            <button type="button" class="ad-back" onclick="adCloseTool()">‹ Admin tools</button>
-            <div><span class="ad-scope">Bargain Lane · deals emails</span><h2 class="ad-h2">Deals emails</h2>
-              <p class="ad-lede">Write a deals email from blocks, see exactly what will be sent, send yourself a test, then send it to the list or schedule it. Send stays off until a test of the current version has gone out. Bounces and complaints take people off the list by themselves, and every email has its own one-tap unsubscribe.</p></div>
-            <div id="dle-setup"></div>
-            <div class="ad-panel" id="dle-list-panel">
-              <div class="ad-bar"><span class="ad-ptitle">Emails</span>
-                <div class="ad-right">
-                  <span class="ad-act"><button type="button" class="ad-btn ad-small" data-dle-act="refresh">Refresh</button><span class="ad-tag ad-ro">Read-only</span></span>
-                  <button type="button" class="ad-btn ad-small ad-primary" id="dle-new" data-dle-act="new" disabled>New email</button>
-                </div></div>
-              <div class="dle-status" id="dle-list-status" role="status"></div>
-              <div class="ad-tbl-wrap" id="dle-list"></div>
-              <div class="dle-legend">
-                <span><span class="dle-badge dle-st-draft">Draft</span> being written</span>
-                <span><span class="dle-badge dle-st-scheduled">Scheduled</span> goes at its time; Cancel makes it a draft again</span>
-                <span><span class="dle-badge dle-st-sending">Sending</span> going out now (the counts refresh)</span>
-                <span><span class="dle-badge dle-st-paused">Paused</span> stopped until someone resumes it</span>
-                <span><span class="dle-badge dle-st-sent">Sent</span> everyone has it</span>
-                <span><span class="dle-badge dle-st-cancelled">Cancelled</span> stopped for good</span>
-                <span><span class="dle-sw">—</span> not sent yet, so nothing to count</span>
-                <span>Unsubscribed (7 days): people it went to who unsubscribed in the 7 days after it started</span>
-              </div>
-            </div>
-            <div class="dle-work" id="dle-work" hidden>
-              <div class="ad-panel" id="dle-ed-panel">
-                <div class="ad-bar"><span class="ad-ptitle" id="dle-ed-title"></span><div class="ad-right" id="dle-ed-badge"></div></div>
-                <fieldset class="ad-body" id="dle-ed"></fieldset>
-                <p class="ad-note dle-msg" id="dle-msg" role="status" aria-live="polite"></p>
-              </div>
-              <div class="ad-panel" id="dle-pv-panel">
-                <div class="ad-bar"><span class="ad-ptitle">Preview</span>
-                  <div class="ad-seg" id="dle-pv-seg" role="group" aria-label="Preview in">
-                    <button type="button" data-dle-act="pv" data-v="light" aria-pressed="true">Light</button><button type="button" data-dle-act="pv" data-v="dark" aria-pressed="false">Dark</button></div></div>
-                <p class="dle-status" id="dle-pv-note"></p>
-                <iframe class="dle-pvf" id="dle-pvf" sandbox="" title="The email, as it is sent" referrerpolicy="no-referrer" hidden></iframe>
               </div>
             </div>
           </div>
@@ -16838,6 +16853,8 @@
     const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-analytics', 'store-settings', 'ats'];
     // Store Preview (id bin-preview): the sidebar's rule exactly (admins, superusers, managers of a pilot store).
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
+    // Deals Emails: superusers only, as every campaign action is on the worker (handleMarketingCampaignAction).
+    if (page === 'deals-emails' && !(currentUser && currentUser.role === 'superuser')) return;
     // Bin Tickets: the sidebar's rule exactly (admins, superusers, managers of a ticket store).
     if (page === 'bin-tickets' && !tkCanOpen(currentUser)) return;
     // Check in: the sidebar's rule exactly (Bin Tickets' people, or the page "bin-checkin" given to staff or an associate).
@@ -17034,6 +17051,9 @@
     }
     if (page === 'site-analytics') {
       if (typeof initSiteAnalytics === 'function') initSiteAnalytics();
+    }
+    if (page === 'deals-emails') {
+      if (typeof dleOpen === 'function') dleOpen();
     }
     if (page === 'ats') {
       if (typeof initAts === 'function') initAts();
@@ -32328,7 +32348,6 @@
     if (tool === 'truck-emails' && adShown !== 'truck-emails') treLoad();
     if (tool === 'costs' && adShown !== 'costs') refreshItemCostsStatus();
     if (tool === 'contact-import' && adShown !== 'contact-import') cimOpen();
-    if (tool === 'deals-emails' && adShown !== 'deals-emails') dleOpen();
     adShown = tool;
     document.querySelectorAll('#ad-side .nav-item[data-ad-tool]').forEach(n => {
       const on = biz ? n.dataset.adBiz === biz : (n.dataset.adTool === id && !n.dataset.adBiz);
@@ -33348,11 +33367,11 @@
     el('cim-fill').addEventListener('click', cimFillRun);
   })();
 
-  // ── Admin › Bargain Lane › Deals emails (superuser, 2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) ──
+  // ── Website › Deals Emails (superuser, 2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) ──
   // Write a deals email from blocks, preview the server's own HTML (exactly what is sent), send a test to yourself, then
   // send it to the list or schedule it, and pause, resume or cancel it while it sends. The worker decides everything that
   // matters (who can be mailed, the warm-up, whether this content was tested: its `tested` compares hashes); this page
-  // shows its answers in plain words. Superuser only: adAllowed's default, and the worker checks for itself.
+  // shows its answers in plain words. Superuser only: navigateToPage's guard, and the worker checks for itself.
   // 🛑 Send and Schedule stay off until a test of the CURRENT content has gone out and nothing is unsaved, and the question
   //    before either states how many people get it and how many go today under the warm-up. uiConfirm, never confirm().
   // 🛑 The preview is the server's HTML in <iframe sandbox="">: present and EMPTY, so it runs no script, and its opaque
@@ -33417,7 +33436,7 @@
     const d = new Date(iso);
     return iso && !isNaN(d) ? d.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   };
-  const dleShown = () => adShown === 'deals-emails' && !el('page-admin-settings').classList.contains('hidden');
+  const dleShown = () => !el('page-deals-emails').classList.contains('hidden');
   // "HH:MM" Eastern now, as the worker compares it (campaignEtHm), and "17:00" → "5:00 PM".
   const dleEtHm = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date()).map(x => [x.type, x.value])); return `${String(Number(p.hour) % 24).padStart(2, '0')}:${p.minute}`; };
@@ -34123,7 +34142,7 @@
     }
   }
 
-  // ── The counts while one sends: every DLE_POLL_MS, only while this tool is on screen ──
+  // ── The counts while one sends: every DLE_POLL_MS, only while this page is on screen ──
   function dlePollArm() {
     clearTimeout(dleTimer);
     dleTimer = null;
@@ -51551,6 +51570,7 @@
     'nav-store-settings': 'bl',
     'nav-home-slides': 'bl',
     'nav-site-analytics': 'bl',
+    'nav-deals-emails': 'bl',
     'nav-bin-tickets': 'bl',
     'nav-bin-checkin': 'bl',
     'nav-submit-photos': 'bl',
@@ -52124,6 +52144,8 @@
     el('nav-home-slides').classList.toggle('hidden', !isAdmin);
     // Website › Analytics (2026-12-07): the same people as Home Slides (the worker asks the same isSiteReviewer).
     el('nav-site-analytics').classList.toggle('hidden', !isAdmin);
+    // Deals Emails (2026-12-28, out of Admin): superusers only, as the worker's campaign actions are.
+    el('nav-deals-emails').classList.toggle('hidden', !isSuperuser);
     // ATS (2026-12-22): admins and superusers, in every business (handleAtsAction asks the same).
     el('nav-ats').classList.toggle('hidden', !isAdmin);
     // Bin Tickets (T1): admins, superusers and managers of a ticket store (tkCanOpen, the router's rule).
@@ -52133,7 +52155,7 @@
     el('nav-bin-checkin').classList.toggle('hidden', !ckCanOpen(user));
     // All of them live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
     // them rather than restated, so a manager with none sees no empty Website header.
-    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics', 'nav-bin-tickets', 'nav-bin-checkin']
+    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics', 'nav-deals-emails', 'nav-bin-tickets', 'nav-bin-checkin']
       .every(id => el(id).classList.contains('hidden')));
     el('nav-submit-photos').classList.remove('hidden');              // Submit Photos: all users
     // Flow Calendar admin editor: only admins/superusers see the Edit toggle.

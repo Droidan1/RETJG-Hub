@@ -1,6 +1,6 @@
 // The website writes: what the Hub builds for the Bargain Lane site, changed by an agent through
 // the main worker's agent door (worker.js AGENT_WRITE_ACTIONS) and the Website pages' OWN handlers
-// (handleSitePilotAction, handleSiteSlideAction), as MCP_KEY_USER. Brian, 2026-12-07: "view and edit
+// (handleSitePilotAction, handleSiteSlideAction, handleMarketingCampaignAction), as MCP_KEY_USER. Brian, 2026-12-07: "view and edit
 // anything that is built for the website right now and in the future within the Hub." The reads
 // are get_website_* in cli/reporting.mjs.
 //
@@ -12,13 +12,14 @@
 // 🛑 The handlers keep their own rules (field lists, revisions, statuses, audit rows). The checks
 // here only make a better preview; the handler's answer is the truth.
 //
-// 🔑 IN THE FUTURE: every action worker.js routes to a handleSite*Action or handleTicket*Action handler must be in
+// 🔑 IN THE FUTURE: every action worker.js routes to a handleSite*Action, handleTicket*Action or handleMarketingCampaignAction handler must be in
 // WEBSITE_EXPOSED (and so reachable from a tool here or a get_website_* read) or in
 // WEBSITE_NOT_EXPOSED with why, and every page in the Hub's Website menu in WEBSITE_PAGES.
 // scripts/test-mcp-website.mjs fails until they are.
 //
 // Who gets these tools (Brian, 2026-12-24): Claude's static key, and an owner or admin who ticked "change the website" when
-// they signed in (scope website:write). They act as that person, whom the main worker checks on every call.
+// they signed in (scope website:write). They act as that person, whom the main worker checks on every call. The deals emails
+// are a superuser's only (websiteToolsFor), as their page is.
 import { QUERIES, UsageError, QueryError, runQuery } from '../cli/reporting.mjs';
 import { known, tokenOf, TEXT_BAD } from './writes.mjs';
 
@@ -29,9 +30,17 @@ export const WEBSITE_WRITE_ACTIONS = [
   'site-slide-save', 'site-slide-approve', 'site-slide-pull', 'site-slide-order',
   'photo-upload', 'photo-upload-link-create', 'photo-upload-link-status',
   'ticket-settings-save', 'ticket-event-save', 'ticket-lookup', 'ticket-admit', 'ticket-release', 'ticket-unrelease',
+  'marketing-campaign-save', 'marketing-campaign-image', 'marketing-campaign-test', 'marketing-campaign-send', 'marketing-campaign-pause',
+  'marketing-campaign-resume', 'marketing-campaign-cancel', 'marketing-campaign-delete',
 ];
-// Reads through the same door, GET: the Check in list has customers' names, so it is never on the shared reporting key.
-export const WEBSITE_DOOR_READS = ['ticket-door'];
+// Reads through the same door, GET: the Check in list has customers' names and the deals emails are a superuser's only, so
+// neither is ever on the shared reporting key.
+export const WEBSITE_DOOR_READS = ['ticket-door', 'marketing-campaigns', 'marketing-campaign-get'];
+// Superusers only on the worker too (never in its AGENT_WEBSITE_ACTIONS): an admin's assistant is neither offered these tools
+// nor let through the door for their actions.
+const SUPERUSER_TOOLS = ['get_website_emails', 'save_website_email', 'change_website_email'];
+export const WEBSITE_SUPERUSER_ACTIONS = [...WEBSITE_WRITE_ACTIONS, ...WEBSITE_DOOR_READS].filter(a => a.startsWith('marketing-'));
+export const websiteToolsFor = (role) => (role === 'superuser' ? WEBSITE_TOOLS : WEBSITE_TOOLS.filter(t => !SUPERUSER_TOOLS.includes(t.name)));
 // Every website action and the tool that reaches it.
 export const WEBSITE_EXPOSED = {
   'store-settings': 'get_website_store', 'bin-previews': 'get_website_previews', 'site-slides': 'get_website_slides',
@@ -48,10 +57,17 @@ export const WEBSITE_EXPOSED = {
   'ticket-event-save': 'change_website_ticket_day', 'ticket-door': 'get_website_checkin, change_website_checkin',
   'ticket-lookup': 'get_website_checkin', 'ticket-admit': 'change_website_checkin',
   'ticket-release': 'change_website_checkin', 'ticket-unrelease': 'change_website_checkin',
+  'marketing-campaigns': 'get_website_emails', 'marketing-campaign-get': 'get_website_emails',
+  'marketing-campaign-save': 'save_website_email', 'marketing-campaign-image': 'save_website_email',
+  'marketing-campaign-test': 'save_website_email, change_website_email', 'marketing-campaign-send': 'change_website_email',
+  'marketing-campaign-pause': 'change_website_email', 'marketing-campaign-resume': 'change_website_email',
+  'marketing-campaign-cancel': 'change_website_email', 'marketing-campaign-delete': 'change_website_email',
 };
 export const WEBSITE_NOT_EXPOSED = {
   'bin-preview-photos': 'the same rows as site-slide-photos for bins and retail; get_website_photos reads that one',
   'ticket-settings': 'the same settings are in ticket-events; get_website_tickets reads that one',
+  'marketing-campaign-stats': 'the same counts are in marketing-campaign-get; get_website_emails reads that one',
+  'marketing-engagement-backfill': 'Admin › Contact import\'s, not a Website page\'s: it changes the contact list itself',
 };
 // The pages of the Hub's Website menu and the tools that read and change each (Analytics has nothing to change).
 export const WEBSITE_PAGES = {
@@ -59,6 +75,7 @@ export const WEBSITE_PAGES = {
   'store-settings': { read: ['get_website_store'], write: ['update_website_store', 'set_website_store_day'] },
   'home-slides': { read: ['get_website_slides', 'get_website_photos'], write: ['save_website_slide', 'change_website_slide', 'order_website_slides'] },
   'site-analytics': { read: ['get_website_analytics'], write: [] },
+  'deals-emails': { read: ['get_website_emails'], write: ['save_website_email', 'change_website_email'] },
   'bin-tickets': { read: ['get_website_tickets'], write: ['update_website_ticket_settings', 'change_website_ticket_day'] },
   'bin-checkin': { read: ['get_website_checkin'], write: ['change_website_checkin'] },
 };
@@ -184,6 +201,7 @@ function toLocal(iso, tz) {
 }
 function localToUtcMs(local, tz) {
   const naive = Date.parse(local + ':00Z');
+  if (!Number.isFinite(naive)) return NaN;   // the 32nd, say
   const offset = (ms) => Date.parse(toLocal(new Date(ms).toISOString(), tz) + ':00Z') - Math.floor(ms / 60000) * 60000;
   return naive - offset(naive - offset(naive));
 }
@@ -959,8 +977,10 @@ function sniffImage(u8) {
 }
 const NOT_A_PHOTO = 'Give a direct link to the image file: a share page (Google Drive, Google Photos, Dropbox, Facebook) is a web page, '
   + 'not the photo. For a photo on the user\'s phone or computer, use create_website_photo_upload_link instead.';
-// Downloads the photo (this worker runs with global_fetch_strictly_public): https only, at most 15 MB, an image by its bytes.
-async function fetchPhoto(raw) {
+// Downloads the photo (this worker runs with global_fetch_strictly_public): https only, at most `max` bytes, an image by its
+// bytes. hint: what to say when the link isn't one.
+async function fetchPhoto(raw, { max = MAX_PHOTO_BYTES, hint = NOT_A_PHOTO } = {}) {
+  const tooBig = () => new QueryError(`That photo is over ${max / (1024 * 1024)} MB, the Hub's limit. Nothing was uploaded.`);
   let u;
   try { u = new URL(raw); } catch { throw new UsageError('url must be a full https link to the image'); }
   if (u.protocol !== 'https:' || u.username || u.password) throw new UsageError('url must be an https link, with no user name or password in it');
@@ -968,12 +988,12 @@ async function fetchPhoto(raw) {
   try {
     res = await fetch(u.href, { redirect: 'follow', signal: AbortSignal.timeout(20000), headers: { 'User-Agent': 'retjg-hub-photo/1.0', Accept: 'image/*' } });
   } catch (e) { throw new QueryError(`Could not download from ${u.host} (${e.message}). Nothing was uploaded.`); }
-  if (!res.ok) throw new QueryError(`${u.host} answered ${res.status}. Nothing was uploaded. ${NOT_A_PHOTO}`);
+  if (!res.ok) throw new QueryError(`${u.host} answered ${res.status}. Nothing was uploaded. ${hint}`);
   // A redirect is followed, but the bytes must still come over https; `from` names where they came from.
   let final;
   try { final = new URL(res.url || u.href); } catch { final = u; }
   if (final.protocol !== 'https:') throw new QueryError(`That link redirected to ${final.protocol}//${final.host}, which is not https. Nothing was uploaded.`);
-  if (Number(res.headers.get('content-length') || 0) > MAX_PHOTO_BYTES) throw new QueryError('That photo is over 15 MB, the Hub\'s limit. Nothing was uploaded.');
+  if (Number(res.headers.get('content-length') || 0) > max) throw tooBig();
   const chunks = [];
   let total = 0;
   if (res.body && typeof res.body.getReader === 'function') {
@@ -982,12 +1002,12 @@ async function fetchPhoto(raw) {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_PHOTO_BYTES) { await reader.cancel().catch(() => {}); throw new QueryError('That photo is over 15 MB, the Hub\'s limit. Nothing was uploaded.'); }
+      if (total > max) { await reader.cancel().catch(() => {}); throw tooBig(); }
       chunks.push(value);
     }
   } else {
     const b = new Uint8Array(await res.arrayBuffer());
-    if (b.byteLength > MAX_PHOTO_BYTES) throw new QueryError('That photo is over 15 MB, the Hub\'s limit. Nothing was uploaded.');
+    if (b.byteLength > max) throw tooBig();
     chunks.push(b); total = b.byteLength;
   }
   const bytes = new Uint8Array(total);
@@ -996,7 +1016,7 @@ async function fetchPhoto(raw) {
   const type = total ? sniffImage(bytes) : null;
   if (!type) {
     const said = String(res.headers.get('content-type') || 'no content type').replace(/[^\w/.+;= -]/g, '').slice(0, 60);
-    throw new QueryError(`That link is not a JPEG, PNG or WebP photo (it sent ${said}). Nothing was uploaded. ${NOT_A_PHOTO}`);
+    throw new QueryError(`That link is not a JPEG, PNG or WebP photo (it sent ${said}). Nothing was uploaded. ${hint}`);
   }
   const d = await crypto.subtle.digest('SHA-256', bytes);
   return { bytes, type, host: final.host, sha256: [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('') };
@@ -1411,12 +1431,308 @@ async function changeCheckin(args, { write }) {
   return { store, date: l.date, op, ...(op === 'release' ? { released: out.released } : { ticket: doorTicket(out.item) }) };
 }
 
+// ── Website › Deals Emails (2026-12-28) ────────────────────────────────────
+// The emails to the deals list: written from blocks, tested, then sent, over the page's own handler
+// (handleMarketingCampaignAction). Superusers only, there and so here (websiteToolsFor): reads too go through the agent
+// door as the person, never the reporting key, which the CLI and the Chief of Staff tool share.
+// 🛑 SENDING MAILS CUSTOMERS AND CAN'T BE TAKEN BACK. So it is never a step of saving: its own op, its own preview, its own
+// yes, which says how many people get it. The worker still refuses a version nobody has had a test of, and an email to
+// everyone without the warm-up until one has finished.
+// 🛑 The rendered email (the worker's `preview`) is never returned: it holds the person's own live unsubscribe link, and an
+// agent that opens links would take them off the list.
+const EMAIL_AUDIENCE = { all: 'everyone on the deals list who can be mailed', reached: 'only people an earlier deals email reached' };
+const EMAIL_REASON = {   // worker.js campaignPause's reasons, as the page words them
+  MANUAL: 'Someone paused it.', AUTO_BOUNCES: 'It paused itself: too many hard bounces. Look at what bounced before resuming it.',
+  AUTO_COMPLAINTS: 'It paused itself: too many spam complaints. Look at why before resuming it.',
+  QUOTA: 'Resend\'s sending quota is used up. Raise it or wait for it to reset before resuming it.',
+  RESEND_REFUSED: 'Resend refused to send it. Check the marketing key and the domain in Resend before resuming it.',
+  SEND_ERRORS: 'Resend refused every email of one batch. Check the sender and the content before resuming it.',
+};
+// The website's own email art (worker.js CAMPAIGN_BRAND_IMG), as the page's Add Buddy puts it in.
+const BUDDY = {
+  'https://bargainlane.com/brand/email-buddy-waving-v1.png': [160, 235],
+  'https://bargainlane.com/brand/email-buddy-thumbs-up-v1.png': [160, 242],
+};
+// An address the worker takes as it is: an image stored by the Hub, or that art. Any other link is downloaded and stored.
+const EMAIL_IMG = /^https:\/\/(api\.retjghub\.com\/public\/v1\/email-img\/[0-9a-f-]{36}\.(jpg|png)|bargainlane\.com\/brand\/email-[a-z0-9]+(-[a-z0-9]+)*-v[0-9]{1,6}\.png)$/;
+const EMAIL_IMG_MAX = 1024 * 1024;       // worker.js CAMPAIGN_IMG_MAX
+const EMAIL_NEW_IMAGES = 10;             // links downloaded for one save
+const EMAIL_NOT_IMAGE = 'Give a direct link to the image file itself, not a share page. An image on the user\'s phone or computer is '
+  + 'added on the Hub\'s page: Website › Deals Emails.';
+const EMAIL_BLOCK = { headline: ['text'], text: ['text'], small: ['text'], button: ['label', 'url'], image: ['src', 'alt', 'width', 'height'] };
+const EMAIL_TEXT_MAX = { headline: 200, text: 4000, small: 1000 };
+const EMAIL_ID = { type: 'integer', minimum: 1, description: 'The email\'s id in get_website_emails.' };
+const EMAIL_ZONE = 'Times are Eastern.';
+
+const et = (iso) => (iso ? toLocal(iso, CHAIN_TZ) : null);
+const people = (n) => `${Number(n).toLocaleString('en-US')} ${n === 1 ? 'person' : 'people'}`;
+const emailRow = (c) => ({ id: c.id, name: c.name, subject: c.subject, status: c.status, tested: c.tested, audience: c.audience, warmUp: c.ramp,
+  ...(c.pausedReason && { pausedReason: EMAIL_REASON[c.pausedReason] || c.pausedReason }),
+  scheduledFor: et(c.scheduledFor), startedAt: et(c.startedAt), finishedAt: et(c.finishedAt), updatedAt: et(c.updatedAt),
+  counts: c.startedAt ? c.stats : null });   // null: not sent yet, so nothing to count
+const emailSetup = (r) => ({ warmedUp: r.warmedUp === true, canSend: !!r.configured?.send, bouncesRecorded: !!r.configured?.webhook,
+  ...(r.configured?.missing?.length && { missingOnTheServer: r.configured.missing }),
+  ...(r.configured?.stagingGuard && { staging: 'Only the test inboxes get these emails.' }) });
+const readEmail = (write, id) => write('marketing-campaign-get', { id });
+
+const EMAILS = {
+  name: 'get_website_emails',
+  title: 'Deals emails',
+  description: 'Website › Deals Emails: the emails to Bargain Lane\'s deals list, newest first (up to 50), each with its status (draft, scheduled, '
+    + 'sending, paused, sent, cancelled), whether this version has been tested, who it goes to, and its counts once it has started (sent, delivered, '
+    + 'bounced, complained, unsubscribed7d; null before). With emailId: that email\'s blocks too, how many people would get it now, and while it '
+    + 'sends, today\'s share under the warm-up. warmedUp false means an email to everyone must still use the warm-up (daily caps). ' + EMAIL_ZONE,
+  inputSchema: {
+    type: 'object',
+    properties: { emailId: { ...EMAIL_ID, description: 'One email, with its content. Leave out for the list.' } },
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+async function getEmails(args, { write }) {
+  known(args, EMAILS);
+  if (args.emailId == null) {
+    const r = await write('marketing-campaigns', {});
+    return { ...emailSetup(r), emails: r.campaigns.map(emailRow) };
+  }
+  const r = await readEmail(write, posInt(args.emailId, 'emailId')), c = r.campaign, a = r.audienceNow;
+  return { ...emailSetup(r), email: { ...emailRow(c), preheader: c.preheader, blocks: c.blocks }, sizeKB: Math.ceil(r.preview.bytes / 1024), maxKB: r.preview.maxBytes / 1024,
+    ...(!c.startedAt && a && { wouldGoTo: { people: a.count, onTheFirstDay: a.firstDay, sendingHours: a.window, firstEmails: et(a.firstSendAt) } }),
+    ...(r.today && { today: r.today }) };
+}
+
+const SAVE_EMAIL = {
+  name: 'save_website_email',
+  title: 'Write or edit a deals email',
+  description: 'Write a new deals email, or edit a draft (emailId; what you leave out stays as it is). This only saves a draft, and with then "test" '
+    + 'also sends a test to the Hub email address of the person this connection acts as. It never mails customers: that is change_website_email '
+    + 'op send, a separate yes. blocks is the whole email, top to bottom, so when changing one block send them all (get_website_emails gives them). '
+    + 'State only prices, dates and deals the user gave you. The email\'s logo, the reason line, the unsubscribe link and the postal address are added by the Hub.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      emailId: { ...EMAIL_ID, description: 'Edit this draft. Leave out for a new email.' },
+      name: { type: 'string', maxLength: 100, description: 'What the Hub\'s list calls it; customers never see it.' },
+      subject: { type: 'string', maxLength: 150, description: 'The subject line.' },
+      preheader: { type: 'string', maxLength: 150, description: 'The line a mail app shows after the subject. "" for none.' },
+      blocks: {
+        type: 'array', minItems: 1, maxItems: 40, description: 'The email, top to bottom.',
+        items: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', enum: Object.keys(EMAIL_BLOCK), description: 'headline, text and small (small print) take text; button takes label and url; image takes src and alt.' },
+            text: { type: 'string', maxLength: 4000, description: 'Plain text, no markup: headline up to 200 characters on one line, text up to 4,000, small up to 1,000; each line is its own paragraph.' },
+            label: { type: 'string', maxLength: 60, description: 'button: the words on it.' },
+            url: { type: 'string', maxLength: 500, description: 'button: the https:// page it opens.' },
+            src: { type: 'string', maxLength: 2000, description: 'image: one already in an email here, the mascot Buddy (' + Object.keys(BUDDY).join(' or ')
+              + '), or an https link to a JPEG or PNG file up to 1 MB, which the Hub downloads and keeps when you confirm (at most ' + EMAIL_NEW_IMAGES + ' new ones a save).' },
+            alt: { type: 'string', maxLength: 200, description: 'image: what it shows, for people whose mail app hides images. Required.' },
+            width: { type: 'integer', minimum: 1, maximum: 10000, description: 'image: pixels, as get_website_emails gives it. Not needed for a new link.' },
+            height: { type: 'integer', minimum: 1, maximum: 10000, description: 'image: pixels, likewise.' },
+          },
+          required: ['type'],
+          additionalProperties: false,
+        },
+      },
+      audience: { type: 'string', enum: ['all', 'reached'], description: 'all: ' + EMAIL_AUDIENCE.all + ' (a new email\'s default). reached: ' + EMAIL_AUDIENCE.reached + '.' },
+      warmUp: { type: 'boolean', description: 'true: daily caps (150 the first day, rising), the most recently engaged first. Has to be true for audience all until a '
+        + 'warm-up email has finished (warmedUp in get_website_emails), and is set so when left out.' },
+      then: { type: 'string', enum: ['draft', 'test'], description: 'draft (default): only save. test: save, then send the test.' },
+      ...CONFIRM,
+    },
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: false, idempotentHint: false },
+};
+// Text as the worker will store it (campaignText): one line, or lines kept. No markup from an agent.
+function emailText(v, name, max, { lines = false, empty = false } = {}) {
+  if (typeof v !== 'string') throw new UsageError(`${name} must be a string`);
+  const t = lines ? v.replace(/\r\n?/g, '\n').split('\n').map(x => x.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    : v.replace(/\s+/g, ' ').trim();
+  if (!t && !empty) throw new UsageError(`${name} can't be empty`);
+  if (t.length > max) throw new UsageError(`${name} is at most ${max} characters`);
+  if (TEXT_BAD.test(lines ? t.replace(/\n/g, '') : t)) throw new UsageError(`${name} may not contain < > or control characters`);
+  return t;
+}
+function httpsUrl(v, name, max) {
+  let u = null;
+  if (typeof v === 'string' && v.length <= max && !/[\s"'<>\\]/.test(v)) { try { u = new URL(v); } catch { /* below */ } }
+  if (!u || u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) throw new UsageError(`${name} must be an https:// address`);
+  return v;
+}
+// stored: the draft's own blocks. One sent back exactly as it is passes, whatever a person typed in it on the page.
+function emailBlocks(v, stored) {
+  if (!Array.isArray(v) || !v.length || v.length > 40) throw new UsageError('blocks is a list of 1 to 40 blocks');
+  return v.map((x, i) => {
+    const at = `blocks[${i}]`;
+    if (!x || typeof x !== 'object' || Array.isArray(x) || !Object.hasOwn(EMAIL_BLOCK, x.type)) throw new UsageError(`${at}.type is one of: ${Object.keys(EMAIL_BLOCK).join(', ')}`);
+    const given = Object.fromEntries(Object.entries(x).filter(([, y]) => y != null));
+    const extra = Object.keys(given).filter(k => k !== 'type' && !EMAIL_BLOCK[x.type].includes(k));
+    if (extra.length) throw new UsageError(`${at}: a ${x.type} block does not take ${extra.join(', ')}`);
+    const own = stored.find(s => same(Object.fromEntries(Object.entries(s).filter(([, y]) => y != null)), given));
+    if (own) return own;
+    if (x.type === 'button') return { type: 'button', label: emailText(x.label, `${at}.label`, 60), url: httpsUrl(x.url, `${at}.url`, 500) };
+    if (x.type !== 'image') return { type: x.type, text: emailText(x.text, `${at}.text`, EMAIL_TEXT_MAX[x.type], { lines: x.type !== 'headline' }) };
+    const src = httpsUrl(x.src, `${at}.src`, 2000), size = BUDDY[src] || [x.width, x.height];
+    if (size.some(n => n != null && (!Number.isInteger(n) || n < 1 || n > 10000))) throw new UsageError(`${at}: width and height are whole numbers of pixels`);
+    return { type: 'image', src, alt: emailText(x.alt, `${at}.alt`, 200), width: size[0] ?? null, height: size[1] ?? null };
+  });
+}
+async function saveEmail(args, { write }) {
+  known(args, SAVE_EMAIL);
+  const c = confirmOf(args), id = args.emailId == null ? null : posInt(args.emailId, 'emailId');
+  if (args.audience != null && !Object.hasOwn(EMAIL_AUDIENCE, args.audience)) throw new UsageError('audience is all or reached');
+  if (args.warmUp != null) flag(args.warmUp, 'warmUp');
+  const then = args.then ?? 'draft';
+  if (!['draft', 'test'].includes(then)) throw new UsageError('then is draft or test');
+  const no = (why) => { throw new QueryError(`${why} Nothing was written.`); };
+  const r = id ? await readEmail(write, id) : await write('marketing-campaigns', {}), cur = id ? r.campaign : null;
+  if (cur && cur.status !== 'draft') no(`Email #${id} is ${cur.status}; only a draft can be edited${cur.status === 'scheduled' ? ' (change_website_email op cancel makes it a draft again)' : ''}.`);
+  if (!cur) for (const k of ['name', 'subject', 'blocks']) if (args[k] == null) throw new UsageError(`${k} is required for a new email`);
+  const audience = args.audience ?? cur?.audience ?? 'all', mustRamp = audience === 'all' && r.warmedUp !== true;
+  if (mustRamp && args.warmUp === false) no('An email to everyone has to use the warm-up until a warm-up email has finished: leave warmUp out, or use audience reached.');
+  const body = {
+    name: args.name == null ? cur.name : emailText(args.name, 'name', 100),
+    subject: args.subject == null ? cur.subject : emailText(args.subject, 'subject', 150),
+    preheader: args.preheader == null ? (cur?.preheader ?? '') : emailText(args.preheader, 'preheader', 150, { empty: true }),
+    blocks: args.blocks == null ? cur.blocks : emailBlocks(args.blocks, cur?.blocks || []),
+    audience, ramp: mustRamp || (args.warmUp ?? cur?.ramp ?? false),
+  };
+  const was = cur && { name: cur.name, subject: cur.subject, preheader: cur.preheader, blocks: cur.blocks, audience: cur.audience, ramp: cur.ramp };
+  if (cur && same(was, body)) no(`Nothing would change in email #${id}.${then === 'test' ? ' To test it as it is, use change_website_email op test.' : ''}`);
+  if (then === 'test' && !r.configured?.send) no('Sending isn\'t set up on the server yet, so no test can go: save it as a draft.');
+  // New links are downloaded now, so a bad one is refused before the yes, and again at the confirm; the token holds their bytes' hash.
+  const links = [...new Set(body.blocks.filter(b => b.type === 'image' && !EMAIL_IMG.test(b.src)).map(b => b.src))];
+  if (links.length > EMAIL_NEW_IMAGES) throw new UsageError(`At most ${EMAIL_NEW_IMAGES} new images in one save`);
+  const files = new Map(await Promise.all(links.map(async (src) => {
+    const p = await fetchPhoto(src, { max: EMAIL_IMG_MAX, hint: EMAIL_NOT_IMAGE });
+    if (p.type === 'image/webp') no(`The image from ${p.host} is a WebP, which Outlook and older mail apps can't show: use a JPEG or PNG.`);
+    return [src, p];
+  })));
+  const show = { ...(id && { emailId: id }), email: { name: body.name, subject: body.subject, preheader: body.preheader, audience: EMAIL_AUDIENCE[audience], warmUp: body.ramp, blocks: body.blocks },
+    ...(cur && { changes: Object.keys(body).filter(k => !same(was[k], body[k])).map(k => (k === 'ramp' ? 'warmUp' : k)) }),
+    ...(files.size && { newImages: [...files.values()].map(p => ({ from: p.host, type: p.type, sizeKB: Math.ceil(p.bytes.byteLength / 1024) })) }),
+    ...(!body.blocks.some(b => b.type === 'headline' || b.type === 'text') && { warning: 'It has no headline or text, only images: many people see images turned off, and mail filters trust such emails less.' }),
+    then, effect: 'It is saved as a draft on Website › Deals Emails. No customer gets it.'
+      + (then === 'test' ? ' Then a test of it goes to the Hub email address of the person this connection acts as, and to nobody else.' : '') };
+  const early = await gate(SAVE_EMAIL.name, c, show, { id, then, body, was: cur ? [cur.contentHash, cur.updatedAt] : r.campaigns.map(x => x.id),
+    images: [...files].map(([src, p]) => [src, p.sha256]) });
+  if (early) return early;
+  const kept = new Map();
+  for (const [src, p] of files) {
+    const form = new FormData();
+    form.append('image', new Blob([p.bytes], { type: p.type }), `image.${p.type === 'image/png' ? 'png' : 'jpg'}`);
+    const up = await write('marketing-campaign-image', form).catch(e => { throw new QueryError(`No email was saved: the image from ${p.host} could not be kept. ${e.message}`); });
+    kept.set(src, { src: up.url, width: up.width ?? null, height: up.height ?? null });
+  }
+  const out = await write('marketing-campaign-save', { ...(id && { id }), ...body, blocks: body.blocks.map(b => (kept.has(b.src) ? { ...b, ...kept.get(b.src) } : b)) });
+  const emailId = out.campaign.id;
+  log({ tool: SAVE_EMAIL.name, emailId, created: !id, then, images: kept.size });
+  if (then === 'test') {
+    await write('marketing-campaign-test', { id: emailId })
+      .catch(e => { throw stopped(`Email #${emailId} was saved as a draft`, 'its test', e, `Try the test again with change_website_email op test (emailId ${emailId}).`); });
+    log({ tool: SAVE_EMAIL.name, emailId, tested: true });
+  }
+  return { emailId, status: 'draft', tested: then === 'test' || out.campaign.tested, sizeKB: Math.ceil(out.bytes / 1024),
+    next: then === 'test' ? 'Ask the user to read the test in their inbox. Only when they ask for it to go to customers: change_website_email op send or schedule.'
+      : 'It can go to customers only after a test of this version: change_website_email op test.' };
+}
+
+const EMAIL_OPS = { test: [], send: [], schedule: ['sendAt'], pause: [], resume: [], cancel: [], delete: [] };
+const CHANGE_EMAIL = {
+  name: 'change_website_email',
+  title: 'Test, send, schedule or stop a deals email',
+  description: '🛑 op send and op schedule email customers, and an email that has gone out can\'t be taken back: use them only when the user plainly asked '
+    + 'for this email to go to customers, and show them how many people the preview says. op test: a test to the Hub email address of the person this '
+    + 'connection acts as (5 an hour), which send and schedule need first, for this exact version. send: starts now. schedule: starts at sendAt. pause and '
+    + 'resume: one that is sending or paused. cancel: a scheduled one becomes a draft again; one that has started stops for good. delete: a draft, for good.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      emailId: EMAIL_ID,
+      op: { type: 'string', enum: Object.keys(EMAIL_OPS), description: 'What to do (see the description).' },
+      sendAt: LOCAL_TIME('schedule: when it starts, Eastern, YYYY-MM-DDTHH:MM, up to 60 days ahead.'),
+      ...CONFIRM,
+    },
+    required: ['emailId', 'op'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: true, idempotentHint: false },
+};
+async function changeEmail(args, { write }) {
+  known(args, CHANGE_EMAIL);
+  const id = posInt(args.emailId, 'emailId'), op = args.op, conf = confirmOf(args);
+  if (!Object.hasOwn(EMAIL_OPS, op)) throw new UsageError(`op is one of: ${Object.keys(EMAIL_OPS).join(', ')}`);
+  onlyFor(args, op, ['emailId', 'op', 'confirm', 'confirmToken', ...EMAIL_OPS[op]]);
+  const no = (why) => { throw new QueryError(`${why} Nothing was written.`); };
+  let startMs = null;
+  if (op === 'schedule') {
+    if (typeof args.sendAt !== 'string' || !LOCAL.test(args.sendAt)) throw new UsageError('schedule needs sendAt, YYYY-MM-DDTHH:MM (Eastern)');
+    startMs = localToUtcMs(args.sendAt, CHAIN_TZ);
+    if (!Number.isFinite(startMs) || toLocal(new Date(startMs).toISOString(), CHAIN_TZ) !== args.sendAt) throw new UsageError('sendAt is not a real Eastern time');
+    if (startMs < Date.now() + 60e3) no('sendAt has passed. To send it now, use op send.');
+    if (startMs > Date.now() + 60 * 864e5) no('It can be scheduled at most 60 days ahead.');
+  }
+  const r = await readEmail(write, id), c = r.campaign, a = r.audienceNow, s = c.stats || {};
+  const needs = (...st) => { if (!st.includes(c.status)) no(`Email #${id} is ${c.status}; op ${op} needs it ${st.join(' or ')}.`); };
+  const show = { email: { id, name: c.name, subject: c.subject, status: c.status }, op };
+  const body = { id };
+  if (op === 'test') {
+    needs('draft');
+    if (!r.configured?.send) no('Sending isn\'t set up on the server yet.');
+    show.effect = 'A test goes to the Hub email address of the person this connection acts as, with [TEST] before the subject, and to nobody else.';
+  } else if (op === 'send' || op === 'schedule') {
+    needs('draft');
+    if (!r.configured?.send) no('Sending isn\'t set up on the server yet.');
+    if (!c.tested) no('No test of this exact version has gone out: use op test first, and have the user read it.');
+    if (c.audience === 'all' && !c.ramp && r.warmedUp !== true) no('An email to everyone has to use the warm-up until a warm-up email has finished: set warmUp true with save_website_email.');
+    const first = a.firstSendAt ? Date.parse(a.firstSendAt) : NaN, w = a.window;
+    show.goesTo = { people: a.count, who: EMAIL_AUDIENCE[c.audience], ...(c.ramp && { onTheFirstDay: a.firstDay }) };
+    show.starts = op === 'schedule' ? `${args.sendAt} Eastern` : first > Date.now() + 120e3 ? `${et(a.firstSendAt)} Eastern, when its sending hours open` : 'within a minute';
+    show.effect = `🛑 This emails customers: ${people(a.count)} (${EMAIL_AUDIENCE[c.audience]}). What has gone out can't be taken back. `
+      + (c.ramp ? `Under the warm-up at most ${people(a.firstDay)} get it on its first day, and more each day until everyone has it. ` : 'With no warm-up, it goes to all of them as fast as it can. ')
+      + (op === 'schedule' && c.ramp ? 'Its daily sending hours are set from that start, so its first emails go then or when those hours next open. '
+        : w ? `It sends only between ${w.from} and ${w.to} Eastern. ` : '')
+      + 'That is the count now; who gets it is decided when it starts.';
+    show.askFirst = 'Ask the user whether they have read the test in their inbox.';
+    if (!r.configured?.webhook) show.warning = 'Bounces and complaints aren\'t recorded on the server yet, so it can\'t pause itself if they climb.';
+    body.contentHash = c.contentHash;
+    if (startMs != null) body.scheduledFor = new Date(startMs).toISOString();
+  } else if (op === 'pause') {
+    needs('sending');
+    show.counts = s;
+    show.effect = 'It stops sending until someone resumes it. People who already have it keep it.';
+  } else if (op === 'resume') {
+    needs('paused');
+    show.counts = s;
+    show.pausedReason = EMAIL_REASON[c.pausedReason] || c.pausedReason;
+    show.effect = `🛑 It goes on emailing customers: ${people((s.queued || 0) + (s.sending || 0))} still to go.`;
+  } else if (op === 'cancel') {
+    needs('scheduled', 'sending', 'paused');
+    if (c.status === 'scheduled') { show.scheduledFor = `${et(c.scheduledFor)} Eastern`; show.effect = 'It doesn\'t go out, and is a draft again.'; }
+    else { show.counts = s; show.effect = `It stops for good: ${people((s.queued || 0) + (s.sending || 0))} still waiting never get it. This can't be undone (pause can).`; }
+  } else {
+    needs('draft');
+    show.effect = 'The draft is deleted for good.';
+  }
+  // updatedAt moves with every save, test, send, pause and resume, so a yes used once never works again.
+  const early = await gate(CHANGE_EMAIL.name, conf, show, { op, body, status: c.status, contentHash: c.contentHash, updatedAt: c.updatedAt, audience: c.audience, ramp: c.ramp });
+  if (early) return early;
+  const out = await write(`marketing-campaign-${op === 'schedule' ? 'send' : op}`, body);
+  log({ tool: CHANGE_EMAIL.name, op, emailId: id });
+  if (op === 'delete') return { emailId: id, op, deleted: true };
+  if (op === 'test') return { emailId: id, op, tested: true, next: 'Ask the user to read the test in their inbox before it is sent to customers.' };
+  return { emailId: id, op, status: out.status, ...(out.scheduledFor && { startsAt: `${et(out.scheduledFor)} Eastern` }), ...(out.audienceNow && { people: out.audienceNow.count }),
+    ...((op === 'send' || op === 'schedule') && { next: 'get_website_emails shows its counts; change_website_email op pause or cancel stops it.' }) };
+}
+
 export const WEBSITE_TOOLS = [SAVE_PREVIEW, CHANGE_PREVIEW, UPDATE_STORE, STORE_DAY, SAVE_SLIDE, CHANGE_SLIDE, ORDER_SLIDES,
-  UPLOAD_PHOTO, LINK_TOOL, CHECK_LINK, TICKET_SETTINGS, TICKET_DAY, CHECKIN, CHANGE_CHECKIN];
+  UPLOAD_PHOTO, LINK_TOOL, CHECK_LINK, TICKET_SETTINGS, TICKET_DAY, CHECKIN, CHANGE_CHECKIN, EMAILS, SAVE_EMAIL, CHANGE_EMAIL];
 export const WEBSITE_RUNNERS = {
   save_website_preview: savePreview, change_website_preview: changePreview, update_website_store: updateStore,
   set_website_store_day: setStoreDay, save_website_slide: saveSlide, change_website_slide: changeSlide, order_website_slides: orderSlides,
   upload_website_photo: uploadPhoto, create_website_photo_upload_link: createLink, check_website_photo_upload: checkLink,
   update_website_ticket_settings: updateTicketSettings, change_website_ticket_day: changeTicketDay,
   get_website_checkin: getCheckin, change_website_checkin: changeCheckin,
+  get_website_emails: getEmails, save_website_email: saveEmail, change_website_email: changeEmail,
 };

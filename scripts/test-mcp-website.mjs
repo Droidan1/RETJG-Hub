@@ -593,10 +593,10 @@ await section('server thumbnails', async () => {
 });
 
 // ── 12. The future: every website action is in the MCP ─────────────────────
-// The actions worker.js routes to a handleSite*Action or handleTicket*Action handler, from its source.
+// The actions worker.js routes to a handleSite*Action, handleTicket*Action or handleMarketingCampaignAction handler, from its source.
 function routedSiteActions(src) {
   const out = new Set();
-  for (const m of src.matchAll(/if \(([^{}]*?)\)\s*\{[^{}]*?return (handle(?:Site|Ticket)\w*Action)\(/g)) {
+  for (const m of src.matchAll(/if \(([^{}]*?)\)\s*\{[^{}]*?return (handle(?:Site|Ticket|MarketingCampaign)\w*Action)\(/g)) {
     for (const a of m[1].matchAll(/=== "([a-z0-9-]+)"/g)) out.add(a[1]);
   }
   return [...out];
@@ -605,7 +605,7 @@ const uncovered = (actions) => actions.filter(a => !(a in site.WEBSITE_EXPOSED) 
 await section('completeness', async () => {
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
   const routed = routedSiteActions(src);
-  ok(routed.length >= 25 && ['site-slide-order', 'bin-preview-save', 'ticket-event-save', 'ticket-door'].every(a => routed.includes(a)), `the scan finds the website actions (${routed.length})`);
+  ok(routed.length >= 37 && ['site-slide-order', 'bin-preview-save', 'ticket-event-save', 'ticket-door', 'marketing-campaign-send'].every(a => routed.includes(a)), `the scan finds the website actions (${routed.length})`);
   eq(uncovered(routed), [], 'every website action is exposed in the MCP or listed as not exposed (mcp/website.mjs)');
   eq(Object.keys(site.WEBSITE_EXPOSED).filter(a => !routed.includes(a)), [], 'no exposed action is missing from worker.js');
   eq(Object.keys(site.WEBSITE_EXPOSED).filter(a => a in site.WEBSITE_NOT_EXPOSED), [], 'none is both');
@@ -616,7 +616,7 @@ await section('completeness', async () => {
   for (const a of Object.keys(site.WEBSITE_EXPOSED)) {
     const isRead = readThrough.includes(`"${a}"`), isWrite = door.includes(`["${a}", "POST"]`);
     const want = site.WEBSITE_WRITE_ACTIONS.includes(a) ? [false, true, false] : site.WEBSITE_DOOR_READS.includes(a) ? [false, false, true] : [true, false, false];
-    eq([isRead, isWrite, door.includes(`["${a}", "GET"]`)], want, `${a}: ${want[1] ? 'a write: the agent door only, never the read-through' : want[2] ? "a read with customers' names: the agent door only" : 'a read: the read-through only'}`);
+    eq([isRead, isWrite, door.includes(`["${a}", "GET"]`)], want, `${a}: ${want[1] ? 'a write: the agent door only, never the read-through' : want[2] ? "a private read: the agent door only" : 'a read: the read-through only'}`);
   }
   // 🔑 Every page of the Hub's Website menu, by name, can be read here, and changed unless it only reports.
   const menu = /<div id="nav-website-sub"[\s\S]*?\n {10}<\/div>/.exec(fs.readFileSync(path.join(repo, 'index.html'), 'utf8'))[0];

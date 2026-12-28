@@ -26,7 +26,7 @@ import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, WEBSITE_SCOPE,
 import { QUERIES, READING_RULES, UsageError, QueryError, checkArgs, inputSchema, runQuery } from '../cli/reporting.mjs';
 import { WRITE_TOOLS, runWrite } from './writes.mjs';
 import { SUPPLY_TOOLS, SUPPLY_RUNNERS, SUPPLY_METHODS } from './supply.mjs';
-import { WEBSITE_TOOLS, WEBSITE_RUNNERS, WEBSITE_WRITE_ACTIONS, WEBSITE_DOOR_READS } from './website.mjs';
+import { WEBSITE_TOOLS, websiteToolsFor, WEBSITE_RUNNERS, WEBSITE_WRITE_ACTIONS, WEBSITE_DOOR_READS } from './website.mjs';
 
 // Two eras of MCP. 2025 clients open with `initialize` and agree one of these
 // (newest first: an unknown requested version is answered with the newest)…
@@ -37,21 +37,22 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.15.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.16.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
 // only, never a shared cache.
 const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
 const INSTRUCTIONS = 'Sales, Retail Summary, labor, inventory and store supply data for the Bargain Lane stores in RETJG HUB, and what the Hub '
-  + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides, visitors, bin tickets and check-in). '
+  + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides, visitors, bin tickets and check-in, and for an owner the deals emails). '
   + 'Every tool only reads, except update_supply_request, the other supply writes (create_/comment_on_/delete_supply_request, '
   + 'clear_supply_requests, confirm_/reject_supply_match, add_/change_/remove_supply_order, set_supply_budget), create/update/delete_clover_item and the website writes '
   + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s), '
   + 'upload_website_photo, create_website_photo_upload_link, update_website_ticket_settings, change_website_ticket_day, '
-  + 'change_website_checkin) where they are offered; '
+  + 'change_website_checkin, save_/change_website_email) where they are offered; '
   + 'all but update_supply_request only preview unless called with confirm true, which needs the user\'s yes first '
   + '(the photo upload link needs no yes: it adds nothing until the user uploads with it). '
+  + 'change_website_email op send and op schedule email customers and can\'t be taken back: only when the user plainly asked for that. '
   + 'Call list_stores for store ids. Dates are YYYY-MM-DD, Eastern time; yesterday is the latest complete day. '
   + 'Before drawing conclusions from the numbers:\n'
   + READING_RULES.map(r => '- ' + r).join('\n');
@@ -141,7 +142,7 @@ async function oauthMcp(request, env, ctx) {
   // 🛑 The website only, and only with the box ticked at sign-in (website:write); a connection made before 2026-12-24, or
   // without the tick, reads. As themselves: the main worker checks on every write that they may still change the website.
   const website = ctx.auth.scope.includes(WEBSITE_SCOPE);
-  return serveMcp(request, env, { writeAs: website ? p.userId : null, writes: WEBSITE_TOOLS, role: p.role });
+  return serveMcp(request, env, { writeAs: website ? p.userId : null, writes: websiteToolsFor(p.role), role: p.role });
 }
 
 // Every refresh re-asks the main worker who this is (≤ 1 hour after a demotion or a

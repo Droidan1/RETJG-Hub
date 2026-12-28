@@ -1,4 +1,4 @@
-// Admin › Bargain Lane › Deals emails (2026-12-16; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) — in a REAL
+// Website › Deals Emails (2026-12-16; Admin › Bargain Lane until 2026-12-28; docs/plans/klaviyo-phase-3-campaigns.md §6, C4, C12) — in a REAL
 // BROWSER, against a fake worker that answers worker.js's campaign shapes (handleMarketingCampaignAction) and refuses
 // what it refuses, on a desktop and a phone, in light, dark and pure black.
 //
@@ -12,7 +12,8 @@
 // saves a screenshot per theme. Every name, subject and address here is made up (this repo is public).
 //
 // The worker's half (who may call it, the sender, the webhook) is scripts/test-marketing-campaigns.mjs. This checks the page:
-//   1. Access: a superuser has the tool, in the rail and Admin's sidebar; an admin never, not even by hand
+//   1. Access: a superuser has the page, in the Website group and the phone's Menu, and Admin no longer has it; an admin
+//      never, not even by hand
 //   2. Compose: fields and blocks, add, reorder, remove; Save sends exactly the worker's shape; the page refuses what
 //      the worker would (an empty block, an http:// link) with no call; a typed name or subject is painted as text
 //   3. Images: upload as multipart field "image"; JPEG/PNG and 1 MB checked first; alt text needed; the server's refusal
@@ -24,7 +25,7 @@
 //   7. Every refusal in plain words: NOT_CONFIGURED (from `configured`), NOT_MIGRATED, NOT_TESTED, STALE, WRONG_STATUS,
 //      TEST_LIMIT, every paused reason, no answer; content that changed under the page is caught before the question
 //   8. Pause, Resume, Cancel and Unschedule, each asking first where it should
-//   9. Stats refresh while one sends (every 15 s, the clock faked), follow a change of status, and stop when the tool closes
+//   9. Stats refresh while one sends (every 15 s, the clock faked), follow a change of status, and stop when the page is left
 //  10. The preview: the server's html byte for byte in <iframe sandbox="">, no script runs and neither side reaches the
 //      other; the dark view
 //  11. Every theme: painted contrast ≥ 4.5:1, no console errors, nothing wider than a phone, no native dialogs
@@ -364,11 +365,10 @@ async function open({ who = SU, theme = 'light', phone = false, seed = SEED, con
   check(got === { light: 'light', dark: 'dark', oled: 'dark+oled' }[theme], `[${theme}] the app is ACTUALLY in ${theme} (${got})`);
   return { ctx, page, errs, consoleErrs, dialogs };
 }
-// Admin › Deals emails, once its list has loaded.
+// Website › Deals Emails, once its list has loaded.
 async function openTool(page) {
-  await page.evaluate(() => window.navigateToPage('admin-settings'));
-  await page.waitForFunction(() => !document.getElementById('page-admin-settings').classList.contains('hidden'), null, { timeout: 5000 });
-  await page.evaluate(() => adOpenTool('deals-emails'));
+  await page.evaluate(() => window.navigateToPage('deals-emails'));
+  await page.waitForFunction(() => !document.getElementById('page-deals-emails').classList.contains('hidden'), null, { timeout: 5000 });
   await page.waitForFunction(() => window.__dle.calls.some(c => c.action === 'marketing-campaigns') && document.getElementById('dle-list')
     && !/Loading/.test(document.getElementById('dle-list-status').textContent), null, { timeout: 5000 });
 }
@@ -397,39 +397,42 @@ const WEBP = Buffer.from('RIFF\x1a\x00\x00\x00WEBPVP8 ', 'binary');
 
 // ── 1. Access ──────────────────────────────────────────────────────────
 await section('1. access', async () => {
+  const shown = sel => page.evaluate(q => { const x = document.querySelector(q); return !!x && !!x.getClientRects().length; }, sel);
   let { page, errs } = await open({ who: SU });
-  await page.evaluate(() => window.navigateToPage('admin-settings'));
-  await page.waitForTimeout(300);
-  check(await page.evaluate(() => !!document.querySelector('#ad-rail .ad-item[data-tool="deals-emails"]:not(.ad-off)')), 'a superuser has Deals emails in the rail');
-  check(await page.evaluate(() => !!document.querySelector('#ad-side [data-ad-sub="bl"] .nav-item[data-ad-tool="deals-emails"]')), "…and in Admin's sidebar, under Bargain Lane");
-  check(await page.evaluate(() => adAllowed('deals-emails')), '…and adAllowed lets them open it');
-  await page.click('#ad-side [data-ad-group="bl"]');
-  await page.click('#ad-side .nav-item[data-ad-tool="deals-emails"]');
+  check(await page.evaluate(() => { const n = document.getElementById('nav-deals-emails');
+    return !!n && !n.classList.contains('hidden') && !!n.closest('#nav-website-sub') && n.textContent.trim() === 'Deals Emails'; }), "a superuser has Deals Emails in the sidebar's Website group");
+  await page.evaluate(() => window.toggleWebsiteMenu(true));
+  await page.click('#nav-deals-emails');
   await page.waitForFunction(() => document.querySelectorAll('#dle-list tbody tr').length > 0, null, { timeout: 5000 });
-  check(await page.evaluate(() => !document.getElementById('dle-pane').hidden), '…and the sidebar row opens the tool');
+  eq(await page.$$eval('[id^="page-"]', ps => ps.filter(p => !p.classList.contains('hidden')).map(p => p.id)), ['page-deals-emails'], '…which opens its own page, and only that');
+  check(await page.evaluate(() => document.getElementById('nav-deals-emails').classList.contains('active') && !document.getElementById('nav-website-sub').classList.contains('hidden')
+    && !document.getElementById('sidebar').classList.contains('ad-mode')), "…with its item lit, Website open, and Bargain Lane's own sidebar (not Admin's)");
   eq((await calls(page, 'marketing-campaigns')).map(c => c.method), ['GET'], '…which reads the list once, by GET');
   eq(await page.$$eval('#dle-list tbody tr', rs => rs.map(r => Number(r.dataset.id))), [7, 6, 5, 4, 3, 2, 1], '…every email, newest first');
+  // It left Admin: no row, no tool, and a tab that last had it open lands on Admin's first tool.
+  await page.evaluate(() => { sessionStorage.setItem('retjg.adminTool', 'deals-emails'); window.navigateToPage('admin-settings'); });
+  await page.waitForTimeout(300);
+  eq(await page.evaluate(() => [...document.querySelectorAll('#page-admin-settings [data-tool="deals-emails"], #ad-side [data-ad-tool="deals-emails"], #page-admin-settings #dle-pane')].length), 0,
+    '🔑 Admin has no Deals emails row or tool any more');
+  check(await page.evaluate(() => !!document.querySelector('#ad-side .nav-item[data-ad-tool="contact-import"]')), '…(control: Contact import is still there)');
+  eq(await page.$$eval('#page-admin-settings .ad-tool', ts => ts.filter(t => !t.hidden).map(t => t.dataset.tool)), ['users'], '…and a tab that last had it open there gets Users');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 
   ({ page, errs } = await open({ who: ADMIN }));
-  await page.evaluate(() => window.navigateToPage('admin-settings'));
+  check(await page.evaluate(() => document.getElementById('nav-deals-emails').classList.contains('hidden')), '🛑 an admin who is not a superuser has no Deals Emails item');
+  check(await page.evaluate(() => !document.getElementById('nav-site-analytics').classList.contains('hidden')), '…(control: they do have Website › Analytics)');
+  await page.evaluate(() => window.navigateToPage('deals-emails'));
   await page.waitForTimeout(300);
-  check(await page.evaluate(() => !adAllowed('deals-emails')), 'an admin who is not a superuser is not allowed the tool');
-  check(await page.evaluate(() => { const x = document.querySelector('#ad-rail .ad-item[data-tool="deals-emails"]'); return !!x && !x.getClientRects().length; }), '…its rail row is there but hidden from them');
-  check(await page.evaluate(() => !document.querySelector('#ad-side .nav-item[data-ad-tool="deals-emails"]')), '…and it is not in their sidebar');
-  check(await page.evaluate(() => !!document.querySelector('#ad-side .nav-item[data-ad-tool="truck-emails"]')), '…(control: the sidebar is drawn, with the tools they DO have)');
-  await page.evaluate(() => { try { adOpenTool('deals-emails'); } catch (e) {} });
-  await page.waitForTimeout(300);
-  check(await page.evaluate(() => document.getElementById('dle-pane').hidden), '…opening it by hand shows another tool');
+  check(!(await shown('#page-deals-emails')), '🛑 …opening it by hand is refused');
   check(!(await page.evaluate(() => window.__dle.calls.some(c => /^marketing-campaign/.test(c.action)))), '…and never asks the worker');
 
   ({ page } = await open({ who: SU, theme: 'dark', phone: true }));
-  await page.evaluate(() => window.navigateToPage('admin-settings'));
+  await page.click('#bn-menu');
   await page.waitForTimeout(300);
-  check(await page.evaluate(() => !!document.querySelector('#ad-rail .ad-item[data-tool="deals-emails"]').getClientRects().length), "on a phone the superuser's rail lists it");
-  await page.click('#ad-rail .ad-item[data-tool="deals-emails"]');
+  check(await shown('#menu-list .menu-row[data-page="deals-emails"]'), "on a phone the superuser's Menu lists it");
+  await page.click('#menu-list .menu-row[data-page="deals-emails"]');
   await page.waitForTimeout(300);
-  check(await page.evaluate(() => !document.getElementById('dle-pane').hidden), '…and tapping it opens the tool');
+  check(await shown('#dle-pane'), '…and tapping it opens the page');
 });
 
 // ── 2. Compose ─────────────────────────────────────────────────────────
@@ -764,8 +767,7 @@ await section('7. refusals', async () => {
   // NOT_MIGRATED on the list.
   let { page } = await open({ who: SU });
   await page.evaluate(() => { window.__dle.fail = a => (a === 'marketing-campaigns' ? { status: 503, body: { error: "Deals emails aren't set up on the server yet: migration-114 has not run.", code: 'NOT_MIGRATED' } } : null); });
-  await page.evaluate(() => window.navigateToPage('admin-settings'));
-  await page.evaluate(() => adOpenTool('deals-emails'));
+  await page.evaluate(() => window.navigateToPage('deals-emails'));
   await page.waitForFunction(() => /migration/.test(document.getElementById('dle-list-status').textContent), null, { timeout: 4000 });
   const nm = await txt(page, '#dle-list-status');
   check(/^Deals emails aren't set up on the server yet: its database step \(migration-114\) hasn't been run, so nothing can be saved or sent\.$/.test(nm), `NOT_MIGRATED: ${nm}`);
@@ -946,18 +948,18 @@ await section('9. stats polling', async () => {
   await page.waitForTimeout(150);
   // A paused email has nothing coming: but #4 is scheduled, so the list is read instead.
   check((await calls(page, 'marketing-campaign-stats')).length === n1, "…and a paused one's counts aren't read again");
-  // Closing the tool stops it.
+  // Leaving the page stops it.
   await openId(page, 4);
-  await page.evaluate(() => adOpenTool('contact-import'));
+  await page.evaluate(() => window.navigateToPage('admin-settings'));
   const s0 = (await calls(page, 'marketing-campaign-stats')).length;
   await page.clock.fastForward(31000);
   await page.waitForTimeout(150);
-  check((await calls(page, 'marketing-campaign-stats')).length === s0, '🔑 with another tool open, nothing more is read');
-  await page.evaluate(() => adOpenTool('deals-emails'));
+  check((await calls(page, 'marketing-campaign-stats')).length === s0, '🔑 on another page, nothing more is read');
+  await page.evaluate(() => window.navigateToPage('deals-emails'));
   await page.waitForTimeout(150);
   await page.clock.fastForward(16000);
   await page.waitForFunction(s0 => window.__dle.calls.filter(c => c.action === 'marketing-campaign-stats').length > s0, s0, { timeout: 3000 });
-  check(true, '(control: back on the tool, the scheduled one open, it reads again)');
+  check(true, '(control: back on the page, the scheduled one open, it reads again)');
 });
 
 // ── 10. The preview ────────────────────────────────────────────────────
@@ -1013,7 +1015,7 @@ for (const [theme, phone] of [['light', false], ['dark', false], ['oled', false]
     const seed = SEED.map(c => (c.id === 6 ? { ...c, blocks: [...FULL, IMGB] } : c.id === 7 ? { ...c, name: 'Flyer only', subject: 'Deals', blocks: [IMGB] } : c));
     const { page, errs, consoleErrs, dialogs } = await open({ who: SU, theme, phone, seed, configured: { webhook: false, stagingGuard: true } });
     await openTool(page);
-    await contrast(page, '#dle-pane .ad-h2', 'title', tag);
+    await contrast(page, '#page-deals-emails h1 + p', 'title', tag);
     await contrast(page, '#dle-pane .ad-lede', 'lede', tag);
     await contrast(page, '#dle-setup .ad-warnbox', 'setup: warning', tag);
     await contrast(page, '#dle-setup .ad-warnbox b', 'setup: warning, bold', tag);
