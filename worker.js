@@ -9450,6 +9450,21 @@ function siteBinPrices(v) {
   return { value: out };
 }
 function siteText(v, max) { return v === undefined || v === null ? null : typeof v === "string" && v.trim().length <= max ? v.trim() : undefined; }
+// The map sites a Directions link may open, and the paths that are a map there. Not any path: maps.google.com/url
+// forwards to whatever address it is given, and goo.gl shortens links to anywhere.
+// 🛑 The site drops any other link without telling anyone here, so the save refuses it. The site's own rule
+// (bargainlane-site src/render.js safeMapsUrl), and the MCP's at its preview (mcp/website.mjs mapsLinkOk): change all three.
+const SITE_MAPS_PATH = /^\/maps(?:\/|$)/, SITE_ANY_PATH = /^\//;
+const SITE_MAPS_LINKS = new Map([["www.google.com", SITE_MAPS_PATH], ["google.com", SITE_MAPS_PATH], ["goo.gl", SITE_MAPS_PATH],
+  ["maps.google.com", /^\/(?:maps(?:\/|$)|$)/], ["maps.app.goo.gl", SITE_ANY_PATH], ["maps.apple.com", SITE_ANY_PATH]]);
+function siteMapsLinkOk(v) {
+  if (!/^https:\/\/[^\s\x00-\x1f\x7f"'<>]+$/.test(v)) return false;
+  let u;
+  try { u = new URL(v); } catch (_) { return false; }
+  if (u.username || u.password || u.port) return false;
+  const path = SITE_MAPS_LINKS.get(u.hostname);
+  return !!path && path.test(u.pathname);
+}
 function siteProfile(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { error: "profile must be an object" };
   const bad = siteOnlyKeys(v, ["displayName", "address", "phone", "mapsUrl", "retailLine"]); if (bad) return { error: bad };
@@ -9460,7 +9475,7 @@ function siteProfile(v) {
   if (out.retailLine === undefined) return { error: "profile.retailLine: text up to 160 characters" };
   out.retailLine = out.retailLine || null;
   if (out.phone === undefined || (out.phone && !/^[0-9()+\-. ]+$/.test(out.phone))) return { error: "profile.phone: digits and ( ) + - . only" };
-  if (out.mapsUrl === undefined || (out.mapsUrl && !/^https:\/\/[^\s"'<>]+$/.test(out.mapsUrl))) return { error: "profile.mapsUrl must be an https link" };
+  if (out.mapsUrl === undefined || (out.mapsUrl && !siteMapsLinkOk(out.mapsUrl))) return { error: "The Directions link must be a Google Maps or Apple Maps link, such as https://maps.app.goo.gl/…" };
   if (v.address != null) {
     const a = v.address;
     if (typeof a !== "object" || Array.isArray(a) || siteOnlyKeys(a, ["street", "city", "state", "zip"])) return { error: "profile.address is {street, city, state, zip}" };
