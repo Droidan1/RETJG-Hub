@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v409';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v410';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -7533,13 +7533,6 @@
         #page-ats .ats-note{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 18px;border-radius:14px;border:1px solid var(--ats-warnLine);background:var(--ats-warnWash);font-size:13px;line-height:1.5}
         #page-ats .ats-note.bad{border-color:var(--ats-bad);background:var(--ats-badWash)}
         #page-ats .ats-note p{margin:0;flex:1 1 280px}
-        #page-ats .ats-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
-        #page-ats .ats-tiles:empty{display:none}
-        #page-ats .ats-tile{background:var(--ats-panel);border:1px solid var(--ats-hair);border-radius:10px;padding:14px 16px}
-        #page-ats .ats-tile b{display:block;font-size:24px;font-weight:600;line-height:1.15}
-        #page-ats .ats-tile span{display:block;margin-top:3px;font-size:12px;color:var(--ats-dim)}
-        #page-ats .ats-tile.warn{border-color:var(--ats-warnLine);background:var(--ats-warnWash)}
-        #page-ats .ats-tile.warn b{color:var(--ats-warn)}
         #ats-view{display:flex;flex-direction:column;gap:16px}
         #page-ats .ats-tw{overflow-x:auto}
         #page-ats table{width:100%;min-width:680px;border-collapse:collapse;font-size:14px}
@@ -7549,32 +7542,31 @@
         #page-ats .num{text-align:right}
         #page-ats td.dim,#page-ats .zero{color:var(--ats-dim)}
         #page-ats td.id{width:104px;white-space:nowrap;font-weight:600}
-        #page-ats .ats-open{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0;border:0;background:none;font-weight:600;cursor:pointer}
-        #page-ats .ats-open svg{width:14px;height:14px;color:var(--ats-dim);transition:transform .28s}
-        #page-ats tr.open .ats-open svg{transform:rotate(90deg)}
-        #page-ats tr.item{cursor:pointer}
+        #page-ats .ats-edit{min-height:40px;padding:0 6px;border:0;background:none;color:var(--ats-acc);font-size:13px;font-weight:600;cursor:pointer}
+        #page-ats td.act{text-align:right}
+        #page-ats tr.grp th{height:30px}
         #page-ats tr.item:hover td{background:var(--ats-hi)}
         #page-ats .ats-badge{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--ats-warnLine);background:var(--ats-warnWash);color:var(--ats-warn);font-size:11px;font-weight:600}
-        #page-ats .sapn{white-space:nowrap} #page-ats .sapn .ats-badge{margin-right:8px} #page-ats .sapn i{font-style:normal;font-size:12px;color:var(--ats-dim)}
+        #page-ats .sapn{white-space:nowrap} #page-ats .sapn .ats-badge{margin-right:8px} #page-ats :is(.sapn,.cpu) i{font-style:normal;font-size:12px;color:var(--ats-dim)} #page-ats .cpu i{display:inline-block}
         #page-ats .ph{display:none}
-        #page-ats td.ats-more{height:auto;padding:14px 18px 16px 34px;background:var(--ats-hi)}
-        #page-ats .ats-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin-bottom:14px}
+        #page-ats td.ats-more{height:auto;padding:14px 18px 16px;background:var(--ats-hi)}
+        #page-ats .ats-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px}
         #page-ats .ats-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:500;color:var(--ats-dim)}
         #page-ats .ats-form select,#page-ats .ats-form input{height:40px;min-width:140px;padding:0 10px;font-size:16px;border-radius:10px;border:1px solid var(--ats-line);background:var(--ats-panel);color:var(--ats-ink)}
         #page-ats .ats-form .wide{flex:1 1 200px}
         #page-ats .ats-form .changed{background:var(--ats-warnWash);border-color:var(--ats-warnLine)}
         #page-ats .ats-err{flex-basis:100%;margin:0;font-size:13px;color:var(--ats-bad)}
-        #page-ats .ats-bins{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr);gap:0 12px;max-width:640px;font-size:13px}
-        #page-ats .ats-bins>*{padding:5px 0;border-bottom:1px solid var(--ats-hair);overflow-wrap:anywhere}
-        #page-ats .ats-bins .h{font-size:11px;font-weight:600;color:var(--ats-dim)}
         #page-ats .ats-legend{padding:12px 18px;display:grid;gap:6px;font-size:13px;line-height:1.5;color:var(--ats-dim)}
         #page-ats .ats-legend b{font-weight:600;color:var(--ats-ink)}
         #page-ats .ats-empty{padding:22px 18px;font-size:13px;line-height:1.5;color:var(--ats-dim)}
         /* One set of column widths, so the sections line up down the page. */
-        @media (min-width:768px){#page-ats .ats-fgt{table-layout:fixed} #page-ats .ats-fgt th:nth-child(1){width:112px} #page-ats .ats-fgt th:nth-child(3){width:84px}
-          #page-ats .ats-fgt th:nth-child(4){width:104px} #page-ats .ats-fgt th:nth-child(5){width:84px} #page-ats .ats-fgt th:nth-child(6){width:22%}
-          #page-ats .ats-fgt.sap{min-width:900px} #page-ats .ats-fgt.sap th:nth-child(6){width:172px} #page-ats .ats-fgt.sap th:nth-child(7){width:18%}
-          #page-ats .ats-fgt.proc th:nth-child(5){width:104px} #page-ats .ats-hidt td.f:not(.num){white-space:nowrap}}
+        @media (min-width:768px){#page-ats .ats-fgt{table-layout:fixed} #page-ats .ats-fgt.sap{min-width:900px} #page-ats .ats-fgt.cost{min-width:960px}
+          #page-ats .c-id{width:70px} #page-ats .c-uom{width:64px} #page-ats .c-qty{width:84px} #page-ats .c-ad1{width:70px} #page-ats .c-proc{width:104px} #page-ats .c-cpu{width:112px}
+          #page-ats .c-ext{width:90px} #page-ats .c-sap{width:164px} #page-ats .c-note{width:104px} #page-ats .c-act{width:66px} #page-ats .ats-hidt td.f:not(.num){white-space:nowrap}
+          /* Narrower than the table (a tablet, a small laptop): Edit stays at the right edge, and its form inside what is in view.
+             Sticky also holds the heading's hidden "Edit", which would otherwise escape the table and let the whole page slide. */
+          #page-ats :is(td.act,th.c-act){position:sticky;right:0;z-index:1;box-shadow:-1px 0 0 var(--ats-hair)} #page-ats td.act{background:var(--ats-panel)}
+          #page-ats .ats-tw{container-type:inline-size} #page-ats .ats-form{position:sticky;left:18px;max-width:calc(100cqw - 36px)}}
         /* Phone (§4.8 phone variant): rows stack, nothing scrolls sideways. */
         @media (max-width:767px){
           #page-ats .ats-tw{overflow-x:visible} #page-ats table{min-width:0} #page-ats table,#page-ats tbody{display:block} #page-ats thead{display:none}
@@ -7583,6 +7575,7 @@
           #page-ats tr.item td.id{width:auto;order:1} #page-ats tr.item td.lead{order:2;margin-left:auto;font-weight:600}
           #page-ats tr.item td.desc{order:3;flex-basis:100%;font-weight:500} #page-ats tr.item td.f{order:4;font-size:13px;text-align:left;color:var(--ats-dim)}
           #page-ats tr.item td.nil{display:none} #page-ats .ph{display:inline;font-weight:400;color:var(--ats-dim)}
+          #page-ats tr.item td.act{order:5;margin-left:auto} #page-ats tr.grp,#page-ats tr.grp th{display:block} #page-ats tr.grp th{height:auto;padding:7px 14px}
           #page-ats tr.more{display:block} #page-ats td.ats-more{display:block;padding:12px 14px}
           #page-ats .ats-right{margin-left:0;flex-basis:100%;text-align:left} #page-ats .ats-q{width:100%}
           #page-ats .ats-form label{flex:1 1 130px} #page-ats .ats-form select,#page-ats .ats-form input{width:100%;min-width:0} #page-ats .ats-form .ats-btn{flex:1 1 100%}
@@ -7618,7 +7611,6 @@
             <div class="ats-status ats-hid hidden" id="ats-hid"><span id="ats-hid-t"></span><button type="button" class="ats-btn" id="ats-hid-b" aria-expanded="false" aria-controls="ats-view">Show them</button></div>
             <div class="ats-jump" id="ats-jump"></div>
           </section>
-          <div class="ats-tiles" id="ats-tiles"></div>
           <div id="ats-view" role="tabpanel" aria-labelledby="ats-t-fg"></div>
           <section class="ats-panel" id="ats-legend-p"><div class="ats-bar"><h2 class="ats-lbl">What this shows</h2></div><div class="ats-legend" id="ats-legend"></div></section>
         </div>
@@ -25257,13 +25249,12 @@
   // The RM1 ATS sheet as a page, through ?action=ats (worker.js syncAts: the newest SkuStack bin export, checked every
   // 15 minutes and sorted there into racks and processing). Quantities are the export's; an item's section, unit and note are the Hub's and are edited here.
   // The filter bar, tabs and app bar sit OUTSIDE what a render replaces, so typing never loses its box (trap 7).
-  const ats = { d: null, view: 'fg', q: '', com: false, hide: { fg: false, proc: true, reserved: true }, hid: false, open: new Set(), all: new Set(), draft: {}, err: {}, saving: null, seq: 0, busy: false, wired: false, fail: null };
+  const ats = { d: null, view: 'fg', q: '', com: false, hide: { fg: false, proc: true, reserved: true }, hid: false, open: new Set(), draft: {}, err: {}, saving: null, seq: 0, busy: false, wired: false, fail: null };
   const atsEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const atsN = n => Number(n || 0).toLocaleString('en-US');
   const ATS_WORDS = { Each: ['each', 'each'], Pallet: ['pallet', 'pallets'], Case: ['case', 'cases'], Truck: ['truckload', 'truckloads'], Lot: ['lot', 'lots'] };
   const atsWord = (u, n) => (ATS_WORDS[u] || ['with no unit', 'with no unit'])[n === 1 ? 0 : 1];
   const ATS_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const ATS_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
   // ATS FG and ATS Processing are one list of items with two quantities: the racks, and RM1's processing bins. An item
   // nobody has sorted is only listed where it has stock, or every processing item would sit in ATS FG at 0.
   const atsProc = () => ats.view === 'proc';
@@ -25361,7 +25352,7 @@
   function atsSay(t) { const s = el('ats-status'); if (s) s.textContent = `${t} ${s.dataset.line || ''}`.trim(); }
 
   function atsClick(e) {
-    const t = e.target, tab = t.closest('[data-ats-view]'), go = t.closest('[data-ats-go]'), save = t.closest('[data-ats-save]'), use = t.closest('[data-ats-use]'), all = t.closest('[data-ats-all]');
+    const t = e.target, tab = t.closest('[data-ats-view]'), go = t.closest('[data-ats-go]'), save = t.closest('[data-ats-save]'), use = t.closest('[data-ats-use]'), edit = t.closest('[data-ats-btn]');
     if (tab) { ats.view = tab.dataset.atsView; return atsRender(); }
     if (t.closest('#ats-refresh')) return atsRefresh();
     if (t.closest('#ats-hid-b')) { ats.hid = !ats.hid; atsRender(); if (ats.hid && el('ats-hidden')) el('ats-hidden').scrollIntoView({ block: 'start' }); return; }
@@ -25369,19 +25360,33 @@
     if (use) return atsRefresh(Number(use.dataset.atsUse));
     if (go) return el(go.dataset.atsGo).scrollIntoView({ block: 'start' });
     if (save) return atsSave(save.dataset.atsSave);
-    if (all) { ats.all.add(all.dataset.atsAll); return atsRender(); }
-    const row = t.closest('tr.item[data-ats-id]');
-    if (!row) return;
-    const id = row.dataset.atsId;
+    if (!edit) return;
+    const id = edit.dataset.atsBtn;
     if (!ats.open.delete(id)) ats.open.add(id);
     atsRender();
-    const again = [...document.querySelectorAll('#ats-view .ats-open')].find(b => b.dataset.atsBtn === id);
+    const again = [...document.querySelectorAll('#ats-view .ats-edit')].find(b => b.dataset.atsBtn === id);
     if (again) again.focus({ preventScroll: true });
   }
 
   const atsUnits = items => { const t = {}; for (const i of items) t[i.uom || ''] = (t[i.uom || ''] || 0) + atsHere(i); return [...Object.keys(ATS_WORDS), ''].filter(u => t[u] > 0).map(u => [u, t[u]]); };
   const atsCell = (n, cls, ph) => `<td class="${cls}${n ? '' : ' zero'}"><span class="ph">${ph} </span>${n == null ? '<span title="Not in this export">—</span>' : atsN(n)}</td>`;
-  const atsTile = (n, a, b, warn) => `<div class="ats-tile${warn ? ' warn' : ''}"><b>${atsN(n)}</b><span>${a}</span><span>${b}</span></div>`;
+  const atsUsd = (n, cents) => Number(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents, maximumFractionDigits: cents });
+
+  // The order inside a section (Brian, 2026-12-29): pallets, then everything else; in each, TJX, then JCPS, then the rest, most
+  // stock to least. An item with no unit yet is a pallet if its name starts FGP. That is for the order only, never for money.
+  const atsPal = it => it.uom ? it.uom === 'Pallet' : /^FGP\b/i.test(it.name);
+  const atsRank = it => /\bTJX\b/i.test(it.name) ? 0 : /\bJCPS?\b/i.test(it.name) ? 1 : 2;
+  const atsOrder = (a, b) => atsPal(b) - atsPal(a) || atsRank(a) - atsRank(b) || atsHere(b) - atsHere(a) || a.id.localeCompare(b.id);
+
+  // CPU is the item's cost (worker.js ats:costs) and Cost EXT that times the quantity on this tab. No Cost EXT unless the item is
+  // counted in the unit the cost is for: a cost per case times a count of units is not a cost.
+  const atsExt = it => it.cost && it.uom && it.uom === it.costUom ? it.cost * atsHere(it) : null;
+  function atsCostCells(it) {
+    const no = why => `<td class="num f nil zero"><span title="${why}">—</span></td>`, x = atsExt(it);
+    if (!it.cost) return no('The cost list has no cost for this item').repeat(2);
+    return `<td class="num f cpu"><span class="ph">CPU </span>${atsUsd(it.cost, 2)}${x == null && it.costUom ? ` <i title="The unit this cost is for">${atsWord(it.costUom, 1)}</i>` : ''}</td>`
+      + (x == null ? no(it.uom ? "The cost is for a different unit than this item is counted in" : "Set this item's unit with Edit to get its Cost EXT") : `<td class="num f${x ? '' : ' nil zero'}"><span class="ph">Cost EXT </span>${atsUsd(x, 0)}</td>`);
+  }
 
   // What SAP has committed in RM1 (worker.js syncAtsCommitted), beside ATS and never subtracted. "Over" needs SAP and
   // the Hub to count the item in the same unit: 900 cases against 261 units says nothing. Null: SAP has no such item.
@@ -25399,27 +25404,29 @@
   function atsMore(it) {
     const d = { section: it.section || '', uom: it.uom || '', notes: it.notes || '', ...ats.draft[it.id] }, was = k => (d[k] !== (it[k] || '') ? ' class="changed"' : '');
     const opts = (list, v, none) => `<option value="">${none}</option>` + list.map(x => `<option${x === v ? ' selected' : ''}>${atsEsc(x)}</option>`).join('');
-    const bins = [...(atsProc() ? it.procBins : it.bins)].sort((a, b) => b[3] - a[3]), show = ats.all.has(it.id) ? bins : bins.slice(0, 12), busy = ats.saving === it.id;
+    const busy = ats.saving === it.id;
     return `<div class="ats-form" data-ats-form="${atsEsc(it.id)}">
         <label>Section<select data-ats-field="section"${was('section')}>${opts(ats.d.sections, d.section, 'Unassigned')}</select></label>
         <label>Unit<select data-ats-field="uom"${was('uom')}>${opts(ats.d.units, d.uom, 'Not set')}</select></label>
         <label class="wide">Note<input type="text" maxlength="200" data-ats-field="notes"${was('notes')} value="${atsEsc(d.notes)}"></label>
         <button type="button" class="ats-btn go" data-ats-save="${atsEsc(it.id)}"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'Save'}</button>
-        ${ats.err[it.id] ? `<p class="ats-err" role="alert">Not saved. ${atsEsc(ats.err[it.id])}</p>` : ''}</div>
-      ${bins.length ? `<div class="ats-bins"><span class="h">Bin</span><span class="h">Region</span><span class="h num">Quantity</span><span class="h">Last changed</span>${show.map(b =>
-        `<span>${atsEsc(b[1])}${b[0] === 'RM1-Wholesale' ? '' : ` (${atsEsc(b[0])})`}</span><span>${atsEsc(b[2] || '—')}</span><span class="num">${atsN(b[3])}</span><span>${b[4] ? atsDay(b[4]).replace(/^\w+, /, '') : '—'}</span>`).join('')}</div>` : `<span class="ats-cnt">No ${atsProc() ? 'processing ' : ''}bins hold this item in this export.</span>`}
-      ${show.length < bins.length ? `<button type="button" class="ats-btn" style="margin-top:10px" data-ats-all="${atsEsc(it.id)}">Show all ${atsN(bins.length)} bins</button>` : ''}`;
+        ${ats.err[it.id] ? `<p class="ats-err" role="alert">Not saved. ${atsEsc(ats.err[it.id])}</p>` : ''}</div>`;
   }
   function atsPanel(name, items, id, un) {
-    const proc = atsProc(), sap = !proc && !!ats.d.committed;
-    const rows = items.map(it => { const open = ats.open.has(it.id); return `<tr class="item${open ? ' open' : ''}" data-ats-id="${atsEsc(it.id)}">
-        <td class="id"><button type="button" class="ats-open" data-ats-btn="${atsEsc(it.id)}" aria-expanded="${open}" aria-label="Item ${atsEsc(it.id)}: bins, section and unit">${ATS_CHEV}${atsEsc(it.id)}</button></td>
+    const proc = atsProc(), sap = !proc && !!ats.d.committed, cost = !!ats.d.costs, cols = 7 + (cost ? 2 : 0) + (sap ? 1 : 0), pal = items.filter(atsPal).length;
+    const head = t => `<tr class="grp"><th colspan="${cols}" scope="colgroup">${t}</th></tr>`;
+    const rows = items.map((it, k) => { const open = ats.open.has(it.id), split = pal && pal < items.length; return `${split && k === 0 ? head('Pallets') : split && k === pal ? head(items.slice(pal).every(x => x.uom === 'Each') ? 'Units' : 'Everything else') : ''}<tr class="item" data-ats-id="${atsEsc(it.id)}">
+        <td class="id">${atsEsc(it.id)}</td>
         <td class="desc">${atsEsc(it.name)}${it.type === null ? ' <span class="ats-badge" title="The WMS has no type for this item">No type</span>' : ''}</td><td class="dim f${it.uom ? '' : ' nil'}">${atsEsc(it.uom || '—')}</td>
-        ${proc ? atsCell(it.proc, 'num lead', 'In processing') + '<td class="num f nil"></td>' : atsCell(it.rm1, 'num lead', 'RM1') + atsCell(it.ad1, 'num f', 'AD1')}${sap ? atsSapCell(it) : ''}<td class="dim f${it.notes ? '' : ' nil'}">${atsEsc(it.notes)}</td></tr>${open ? `<tr class="more"><td class="ats-more" colspan="${sap ? 7 : 6}">${atsMore(it)}</td></tr>` : ''}`; }).join('');
+        ${proc ? atsCell(it.proc, 'num lead', 'In processing') + '<td class="num f nil"></td>' : atsCell(it.rm1, 'num lead', 'RM1') + atsCell(it.ad1, 'num f', 'AD1')}${cost ? atsCostCells(it) : ''}${sap ? atsSapCell(it) : ''}<td class="dim f${it.notes ? '' : ' nil'}">${atsEsc(it.notes)}</td>
+        <td class="act"><button type="button" class="ats-edit" data-ats-btn="${atsEsc(it.id)}" aria-expanded="${open}" aria-label="${open ? 'Close' : 'Edit'} item ${atsEsc(it.id)}: section, unit and note">${open ? 'Close' : 'Edit'}</button></td></tr>${open ? `<tr class="more"><td class="ats-more" colspan="${cols}">${atsMore(it)}</td></tr>` : ''}`; }).join('');
     const totals = atsUnits(items).map(([u, n]) => `${atsN(n)} ${atsWord(u, n)}`).join(' · ');
+    // The section's cost, and what it leaves out: a total that is short says so. A quantity below 0 counts, as it does in the units.
+    const held = items.filter(i => atsHere(i)), ext = held.map(atsExt).filter(x => x != null), miss = held.length - ext.length;
+    const value = cost && ext.length ? ` · ${atsUsd(ext.reduce((a, x) => a + x, 0), 0)} cost${!proc && items.some(i => i.ad1 == null) ? ', RM1 only' : ''}${miss ? `, ${atsN(miss)} item${miss === 1 ? '' : 's'} not included` : ''}` : '';
     return `<section class="ats-panel" id="${id}" aria-label="${atsEsc(name)}"><div class="ats-bar"><h2 class="ats-lbl">${atsEsc(name)}</h2>${un ? '<span class="ats-badge">Needs a section</span>' : ''}
-        <span class="ats-cnt">${atsN(items.length)} item${items.length === 1 ? '' : 's'}</span><span class="ats-right">${un ? 'Units differ, so no total' : totals || (proc ? 'None in processing' : 'None in stock')}</span></div>
-      <div class="ats-tw"><table class="ats-fgt${sap ? ' sap' : proc ? ' proc' : ''}"><thead><tr><th>Item #</th><th>Description</th><th>Unit</th>${proc ? '<th class="num">In processing</th><th class="num">Pallet count</th>' : '<th class="num">RM1</th><th class="num">AD1</th>'}${sap ? '<th class="num">Committed (SAP)</th>' : ''}<th>Note</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+        <span class="ats-cnt">${atsN(items.length)} item${items.length === 1 ? '' : 's'}</span><span class="ats-right">${un ? 'Units differ, so no total' : totals || (proc ? 'None in processing' : 'None in stock')}${value}</span></div>
+      <div class="ats-tw"><table class="ats-fgt${sap ? ' sap' : ''}${cost ? ' cost' : ''}"><thead><tr><th class="c-id">Item #</th><th>Description</th><th class="c-uom">Unit</th>${proc ? '<th class="num c-proc">In processing</th><th class="num c-proc">Pallet count</th>' : '<th class="num c-qty">RM1</th><th class="num c-ad1">AD1</th>'}${cost ? '<th class="num c-cpu">CPU</th><th class="num c-ext">Cost EXT</th>' : ''}${sap ? '<th class="num c-sap">Committed (SAP)</th>' : ''}<th class="c-note">Note</th><th class="c-act"><span class="sr-only">Edit</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   // Why an item is not ATS, or '' when it is: the type worker.js marked `hidden` (the WMS calls it something other than ATS_TYPES),
@@ -25430,7 +25437,7 @@
   function atsHidden(items) {
     const proc = atsProc(), sap = !proc && !!ats.d.committed;
     return `<section class="ats-panel" id="ats-hidden" aria-label="Hidden items"><div class="ats-bar"><h2 class="ats-lbl">Hidden items</h2><span class="ats-cnt">${atsN(items.length)} item${items.length === 1 ? '' : 's'}, ${atsN(items.filter(i => atsHere(i) > 0).length)} in ${proc ? 'processing' : 'stock'}</span><span class="ats-right">Not in any count on this page</span></div>
-      <div class="ats-tw"><table class="ats-hidt"><thead><tr><th>Item #</th><th>Description</th><th>Why</th><th>Section</th>${proc ? '<th class="num">In processing</th>' : '<th class="num">RM1</th><th class="num">AD1</th>'}${sap ? '<th class="num">Committed (SAP)</th>' : ''}</tr></thead><tbody>${items.map(i => `<tr class="item" style="cursor:default">
+      <div class="ats-tw"><table class="ats-hidt"><thead><tr><th>Item #</th><th>Description</th><th>Why</th><th>Section</th>${proc ? '<th class="num">In processing</th>' : '<th class="num">RM1</th><th class="num">AD1</th>'}${sap ? '<th class="num">Committed (SAP)</th>' : ''}</tr></thead><tbody>${items.map(i => `<tr class="item">
         <td class="id">${atsEsc(i.id)}</td><td class="desc">${atsEsc(i.name)}</td><td class="dim f">${atsEsc(atsWhy(i))}</td><td class="dim f">${atsEsc(i.section || 'Unassigned')}</td>
         ${proc ? atsCell(i.proc, 'num lead', 'In processing') : atsCell(i.rm1, 'num lead', 'RM1') + atsCell(i.ad1, 'num f', 'AD1')}${sap ? atsSapCell(i) : ''}</tr>`).join('')}</tbody></table></div></section>`;
   }
@@ -25468,7 +25475,7 @@
     el('ats-com-w').classList.toggle('hidden', blank || v !== 'fg' || !sap);
     el('ats-hid').classList.add('hidden');
     if (blank) {
-      set('ats-tiles', ''); set('ats-jump', '');
+      set('ats-jump', '');
       line(!d ? (ats.fail ? 'Nothing to show yet.' : 'Loading…') : v === 'fg' ? 'No export yet.' : 'No reserved quantities yet.');
       view.innerHTML = !d ? '' : `<div class="ats-panel"><div class="ats-empty">${v === 'fg' ? 'The Hub checks for a new SkuStack export every 15 minutes. As soon as someone exports the bins from SkuStack, they show here.' : 'Reserved quantities are read from Sellercloud with each check. None have been read yet.'}</div></div>`;
       return;
@@ -25477,17 +25484,14 @@
     const none = `<div class="ats-panel"><div class="ats-empty">${q ? `No items match “${atsEsc(ats.q.trim())}”.` : 'Nothing to show with this filter on.'}</div></div>`;
     if (v !== 'reserved') {
       const proc = v === 'proc', all = d.items.filter(atsListed), items = all.filter(i => !atsWhy(i)), hid = all.filter(atsWhy), hidStock = hid.filter(i => atsHere(i) > 0);
-      const stock = items.filter(i => atsHere(i) > 0), un = items.filter(i => !i.section), unStock = un.filter(i => atsHere(i) > 0).sort((a, b) => atsHere(b) - atsHere(a)), listed = items.filter(i => i.section);
-      const has = i => { const c = sap && atsSap(i); return !!c && c.n > 0; }, short = sap && !proc ? items.filter(i => { const c = atsSap(i); return c && c.over; }) : [];
+      const stock = items.filter(i => atsHere(i) > 0), un = items.filter(i => !i.section), unStock = un.filter(i => atsHere(i) > 0), listed = items.filter(i => i.section);
+      const has = i => { const c = sap && atsSap(i); return !!c && c.n > 0; };
       const keep = i => hit(i) && (!ats.hide[v] || atsHere(i) > 0) && (proc || !ats.com || !sap || has(i));
       const seen = new Set(d.items.filter(i => atsWhy(i) || atsListed(i)).map(i => i.id)), off = sap ? Object.entries(sap.items).filter(([id, c]) => c.committed > 0 && !seen.has(id)) : [];
-      const secs = d.sections.map((n, k) => [n, listed.filter(i => i.section === n && keep(i)), `ats-s${k}`]).filter(x => x[1].length);
-      const loose = un.filter(keep).sort((a, b) => atsHere(b) - atsHere(a));
+      const secs = d.sections.map((n, k) => [n, listed.filter(i => i.section === n && keep(i)).sort(atsOrder), `ats-s${k}`]).filter(x => x[1].length);
+      const loose = un.filter(keep).sort(atsOrder);
       if (loose.length) secs.push(['Unassigned', loose, 'ats-un', true]);
-      line(`${atsN(stock.length)} item${stock.length === 1 ? '' : 's'} in ${proc ? 'processing' : 'stock'}. ${unStock.length ? `${atsN(unStock.length)} ${unStock.length === 1 ? "isn't" : "aren't"} in a section yet; open one to give it a section and unit.` : 'Every one is in a section.'}${sap && !proc ? ` Committed is from SAP, loaded ${atsStamp(sap.loadedAt)}.` : ''}`);
-      set('ats-tiles', atsUnits(listed).map(([u, n]) => { const k = listed.filter(i => (i.uom || '') === u && atsHere(i) > 0).length; return atsTile(n, u === 'Each' ? 'units (each)' : atsWord(u, n), `in ${atsN(k)} item${k === 1 ? '' : 's'}`); }).join('')
-        + (unStock.length ? atsTile(unStock.length, `item${unStock.length === 1 ? '' : 's'} with no section`, `Largest: ${atsEsc(unStock[0].name)}, ${atsN(atsHere(unStock[0]))}`, true) : '')
-        + (short.length ? atsTile(short.length, `item${short.length === 1 ? '' : 's'} over-committed`, 'SAP has promised more than RM1 has', true) : ''));
+      line(`${atsN(stock.length)} item${stock.length === 1 ? '' : 's'} in ${proc ? 'processing' : 'stock'}. ${unStock.length ? `${atsN(unStock.length)} ${unStock.length === 1 ? "isn't" : "aren't"} in a section yet; use Edit to give ${unStock.length === 1 ? 'it' : 'each'} a section and unit.` : 'Every one is in a section.'}${sap && !proc ? ` Committed is from SAP, loaded ${atsStamp(sap.loadedAt)}.` : ''}`);
       set('ats-jump', secs.map(([n, i, id, w]) => `<button type="button" class="ats-chip${w ? ' warn' : ''}" data-ats-go="${id}">${atsEsc(n)}<span>${atsN(i.length)}</span></button>`).join(''));
       // Hidden items: how many and what they are, and the list on request. A search that finds one always shows it, so looking up
       // its number never reads as "no such item".
@@ -25500,7 +25504,9 @@
         hidEcom && `${atsN(hidEcom)} with Ecom in the description`].filter(Boolean).join(' and ')}.` : `${atsN(hid.length)} hidden item${hid.length === 1 ? ' has' : 's have'} none in ${proc ? 'processing' : 'stock'}.`;
       el('ats-hid-b').textContent = hidOpen ? 'Hide them' : 'Show them'; el('ats-hid-b').setAttribute('aria-expanded', String(hidOpen));
       el('ats-hid-b').classList.toggle('hidden', !!q || !hidKeep.length);   // a search shows what it finds, and a filter can leave none
+      const was = [...view.querySelectorAll('.ats-panel[id] > .ats-tw')].map(w => [w.parentElement.id, w.scrollLeft]);
       view.innerHTML = secs.map(([n, i, id, w]) => atsPanel(n, i, id, w)).join('') + (hidOpen ? atsHidden(hidKeep) : '') || none;
+      for (const [id, x] of was) if (x && el(id)) el(id).querySelector('.ats-tw').scrollLeft = x;   // a table scrolled sideways stays where it was
       const other = (ex.left && ex.left.other) || [];
       set('ats-legend', (proc ? `<div><b>In processing</b> is what sits in RM1's processing bins, the same ones as the ATS sheet: ${d.processing.bins.map(atsEsc).join(', ')}. ATS FG leaves them out, so nothing is counted twice.</div>
         <div>Only an export of every bin updates this tab. The morning export covers the racks, so it changes ATS FG and leaves these numbers as they are.</div>
@@ -25512,6 +25518,9 @@
         <div><b>Items with Ecom in the description are hidden too</b>, whatever their type.</div>
         ${items.some(i => i.type === null) ? `<div><span class="ats-badge">No type</span> The WMS has no type for this item, so it is shown until it gets one.</div>` : ''}
         <div>Quantities are in the item's unit: units, pallets, cases or truckloads. Different units are never added together.</div>
+        <div>Each section lists its pallets first, then everything else. In each, TJX comes first, then JCPS, then the rest, from most stock to least.</div>
+        ${d.costs ? `<div><b>CPU</b> is the cost of one: a unit, a pallet or a case. <b>Cost EXT</b> is that times ${proc ? 'the quantity in processing' : d.items.some(i => i.ad1 == null) ? "RM1 alone, because this export didn't cover AD1" : 'RM1 and AD1 together'}. The costs are SAP's, copied from the RM1 ATS sheet${d.costs.asOf ? ` on ${atsDay(d.costs.asOf).replace(/^\w+, /, '')}, ${d.costs.asOf.slice(0, 4)}` : ''}, so they don't update by themselves. — means that list has no cost for the item.</div>
+        ${items.some(i => i.cost && atsExt(i) == null) ? `<div>A CPU with a unit beside it, like “pallet”, has no Cost EXT because the item isn't counted in that unit here. If it just has no unit yet, set one with Edit.</div>` : ''}` : ''}
         <div><span class="ats-badge">Needs a section</span> The item is in SkuStack but nobody has given it a section yet.</div>
         ${sap && !proc ? `<div><b>Committed (SAP)</b> is what SAP has promised to open orders from RM1, read every 15 minutes. It isn't subtracted. — means SAP has no RM1 line for the item.</div>
         <div><span class="ats-badge">Over by 5</span> SAP has committed that many more than RM1 has available. It only shows when SAP and the Hub count the item in the same unit; when they don't, SAP's unit is written beside the number.</div>
@@ -25524,9 +25533,9 @@
       reserved: res[id] ? res[id].reserved : 0, physical: res[id] ? res[id].physical : null, ats: by[id] && ex ? atsQty(by[id]) : null })).sort((a, b) => b.reserved - a.reserved || a.id.localeCompare(b.id));
     const rows = all.filter(hit), n = Object.keys(res).length, at = new Date(d.reserved.at);
     line(`${atsN(n)} item${n === 1 ? ' has' : 's have'} some quantity reserved for orders. Read from Sellercloud ${at.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.${st.reservedError ? ' The last try to update it failed, so this is the reading before.' : ''}`);
-    set('ats-tiles', ''); set('ats-jump', '');
+    set('ats-jump', '');
     view.innerHTML = rows.length ? `<section class="ats-panel" aria-label="Reserved for orders"><div class="ats-bar"><h2 class="ats-lbl">Reserved for orders</h2><span class="ats-cnt">${atsN(rows.length)} item${rows.length === 1 ? '' : 's'}</span><span class="ats-right">RM1 and AD1 together</span></div>
-      <div class="ats-tw"><table><thead><tr><th>Item #</th><th>Description</th><th>Unit</th><th>Section</th><th class="num">Reserved</th><th class="num">In the warehouse</th><th class="num">ATS FG</th></tr></thead><tbody>${rows.map(r => `<tr class="item" style="cursor:default">
+      <div class="ats-tw"><table><thead><tr><th>Item #</th><th>Description</th><th>Unit</th><th>Section</th><th class="num">Reserved</th><th class="num">In the warehouse</th><th class="num">ATS FG</th></tr></thead><tbody>${rows.map(r => `<tr class="item">
         <td class="id">${atsEsc(r.id)}</td><td class="desc">${atsEsc(r.name)}</td><td class="dim f${r.uom ? '' : ' nil'}">${atsEsc(r.uom || '—')}</td><td class="dim f">${atsEsc(r.section)}</td>
         ${atsCell(r.reserved, 'num lead', 'Reserved')}${atsCell(r.physical, `num f${r.physical == null ? ' nil' : ''}`, 'In the warehouse')}${atsCell(r.ats, `num f${r.ats == null ? ' nil' : ''}`, 'ATS FG')}</tr>`).join('')}</tbody></table></div></section>` : none;
     set('ats-legend', `<div><b>Reserved</b> is what Sellercloud is holding for orders in RM1-Wholesale and AD1. It may not match SAP's committed number${sap ? ', which is on the ATS FG tab' : ''}.</div>

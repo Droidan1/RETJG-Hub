@@ -15,6 +15,8 @@
 //     error. SAP being down never fails a check for a new export, and the export failing never stops SAP's.
 //   - Only Finished Goods and Store Priced items (the WMS's types) are not `hidden`. An item with no type, one not looked up yet, and
 //     every item while the types cannot be read stay visible. A failed read never replaces the last good one.
+//   - A cost is only sent where the list has one above 0, with the unit it is for. No list, or one that can't be read: no cost
+//     and no claim of one, and the numbers still load.
 //   - The missed-export alert goes to superusers only, at 12:35 and 8:35 PM Eastern on weekdays, when no export of every
 //     bin finished since 12 or 8. It is silent until the first one arrives on time and after three misses in a row.
 // Item names here are made up: this repo is public.
@@ -302,6 +304,19 @@ files[704] = xlsx([HEAD, ...PROC]); jobs = [job(704), job(703)];
   b = (await call('ats')).b; eq([seen(b)['9001'], seen(b)['9002']], [['WIP', true], [undefined, undefined]], 'an item not looked up yet is shown, and not called untyped');
   eq((await post('ats-item-save', { id: '9001', section: 'Home', uom: 'Each' })).b.item.hidden, true, 'saving an item does not change what it is');
   typ = fill({});
+}
+
+// ── 8b. costs, from the list loaded by hand ──────────────────────────────────
+{
+  const kv = env.SALES_SNAPSHOTS, seen = async () => { const { s, b } = await call('ats'), i = item(b, '9001'), z = item(b, '9002'); return [s, b.costs, i.cost, i.costUom, z.cost, z.costUom, 'cost' in item(b, '9003')]; };
+  eq(await seen(), [200, null, undefined, undefined, undefined, undefined, false], 'no list yet: no cost, and it says there is none');
+  await kv.put('ats:costs', JSON.stringify({ asOf: '2026-12-29', items: { 9001: { cost: 1.35, uom: 'Each' }, 9002: { cost: 200, uom: 'Pallet' }, 9003: { cost: 0, uom: 'Truck' }, 7777: { cost: 5, uom: 'Each' } } }));
+  eq(await seen(), [200, { asOf: '2026-12-29' }, 1.35, 'Each', 200, 'Pallet', false], 'each cost with its unit; a cost of 0 is not one');
+  ok(!(await call('ats')).b.items.some(i => i.id === '7777'), 'the list adds no items to the page');
+  eq((await post('ats-item-save', { id: '9001', section: 'Home', uom: 'Each' })).b.item.cost, 1.35, 'saving an item keeps its cost on the page');
+  for (const asOf of ['12/29/2026', 'Dec 29, 2026', 20261229, '2026-13-45', null]) { await kv.put('ats:costs', JSON.stringify({ asOf, items: { 9001: { cost: 1.35, uom: 'Each' } } })); eq((await seen()).slice(0, 3), [200, { asOf: null }, 1.35], `a date typed as ${asOf} is left out, and the costs stay`); }
+  await kv.put('ats:costs', '{"asOf": "2026-12'); eq((await seen()).slice(0, 3), [200, null, undefined], 'a list that cannot be read never stops the page');
+  await kv.delete('ats:costs');
 }
 
 // ── 9. the missed-export alert ───────────────────────────────────────────────

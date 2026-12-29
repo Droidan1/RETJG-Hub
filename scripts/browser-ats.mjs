@@ -6,7 +6,7 @@
 //   (on a Mac: PLAYWRIGHT_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 //
 // test-ats.mjs proves the worker. This proves the page: in every business's sidebar for admins and superusers and
-// nobody else's, the numbers drawn, the item form, the notices, a phone with no sideways scroll, and every text
+// nobody else's, the numbers drawn, the order inside a section, costs, the item form, the notices, a phone with no sideways scroll, and every text
 // ≥ 4.5:1 in all four themes. The sections run side by side, each in its own browser context.
 // 🛑 Items and quantities are MADE UP: this repo is public.
 let chromium;
@@ -37,10 +37,10 @@ const PROC = { 9007: [['RM1-ABC_Processing', 9]], 9011: [['RM1-Packing', 50]], 9
 const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay() + 'T07:15', fetchedAt: new Date().toISOString(), rows: 60, warehouses: ['RM1-Wholesale', 'AD1'], left: { rows: 9, other: ['FG_Staging', '3E racks', 'OUT <i>'] }, kept: [] },
   processing: { job: 499, completedAt: etDay() + 'T06:02', rows: 5, bins: ['RM1-ABC_Processing', 'RM1-Packing <i>'] },
   // 9006 is only in processing, and nobody has sorted it: on that tab and not on ATS FG.
-  items: [{ id: '9006', name: 'PROC ONLY GADGETS', section: null, uom: null, notes: '', rm1: 0, ad1: 0, bins: [] },{ id: '9001', name: 'BLUE WIDGETS - SPRING/SUMMER', section: 'Home', uom: 'Each', notes: '', rm1: 1234, ad1: 0, bins: Array.from({ length: 20 }, (_, i) => bin(i + 1, 100 - i)) },
-    { id: '9002', name: 'RED WIDGETS', section: 'Shoes', uom: 'Pallet', notes: 'Singles', rm1: 12, ad1: 3, bins: [bin(30, 12), bin(1, 3, 'AD1')] },
-    { id: '9005', name: 'EMPTY WIDGETS', section: 'Shoes', uom: 'Each', notes: '', rm1: 0, ad1: 0, bins: [] },
-    { id: '9003', name: 'NEW <b>GADGETS</b>', section: null, uom: null, notes: '', rm1: 40, ad1: 0, bins: [bin(40, 40)] },
+  items: [{ id: '9006', name: 'PROC ONLY GADGETS', section: null, uom: null, notes: '', rm1: 0, ad1: 0, bins: [] },{ id: '9001', name: 'BLUE WIDGETS - SPRING/SUMMER', section: 'Home', uom: 'Each', notes: '', cost: 1.5, costUom: 'Each', rm1: 1234, ad1: 0, bins: Array.from({ length: 20 }, (_, i) => bin(i + 1, 100 - i)) },
+    { id: '9002', name: 'RED WIDGETS', section: 'Shoes', uom: 'Pallet', notes: 'Singles', cost: 200, costUom: 'Pallet', rm1: 12, ad1: 3, bins: [bin(30, 12), bin(1, 3, 'AD1')] },
+    { id: '9005', name: 'EMPTY WIDGETS', section: 'Shoes', uom: 'Each', notes: '', cost: 3, costUom: 'Each', rm1: 0, ad1: 0, bins: [] },
+    { id: '9003', name: 'NEW <b>GADGETS</b>', section: null, uom: null, notes: '', cost: 25, costUom: 'Case', rm1: 40, ad1: 0, bins: [bin(40, 40)] },
     { id: '9004', name: 'GREEN GADGETS', section: null, uom: null, notes: '', rm1: 900, ad1: 0, bins: [bin(41, 900)] },
     { id: '9007', name: 'UNCUT WIDGETS', section: 'Shoes', uom: 'Each', notes: '', rm1: 5000, ad1: 10, bins: [bin(50, 5000), bin(2, 10, 'AD1')], type: 'Raw Materials', hidden: true },
     { id: '9008', name: 'MIXED <b>LOT</b>', section: null, uom: null, notes: '', rm1: 7000, ad1: 0, bins: [bin(51, 7000)], type: 'Batch <i>', hidden: true },
@@ -50,7 +50,7 @@ const answer = (o = {}) => ({ ok: true, export: { job: 501, completedAt: etDay()
     .map(i => { const b = PROC[i.id] || []; return { type: 'Finished Goods', hidden: false, ...i, proc: b.reduce((t, x) => t + x[1], 0), procBins: b.map(([n, q]) => ['RM1-Wholesale', n, 'Room 2', q, '2026-12-21T16:05']) }; }),
   sections: ['Shoes', 'Home'], units: ['Each', 'Pallet', 'Case', 'Truck', 'Lot'],
   reserved: { at: new Date().toISOString(), items: { 9001: { name: 'BLUE WIDGETS - SPRING/SUMMER', reserved: 300, physical: 2000 }, 9002: { name: 'RED WIDGETS', reserved: 2, physical: 20 } } },
-  types: { shown: ['Finished Goods', 'Store Priced'], readAt: new Date().toISOString(), error: null },
+  types: { shown: ['Finished Goods', 'Store Priced'], readAt: new Date().toISOString(), error: null }, costs: { asOf: '2026-12-29' },
   // SAP: 9001 has enough, 9002 is 8 pallets short, 9003 is counted in cases there (and has no unit here), 9004 is not in SAP, 7777 is not on the page, 9007 is hidden.
   committed: { loadedAt: new Date(Date.now() - 4 * 60e3).toISOString(), status: { ok: true, error: null }, items: { 9001: { committed: 300, uom: 'Each' }, 9002: { committed: 20, uom: 'Pallet' }, 9003: { committed: 900, uom: 'Case' }, 9005: { committed: 0, uom: 'Each' }, 9007: { committed: 8000, uom: 'Each' }, 9011: { committed: 5, uom: 'Each' }, 7777: { committed: 2, uom: 'Each' } } },
   status: { at: new Date().toISOString(), ok: true, lastOkAt: new Date().toISOString(), error: null, reservedError: null, skipped: null }, ...o });
@@ -129,24 +129,27 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
     await go(p);
     check(/Exported .* at 7:15 AM \(today\)$/.test(await text(p, '#ats-sub')), `[${t}] says when it was exported: ${await text(p, '#ats-sub')}`);
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view h2')].map(h => h.textContent)), ['Shoes', 'Home', 'Unassigned'], `[${t}] sections in the list's order, Unassigned last`);
-    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,234', '15', '2', '1'], `[${t}] tiles: units, pallets, items with no section, items over-committed`);
+    check(await p.evaluate(() => !document.querySelector('#ats-tiles, .ats-tile')), `[${t}] no cards above the list`);
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-un tr.item')].map(r => r.dataset.atsId)), ['9004', '9003'], `[${t}] Unassigned, largest first`);
-    check(await p.evaluate(() => !document.querySelector('#ats-view b, #ats-tiles span b') && document.querySelector('#ats-un').textContent.includes('NEW <b>GADGETS</b>')), `[${t}] a name with markup in it is text`);
-    eq(await p.evaluate(() => ['9001', '9002', '9003', '9004', '9005'].map(id => { const c = document.querySelector(`tr.item[data-ats-id="${id}"] td:nth-child(6)`).cloneNode(true); c.querySelector('.ph')?.remove(); return c.textContent.trim(); })), ['300', 'Over by 820', '900 cases', '—', '0'], `[${t}] committed beside ATS: flagged only when short in the SAME unit, SAP's unit written when it differs`);
+    check(await p.evaluate(() => !document.querySelector('#ats-view b') && document.querySelector('#ats-un').textContent.includes('NEW <b>GADGETS</b>')), `[${t}] a name with markup in it is text`);
+    eq(await p.evaluate(() => ['9001', '9002', '9003', '9004', '9005'].map(id => { const c = document.querySelector(`tr.item[data-ats-id="${id}"] td:nth-child(8)`).cloneNode(true); c.querySelector('.ph')?.remove(); return c.textContent.trim(); })), ['300', 'Over by 820', '900 cases', '—', '0'], `[${t}] committed beside ATS: flagged only when short in the SAME unit, SAP's unit written when it differs`);
     eq(await p.evaluate(() => document.querySelector('tr.item[data-ats-id="9001"] td.lead').lastChild.textContent), '1,234', `[${t}] and not subtracted from RM1`);
-    await p.click('#ats-view tr.item[data-ats-id="9001"] .ats-open');
-    eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 12, `[${t}] opening an item shows its 12 largest bins`);
-    await p.click('[data-ats-all]');
-    eq(await p.evaluate(() => document.querySelectorAll('.ats-bins > span').length / 4 - 1), 20, `[${t}] then all of them`);
+    eq(await p.evaluate(() => ['9001', '9002', '9005', '9003', '9004'].map(id => [6, 7].map(n => { const c = document.querySelector(`tr.item[data-ats-id="${id}"] td:nth-child(${n})`).cloneNode(true); c.querySelector('.ph')?.remove(); return c.textContent.trim(); }))),
+      [['$1.50', '$1,851'], ['$200.00', '$3,000'], ['$3.00', '$0'], ['$25.00 case', '—'], ['—', '—']], `[${t}] CPU, and Cost EXT over both warehouses; none without a unit, or for another unit's cost`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view .ats-right')].map(x => x.textContent)), ['15 pallets · $3,000 cost', '1,234 each · $1,851 cost', 'Units differ, so no total'], `[${t}] and each section's cost`);
+    // Counted after each click: a row that opened would close again on the second.
+    for (const c of ['desc', 'id']) { await p.click(`#ats-view tr.item[data-ats-id="9001"] td.${c}`); eq(await p.evaluate(() => document.querySelectorAll('#ats-view tr.more, #ats-view svg').length), 0, `[${t}] clicking a row's ${c} opens nothing`); }
+    await p.click('#ats-view tr.item[data-ats-id="9001"] .ats-edit');
+    eq(await p.evaluate(() => { const m = document.querySelector('#ats-view tr.more'), e = document.activeElement; return [[...m.querySelectorAll('label')].map(l => l.firstChild.textContent), /1A\d|Room 2|Region|Bin/.test(m.textContent), e.dataset.atsBtn, e.textContent, e.getAttribute('aria-expanded')]; }), [['Section', 'Unit', 'Note'], false, '9001', 'Close', 'true'], `[${t}] Edit opens the section, unit and note, with no bins or regions, and keeps focus`);
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] nothing scrolls sideways`);
     if (phone) eq(await p.evaluate(() => [...document.querySelectorAll('#page-ats button, #page-ats select')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 40).map(x => x.textContent.trim().slice(0, 20))), [], `[${t}] every control is at least 40px tall`);
     check(/also has RM1 stock in FG_Staging, 3E racks, OUT <i>\. The ATS sheet leaves them out too\./.test(await text(p, '#ats-legend')), `[${t}] stock in bins that don't count is named`);
     check(/plus the 2E racks and the 2B_Shoes bin/.test(await text(p, '#ats-legend')) && !/left out/.test(await text(p, '#ats-notes')), `[${t}] the two extra RM1 bins are explained, with no notice when the export has them`);
     await p.click('[data-ats-view="proc"]');
     eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => [r.dataset.atsId, r.querySelector('td.lead').lastChild.textContent])), [['9002', '6'], ['9001', '534'], ['9006', '88'], ['9004', '70']], `[${t}] ATS Processing: only what is in processing, by section, an unsorted item too`);
-    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['534', '6', '2'], `[${t}] its own tiles: units, pallets, items with no section`);
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item td:nth-child(7)')].map(c => c.lastChild.textContent)), ['$1,200', '$801', '—', '—'], `[${t}] costed by what is in processing`);
     check(/^In processing at RM1.* at 6:02 AM \(today\)$/.test(await text(p, '#ats-sub')) && /^4 items in processing\. 2 aren't/.test(await text(p, '#ats-status')), `[${t}] and its own export time and count: ${await text(p, '#ats-sub')} | ${await text(p, '#ats-status')}`);
-    eq(await p.evaluate(() => [...document.querySelectorAll('.ats-bins > span:nth-child(4n+1)')].map(x => x.textContent)), ['Bin', 'RM1-ABC_Processing', 'RM1-Packing'], `[${t}] an open item shows its processing bins here`);
+    check(await p.evaluate(() => { const m = document.querySelector('#ats-view tr.more'); return !!m && !/RM1-/.test(m.textContent); }), `[${t}] an open item stays open here, with no bins either`);
     check(/the same ones as the ATS sheet: RM1-ABC_Processing, RM1-Packing <i>\. ATS FG/.test(await text(p, '#ats-legend')), `[${t}] the bins it counts are named`);
     check(await p.evaluate(() => !/[Cc]ommitted|Over by/.test(document.querySelector('#ats-view').textContent + document.querySelector('#ats-legend').textContent) && !document.getElementById('ats-com-w').offsetParent), `[${t}] nothing about committed on this tab`);
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), `[${t}] processing: nothing scrolls sideways`);
@@ -171,11 +174,11 @@ for (const [theme, phone] of [['dark', false], ['light', false], ['oled', false]
 // ── 3. sorting an item, without losing what was typed ────────────────────────
 jobs.push(section('3 save', { who: who('admin') }, async p => {
   await go(p);
-  await p.click('#ats-view tr.item[data-ats-id="9003"] .ats-open');
+  await p.click('#ats-view tr.item[data-ats-id="9003"] .ats-edit');
   await p.selectOption('[data-ats-form="9003"] [data-ats-field="section"]', 'Home');
   await p.selectOption('[data-ats-form="9003"] [data-ats-field="uom"]', 'Case');
   await p.fill('[data-ats-form="9003"] [data-ats-field="notes"]', 'ask "Pat" & co');
-  await p.click('#ats-view tr.item[data-ats-id="9002"] .ats-open');
+  await p.click('#ats-view tr.item[data-ats-id="9002"] .ats-edit');
   eq(await p.inputValue('[data-ats-form="9003"] [data-ats-field="notes"]'), 'ask "Pat" & co', 'opening another item keeps what was typed here');
   await p.evaluate(() => { window.__fail['ats-item-save'] = { status: 400, body: { error: 'Unknown section', code: 'BAD_SECTION' } }; });
   await p.click('[data-ats-save="9003"]'); await p.waitForTimeout(200);
@@ -230,13 +233,13 @@ jobs.push(section('4 old processing', { who: who('admin'), data: answer({ proces
   await go(p); check(!/No newer export/.test(await text(p, '#ats-notes')), "old processing numbers are not ATS FG's problem");
   await p.click('[data-ats-view="proc"]'); check(/No newer export of every bin has been run/.test(await text(p, '#ats-notes')), 'but their own tab says so');
   await p.uncheck('#ats-hide'); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view tr.item')].map(r => r.dataset.atsId)), ['9002', '9005', '9001', '9006', '9004'], 'showing empty ones adds the sorted items, not every unsorted rack item');
-  await p.click('#ats-view tr.item[data-ats-id="9006"] .ats-open'); await p.selectOption('[data-ats-form="9006"] [data-ats-field="section"]', 'Home'); await p.click('[data-ats-save="9006"]'); await p.waitForTimeout(200);
+  await p.click('#ats-view tr.item[data-ats-id="9006"] .ats-edit'); await p.selectOption('[data-ats-form="9006"] [data-ats-field="section"]', 'Home'); await p.click('[data-ats-save="9006"]'); await p.waitForTimeout(200);
   check(await p.evaluate(() => [...document.querySelectorAll('#ats-view .ats-panel')].find(x => x.querySelector('h2').textContent === 'Home').textContent.includes('PROC ONLY')), 'an item can be sorted from here');
 }));
 
 // ── 5. SAP's half missing or old ─────────────────────────────────────────────
 jobs.push(section('5 no SAP', { who: who('admin'), data: answer({ committed: null }) }, async p => {
-  await go(p); eq(await p.evaluate(() => [document.querySelectorAll('#ats-s0 th').length, /Committed|SAP/.test(document.querySelector('#ats-view').textContent), !!document.getElementById('ats-com-w').offsetParent]), [6, false, false], 'with nothing from SAP there is no column and no filter');
+  await go(p); eq(await p.evaluate(() => [document.querySelectorAll('#ats-s0 thead th').length, /Committed|SAP/.test(document.querySelector('#ats-view').textContent), !!document.getElementById('ats-com-w').offsetParent]), [9, false, false], 'with nothing from SAP there is no column and no filter');
 }));
 jobs.push(section('5 old SAP', { who: who('admin'), data: answer({ committed: { ...answer().committed, loadedAt: new Date(Date.now() - 3 * 36e5).toISOString(), status: { ok: false, error: 'no <i>route</i>' } } }) }, async p => {
   await go(p); const n = await text(p, '#ats-notes');
@@ -253,7 +256,6 @@ jobs.push(section('6 hidden items', { who: who('admin') }, async p => {
   check(/Only Finished Goods or Store Priced items are shown\. .*correct its type in SAP/.test(await text(p, '#ats-legend')) && !/No type/.test(await text(p, '#ats-body')), 'the rule, and how to bring one back, are explained');
   eq(await btn(), ['Show them', 'false'], 'the list is closed to begin with');
   await p.click('#ats-hid-b'); eq([await btn(), await p.evaluate(() => document.activeElement.id), (await ids()).slice(-3)], [['Hide them', 'true'], 'ats-hid-b', ['9008', '9007', '9010']], 'it opens, and the button keeps focus');
-  eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,234', '15', '2', '1'], 'the tiles do not move');
   await p.check('#ats-hide'); eq((await ids()).filter(i => HID.includes(i)), ['9008', '9007'], 'the stock filter applies to it'); await p.uncheck('#ats-hide');
   await p.check('#ats-com'); eq((await ids()).filter(i => HID.includes(i)), ['9007'], 'and the committed filter'); await p.uncheck('#ats-com');
   await p.click('#ats-hid-b'); eq([(await ids()).some(i => HID.includes(i)), await btn()], [false, ['Show them', 'false']], 'and closes');
@@ -292,7 +294,7 @@ for (const [h, want] of [[2, false], [30, true]]) jobs.push(section(`6 types ${h
     await go(p);
     eq(await shown(p), ['9001', '9002', '9003', '9004', '9005', '9023'], 'an item with Ecom in its description is not in the list; one that only contains the letters is');
     check(/^5 items in stock\. 2 aren't in a section/.test(await text(p, '#ats-status')), 'nor in the counts: ' + await text(p, '#ats-status'));
-    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-tiles .ats-tile b')].map(x => x.textContent)), ['1,241', '15', '2', '1'], 'nor in the tiles');
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view .ats-right')].map(x => x.textContent.split(' ·')[0])), ['15 pallets', '1,241 each', 'Units differ, so no total'], 'nor in the totals');
     eq(await text(p, '#ats-hid-t'), "5 more in stock are hidden: 3 the WMS doesn't call Finished Goods or Store Priced (2 Raw Materials, 1 Batch <i>) and 2 with Ecom in the description.", 'both reasons are said, and an item with both counts once');
     check(/Items with Ecom in the description are hidden too, whatever their type\./.test(await text(p, '#ats-legend')) && /in this list: 7777 \(2\)\./.test(await text(p, '#ats-legend')), 'the rule is explained, and one SAP has committed is not reported as missing');
     await p.click('#ats-hid-b');
@@ -307,6 +309,48 @@ for (const [h, want] of [[2, false], [30, true]]) jobs.push(section(`6 types ${h
   for (const types of [undefined, { shown: ['Finished Goods', 'Store Priced'], readAt: null, error: 'no route' }]) jobs.push(section('7 ecom without types', { who: who('admin'), data: { ...answer({ items: bare }), types } }, async p => {
     await go(p); eq([(await shown(p)).filter(i => /^902/.test(i)), await text(p, '#ats-hid-t')], [['9023'], '3 more in stock are hidden: 3 with Ecom in the description.'], 'with no types read, Ecom items are still hidden');
     await p.click('#ats-hid-b'); eq((await hid(p)).map(r => r[2]), ['Ecom', 'Ecom', 'Ecom', 'Ecom'], 'and listed');
+  }));
+}
+
+// ── 8. the order inside a section, and what a section costs ──────────────────
+{
+  const it = (id, name, uom, rm1, o) => ({ id, name, section: 'Shoes', uom, notes: '', rm1, ad1: 0, bins: [], proc: 0, procBins: [], type: 'Finished Goods', hidden: false, ...o });
+  // Loaded in the wrong order. 8009 has no unit but its name says pallet; 8010 is named like one and counted in units, so it is not one.
+  const items = [it('8001', 'FG PLAIN', 'Each', 90000), it('8002', 'FG JCPS - PAIRS', 'Each', 500), it('8003', 'FG TJX - PAIRS', 'Each', 20), it('8004', 'FG TJX - BOOTS', 'Each', 300), it('8005', 'FGP PLAIN', 'Pallet', 999), it('8006', 'FGP JCPS - A', 'Pallet', 5),
+    it('8007', 'FGP JCP B', 'Pallet', 50), it('8008', 'FGP TJX - A', 'Pallet', 1, { ad1: 1 }), it('8009', 'FGP TJX - B', null, 40, { cost: 200, costUom: 'Pallet' }), it('8010', 'FGP TJX - LOOSE', 'Each', 7), it('8011', 'FG TJXTRA', 'Case', 95000), it('8012', 'FGP TJX - HOME', 'Pallet', 3, { section: 'Home', cost: 200, costUom: 'Pallet' })]
+    .map(i => i.id === '8005' ? { ...i, cost: 10, costUom: 'Pallet' } : i.id === '8001' ? { ...i, cost: 0.01, costUom: 'Case' } : i);
+  const rows = (p, s) => p.evaluate(x => [...document.querySelectorAll(x + ' tbody tr')].map(r => r.dataset.atsId || r.textContent), s);
+  for (const phone of [false, true]) jobs.push(section(`8 order${phone ? ' phone' : ''}`, { who: who('admin'), phone, w: phone ? 390 : 1280, h: 800, data: answer({ items }) }, async p => {
+    await go(p);
+    eq(await rows(p, '#ats-s0'), ['Pallets', '8009', '8008', '8007', '8006', '8005', 'Everything else', '8004', '8003', '8010', '8002', '8011', '8001'], 'pallets first, then the rest; in each TJX, JCPS, the others, most stock to least');
+    eq(await rows(p, '#ats-s1'), ['8012'], 'a section with only pallets needs no headings');
+    eq(await p.evaluate(() => [...document.querySelectorAll('#ats-view .ats-right')].map(x => x.textContent.split(' · ').pop())), ['$9,990 cost, 10 items not included', '$600 cost'], "a section's cost says how many items it leaves out");
+    check(/Each section lists its pallets first/.test(await text(p, '#ats-legend')) && /copied from the RM1 ATS sheet on Dec 29, 2026, so they don't update/.test(await text(p, '#ats-legend')) && /has no Cost EXT because/.test(await text(p, '#ats-legend')), 'the order, the costs and a missing Cost EXT are explained');
+    check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#page-ats .ats-tw')].every(w => w.scrollWidth <= w.clientWidth + 1)), 'nothing scrolls sideways at 1280 or on a phone');
+    await p.fill('#ats-q', 'jcp'); eq(await rows(p, '#ats-s0'), ['Pallets', '8007', '8006', 'Units', '8002'], 'a search keeps the order, and units alone are called units');
+  }));
+  // Between a phone and a desktop the table is wider than its box: it scrolls, the page does not, and Edit and its form stay in view.
+  const wide = p => p.evaluate(() => { const m = document.getElementById('page-ats'); return [document.documentElement.scrollWidth <= innerWidth, m.scrollWidth <= m.clientWidth]; });
+  const inView = (p, q) => p.evaluate(x => { const e = document.querySelector('#ats-s0 ' + x).getBoundingClientRect(), t = document.querySelector('#ats-s0 .ats-tw').getBoundingClientRect(); return e.left >= t.left - 1 && e.right <= t.right + 1; }, q);
+  for (const w of [790, 820, 1024, 1180]) for (const costs of [true, false]) jobs.push(section(`8 ${w} wide${costs ? '' : ', no costs'}`, { who: who('admin'), w, h: 900, data: answer({ items: items.map(i => ({ ...i, proc: i.rm1 })), ...(costs ? {} : { costs: null }) }) }, async p => {
+    await go(p); const t = `[${w}${costs ? '' : ', no costs'}]`;
+    for (const v of ['proc', 'fg']) { await p.click(`[data-ats-view="${v}"]`); eq([await wide(p), await inView(p, '.ats-edit')], [[true, true], true], `${t} ${v}: the page doesn't slide sideways, and Edit is in view`); }
+    const x = await p.evaluate(() => { const b = document.querySelector('#ats-s0 .ats-tw'); b.scrollLeft = 60; return b.scrollLeft; });
+    if (w < 1180) check(x > 0, `${t} the table itself scrolls`);
+    await p.click('#ats-s0 .ats-edit');
+    eq([await p.evaluate(() => document.querySelector('#ats-s0 .ats-tw').scrollLeft), await inView(p, '.ats-edit'), await inView(p, '[data-ats-save]'), await inView(p, '.ats-form'), await wide(p)], [x, true, true, true, [true, true]], `${t} after Edit the table stays put, with Close, the form and Save in view`);
+    await p.mouse.move(0, 0);   // a row under the pointer has its own background
+    check(await p.evaluate(() => { const c = document.querySelector('#ats-s0 td.act'), r = c.getBoundingClientRect(); return !/rgba\(.*, 0\)|transparent/.test(getComputedStyle(c).backgroundColor) && c.contains(document.elementFromPoint(r.left + 3, r.top + r.height / 2)); }), `${t} and nothing shows through the Edit column`);
+  }));
+  jobs.push(section('8 RM1 only, and below zero', { who: who('admin'), data: answer({ export: { ...answer().export, warehouses: ['RM1-Wholesale'] }, items: [it('8021', 'FG A', 'Each', 100, { ad1: null, cost: 10, costUom: 'Each' }), it('8022', 'FG B', 'Each', -15, { ad1: null, cost: 10, costUom: 'Each' })] }) }, async p => {
+    await go(p); eq(await text(p, '#ats-s0 .ats-right'), '85 each · $850 cost, RM1 only', "a section's cost adds up its rows, one below zero too, and says when AD1 isn't in it");
+    check(/RM1 alone, because this export didn't cover AD1/.test(await text(p, '#ats-legend')), 'and so does the legend');
+  }));
+  jobs.push(section('8 large CPU', { who: who('admin'), w: 1280, data: answer({ items: [it('8031', 'FG TRUCKLOAD', null, 3, { cost: 12500, costUom: 'Truck' }), it('8032', 'FG PALLET', null, 3, { cost: 1250, costUom: 'Pallet' })] }) }, async p => {
+    await go(p); eq(await p.evaluate(() => [...document.querySelectorAll('#ats-s0 td.cpu')].map(c => { const r = document.createRange(); r.selectNodeContents(c); const a = r.getBoundingClientRect(), b = c.getBoundingClientRect(); return [c.scrollWidth <= c.clientWidth, a.left >= b.left && a.right <= b.right]; })), [[true, true], [true, true]], 'a large CPU and its unit stay inside their column');
+  }));
+  jobs.push(section('8 no cost list', { who: who('admin'), data: answer({ costs: null, items: items.map(({ cost, costUom, ...i }) => i) }) }, async p => {
+    await go(p); eq(await p.evaluate(() => [[...document.querySelectorAll('#ats-s0 th')].slice(0, 8).map(x => x.textContent), /\$|CPU/.test(document.getElementById('ats-body').textContent)]), [['Item #', 'Description', 'Unit', 'RM1', 'AD1', 'Committed (SAP)', 'Note', 'Edit'], false], 'until the list is loaded, or from an older server, there are no cost columns and no claims about cost');
   }));
 }
 
