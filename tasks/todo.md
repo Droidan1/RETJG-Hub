@@ -1,4 +1,4 @@
-# Directions links: the Hub refuses what the website would drop (2026-12-28) — PR open, not merged or deployed
+# Directions links: the Hub refuses what the website would drop (2026-12-28) — LIVE (#541, main worker fc2815fd, retjg-mcp 5c023a98; bargainlane-site #64, version c74ae6e2); a bad link in the signed-in Store Settings page still to be tried
 
 **Ask (Brian):** fix the review findings on bargainlane-site's PR 64, the Hub part as its own pull request here.
 
@@ -9,7 +9,8 @@ anything else. The Hub saved any https link, so an admin could save a Waze link,
   `maps.google.com/url` forwards anywhere and `goo.gl` shortens anything, so those two are held to their map paths.
 - [x] The MCP refuses the same links at its preview, before anyone says yes (`mcp/website.mjs` `mapsLinkOk`)
 - [x] One list of good and bad links (`scripts/lib/maps-links.mjs`) tests both; the site's own tests hold the same cases
-- [ ] Deploy (Brian): the main worker, then retjg-mcp
+- [x] Deploy (Brian): the main worker, then retjg-mcp, then the site. All three match main line for line; the live MCP refused two bad links
+  at its preview; all four store pages still open their own Google Maps link.
 
 **Deploy order:** any order with the site. The four stores on the website all have `maps.app.goo.gl` links, which pass; no other store has
 settings saved. No migration, no page change: Store Settings already shows the server's reason.
