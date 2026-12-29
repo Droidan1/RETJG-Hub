@@ -26,7 +26,7 @@ class FixedDate extends RealDate {
 }
 globalThis.Date = FixedDate;
 
-// Web push and Resend, faked at fetch. A push endpoint is https://push.example/<subscription id>;
+// Web push and Resend, faked at fetch. A push endpoint is https://fcm.googleapis.com/<subscription id>;
 // EXPIRED endpoints answer 410 (the device is gone), as a real push service does.
 const pushes = [], mail = [];
 const EXPIRED = new Set(), BROKEN = new Set();
@@ -37,8 +37,8 @@ globalThis.fetch = async (url, opts = {}) => {
     mail.push({ ...body, key: (opts.headers || {})['Idempotency-Key'] });
     return new Response(JSON.stringify({ id: 'msg-' + mail.length }), { status: 200 });
   }
-  if (u.startsWith('https://push.example/')) {
-    const id = u.slice('https://push.example/'.length);
+  if (u.startsWith('https://fcm.googleapis.com/')) {
+    const id = u.slice('https://fcm.googleapis.com/'.length);
     if (EXPIRED.has(id)) return new Response('gone', { status: 410 });
     if (BROKEN.has(id)) return new Response('bad key', { status: 403 });   // not "gone": the worker throws
     pushes.push({ sub: id, encrypted: !!opts.body });
@@ -101,7 +101,7 @@ function env0({ m101 = true, reminders = null, staging = false } = {}) {
 }
 function device_(db, id) {
   db.prepare(`INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?,?)`)
-    .run('sub-' + id, id, 'https://push.example/sub-' + id, P256DH, AUTH, '2026-01-01');
+    .run('sub-' + id, id, 'https://fcm.googleapis.com/sub-' + id, P256DH, AUTH, '2026-01-01');
   db.prepare('INSERT OR IGNORE INTO notification_preferences (user_id, push_enabled) VALUES (?, 1)').run(id);
 }
 function sub(db, st, due) {
