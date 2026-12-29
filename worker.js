@@ -31044,9 +31044,16 @@ export default {
         // Verify the key is importable
         await importCOSEPublicKey(coseKeyBytes);
         const now2 = new Date().toISOString();
-        await env.DB.prepare(
-          "INSERT OR REPLACE INTO webauthn_credentials (id, user_id, credential_id, public_key_cose, sign_count, created_at, device_name) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        ).bind(randomHex(16), user.id, credentialId, publicKeyCose, signCount, now2, deviceName).run();
+        try {
+          await env.DB.prepare(
+            "INSERT INTO webauthn_credentials (id, user_id, credential_id, public_key_cose, sign_count, created_at, device_name) VALUES (?, ?, ?, ?, ?, ?, ?)"
+          ).bind(randomHex(16), user.id, credentialId, publicKeyCose, signCount, now2, deviceName).run();
+        } catch (dbErr) {
+          if (/UNIQUE/i.test(String(dbErr?.message || '')) || /UNIQUE/i.test(String(dbErr?.cause?.message || ''))) {
+            return new Response(JSON.stringify({ error: "Passkey is already registered" }), { status: 409, headers: corsJson });
+          }
+          throw dbErr;
+        }
         return new Response(JSON.stringify({ ok: true }), { headers: corsJson });
       } catch(e) {
         return new Response(JSON.stringify({error: e.message}), {status:400, headers:corsJson});
@@ -31054,25 +31061,18 @@ export default {
     }
 
     // ── Passkey: POST ?action=passkey-auth-begin ─────────────────
-    // No session required (this is the login flow)
+    // No session required (this is the login flow). Always returns an empty
+    // allowCredentials list so sign-in uses discoverable credentials without
+    // leaking user existence or credential IDs.
     if (request.method === "POST" && url.searchParams.get("action") === "passkey-auth-begin") {
       try {
-        const body2 = await request.json().catch(() => ({}));
-        const email = body2.email ? body2.email.toLowerCase().trim() : null;
         const challenge = crypto.getRandomValues(new Uint8Array(32));
         const challengeB64 = bufToBase64url(challenge);
         await env.SALES_SNAPSHOTS.put(`webauthn:auth:${challengeB64}`, '1', { expirationTtl: 300 });
-        let allowCredentials = [];
-        if (email) {
-          const { results: creds } = await env.DB.prepare(
-            "SELECT wc.credential_id FROM webauthn_credentials wc JOIN users u ON wc.user_id = u.id WHERE u.email = ? AND u.status = 'active'"
-          ).bind(email).all();
-          allowCredentials = creds.map(c => ({ type:'public-key', id: c.credential_id }));
-        }
         return new Response(JSON.stringify({
           challenge: challengeB64,
           rpId: WEBAUTHN_RP_ID,
-          allowCredentials,
+          allowCredentials: [],
           userVerification: 'required',
           timeout: 60000,
         }), { headers: corsJson });
