@@ -1,3 +1,21 @@
+# Pallet Processing: To adjust folded into the Log (2026-12-29)
+
+**Ask (Brian):** "merge the 'to adjust' tab in to the Log tab. By adding an adjust box to the right and the ask a store to the right. Also on the
+export only show the pallet ID and Pallet type and units on tag once."
+
+**Plugin match:** none.
+
+- [x] The office's Log has an Adjusted box and Ask the store at the right of each row; the To adjust tab is gone. Each row carries what that
+  tab showed: item numbers, units on the tag, the off-list note, the store's note, the questions, See photo, Add this pallet type
+- [x] A tick saves by itself and the row stays; unticking takes it back. Several can be ticked in a row
+- [x] "Not adjusted" beside By item: every month's waiting pallets, oldest first. The Log is one month, so on the 1st last month's would
+  otherwise be out of sight
+- [x] Export: Pallet ID, item number, type and units on tag on a pallet's first row only. Store, dates and status stay on every row
+- [x] Page only, cache v409: no migration, no worker deploy
+- [x] `scripts/browser-pallet-processing.mjs`: new `office` part; 12 planted breaks, each caught
+- [ ] Merge
+- [ ] The office adjusts a real pallet from the Log
+
 # Pallet Processing page (2026-12-29)
 
 **Ask (Brian):** "I want to add a new page in the Inventory sidebar, "Pallet Processing". This allows a store to process non-sellable units into
@@ -22,7 +40,7 @@ already a sellable item is counted apart; fewer units than the tag says = Finish
 - [x] A fresh review found nine bugs, all in counts saved over bad Wi-Fi or from two phones; each fixed, with a check that fails without the fix.
   The lesson: a save is named by an id, never by its number. Two phones at 5 that each add one both send 6, and by number the second looks
   like the first sent twice
-- [ ] Migration 123, then the worker, then the merge (Brian). Until the migration runs the page says it isn't set up yet
+- [x] Migration 123 (staging and production), the worker (824019f1) and the merge (#547): LIVE 2026-12-29, checked from a real sign-in
 - [ ] A real tag scanned on a real phone, and a real pallet finished and adjusted
 
 **To confirm with Brian (each is an edit on the Pallet types tab, no code):**
