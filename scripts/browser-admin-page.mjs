@@ -633,6 +633,42 @@ for (const theme of ['light', 'dark', 'oled', 'halloween']) {
   await ctx.close();
 }
 
+// ── 14: Settings opened from Admin, then the tablet is turned upright (2026-12-29) ───────────────
+// Admin's sidebar is a wide-screen thing, so upright the page had Bargain Lane's bottom bar and no way back to the Hub.
+for (const theme of ['light', 'dark', 'oled', 'halloween']) {
+  console.log(`\n[tablet turned upright, ${theme}]`);
+  const { ctx, page, errs } = await open({ landing: true, theme, width: 1180, height: 820, mobile: true });
+  const turn = async (w, h) => { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(250); };
+  const look = async () => [await page.evaluate(() => currentPage), await shown(page, '#sidebar'), await shown(page, '#bottom-nav'), await shown(page, '#set-hub')];
+  await page.click('#lp-admin'); await page.waitForTimeout(150);
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  eq(await look(), ['settings', true, false, false], "sideways: Admin's sidebar, and no second way back beside its Back to Hub");
+  await turn(820, 1180);
+  eq(await look(), ['settings', false, false, true], "🔑 upright: no business's bottom bar, and ‹ Hub at the top");
+  const box = await page.$eval('#set-hub', n => n.getBoundingClientRect().height).catch(() => 0);
+  const a = await audit(page, 'page-settings');
+  ok(box >= 40 && !a.low.some(x => x.includes('‹ Hub')), `‹ Hub is ${box}px tall and ≥ 4.5:1`);
+  if (theme === 'light' || theme === 'dark') await page.screenshot({ path: path.join(SHOTS, `settings-upright-${theme}.png`) });
+  if (theme === 'light') {
+    await page.click('#page-settings button[onclick*="accessibility"]'); await page.waitForTimeout(150);
+    eq((await look()).slice(0, 3), ['accessibility', false, false], 'Accessibility has no business bottom bar either');
+    await page.click('#page-accessibility button[aria-label="Back to settings"]'); await page.waitForTimeout(150);
+    eq(await look(), ['settings', false, false, true], '…and its back arrow returns to the ‹ Hub link');
+    await page.click('#set-hub'); await page.waitForTimeout(250);
+    eq((await look()).slice(0, 3), ['landing', false, false], '‹ Hub goes back to Landing');
+    await page.evaluate(() => window.__navBack()); await page.waitForTimeout(150);
+    eq(await look(), ['settings', false, false, true], '…and swiping back finds Settings the same way');
+    await page.click('#set-hub'); await page.waitForTimeout(150);
+    await page.evaluate(() => enterBusiness('bl')); await page.waitForTimeout(150);
+    await page.evaluate(() => navigateToPage('settings')); await page.waitForTimeout(150);
+    eq(await look(), ['settings', false, true, false], "inside Bargain Lane, Settings keeps Bargain Lane's bottom bar and has no ‹ Hub, even after a visit to Admin");
+    await turn(1180, 820);
+    eq(await look(), ['settings', true, false, false], '…and turned sideways, its sidebar');
+  }
+  eq(errs, [], 'no page errors');
+  await ctx.close();
+}
+
 await b.close(); srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1,3 +1,13 @@
+# Settings opened from Admin, tablet turned upright: Bargain Lane's bottom bar (2026-12-29)
+
+**Ask (Brian):** "when Settings is opened from Admin and the tablet is turned upright, the bottom bar shouldn't be Bargain Lane's. Give that page a
+way back to the Hub, and tick the #552 Merge box in tasks/todo.md in the same PR". Plugin match: none (a navigation fix).
+
+- [x] Settings and Accessibility opened from Admin have no business's bottom bar. Settings has a "‹ Hub" link at the top, as Admin does on a phone;
+  Accessibility's back arrow leads to it. Opened from a business, both keep that business's bar. Cache v415
+- [x] `scripts/browser-admin-page.mjs`: the tablet sideways, then upright, in all four themes; the run fails without the fix
+- [ ] Merge (Brian). No worker deploy
+
 # Settings opened from Admin showed Bargain Lane's sidebar (2026-12-29)
 
 **Ask (Brian):** a superuser on Landing opens Admin with the gear, clicks Settings in the sidebar, and lands in Bargain Lane's. "Is it meant to be or
@@ -11,7 +21,7 @@ are in, and from Landing you are in none, which reads as Bargain Lane. Only the 
 - [x] On Settings, only Settings is lit, and a tool picked in the sidebar opens Admin on that tool. Swiping back to Settings brings the right
   sidebar back
 - [x] `scripts/browser-admin-page.mjs`: 10 new checks; the run fails without the fix. Three planted breaks caught, unbroken copy passes
-- [ ] Merge (Brian). No worker deploy
+- [x] Merge (Brian, #552). No worker deploy. LIVE and checked signed in on the live site
 
 # The Hub opened with its menu dimming the page at exactly 768px (2026-12-29)
 
