@@ -37302,8 +37302,12 @@ export default {
 
     // GET ?action=daily-brief[&date=YYYY-MM-DD]
     // Returns the cached AI morning brief for the dashboard. Defaults to
-    // yesterday (ET). Any logged-in user; brief is chain-wide.
+    // yesterday (ET). Restricted to chain-wide callers (allowedStores === null)
+    // or admin-secret requests because the brief contains all stores' figures.
     if (request.method === "GET" && url.searchParams.get("action") === "daily-brief") {
+      if (!isAdminSecret && allowedStores(currentUser) !== null) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: corsJson });
+      }
       const date = url.searchParams.get("date") || (() => {
         const y = new Date(); y.setUTCDate(y.getUTCDate() - 1);
         return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(y);
