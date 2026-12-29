@@ -126,7 +126,8 @@ ok(!/ROLE_DOT/.test(html), 'the unused Role-column colour map is gone');
 const side = html.indexOf('<div id="ad-side"');
 ok(side > html.indexOf('</nav>', html.indexOf('<aside id="sidebar"')) && side < html.indexOf('<!-- Bottom Section -->'),
   "Admin's sidebar sits outside the sidebar's <nav>, so the phone Menu (which walks #sidebar nav) never lists it");
-ok(/el\('sidebar'\)\.classList\.toggle\('ad-mode', page === 'admin-settings'\);/.test(html), "…and replaces the business's items on Admin only");
+ok(/side\.classList\.toggle\('ad-mode', page === 'admin-settings'\n\s+\|\| \(\(page === 'settings' \|\| page === 'accessibility'\) && side\.classList\.contains\('ad-mode'\)\)\);/.test(html),
+  "…and replaces the business's items on Admin, and on a Settings opened from Admin (2026-12-29), only");
 ok(/#sidebar\.ad-mode > nav, #sidebar\.ad-mode #nav-switch-business, #sidebar\.ad-mode #nav-report-problem\{display:none !important\}/.test(html),
    "…hiding every business item while it does, and Report a problem (2026-12-07: Admin's list needs the height)");
 ok(/preApp \|\| \(id === 'bottom-nav' && page === 'admin-settings'\)/.test(html), 'Admin has no business bottom bar on a phone');

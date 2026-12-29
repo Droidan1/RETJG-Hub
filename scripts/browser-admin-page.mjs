@@ -491,6 +491,49 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await ctx.close();
 }
 
+// Settings opened from Admin keeps Admin's sidebar (Brian, 2026-12-29): it swapped in Bargain Lane's, though nobody had
+// gone into Bargain Lane. Opened from inside a business, Settings still shows that business's.
+{
+  console.log('\n[Settings keeps the sidebar it was opened from]');
+  const side = (page) => page.evaluate(() => {
+    const on = [...document.querySelectorAll('#sidebar .nav-item')].filter(n => n.getClientRects().length);
+    return { page: currentPage, first: on[0] && on[0].innerText.trim(), lit: on.filter(n => n.classList.contains('active')).map(n => n.innerText.trim()),
+      business: !!document.querySelector('#sidebar > nav').getClientRects().length };
+  });
+  const admin = (p, lit) => ({ page: p, first: 'Back to Hub', lit, business: false });
+  const { ctx, page, errs } = await open({ landing: true });
+  await page.click('#lp-admin'); await page.waitForTimeout(150);
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  eq(await side(page), admin('settings', ['Settings']), "🔑 Landing, the gear, Settings: still Admin's sidebar, with Settings the one lit item");
+  await page.click('#page-settings button[onclick*="accessibility"]'); await page.waitForTimeout(150);
+  eq(await side(page), admin('accessibility', []), '…and on Accessibility inside it');
+  await page.click('#page-accessibility button[aria-label="Back to settings"]'); await page.waitForTimeout(150);
+  eq(await side(page), admin('settings', ['Settings']), '…and back on Settings');
+  await sideTool(page, 'health'); await page.waitForTimeout(150);
+  eq([await side(page), await visibleTools(page)], [admin('admin-settings', ['Data health']), ['health']], 'a tool picked from Settings opens Admin on that tool');
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  await sideTool(page, null, 'ecom'); await page.waitForTimeout(150);
+  eq([(await side(page)).page, await visibleTools(page), await current(page)], ['admin-settings', ['biz'], ['ecom']], "…and so does a business's row");
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  await page.click('#ad-side [data-ad-hub]'); await page.waitForTimeout(150);
+  eq(await page.evaluate(() => currentPage), 'landing', 'Back to Hub works from Settings');
+  await page.evaluate(() => window.__navBack()); await page.waitForTimeout(150);
+  eq(await side(page), admin('settings', ['Settings']), "…and swiping back from Landing finds Settings with Admin's sidebar again");
+  await page.click('#ad-side [data-ad-hub]'); await page.waitForTimeout(150);
+  await page.evaluate(() => enterBusiness('bl')); await page.waitForTimeout(150);
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  const bl = await side(page);
+  eq([bl.page, bl.first, bl.lit, bl.business], ['settings', 'Dashboard', ['Settings'], true], "inside Bargain Lane, Settings keeps Bargain Lane's sidebar, even after a visit to Admin");
+  eq(errs, [], 'no page errors');
+  await ctx.close();
+
+  const a = await open({ landing: true, role: 'admin', businesses: BUSINESSES.filter(x => x.id !== 'ecom') });
+  await a.page.click('#lp-admin'); await a.page.waitForTimeout(150);
+  await a.page.click('#nav-settings'); await a.page.waitForTimeout(150);
+  eq(await side(a.page), admin('settings', ['Settings']), "an admin who came in by Users keeps Admin's sidebar on Settings too");
+  await a.ctx.close();
+}
+
 // A business the page has never heard of still gets its own group.
 {
   const { ctx, page } = await open({ businesses: [...BUSINESSES, { id: 'thrift', name: 'Thrift Co', unitNoun: 'store', unitCount: 2, connected: true }] });
