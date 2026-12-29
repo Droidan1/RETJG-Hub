@@ -1,5 +1,5 @@
 {
   "_why": "Pins the app shell to the service-worker cache key. If index.html changes and CACHE_NAME does not, installed apps serve the old build for a launch. Update BOTH when you change index.html.",
-  "cache_name": "dashboard-cache-v411",
-  "index_sha256": "0a1af561977f1d17294b4495eb2d345dbb564acfb43b476ccd35c45cce1951e6"
+  "cache_name": "dashboard-cache-v412",
+  "index_sha256": "8ac0f2bb509bf9f3af9e1e97ed8409e4944d8cf9561e70b9ccef9910e8db9cdf"
 }

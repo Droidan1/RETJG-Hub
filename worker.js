@@ -27555,10 +27555,12 @@ async function sellercloudProbeJobs(sc, { job = null, type = null } = {}) {
 // And one from SAP, through the retjg-paisley worker (paisley/): ats:committed, the last whole reading of what SAP has
 // committed in RM1, with how the last check went. Shown beside ATS, never subtracted. And one from the WMS, the same way:
 // ats:types, each item's WMS type (syncAtsTypes), which decides what the page shows (ATS_TYPES).
+// And one loaded by hand: ats:costs, { asOf, items: { id: { cost, uom } } }, SAP's item costs copied from the ATS sheet until
+// SAP's own feed carries them (Brian, 2026-12-29). 🛑 This repo is public: the list itself is never in it.
 // 🔑 A file that is much smaller than the last good one is NOT used: the same export run on a few products is
 // the same job type, and would empty the page. It is named on the page, where an admin can use it anyway.
 const ATS_JOB_TYPES = [616];                     // "Export Product Warehouse Bins"
-const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status", ATS_COMMITTED_KEY = "ats:committed", ATS_TYPES_KEY = "ats:types";
+const ATS_EXPORT_KEY = "ats:export", ATS_RESERVED_KEY = "ats:reserved", ATS_STATUS_KEY = "ats:status", ATS_COMMITTED_KEY = "ats:committed", ATS_TYPES_KEY = "ats:types", ATS_COSTS_KEY = "ats:costs";
 // Only items the WMS calls one of these are ATS (2026-12-23). The rest are marked `hidden`, not dropped: the
 // page says how many there are and lists them. The type comes from SAP, so that is where a wrong one is corrected.
 const ATS_TYPES = ["Finished Goods", "Store Priced"];
@@ -27813,7 +27815,7 @@ async function syncAtsTypes(env, storedIds = [], { now = Date.now() } = {}) {
 }
 
 async function atsAnswer(env) {
-  const [exp, resv, status, sap, typ, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_COMMITTED_KEY), atsKv(env, ATS_TYPES_KEY),
+  const [exp, resv, status, sap, typ, costs, list] = await Promise.all([atsKv(env, ATS_EXPORT_KEY), atsKv(env, ATS_RESERVED_KEY), atsKv(env, ATS_STATUS_KEY), atsKv(env, ATS_COMMITTED_KEY), atsKv(env, ATS_TYPES_KEY), atsKv(env, ATS_COSTS_KEY),
     env.DB.prepare("SELECT item_id, name, section, uom, notes FROM ats_items ORDER BY sort, item_id").all()]);
   const listed = list.results || [], known = new Set(listed.map(r => r.item_id));
   const proc = (exp && exp.proc) || null, bins = (exp && exp.items) || {}, pbins = (proc && proc.items) || {};
@@ -27824,15 +27826,19 @@ async function atsAnswer(env) {
   const qty = (id, k, name) => has[k] ? (bins[id] || []).reduce((t, b) => t + (b[0] === name ? b[3] : 0), 0) : null;
   // type: null is an item the WMS has no type for, and no type at all is one not looked up yet. Both are shown.
   const typed = (id) => { const t = typ && typ.items && typ.items[id]; return t ? { type: t.join(" / ") || null, hidden: t.length > 0 && !t.some(x => ATS_TYPES.includes(x)) } : {}; };
+  // A cost of 0 on the list is one nobody has entered, so it is left out like an item the list does not have.
+  const priced = (id) => { const c = costs && costs.items && costs.items[id]; return c && Number(c.cost) > 0 ? { cost: Number(c.cost), costUom: c.uom || null } : {}; };
   const items = rows.map(r => ({ id: r.item_id, name: names[r.item_id] || r.name || "", section: r.section || null, uom: r.uom || null, notes: r.notes || "",
     ...Object.fromEntries(ATS_WAREHOUSES.map(([k, name]) => [k, qty(r.item_id, k, name)])), bins: bins[r.item_id] || [],
-    proc: proc ? (pbins[r.item_id] || []).reduce((t, b) => t + b[3], 0) : null, procBins: pbins[r.item_id] || [], ...typed(r.item_id) }));
+    proc: proc ? (pbins[r.item_id] || []).reduce((t, b) => t + b[3], 0) : null, procBins: pbins[r.item_id] || [], ...typed(r.item_id), ...priced(r.item_id) }));
+  // Typed by hand: a date in any other form is left out, or the page could not draw it.
+  const day = String((costs && costs.asOf) || ""), asOf = /^\d{4}-\d{2}-\d{2}$/.test(day) && !isNaN(Date.parse(day)) ? day : null;
   const sections = [...new Set(listed.map(r => r.section).filter(Boolean))];
   return { ok: true, export: exp && { job: exp.job, completedAt: exp.completedAt, fetchedAt: exp.fetchedAt, rows: exp.rows, warehouses: exp.warehouses, left: exp.left || null, kept: exp.kept || [] },
     processing: proc && { job: proc.job, completedAt: proc.completedAt, rows: proc.rows, bins: [...new Set(Object.values(pbins).flat().map(b => b[1]))].sort() },
     items, sections: sections.length ? sections : ATS_SECTIONS, units: ATS_UNITS, reserved: resv, status,
     committed: sap && sap.items ? { loadedAt: sap.loadedAt, items: sap.items, status: sap.status } : null,
-    types: typ ? { shown: ATS_TYPES, readAt: typ.readAt, error: typ.error } : null };
+    types: typ ? { shown: ATS_TYPES, readAt: typ.readAt, error: typ.error } : null, costs: costs && costs.items ? { asOf } : null };
 }
 
 // GET ?action=ats · POST ats-item-save { id, section, uom, notes } · POST ats-refresh { useJob? }

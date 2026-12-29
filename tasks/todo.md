@@ -1,3 +1,35 @@
+# ATS page: pallets first, CPU and Cost EXT, no bin lists (2026-12-29)
+
+**Ask (Brian):** "remove the drop down for each item, no need for us to view the bins or region; remove the 4 Matrix cards on top; Group
+pallets together starting with TJX on top then JCPS then next will be the highest inventory to the lowest; Then add a column for Cost and Age."
+
+**Plugin match:** none (a layout change plus a cost list).
+
+**Decided by Brian:** the sections stay, and inside each one pallets come first (TJX, JCPS, everyone else, most stock to least), then the rest in
+the same order; a small Edit button opens section, unit and note only; two cost columns, CPU (one unit) and Cost EXT (the total); costs come
+from the RM1 ATS sheet now and from SAP later; both tabs. **Age is on hold.**
+
+- [x] Worker: the ATS answer carries each item's cost and that cost's unit from a new KV key, `ats:costs`, and the list's date. No migration.
+  Without the key it answers as before, and the page hides both cost columns
+- [x] Page: no cards, no arrow, no bins; Pallets and Units headings where a section has both; each section's cost says how many items it
+  leaves out. Cache v412
+- [x] Cost EXT only where the Hub's unit for the item is the cost's unit: a pallet's cost times a count of pieces is not a total. Otherwise a dash.
+  A cost of 0 on the list is a blank, not free stock
+- [x] A fresh review found six problems, each fixed with a check that fails without the fix: on tablets and small laptops the whole page slid
+  sideways and Edit was off the right edge (it now stays in view, with its form); costs said nothing when the export left out AD1; a section's
+  cost skipped quantities below zero; a large CPU ran into the next column; a cost date typed another way broke the page
+- [x] `scripts/test-ats.mjs` and `scripts/browser-ats.mjs`: both themes, phone, 790 to 1440 wide. 18 planted breaks, each caught; unbroken copies
+  pass. Three checks first missed theirs: one clicked twice, which opened and shut the form; one looked at a row under the pointer; and one
+  guarded a rule that another rule already covered, so that rule went
+- [ ] Worker deploy, then the cost list into KV, then the merge (Brian). The list has real costs, so it stays out of this public repo
+- [ ] Ask Brandon to add SAP's item cost, with its unit, to the feed that already carries committed stock
+
+**Found, not fixed:**
+- The worker still sends each item's bins. The page ignores them, but an app still on the old build breaks without them: drop them in a later deploy
+- The sheet's cost list is behind on the newest items, and some costed items have no unit in the Hub, so those show a dash until SAP or an Edit
+- Age: the only date the Hub gets is when a bin last changed, not when stock arrived, so a real age needs a received date from the warehouse system
+- At exactly 768px wide the Hub opens with its menu dimming the page: the overlay's CSS and the script that closes it disagree by one pixel
+
 # Backroom Inventory: the total clears the phone's bar (2026-12-29)
 
 **Ask (Brian):** "Fix the Backroom Inventory sticky total that sits 4px under the floating bar on phones (#page-backroom .bk-foot)".
