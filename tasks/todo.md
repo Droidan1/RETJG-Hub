@@ -1,3 +1,13 @@
+# Backroom Inventory: the total clears the phone's bar (2026-12-29)
+
+**Ask (Brian):** "Fix the Backroom Inventory sticky total that sits 4px under the floating bar on phones (#page-backroom .bk-foot)".
+
+**Cause:** the total sat 78px up; the bar reaches 82px. The check for it never ran: it asked `offsetParent`, which is null on a fixed element.
+
+- [x] 84px, as Pallet Processing uses. Page only, cache v411 (v410 is held by the ATS change)
+- [x] The check now reads the bar's box, and runs for a manager and an associate. It failed by exactly 4px before the fix
+- [ ] Merge
+
 # Pallet Processing: To adjust folded into the Log (2026-12-29)
 
 **Ask (Brian):** "merge the 'to adjust' tab in to the Log tab. By adding an adjust box to the right and the ask a store to the right. Also on the
