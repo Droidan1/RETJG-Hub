@@ -46966,10 +46966,8 @@
   function initSidebar() {
     const sidebar = el("sidebar");
     const btn = el("sidebar-toggle");
-    // Open EXPANDED on desktop/PWA so the full nav is visible on launch and
-    // navigation. On mobile (<768) the sidebar is a hidden overlay, so start it
-    // collapsed there. (The user can still collapse it via the toggle mid-session.)
-    sidebar.classList.toggle('collapsed', window.innerWidth < 768);
+    // Always opens EXPANDED, so the full nav is visible on launch. (The user can still
+    // collapse it via the toggle mid-session.)
     btn.onclick = () => {
       sidebar.classList.toggle('collapsed');
       localStorage.setItem('sidebarCollapsed', sidebar.classList.contains('collapsed'));

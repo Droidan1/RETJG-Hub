@@ -6,11 +6,10 @@ and the "Close mobile sidebar" step in navigateToPage. Open a PR". Plugin match:
 - [x] Gone: the hidden button and the three lines that hid it again, the `max-width: 768px` rules for `.sidebar`, and the "Close mobile sidebar"
   step. Cache v416
 - [x] The step still did one thing: an iPad mini turned upright, used, and turned back got the narrow icon rail. Its sidebar now stays as it was
-- [x] `scripts/browser-sidebar-scroll.mjs`: that turn, there and back; it fails without the change
+- [x] Gone too (Brian: "Yes, remove the initSidebar line in the same PR"): the line that started the sidebar narrow when the Hub was opened under
+  768px wide. An iPad mini opened upright and then turned sideways now gets the full sidebar
+- [x] `scripts/browser-sidebar-scroll.mjs`: both turns; each fails without its change
 - [ ] Merge (Brian). No worker deploy
-
-**Found, not fixed:** `initSidebar` still starts the sidebar narrow when the Hub is opened under 768px wide, a rule from the same menu. An iPad mini
-opened upright and then turned sideways gets the icon rail until its toggle is tapped
 
 # Settings opened from Admin, tablet turned upright: Bargain Lane's bottom bar (2026-12-29)
 
