@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, applyMigrationAlters, ctx, req, blockNetwork } from './lib/worker-harness.mjs';
+import { GOOD_MAPS_LINKS, BAD_MAPS_LINKS } from './lib/maps-links.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let assertions = 0, failures = 0;
@@ -171,8 +172,10 @@ console.log('bin preview + public store feed');
   eq((await call('store-settings-save', { user: 'u-admin', body: { ...body, binPrices: { fri: [{ from: '14:00', price: 9 }] } } })).status, 400,
      'a price day must start at 00:00 (no gap at opening)');
   eq((await call('store-settings-save', { user: 'u-admin', body: { ...body, tz: 'Mars/Olympus' } })).status, 400, 'an unknown time zone is refused');
-  eq((await call('store-settings-save', { user: 'u-admin', body: { ...body, profile: { ...PROFILE, mapsUrl: 'javascript:alert(1)' } } })).status, 400,
-     '🛑 a maps link must be https');
+  for (const mapsUrl of BAD_MAPS_LINKS) {
+    const r = await call('store-settings-save', { user: 'u-admin', body: { ...body, profile: { ...PROFILE, mapsUrl } } });
+    eq([r.status, /Google Maps or Apple Maps/.test(r.body?.error)], [400, true], `🛑 a link the site would drop is refused, and says why: ${JSON.stringify(mapsUrl)}`);
+  }
   eq((await call('store-settings-save', { user: 'u-admin', body: { ...body, extra: 1 } })).status, 400, 'unknown fields are refused, not ignored');
   const s = await call('store-settings-save', { user: 'u-admin', body });
   eq(s.status, 200, 'an admin saves BL4 settings');
@@ -182,6 +185,12 @@ console.log('bin preview + public store feed');
   eq(r.status, 200, 'the BL4 manager can read their settings');
   eq(r.body?.settings?.hours?.fri, HOURS.fri, '  and gets them back');
   eq((await call('store-settings', { user: 'u-sb', qs: '&store=BL4' })).status, 403, 'a South Bend manager cannot read Dupont settings');
+  // Every link the site uses is saved as typed, and so is none; then the store's own again.
+  for (const mapsUrl of [...GOOD_MAPS_LINKS, null, '', PROFILE.mapsUrl]) {
+    const cur = (await call('store-settings', { user: 'u-admin', qs: '&store=BL4' })).body.settings;
+    const g = await call('store-settings-save', { user: 'u-admin', body: { store: 'BL4', profile: { ...PROFILE, mapsUrl }, expectedRevision: cur.revision } });
+    eq([g.status, g.body?.settings?.profile?.mapsUrl || null], [200, mapsUrl || null], `a link the site uses is saved: ${JSON.stringify(mapsUrl)}`);
+  }
 }
 
 // ── The main flow: save → submit → approve ──────────────────────────────────

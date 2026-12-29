@@ -1,3 +1,22 @@
+# Directions links: the Hub refuses what the website would drop (2026-12-28) — PR open, not merged or deployed
+
+**Ask (Brian):** fix the review findings on bargainlane-site's PR 64, the Hub part as its own pull request here.
+
+**The trap:** the website is about to open only Google and Apple Maps links from its Directions button, and to search the store's address for
+anything else. The Hub saved any https link, so an admin could save a Waze link, read "Saved.", and never learn that customers don't get it.
+
+- [x] `store-settings-save` takes only the links the site uses (`siteMapsLinkOk`), and says which kind it needs. A host is not enough:
+  `maps.google.com/url` forwards anywhere and `goo.gl` shortens anything, so those two are held to their map paths.
+- [x] The MCP refuses the same links at its preview, before anyone says yes (`mcp/website.mjs` `mapsLinkOk`)
+- [x] One list of good and bad links (`scripts/lib/maps-links.mjs`) tests both; the site's own tests hold the same cases
+- [ ] Deploy (Brian): the main worker, then retjg-mcp
+
+**Deploy order:** any order with the site. The four stores on the website all have `maps.app.goo.gl` links, which pass; no other store has
+settings saved. No migration, no page change: Store Settings already shows the server's reason.
+
+**Review:** the rule lives in three places (this worker, the MCP, the site), each with a note naming the others. Checked on 300,000 made-up
+links: the Hub and the MCP never disagreed, and the Hub never took one the site drops. Six planted breaks were each caught.
+
 # Deals emails: its own Website page, and in the MCP (2026-12-28) — LIVE (#539, v405, main worker a780a4f0, retjg-mcp 62fcc4c4); the new tools still to be seen in a chat
 
 **Ask (Brian):** "Move the Deals Email from the settings page to the Bargain Lane Website sidebar as its own page, then add this page to the

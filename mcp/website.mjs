@@ -488,6 +488,19 @@ async function changePreview(args, { read, write }) {
 }
 
 // ── update_website_store ───────────────────────────────────────────────────
+// The Hub's own rule for the Directions link (worker.js siteMapsLinkOk, which says why), checked here so the preview
+// refuses what the save would. 🛑 Change both, and the site's (bargainlane-site src/render.js safeMapsUrl).
+const MAPS_PATH = /^\/maps(?:\/|$)/, ANY_PATH = /^\//;
+const MAPS_LINKS = new Map([['www.google.com', MAPS_PATH], ['google.com', MAPS_PATH], ['goo.gl', MAPS_PATH],
+  ['maps.google.com', /^\/(?:maps(?:\/|$)|$)/], ['maps.app.goo.gl', ANY_PATH], ['maps.apple.com', ANY_PATH]]);
+const mapsLinkOk = (v) => {
+  if (!/^https:\/\/[^\s\x00-\x1f\x7f"'<>]+$/.test(v)) return false;
+  let u;
+  try { u = new URL(v); } catch { return false; }
+  if (u.username || u.password || u.port) return false;
+  const path = MAPS_LINKS.get(u.hostname);
+  return !!path && path.test(u.pathname);
+};
 const PROFILE_KEYS = ['displayName', 'address', 'phone', 'mapsUrl', 'retailLine'];
 // worker.js siteProfile's limits, so the preview refuses what the Hub would refuse after the yes.
 const PROFILE_MAX = { displayName: 80, phone: 30, mapsUrl: 500, retailLine: 160 };
@@ -510,7 +523,7 @@ const UPDATE_STORE = {
     properties: {
       storeId: STORE,
       public: { type: 'boolean', description: 'true = the store\'s page is on the site; false = off.' },
-      profile: { type: 'object', description: 'Profile fields to change (others kept): displayName (80), address {street, city, state (2), zip}, phone, mapsUrl (https), retailLine (160). null clears a field.' },
+      profile: { type: 'object', description: 'Profile fields to change (others kept): displayName (80), address {street, city, state (2), zip}, phone, mapsUrl (a Google Maps or Apple Maps link), retailLine (160). null clears a field.' },
       hours: { type: 'object', description: 'Weekdays to change: {open, close} in HH:MM, or null = closed that day. Others kept.' },
       binPrices: { type: 'object', description: 'Weekdays to change: a list of up to 6 tiers {from HH:MM, price dollars}, first from 00:00; null removes that day\'s prices. Others kept.' },
       binStart: { type: 'object', description: 'New bins start on this weekday from now on: {day: "sun", first: "2027-01-03"}. first is the first new start, one of bins.startDays[day].options in get_website_store; leave it out for the usual one. Nothing else with it.' },
@@ -548,7 +561,7 @@ function checkUpdateStore(a) {
       if (out.profile.address.zip && !/^\d{5}(-\d{4})?$/.test(out.profile.address.zip)) throw new UsageError('profile.address.zip must be a ZIP code');
     }
     if (out.profile.phone && !/^[0-9()+\-. ]+$/.test(out.profile.phone)) throw new UsageError('profile.phone: digits and ( ) + - . only');
-    if (out.profile.mapsUrl && !/^https:\/\/[^\s"'<>]+$/.test(out.profile.mapsUrl)) throw new UsageError('profile.mapsUrl must be an https link');
+    if (out.profile.mapsUrl && !mapsLinkOk(out.profile.mapsUrl)) throw new UsageError('profile.mapsUrl must be a Google Maps or Apple Maps link, such as https://maps.app.goo.gl/…');
   }
   if (a.hours != null) {
     weekdayKeys(a.hours, 'hours');

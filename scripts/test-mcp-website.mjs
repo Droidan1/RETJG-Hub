@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadWorker, makeEnv, applyMigrationAlters, blockNetwork, stubWorkersRuntime } from './lib/worker-harness.mjs';
+import { GOOD_MAPS_LINKS, BAD_MAPS_LINKS } from './lib/maps-links.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0;
@@ -295,6 +296,14 @@ await section('update_website_store', async () => {
   ok(/< >/.test((await tool('update_website_store', { storeId: 'BL1', profile: { displayName: '<b>Coliseum</b>' } })).text), 'markup in the profile is refused');
   ok(/at most 80/.test((await tool('update_website_store', { storeId: 'BL1', profile: { displayName: 'x'.repeat(100) } })).text), 'the Hub\'s own limits are checked at the preview (displayName 80)');
   ok(/digits/.test((await tool('update_website_store', { storeId: 'BL1', profile: { phone: 'call us' } })).text), 'and its phone characters');
+  for (const mapsUrl of BAD_MAPS_LINKS) {
+    const t = await tool('update_website_store', { storeId: 'BL1', profile: { mapsUrl } });
+    ok(!t.confirmToken && /Google Maps or Apple Maps|control char/i.test(t.text || ''), `🛑 a Directions link the site would drop is refused at the preview: ${JSON.stringify(mapsUrl)} (${(t.text || JSON.stringify(t)).slice(0, 120)})`);
+  }
+  for (const mapsUrl of GOOD_MAPS_LINKS) {
+    await confirmed('update_website_store', { storeId: 'BL1', profile: { mapsUrl } });
+    eq(JSON.parse(settings('BL1').profile_json).mapsUrl, mapsUrl, `and one it uses is saved: ${mapsUrl}`);
+  }
   ok(/unknown day/.test((await tool('update_website_store', { storeId: 'BL1', hours: { saturday: null } })).text), 'an unknown weekday is refused');
   // Stale: the page changes between the preview and the yes.
   const spv = await tool('update_website_store', { storeId: 'BL1', public: false });
