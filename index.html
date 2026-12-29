@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v412';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v413';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1186,8 +1186,6 @@
       .sidebar { position: fixed !important; left: 0; top: 0; z-index: 50 !important; width: 256px !important; min-width: 0 !important; }
       .sidebar.collapsed { width: 0 !important; overflow: hidden; border-right: none; }
       .sidebar.collapsed .nav-icon { display: none; }
-      .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 40; }
-      .sidebar:not(.collapsed) ~ .sidebar-overlay { display: block; }
     }
     .sidebar .nav-label { opacity: 1; transition: opacity 0.2s 0.1s; white-space: nowrap; }
     .sidebar.collapsed .nav-label { opacity: 0; transition: opacity 0.1s; pointer-events: none; width: 0; overflow: hidden; }
@@ -1994,7 +1992,6 @@
         <span class="nav-label text-sm font-medium text-gray-600 dark:text-gray-300">Hide</span>
       </div>
     </aside>
-    <div id="sidebar-overlay" class="sidebar-overlay" onclick="document.getElementById('sidebar').classList.add('collapsed');this.style.display='none';localStorage.setItem('sidebarCollapsed','true')"></div>
 
     <!-- Floating labeled bar (all roles). Every visible tab takes an equal share.
          Admins/superusers: Dashboard · Retail · Content · Flow · Menu. Managers:
@@ -2094,7 +2091,7 @@
          pull-to-refresh is off at `html, body`. scripts/browser-sticky-app-bar.mjs, browser-main-scroll-swipe.mjs -->
     <div id="main-scroll" class="flex-1 min-w-0 max-lg:overflow-x-clip max-lg:pb-24">
       <!-- Mobile hamburger (retired on mobile — bottom nav replaces it) -->
-      <button id="mobile-menu-btn" class="!hidden fixed top-4 left-4 z-30 w-10 h-10 rounded-lg bg-white dark:bg-gray-800 shadow-md border border-gray-200 dark:border-gray-700 grid place-content-center" onclick="document.getElementById('sidebar').classList.remove('collapsed');document.getElementById('sidebar-overlay').style.display='block';localStorage.setItem('sidebarCollapsed','false')">
+      <button id="mobile-menu-btn" class="!hidden fixed top-4 left-4 z-30 w-10 h-10 rounded-lg bg-white dark:bg-gray-800 shadow-md border border-gray-200 dark:border-gray-700 grid place-content-center" onclick="document.getElementById('sidebar').classList.remove('collapsed');localStorage.setItem('sidebarCollapsed','false')">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-gray-600 dark:text-gray-300"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
 
@@ -17345,7 +17342,6 @@
     const sidebar = el('sidebar');
     if (window.innerWidth < 768 && sidebar && !sidebar.classList.contains('collapsed')) {
       sidebar.classList.add('collapsed');
-      el('sidebar-overlay').style.display = 'none';
     }
   }
   window.navigateToPage = navigateToPage;
@@ -46980,8 +46976,6 @@
     btn.onclick = () => {
       sidebar.classList.toggle('collapsed');
       localStorage.setItem('sidebarCollapsed', sidebar.classList.contains('collapsed'));
-      const overlay = el("sidebar-overlay");
-      if (overlay) overlay.style.display = sidebar.classList.contains('collapsed') ? 'none' : '';
     };
   }
 

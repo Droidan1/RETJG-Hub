@@ -1,3 +1,20 @@
+# The Hub opened with its menu dimming the page at exactly 768px (2026-12-29)
+
+**Ask (Brian):** "Fix the Hub opening with its menu dimming the page at exactly 768px wide, and tick the ATS go-live step in tasks/todo.md in
+the same PR". Plugin match: none (a small layout fix).
+
+**Cause:** the bottom bar replaced the slide-out side menu below 1024px, but the layer that dimmed the page behind that menu stayed. Nothing
+could open the menu any more, so the layer only ever covered the page until a tap: at exactly 768px, and on any device opened wide and then
+turned upright (a phone, an iPad mini).
+
+- [x] The layer is gone: its two CSS rules, its element, and the three places in the script that showed or hid it. Cache v413
+- [x] `scripts/browser-sidebar-scroll.mjs`: at 767, 768, 769 and 1023, and on a phone and an iPad mini turned upright, nothing covers the page
+  and the first tap on the bottom bar opens its page. It fails without the fix
+- [ ] Merge (Brian). No worker deploy
+
+**Found, not fixed:** more of the old slide-out menu is unused but harmless: the hidden `#mobile-menu-btn`, the `max-width: 768px` rules for
+`.sidebar`, and the "Close mobile sidebar" step in `navigateToPage`
+
 # ATS page: pallets first, CPU and Cost EXT, no bin lists (2026-12-29)
 
 **Ask (Brian):** "remove the drop down for each item, no need for us to view the bins or region; remove the 4 Matrix cards on top; Group
@@ -21,14 +38,15 @@ from the RM1 ATS sheet now and from SAP later; both tabs. **Age is on hold.**
 - [x] `scripts/test-ats.mjs` and `scripts/browser-ats.mjs`: both themes, phone, 790 to 1440 wide. 18 planted breaks, each caught; unbroken copies
   pass. Three checks first missed theirs: one clicked twice, which opened and shut the form; one looked at a row under the pointer; and one
   guarded a rule that another rule already covered, so that rule went
-- [ ] Worker deploy, then the cost list into KV, then the merge (Brian). The list has real costs, so it stays out of this public repo
+- [x] Live 2026-12-29: worker `982feb9b`, then the cost list into KV, then the merge (#550, v412). Checked signed in, on both tabs: the order, every
+  CPU and Cost EXT, the section totals, and Edit. The list has real costs, so it stays out of this public repo
 - [ ] Ask Brandon to add SAP's item cost, with its unit, to the feed that already carries committed stock
 
 **Found, not fixed:**
 - The worker still sends each item's bins. The page ignores them, but an app still on the old build breaks without them: drop them in a later deploy
 - The sheet's cost list is behind on the newest items, and some costed items have no unit in the Hub, so those show a dash until SAP or an Edit
 - Age: the only date the Hub gets is when a bin last changed, not when stock arrived, so a real age needs a received date from the warehouse system
-- At exactly 768px wide the Hub opens with its menu dimming the page: the overlay's CSS and the script that closes it disagree by one pixel
+- At exactly 768px wide the Hub opened with its menu dimming the page. Fixed: the entry above
 
 # Backroom Inventory: the total clears the phone's bar (2026-12-29)
 

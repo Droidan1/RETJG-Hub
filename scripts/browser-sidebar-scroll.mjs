@@ -166,6 +166,32 @@ const inView = (m) => m.bottom.filter(x => x.top < 0 || x.bottom > m.vh + 0.5).m
   await ctx.close();
 }
 
+// ── 5. No menu on screen, so nothing may dim the page for one ───────────────
+// The side menu is hidden below 1024px, where the bottom bar replaced it. The dimming layer of the old slide-out menu
+// stayed behind: it covered the page at exactly 768px, and on any device opened wide and then turned upright, until a tap
+// (found 2026-12-29). `from` is the size the Hub is opened at, before the turn.
+for (const [name, size, from] of [['767px wide', [767, 1024]], ['768px wide, an older iPad upright', [768, 1024]], ['769px wide', [769, 1024]], ['1023px wide', [1023, 768]],
+  ['a phone opened sideways, then turned upright', [390, 844], [844, 390]], ['an iPad mini opened sideways, then turned upright', [744, 1133], [1133, 744]]]) {
+  const at = ([width, height]) => ({ width, height });
+  const { ctx, page, errs, click } = await open(at(from || size));
+  if (from) { await page.setViewportSize(at(size)); await page.waitForTimeout(400); }
+  const m = await page.evaluate(() => {
+    const cover = [];
+    for (const y of [.25, .5, .75]) for (let e = document.elementFromPoint(innerWidth / 2, innerHeight * y); e; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      if (getComputedStyle(e).position === 'fixed' && r.width >= innerWidth && r.height >= innerHeight) cover.push(e.id || e.className);
+    }
+    return { cover, side: getComputedStyle(document.getElementById('sidebar')).display };
+  });
+  check(m.side === 'none', `${name}: the bottom bar is the menu, not the side menu`);
+  check(!m.cover.length, `🛑 ${name}: nothing covers the page${m.cover.length ? ` (${m.cover[0]} does)` : ''}`);
+  const opening = [...errs];   // up to here: the Retail page then loads with this file's empty answers, which have no stores
+  await click('#bn-retail');
+  check(await page.$eval('#page-weekly-summary', e => !e.classList.contains('hidden')).catch(() => false), `${name}: the first tap on the bottom bar opens the page it is for`);
+  check(opening.length === 0, `${name}: no JS errors${opening.length ? ': ' + opening.join(' | ') : ''}`);
+  await ctx.close();
+}
+
 await b.close();
 srv.close();
 const failed = results.filter(([ok]) => !ok);
