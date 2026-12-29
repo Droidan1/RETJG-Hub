@@ -1,3 +1,17 @@
+# The last of the old slide-out menu, removed (2026-12-29)
+
+**Ask (Brian):** "Clean up the leftover slide-out menu code noted in tasks/todo.md: the hidden #mobile-menu-btn, the max-width: 768px .sidebar rules,
+and the "Close mobile sidebar" step in navigateToPage. Open a PR". Plugin match: none (a cleanup).
+
+- [x] Gone: the hidden button and the three lines that hid it again, the `max-width: 768px` rules for `.sidebar`, and the "Close mobile sidebar"
+  step. Cache v416
+- [x] The step still did one thing: an iPad mini turned upright, used, and turned back got the narrow icon rail. Its sidebar now stays as it was
+- [x] `scripts/browser-sidebar-scroll.mjs`: that turn, there and back; it fails without the change
+- [ ] Merge (Brian). No worker deploy
+
+**Found, not fixed:** `initSidebar` still starts the sidebar narrow when the Hub is opened under 768px wide, a rule from the same menu. An iPad mini
+opened upright and then turned sideways gets the icon rail until its toggle is tapped
+
 # Settings opened from Admin, tablet turned upright: Bargain Lane's bottom bar (2026-12-29)
 
 **Ask (Brian):** "when Settings is opened from Admin and the tablet is turned upright, the bottom bar shouldn't be Bargain Lane's. Give that page a
@@ -6,7 +20,7 @@ way back to the Hub, and tick the #552 Merge box in tasks/todo.md in the same PR
 - [x] Settings and Accessibility opened from Admin have no business's bottom bar. Settings has a "‹ Hub" link at the top, as Admin does on a phone;
   Accessibility's back arrow leads to it. Opened from a business, both keep that business's bar. Cache v415
 - [x] `scripts/browser-admin-page.mjs`: the tablet sideways, then upright, in all four themes; the run fails without the fix
-- [ ] Merge (Brian). No worker deploy
+- [x] Merge (Brian, #553). No worker deploy
 
 # Settings opened from Admin showed Bargain Lane's sidebar (2026-12-29)
 
@@ -35,10 +49,10 @@ turned upright (a phone, an iPad mini).
 - [x] The layer is gone: its two CSS rules, its element, and the three places in the script that showed or hid it. Cache v413
 - [x] `scripts/browser-sidebar-scroll.mjs`: at 767, 768, 769 and 1023, and on a phone and an iPad mini turned upright, nothing covers the page
   and the first tap on the bottom bar opens its page. It fails without the fix
-- [ ] Merge (Brian). No worker deploy
+- [x] Merge (Brian, #551). No worker deploy
 
 **Found, not fixed:** more of the old slide-out menu is unused but harmless: the hidden `#mobile-menu-btn`, the `max-width: 768px` rules for
-`.sidebar`, and the "Close mobile sidebar" step in `navigateToPage`
+`.sidebar`, and the "Close mobile sidebar" step in `navigateToPage` (removed the same day: "The last of the old slide-out menu")
 
 # ATS page: pallets first, CPU and Cost EXT, no bin lists (2026-12-29)
 

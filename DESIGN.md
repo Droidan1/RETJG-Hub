@@ -287,9 +287,8 @@ V1 "comfortable" density:
 
 ### 3.2 Mobile (<1024 px) — bottom nav + main
 
-- **Sidebar:** `max-lg:hidden`. The old mobile hamburger
-  (`#mobile-menu-btn`) is force-hidden via `!hidden` so the app's
-  per-page nav logic can't reveal it.
+- **Sidebar:** `max-lg:hidden`, and nothing opens it: the old hamburger
+  and its slide-out menu were removed on 2026-12-29.
 - **Bottom nav** (`#bottom-nav`, `lg:hidden`): a floating bar in which
   every visible tab takes an equal share of the width (`.bn-tab` is
   `flex-1`, and no tab carries side padding — under border-box that

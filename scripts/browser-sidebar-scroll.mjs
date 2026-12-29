@@ -192,6 +192,24 @@ for (const [name, size, from] of [['767px wide', [767, 1024]], ['768px wide, an 
   await ctx.close();
 }
 
+// ── 6. Turning a small tablet upright and back leaves the sidebar as it was ──
+// Below 768px every page change used to shut the slide-out menu, which is gone (2026-12-29). All it still did was bring the
+// sidebar back as the narrow rail when an iPad mini was turned upright, used, and turned back.
+{
+  const { ctx, page, click } = await open({ width: 1133, height: 744 });
+  const side = () => page.$eval('#sidebar', e => [getComputedStyle(e).display, Math.round(e.getBoundingClientRect().width)]);
+  check(String(await side()) === 'flex,256', 'an iPad mini held sideways has the full sidebar');
+  await page.setViewportSize({ width: 744, height: 1133 }); await page.waitForTimeout(400);
+  check(String(await side()) === 'none,0', '…upright, none');
+  await click('#bn-retail');
+  await page.setViewportSize({ width: 1133, height: 744 }); await page.waitForTimeout(400);
+  check(String(await side()) === 'flex,256', `🔑 …and sideways again after changing page, the full sidebar (${await side()})`);
+  await click('#sidebar-toggle'); await page.waitForTimeout(400);
+  await page.evaluate(() => navigateToPage('settings')); await page.waitForTimeout(200);
+  check(String(await side()) === 'flex,64', '…while one the person collapsed stays collapsed');
+  await ctx.close();
+}
+
 await b.close();
 srv.close();
 const failed = results.filter(([ok]) => !ok);
