@@ -217,6 +217,36 @@ for (const [name, size, from] of [['767px wide', [767, 1024]], ['768px wide, an 
   await up.ctx.close();
 }
 
+// ── 7. The sidebar opens the way the person left it ─────────────────────────
+// The toggle always saved its state, and nothing read it until 2026-12-29, so every reload opened the sidebar in full.
+{
+  const { ctx, page, errs, click } = await open({ width: 1280, height: 800 });
+  // Its width on every frame from the first one it is on screen: a sidebar that opens in full and then slides shut is a
+  // flicker on every reload, and reads as collapsed to anything that looks once at the end.
+  await page.addInitScript(() => {
+    window.__w = [];
+    const look = () => { const e = document.getElementById('sidebar'), w = e ? Math.round(e.getBoundingClientRect().width) : 0; if (w) window.__w.push(w); if (window.__w.length < 40) requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  const reload = async () => {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__w.length >= 40, { timeout: 8000 }).catch(() => {});
+    return page.evaluate(() => [...new Set(window.__w)].join());
+  };
+  let w = await reload();
+  check(w === '256', `with nothing saved the sidebar opens in full (${w}px)`);
+  await click('#sidebar-toggle'); w = await reload();
+  check(w === '64', `🔑 collapsed, then reloaded: still collapsed, from the first frame (${w}px)`);
+  await page.setViewportSize({ width: 744, height: 1133 }); await reload();
+  await page.setViewportSize({ width: 1133, height: 744 }); await page.waitForTimeout(400);
+  w = await page.$eval('#sidebar', e => Math.round(e.getBoundingClientRect().width));
+  check(w === 64, `…and still collapsed when reloaded upright, where it is not shown, then turned sideways (${w}px)`);
+  await click('#sidebar-toggle'); w = await reload();
+  check(w === '256', `🔑 opened again, then reloaded: in full, from the first frame (${w}px)`);
+  check(errs.length === 0, `no JS errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+  await ctx.close();
+}
+
 await b.close();
 srv.close();
 const failed = results.filter(([ok]) => !ok);
