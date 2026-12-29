@@ -70,6 +70,7 @@ function env0() {
   // A manager at BL1 with an approval code, and one at BL4 without access to BL1.
   db.exec(`UPDATE users SET name = 'Kevin R', approval_pin_hash = '${hashPin('314159')}' WHERE id = 'u-mgr1'`);
   db.exec(`UPDATE users SET name = 'Alyson B', approval_pin_hash = '${hashPin('271828')}', stores = '["BL4"]' WHERE id = 'u-mgr2'`);
+  db.exec(`UPDATE user_grants SET units = '["BL4"]' WHERE user_id = 'u-mgr2' AND business_id = 'bl'`);
   // 🛑 A manager at BL14 — the store whose CODE CONTAINS 'BL1'. Alyson at BL4 cannot
   // expose the substring fault, because '["BL4"]'.includes('BL1') is false. That is
   // precisely why the cross-store assertion in section 11 passed for months while a
@@ -79,6 +80,8 @@ function env0() {
   db.exec(`INSERT INTO users (id, email, role, stores, status, created_at, name, approval_pin_hash)
            VALUES ('u-mgr14', 'mgr14@bl.com', 'manager', '["BL14"]', 'active', '2026-01-01',
                    'Dana Fourteen', '${hashPin('173205')}')`);
+  db.exec(`INSERT INTO user_grants (user_id, business_id, role, units)
+           VALUES ('u-mgr14', 'bl', 'manager', '["BL14"]')`);
   // A staff account with an approval code that should never work: not a manager.
   db.exec(`UPDATE users SET name = 'Lead Person', approval_pin_hash = '${hashPin('141421')}' WHERE id = 'u-staff'`);
   // And an associate who holds the page but is not a manager.

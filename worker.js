@@ -33515,25 +33515,35 @@ export default {
           return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: corsJson });
         }
 
-        // 🔑 Refused for anyone who could not approve with it. verifyApproval requires
-        // canSeeFinancials AND that they hold the store, so a code on a staff account
-        // is dead weight that reads on the Users page as though it works — the worst
-        // kind of wrong, because it looks configured.
-        if (!canSeeFinancials(target)) {
-          return new Response(JSON.stringify({
-            error: `${target.name || target.email} is ${target.role} — only a manager or above can approve, so a code here would never work`,
-            code: "NOT_AN_APPROVER",
-          }), { status: 400, headers: corsJson });
-        }
-
         // A null/empty pin REVOKES. Distinguished from "absent" so a malformed body
-        // cannot silently wipe somebody's code.
+        // cannot silently wipe somebody's code. Allowed before the BL-grant check so
+        // an admin can always clear a stale code from a demoted or revoked account.
         const raw = body ? body.pin : undefined;
         if (raw === null || raw === "") {
           await env.DB.prepare(
             "UPDATE users SET approval_pin_hash = NULL, approval_pin_failures = 0 WHERE id = ?"
           ).bind(id).run();
           return new Response(JSON.stringify({ ok: true, id, has_approval_pin: false }), { headers: corsJson });
+        }
+
+        // 🔑 Refused for anyone who could not approve with it. verifyApproval requires
+        // Bargain Lane business access, an approving BL role, AND store access, so a
+        // code on a non-BL or staff account is dead weight that reads on the Users page
+        // as though it works — the worst kind of wrong, because it looks configured.
+        target.grants = await loadGrants(env, target.id, { strict: true });
+        if (!canAccessBusiness(target, "bl")) {
+          return new Response(JSON.stringify({
+            error: `${target.name || target.email} does not have Bargain Lane access — a Bargain Lane approval code would never work`,
+            code: "NOT_AN_APPROVER",
+          }), { status: 400, headers: corsJson });
+        }
+        const blGrant = grantFor(target, "bl");
+        const approverRole = target.role === "superuser" ? target.role : blGrant?.role;
+        if (!canSeeFinancials({ role: approverRole })) {
+          return new Response(JSON.stringify({
+            error: `${target.name || target.email} is ${approverRole || target.role} — only a manager or above can approve, so a code here would never work`,
+            code: "NOT_AN_APPROVER",
+          }), { status: 400, headers: corsJson });
         }
 
         // 🛑 Same validPin as the login code: six digits, and not 123456, 111111 or
@@ -34240,6 +34250,9 @@ export default {
         if (bl) {
           await env.DB.prepare('UPDATE users SET role = ?, stores = ? WHERE id = ?')
             .bind(bl.role, bl.units && bl.units.length ? JSON.stringify(bl.units) : null, id).run();
+        } else if (grantable.includes('bl')) {
+          await env.DB.prepare('UPDATE users SET stores = NULL WHERE id = ?')
+            .bind(id).run();
         }
 
         return new Response(JSON.stringify({ ok: true, grants: clean }), { headers: corsJson });
@@ -41012,6 +41025,18 @@ export default {
     // Lockout is checked BEFORE the hash, so a locked account cannot be used as an oracle
     // by watching how long the answer takes. Both rules are associate-login's, and they
     // are the reason this is written out rather than improvised.
+    // Bargain Lane approval eligibility at a specific store. Shared by verifyApproval
+    // and truck-approvers so the picker and the verifier cannot drift apart.
+    // Superuser holds no user_grants rows by design; everyone else must hold an active
+    // Bargain Lane grant with an approving role and access to `store`.
+    const canApproveBlAtStore = (u, store) => {
+      if (!canAccessBusiness(u, "bl")) return false;
+      if (u.role === "superuser") return true;
+      const g = grantFor(u, "bl");
+      if (!canSeeFinancials(g)) return false;
+      return canAccessStore({ ...u, role: g.role }, store);
+    };
+
     const verifyApproval = async (approval, store) => {
       const name = normName(approval && approval.name);
       const pin = String((approval && approval.pin) || "").trim();
@@ -41029,9 +41054,11 @@ export default {
            FROM users WHERE approval_pin_hash IS NOT NULL AND lower(name) = lower(?)`
       ).bind(name).first();
       if (!row || row.status !== "active") return generic();
-      // The approver must be a manager AND hold the store the truck is at. A manager from
-      // another store cannot wave a pallet through somewhere they do not work.
-      if (!canSeeFinancials(row) || !canAccessStore(row, store)) return generic();
+      row.grants = await loadGrants(env, row.id, { strict: true });
+      // The approver must hold Bargain Lane access with an approving role AND hold the
+      // store the truck is at. A non-BL admin or a manager from another store cannot
+      // wave a pallet through somewhere they do not work.
+      if (!canApproveBlAtStore(row, store)) return generic();
       if ((row.approval_pin_failures || 0) >= PIN_MAX_FAILURES) {
         return { err: new Response(JSON.stringify({
           error: "Too many wrong codes. Ask an admin to set a new one.", code: "APPROVAL_LOCKED",
@@ -41056,12 +41083,27 @@ export default {
       if (denied) return denied;
       const store = String(url.searchParams.get("store")).toUpperCase();
       const { results } = await env.DB.prepare(
-        `SELECT name, role, stores FROM users
-          WHERE approval_pin_hash IS NOT NULL AND status = 'active' AND name IS NOT NULL
-          ORDER BY name`
+        `SELECT u.id, u.name, u.role, u.stores,
+                CASE WHEN b.id IS NOT NULL THEN g.business_id ELSE NULL END AS bl_business_id,
+                CASE WHEN b.id IS NOT NULL THEN g.role ELSE NULL END AS bl_role,
+                CASE WHEN b.id IS NOT NULL THEN g.units ELSE NULL END AS bl_units
+           FROM users u
+           LEFT JOIN user_grants g ON g.user_id = u.id AND g.business_id = 'bl'
+           LEFT JOIN businesses b ON b.id = g.business_id AND b.active = 1
+          WHERE u.approval_pin_hash IS NOT NULL AND u.status = 'active' AND u.name IS NOT NULL
+          ORDER BY u.name`
       ).all();
       const names = (results || [])
-        .filter(u => canSeeFinancials(u) && canAccessStore(u, store))
+        .map(u => {
+          let grants = [];
+          if (u.bl_business_id) {
+            let units = null;
+            try { units = u.bl_units ? JSON.parse(u.bl_units) : null; } catch (_) { units = []; }
+            grants = [{ business_id: u.bl_business_id, role: u.bl_role, units }];
+          }
+          return { ...u, grants };
+        })
+        .filter(u => canApproveBlAtStore(u, store))
         .map(u => u.name);
       return new Response(JSON.stringify({ ok: true, names }), { headers: corsJson });
     }
