@@ -83,6 +83,32 @@ console.log('\nresponse bodies are store-scoped (the property both leaks violate
   const r = await call('/?action=ly-sales&from=2025-06-01&to=2025-08-01', { user: 'u-admin' });
   ok('ly-sales: admin sees every store', storesIn(r.text).length === STORES.length, storesIn(r.text).join());
 }
+{
+  const testDate = '2026-08-01';
+  const seededBrief = {
+    date: testDate,
+    brief: 'Chain total $12,345. BL1 led at $3,100; BL2 $2,200; BL4 $2,800; BL8 $4,245.',
+  };
+  const callBrief = async (opts, seed = true) => {
+    const { env } = makeEnv(REPO);
+    if (seed) await env.SALES_SNAPSHOTS.put(`daily-brief:${testDate}`, JSON.stringify(seededBrief));
+    const res = await worker.fetch(req(`/?action=daily-brief&date=${testDate}`, opts), env, ctx);
+    let text = ''; try { text = await res.text(); } catch (_) {}
+    return { status: res.status, text };
+  };
+  const mgr1 = await callBrief({ user: 'u-mgr1' });
+  ok('daily-brief: BL1 manager gets 403', mgr1.status === 403 && storesIn(mgr1.text).length === 0, `${mgr1.status} ${mgr1.text.slice(0, 60)}`);
+  const mgr2 = await callBrief({ user: 'u-mgr2' });
+  ok('daily-brief: BL1+BL4 manager gets 403', mgr2.status === 403 && storesIn(mgr2.text).length === 0, `${mgr2.status} ${mgr2.text.slice(0, 60)}`);
+  const exec = await callBrief({ user: 'u-exec' });
+  ok('daily-brief: executive with empty BL store list fails closed with 403', exec.status === 403 && storesIn(exec.text).length === 0, `${exec.status} ${exec.text.slice(0, 60)}`);
+  const admin = await callBrief({ user: 'u-admin' });
+  ok('daily-brief: admin gets 200 with seeded brief', admin.status === 200 && admin.text.includes(seededBrief.brief), `${admin.status} ${admin.text.slice(0, 60)}`);
+  const adminEmpty = await callBrief({ user: 'u-admin' }, false);
+  ok('daily-brief: admin gets 200 with null brief when uncached', adminEmpty.status === 200 && JSON.parse(adminEmpty.text).brief === null, `${adminEmpty.status} ${adminEmpty.text.slice(0, 60)}`);
+  const secretCaller = await callBrief({ secret: 'harness-secret-not-used' });
+  ok('daily-brief: admin-secret caller gets 200 with seeded brief', secretCaller.status === 200 && secretCaller.text.includes(seededBrief.brief), `${secretCaller.status} ${secretCaller.text.slice(0, 60)}`);
+}
 
 // ── 4 · per-store routes refuse a store outside the grant ───────────────────
 console.log('\nper-store routes refuse an out-of-scope store:');
