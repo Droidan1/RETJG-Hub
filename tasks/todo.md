@@ -10,11 +10,13 @@ no buying yet". Plugin match: none.
 - [x] Website › Jukebox (admins and superusers, as Home Slides): upload, listen, rename, order, on/off, delete, and the home page's song. Cache v420
 - [x] Agent tools: `get_website_songs`, `change_website_jukebox` (preview, then confirm). Uploading and deleting stay on the page
 - [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` (new; three planted breaks each caught, an unbroken copy passes)
-- [ ] Run migration-124, deploy the worker, deploy the MCP (`-c mcp/wrangler.toml`), then merge
+- [x] LIVE 2026-12-29: migration-124 run, worker c6545986, MCP 2310f752, #558 merged, cache v420. The songs feed answered right 5 times in a row
 - [x] Website › Analytics names `/jukebox` (without it, its visits would be "Other addresses")
 - [x] The website part (bargainlane-site, branch `claude/jukebox`): `/jukebox` and the home page's player. Both parts were run together on one computer
       with real MP3s, in Chrome and in the iPhone Simulator's Safari
-- [ ] Upload the songs, switch them on, pick the home page's; then merge and deploy the website
+- [x] Brian uploaded the first songs and picked the home page's; the website is LIVE (site #69, version 16494daf), checked by playing them there at
+      phone and desktop sizes
+- [ ] A try on a real phone
 
 **Order:** migration, worker, MCP, then merge. All three are inert until the page calls them; without the migration the page says so.
 
