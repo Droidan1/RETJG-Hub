@@ -12,7 +12,7 @@ from the RM1 ATS sheet now and from SAP later; both tabs. **Age is on hold.**
 - [x] Worker: the ATS answer carries each item's cost and that cost's unit from a new KV key, `ats:costs`, and the list's date. No migration.
   Without the key it answers as before, and the page hides both cost columns
 - [x] Page: no cards, no arrow, no bins; Pallets and Units headings where a section has both; each section's cost says how many items it
-  leaves out. Cache v410
+  leaves out. Cache v412
 - [x] Cost EXT only where the Hub's unit for the item is the cost's unit: a pallet's cost times a count of pieces is not a total. Otherwise a dash.
   A cost of 0 on the list is a blank, not free stock
 - [x] A fresh review found six problems, each fixed with a check that fails without the fix: on tablets and small laptops the whole page slid
@@ -29,6 +29,16 @@ from the RM1 ATS sheet now and from SAP later; both tabs. **Age is on hold.**
 - The sheet's cost list is behind on the newest items, and some costed items have no unit in the Hub, so those show a dash until SAP or an Edit
 - Age: the only date the Hub gets is when a bin last changed, not when stock arrived, so a real age needs a received date from the warehouse system
 - At exactly 768px wide the Hub opens with its menu dimming the page: the overlay's CSS and the script that closes it disagree by one pixel
+
+# Backroom Inventory: the total clears the phone's bar (2026-12-29)
+
+**Ask (Brian):** "Fix the Backroom Inventory sticky total that sits 4px under the floating bar on phones (#page-backroom .bk-foot)".
+
+**Cause:** the total sat 78px up; the bar reaches 82px. The check for it never ran: it asked `offsetParent`, which is null on a fixed element.
+
+- [x] 84px, as Pallet Processing uses. Page only, cache v411 (v410 is held by the ATS change)
+- [x] The check now reads the bar's box, and runs for a manager and an associate. It failed by exactly 4px before the fix
+- [ ] Merge
 
 # Pallet Processing: To adjust folded into the Log (2026-12-29)
 

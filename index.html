@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v410';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v412';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -5362,10 +5362,10 @@
         #page-backroom .bk-inp:focus,#page-backroom .bk-sel:focus{outline:none;box-shadow:0 0 0 2px var(--bk-brandEdge);border-color:var(--bk-brand)}
         #page-backroom .bk-note-row .bk-inp{width:100%;max-width:520px}
         /* The total and Submit stay in reach while the list scrolls. Above the phone's floating bar
-           (#bottom-nav, ~72px over the safe area) below lg, where that bar exists. */
+           (#bottom-nav, up to 82px over the safe area) below lg, where that bar exists. */
         #page-backroom .bk-foot{position:sticky;bottom:0;z-index:3;background:var(--bk-panel);border-top:1px solid var(--bk-hair);
           padding:12px 18px;display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
-        @media (max-width:1023px){#page-backroom .bk-foot{bottom:calc(78px + env(safe-area-inset-bottom))}}
+        @media (max-width:1023px){#page-backroom .bk-foot{bottom:calc(84px + env(safe-area-inset-bottom))}}
         #page-backroom .bk-tot-lbl{font-size:12px;font-weight:500;color:var(--bk-dim)}
         #page-backroom .bk-tot-v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1;color:var(--bk-ink)}
         #page-backroom .bk-tot-d{font-size:13px;color:var(--bk-dim);font-variant-numeric:tabular-nums}
