@@ -60,7 +60,7 @@ const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-
 // + Analytics (2026-12-07): bargainlane.com's visitors, the same people as Home Slides.
 // + Bin Tickets (T1): admins', superusers' and the managers of a ticket store.
 // + Check in (T3): the same people, and staff or associates given the page.
-const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'deals-emails', 'bin-tickets', 'bin-checkin'];
+const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-jukebox', 'site-analytics', 'deals-emails', 'bin-tickets', 'bin-checkin'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
 // Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver; Pallet Processing, between them, on 2026-12-29.

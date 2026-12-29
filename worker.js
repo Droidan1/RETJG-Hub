@@ -5860,6 +5860,9 @@ const ACTION_BUSINESS = new Map([
   // Home page hero slides (migration-096). Reviewer-only inside handleSiteSlideAction.
   ["site-slides", "bl"], ["site-slide-save", "bl"], ["site-slide-approve", "bl"], ["site-slide-pull", "bl"], ["site-slide-order", "bl"],
   ["site-slide-photos", "bl"],
+  // The Jukebox (migration-124). Reviewer-only inside handleSiteSongAction.
+  ["site-songs", "bl"], ["site-song-file", "bl"], ["site-song-upload", "bl"], ["site-song-save", "bl"], ["site-song-order", "bl"],
+  ["site-song-player", "bl"], ["site-song-delete", "bl"],
   // Website › Analytics (bargainlane.com's visitors, from Cloudflare). Reviewer-only inside handleSiteAnalyticsAction.
   ["site-analytics", "bl"],
   // One-time photo upload links (website MCP, 2026-12-07): a site reviewer's (retjg-mcp uses them through the agent door).
@@ -9758,6 +9761,10 @@ async function servePublicSite(request, env, url, ctx) {
   try {
     // Slice 4b: the home page's hero slides and their approval-checked images (migration-096).
     if (url.pathname === "/public/v1/slides") return await servePublicSlides(request, env, url, base);
+    // The Jukebox (migration-124): the songs switched on, the home page's one, and their audio.
+    if (url.pathname === "/public/v1/songs") return await servePublicSongs(request, env, url, base);
+    const song = url.pathname.match(SITE_SONG_PATH);
+    if (song) return await servePublicSong(request, env, Number(song[1]), notFound);
     // Friday Bargain Bins tickets (migration-107): the stores with tickets on and each one's next Friday.
     if (url.pathname === "/public/v1/tickets") return await servePublicTickets(request, env, url, base);
     const slideImg = url.pathname.match(SITE_SLIDE_IMG_PATH);
@@ -10962,6 +10969,116 @@ async function siteSlideList(env, nowIso) {
   };
 }
 
+// ── The Bargain Lane Jukebox (Brian, 2026-12-29, migration-124) ──────────────
+// Songs made for Bargain Lane, free to play. A reviewer uploads the MP3s in Website › Jukebox, switches each on or off, puts
+// them in order and picks the one the home page's player plays. The website reads GET /public/v1/songs, and its players
+// play /public/v1/song/<id>.mp3, which asks again on every request whether the song is on.
+// 🛑 Both are above every auth gate, like the slides: the feed is built field by field, and no link carries the R2 key.
+const SITE_SONG_PATH = /^\/public\/v1\/song\/([1-9][0-9]{0,9})\.mp3$/;
+const SITE_SONGS_MAX = 60;                       // the page's strips are lettered A1 to K6
+const SITE_SONG_MAX_BYTES = 20 * 1024 * 1024;
+const SITE_SONG_TITLE_MAX = 80;
+
+// One MPEG Layer III frame starting at byte i: { len, secs }, or null when there isn't one.
+function mp3Frame(u8, i) {
+  if (i + 4 > u8.length || u8[i] !== 0xff || (u8[i + 1] & 0xe0) !== 0xe0) return null;
+  const version = (u8[i + 1] >> 3) & 3, layer = (u8[i + 1] >> 1) & 3;            // version 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+  const rate = u8[i + 2] >> 4, hz = (u8[i + 2] >> 2) & 3, pad = (u8[i + 2] >> 1) & 1;
+  if (version === 1 || layer !== 1 || rate === 0 || rate === 15 || hz === 3) return null;
+  const kbps = (version === 3 ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[rate];
+  const freq = [44100, 48000, 32000][hz] >> (version === 3 ? 0 : version === 2 ? 1 : 2), samples = version === 3 ? 1152 : 576;
+  return { len: Math.floor(samples / 8 * kbps * 1000 / freq) + pad, secs: samples / freq };
+}
+// An MP3's audio and nothing else, with its length: { bytes, seconds }, or null when the file isn't an MP3.
+// 🔑 Walks the frames and keeps only them, so every tag goes: title, artist, pictures, comments and links. The songs come from
+// an AI music site that writes the account's name and the song's private link into them, and these files are public.
+function mp3Audio(u8) {
+  const runs = [];
+  let i = 0, secs = 0, synced = false;
+  // The first frame after anything else needs two more behind it (or the end): two bytes of a picture can look like one.
+  const steady = (at) => {
+    for (let n = 0; n < 2 && at < u8.length; n++) { const f = mp3Frame(u8, at); if (!f) return false; at += f.len; }
+    return true;
+  };
+  while (i + 4 <= u8.length) {
+    const f = mp3Frame(u8, i), fits = f && i + f.len <= u8.length;
+    if (fits && (synced || steady(i + f.len))) {
+      if (synced) runs[runs.length - 1][1] = i + f.len; else runs.push([i, i + f.len]);
+      i += f.len; secs += f.secs; synced = true;
+      continue;
+    }
+    synced = false;
+    // An ID3v2 tag says how long it is: step over it whole, so the picture inside is never searched.
+    if (u8[i] === 0x49 && u8[i + 1] === 0x44 && u8[i + 2] === 0x33 && i + 10 <= u8.length) {
+      i += 10 + ((u8[i + 6] & 127) << 21 | (u8[i + 7] & 127) << 14 | (u8[i + 8] & 127) << 7 | (u8[i + 9] & 127)) + (u8[i + 5] & 16 ? 10 : 0);
+    } else i++;
+  }
+  if (secs < 1) return null;
+  const bytes = new Uint8Array(runs.reduce((n, [a, b]) => n + b - a, 0));
+  let at = 0;
+  for (const [a, b] of runs) { bytes.set(u8.subarray(a, b), at); at += b - a; }
+  return { bytes, seconds: Math.round(secs) };
+}
+
+// Without migration-124 there are no tables: the feed has no songs and the actions say why.
+async function siteHasSongs(env) {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('site_songs', 'site_player')").first();
+  return !!(r && r.n === 2);
+}
+async function siteSongRows(env) {
+  const [songs, player] = await env.DB.batch([
+    env.DB.prepare("SELECT id, title, bytes, seconds, on_site, created_at FROM site_songs ORDER BY sort, id"),
+    env.DB.prepare("SELECT show, song_id FROM site_player WHERE id = 1"),
+  ]);
+  const p = (player.results || [])[0];
+  return { songs: songs.results || [], show: p ? p.show === 1 : true, songId: p ? p.song_id : null };
+}
+// The whole answer of every Hub action, so the page redraws from what the server holds.
+async function siteSongList(env) {
+  const { songs, show, songId } = await siteSongRows(env);
+  return {
+    songs: songs.map(r => ({ id: r.id, title: r.title, seconds: r.seconds, bytes: r.bytes, onSite: r.on_site === 1, createdAt: r.created_at })),
+    player: { show, songId }, maxSongs: SITE_SONGS_MAX, maxBytes: SITE_SONG_MAX_BYTES,
+  };
+}
+
+// GET /public/v1/songs (inside servePublicSite, which turns a throw into a 503).
+async function servePublicSongs(request, env, url, base) {
+  let rows;
+  try { rows = await siteSongRows(env); }
+  catch (e) {
+    // The worker went out before migration-124: no songs, so the site shows neither the page's songs nor the player.
+    if (await siteHasSongs(env)) throw e;
+    rows = { songs: [], show: false, songId: null };
+  }
+  // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
+  const songs = rows.songs.filter(r => r.on_site === 1).map(r => ({
+    id: r.id, title: r.title, seconds: r.seconds, audio: `${url.origin}/public/v1/song/${r.id}.mp3`,
+  }));
+  const body = {
+    version: 1, generatedAt: new Date(Date.now()).toISOString(), songs,
+    // What the home page's player plays: null when it is switched off, or no song that is on the site is picked.
+    home: (rows.show && songs.find(s => s.id === rows.songId)) || null,
+  };
+  return new Response(request.method === "HEAD" ? null : JSON.stringify(body), { headers: { ...base, "Cache-Control": `public, max-age=${SITE_MAX_AGE}` } });
+}
+// /public/v1/song/<id>.mp3, in parts when asked (Safari plays nothing that can't be). A song's bytes never change under its id.
+async function servePublicSong(request, env, id, notFound) {
+  if (!env.MEDIA) return notFound();
+  const r = await env.DB.prepare("SELECT r2_key FROM site_songs WHERE id = ? AND on_site = 1").bind(id).first().catch(async (e) => {
+    if (await siteHasSongs(env)) throw e;
+    return null;
+  });
+  if (!r) return notFound();
+  const headers = {
+    "Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600", ETag: `"song-${id}"`,
+  };
+  if (siteEtagMatches(request.headers.get("If-None-Match"), headers.ETag)) return new Response(null, { status: 304, headers });
+  return serveR2Ranged(request, env, r.r2_key, headers, notFound);
+}
+
 // ── Website › Analytics (Brian, 2026-12-07) ────────────────────────────────────────────────────────────────────────
 // bargainlane.com's visitors, from Cloudflare Web Analytics (the beacon the site carries on its live address), read
 // through the GraphQL Analytics API with a read-only token: CF_ANALYTICS_TOKEN, a Cloudflare API token with Account
@@ -10986,7 +11103,7 @@ const SITE_ANALYTICS_BOTS = ['ChromeHeadless', 'BingBot', 'Googlebot'];
 // step when a store goes on the site). Anything else the beacon saw was the "not found" page, which carries it too: old
 // WordPress / Shopify addresses, scanners, a store that isn't on the site (South Bend): one line, "Other addresses".
 const SITE_ANALYTICS_STORES = { coliseum: 'Coliseum', dupont: 'Dupont', 'battle-creek': 'Battle Creek', 'indy-east': 'Indy East' };
-const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards', '/jobs': 'Jobs', '/deals': 'Deals page',
+const SITE_ANALYTICS_PAGES = { '/': 'Home', '/stores': 'Find your store', '/bargain-bins': 'Bargain Bins', '/rewards': 'Rewards', '/jobs': 'Jobs', '/jukebox': 'Jukebox', '/deals': 'Deals page',
   '/about': 'About us', '/faqs': 'FAQs', '/return-policy': 'Return policy', '/gift-cards': 'Gift cards', '/terms': 'Terms', '/privacy': 'Privacy' };
 const SITE_ANALYTICS_QUERY = (vitals) => `query($a:String!,$f:AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject${vitals ? ',$v:AccountRumWebVitalsEventsAdaptiveGroupsFilter_InputObject' : ''}){viewer{accounts(filter:{accountTag:$a}){
 hours:rumPageloadEventsAdaptiveGroups(filter:$f,limit:10000,orderBy:[datetimeHour_ASC]){count avg{sampleInterval} sum{visits} dimensions{datetimeHour}}
@@ -12181,6 +12298,160 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson, r
       siteAuditStmt(env, "site_slide", id, "order", currentUser, { sort: i + 1 }),
     ]));
     return respond(null);
+  }
+
+  return send(404, { error: "Unknown action" });
+}
+
+// ── The Jukebox's actions (Website › Jukebox, migration-124). Reviewers only. ──
+//   site-songs         GET   every song in order, and the home page's player
+//   site-song-file     GET   ?id: one song's audio, on the site or not, for Listen
+//   site-song-upload   POST  multipart {file, title}: an MP3 up to 20 MB. It starts off the site
+//   site-song-save     POST  {id, title?, onSite?}
+//   site-song-order    POST  {ids}: every song, first to last
+//   site-song-player   POST  {show?, songId?}: the home page's player; songId null = no song
+//   site-song-delete   POST  {id}: the song and its file, for good
+async function handleSiteSongAction(request, env, url, currentUser, corsJson, readThrough = false) {
+  const action = url.searchParams.get("action");
+  const send = (status, body) => new Response(JSON.stringify(body), { status, headers: corsJson });
+  const isRead = action === "site-songs" || action === "site-song-file";
+  // The reporting key's read-through reads the list (no user, GET only, key checked); never a write, never a file.
+  if (!(readThrough && action === "site-songs")) {
+    // 🛑 A signed-in person only: the X-Snapshot-Secret bypass arrives with no user, and that secret is public.
+    if (!currentUser) return send(403, { error: "Forbidden", code: "SESSION_ONLY" });
+    if (!isSiteReviewer(currentUser)) return send(403, { error: "Forbidden", code: "REVIEWER_ONLY" });
+  }
+  if (request.method !== (isRead ? "GET" : "POST")) return send(405, { error: "Method not allowed" });
+  if (!env.DB || !env.MEDIA) return send(503, { error: "Storage unavailable" });
+  if (!(await siteHasSongs(env))) {
+    return send(503, { error: "The Jukebox isn't set up on the server yet: migration-124 has not run.", code: "NOT_MIGRATED" });
+  }
+  const nowIso = new Date(Date.now()).toISOString();
+  const respond = async (extra = {}) => send(200, { ok: true, ...extra, ...(await siteSongList(env)) });
+  const gone = () => send(404, { error: "That song was deleted. Reload the page.", code: "NO_SONG" });
+
+  if (action === "site-songs") return respond();
+
+  if (action === "site-song-file") {
+    const r = await env.DB.prepare("SELECT r2_key FROM site_songs WHERE id = ?").bind(Number(url.searchParams.get("id")) || 0).first();
+    if (!r) return gone();
+    return serveR2Ranged(request, env, r.r2_key, {
+      "Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control": "private, max-age=3600",
+    }, gone);
+  }
+
+  if (action === "site-song-upload") {
+    const tooBig = () => send(413, { error: "That file is over 20 MB.", code: "TOO_BIG" });
+    // Refused before it is read, when the browser says how big it is (1 MB over: the form around the file).
+    if (Number(request.headers.get("content-length") || 0) > SITE_SONG_MAX_BYTES + 1024 * 1024) return tooBig();
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM site_songs").first();
+    if (n && n.n >= SITE_SONGS_MAX) return send(409, { error: `The Jukebox holds ${SITE_SONGS_MAX} songs. Delete one first.`, code: "FULL" });
+    let form;
+    try { form = await request.formData(); } catch (_) { return send(400, { error: "Send the MP3 as a form upload" }); }
+    const title = siteText(form.get("title"), SITE_SONG_TITLE_MAX);
+    if (!title) return send(400, { error: `title: 1 to ${SITE_SONG_TITLE_MAX} characters` });
+    const file = form.get("file");
+    if (!file || typeof file.arrayBuffer !== "function") return send(400, { error: "No MP3 file" });
+    if (file.size > SITE_SONG_MAX_BYTES) return tooBig();
+    // 🔑 What is in the file decides, never its name or type.
+    const audio = mp3Audio(new Uint8Array(await file.arrayBuffer()));
+    if (!audio) return send(400, { error: "That file isn't an MP3.", code: "NOT_MP3" });
+    const key = `jukebox/${crypto.randomUUID()}.mp3`;
+    await env.MEDIA.put(key, audio.bytes, { httpMetadata: { contentType: "audio/mpeg" } });
+    let res;
+    try {
+      res = await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO site_songs (title, r2_key, bytes, seconds, on_site, sort, created_by, created_at, updated_at)
+           SELECT ?, ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1, ?, ?, ? FROM site_songs`
+        ).bind(title, key, audio.bytes.length, audio.seconds, currentUser.email, nowIso, nowIso),
+        siteAuditStmt(env, "site_song", null, "upload", currentUser, { title, seconds: audio.seconds }),
+      ]);
+    } catch (e) {
+      await env.MEDIA.delete(key).catch(() => {});   // no row points at it
+      throw e;
+    }
+    return respond({ songId: res[0].meta.last_row_id });
+  }
+
+  let b;
+  try { b = await request.json(); } catch (_) { return send(400, { error: "Body must be JSON" }); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return send(400, { error: "Body must be a JSON object" });
+  // The home page's song goes with it: a song off the site is never the one its player plays.
+  const unpick = (id) => env.DB.prepare("UPDATE site_player SET song_id = NULL, updated_by = ?, updated_at = ? WHERE song_id = ?").bind(currentUser.email, nowIso, id);
+  const isId = (v) => Number.isInteger(v) && v > 0;
+
+  if (action === "site-song-save") {
+    const bad = siteOnlyKeys(b, ["id", "title", "onSite"]); if (bad) return send(400, { error: bad });
+    if (!isId(b.id)) return send(400, { error: "id is a song's id" });
+    if (b.title === undefined && b.onSite === undefined) return send(400, { error: "Send a title, onSite, or both" });
+    const title = b.title === undefined ? null : siteText(b.title, SITE_SONG_TITLE_MAX);
+    if (b.title !== undefined && !title) return send(400, { error: `title: 1 to ${SITE_SONG_TITLE_MAX} characters` });
+    if (b.onSite !== undefined && typeof b.onSite !== "boolean") return send(400, { error: "onSite is true or false" });
+    const on = b.onSite === undefined ? null : b.onSite ? 1 : 0;
+    const res = await env.DB.batch([
+      env.DB.prepare("UPDATE site_songs SET title = COALESCE(?, title), on_site = COALESCE(?, on_site), updated_at = ? WHERE id = ?").bind(title, on, nowIso, b.id),
+      siteAuditStmt(env, "site_song", b.id, "save", currentUser, { ...(title && { title }), ...(on !== null && { onSite: b.onSite }) }),
+      ...(on === 0 ? [unpick(b.id)] : []),
+    ]);
+    return res[0].meta.changes === 1 ? respond({ songId: b.id }) : gone();
+  }
+
+  if (action === "site-song-order") {
+    const bad = siteOnlyKeys(b, ["ids"]); if (bad) return send(400, { error: bad });
+    const ids = b.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > SITE_SONGS_MAX || !ids.every(isId) || new Set(ids).size !== ids.length) {
+      return send(400, { error: "ids: every song's id, first to last" });
+    }
+    const { songs } = await siteSongRows(env);
+    if (songs.length !== ids.length || !songs.every(s => ids.includes(s.id))) {
+      return send(409, { error: "The list of songs changed since you opened it. Reload and try again.", code: "STALE" });
+    }
+    await env.DB.batch([
+      env.DB.prepare("UPDATE site_songs SET sort = (SELECT o.key + 1 FROM json_each(?1) o WHERE o.value = site_songs.id) WHERE id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(ids)),
+      env.DB.prepare("INSERT INTO content_audit (entity, entity_id, action, actor_id, actor_email, at, detail_json) VALUES ('site_song', 'all', 'order', ?, ?, ?, ?)")
+        .bind(currentUser.id, currentUser.email, nowIso, JSON.stringify({ ids })),
+    ]);
+    return respond();
+  }
+
+  if (action === "site-song-player") {
+    const bad = siteOnlyKeys(b, ["show", "songId"]); if (bad) return send(400, { error: bad });
+    if (b.show === undefined && b.songId === undefined) return send(400, { error: "Send show, songId, or both" });
+    if (b.show !== undefined && typeof b.show !== "boolean") return send(400, { error: "show is true or false" });
+    if (b.songId !== undefined && b.songId !== null && !isId(b.songId)) return send(400, { error: "songId is a song's id, or null for no song" });
+    const stmts = [env.DB.prepare("INSERT OR IGNORE INTO site_player (id) VALUES (1)")];
+    // The song first: when it can't be picked nothing else has happened either.
+    if (b.songId !== undefined) {
+      const s = b.songId === null ? null : await env.DB.prepare("SELECT on_site FROM site_songs WHERE id = ?").bind(b.songId).first();
+      if (b.songId !== null && !s) return gone();
+      if (s && s.on_site !== 1) return send(409, { error: "Switch the song on first: the home page plays only songs that are on the site.", code: "SONG_OFF" });
+      // Asked again in the write, in case someone switched it off in between.
+      stmts.push(env.DB.prepare("UPDATE site_player SET song_id = ?1, updated_by = ?2, updated_at = ?3 WHERE id = 1 AND (?1 IS NULL OR EXISTS (SELECT 1 FROM site_songs WHERE id = ?1 AND on_site = 1))")
+        .bind(b.songId, currentUser.email, nowIso), siteAuditStmt(env, "site_player", 1, "song", currentUser, { songId: b.songId }));
+    }
+    if (b.show !== undefined) {
+      stmts.push(env.DB.prepare("UPDATE site_player SET show = ?, updated_by = ?, updated_at = ? WHERE id = 1").bind(b.show ? 1 : 0, currentUser.email, nowIso),
+        siteAuditStmt(env, "site_player", 1, "show", currentUser, { show: b.show }));
+    }
+    await env.DB.batch(stmts);
+    return respond();
+  }
+
+  if (action === "site-song-delete") {
+    const bad = siteOnlyKeys(b, ["id"]); if (bad) return send(400, { error: bad });
+    const row = isId(b.id) ? await env.DB.prepare("SELECT title, r2_key FROM site_songs WHERE id = ?").bind(b.id).first() : null;
+    if (!row) return gone();
+    const res = await env.DB.batch([
+      env.DB.prepare("DELETE FROM site_songs WHERE id = ?").bind(b.id),
+      siteAuditStmt(env, "site_song", b.id, "delete", currentUser, { title: row.title }),
+      unpick(b.id),
+    ]);
+    if (res[0].meta.changes !== 1) return gone();
+    // The row went first, so nothing can play it. A file left behind is only storage.
+    await env.MEDIA.delete(row.r2_key).catch(() => {});
+    return respond();
   }
 
   return send(404, { error: "Unknown action" });
@@ -30270,6 +30541,9 @@ export default {
     // cache, its one write. The answers a person gives (supply-match) go through the agent door below, never this key.
     // scripts/test-agent-supply-orders.mjs pins it.
     //
+    // site-songs joined 2026-12-29 with the Jukebox page: every song's title, length and place, and the home page's player.
+    // D1 only; its writes go through the agent door. scripts/test-site-songs.mjs pins it.
+    //
     // ticket-events joined 2026-12-24 (Brian: every Website page in the MCP): each store's bin ticket settings and its next
     // sale days, with counts and no customer. 🛑 ticket-door is NOT here: the Check in list has customers' names, so agents
     // read it through the agent door below, as a named person. scripts/test-mcp-website-tickets.mjs pins both.
@@ -30283,7 +30557,7 @@ export default {
       "whatnot-shows", "whatnot-items", "whatnot-products",
       "discounts", "returns", "discount-classes",
       "bin-previews", "store-settings", "site-slides", "site-slide-photos", "site-analytics",
-      "ticket-events",
+      "ticket-events", "site-songs",
     ]);
     // 🛑 And only the parameters those handlers read. A read-through
     // request falls through the whole route chain to its handler, so any route
@@ -31208,6 +31482,7 @@ export default {
       ["bin-preview-pull", "POST"], ["bin-preview-social", "POST"], ["store-settings-save", "POST"],
       ["store-override-save", "POST"], ["site-slide-save", "POST"], ["site-slide-approve", "POST"],
       ["site-slide-pull", "POST"], ["site-slide-order", "POST"],
+      ["site-song-save", "POST"], ["site-song-order", "POST"], ["site-song-player", "POST"],
       ["photo-upload", "POST"], ["photo-upload-link-create", "POST"], ["photo-upload-link-status", "POST"],
       ["ticket-settings-save", "POST"], ["ticket-event-save", "POST"], ["ticket-door", "GET"], ["ticket-lookup", "POST"],
       ["ticket-admit", "POST"], ["ticket-release", "POST"], ["ticket-unrelease", "POST"],
@@ -31220,6 +31495,7 @@ export default {
     const AGENT_WEBSITE_ACTIONS = new Set([
       "bin-preview-save", "bin-preview-submit", "bin-preview-review", "bin-preview-pull", "bin-preview-social",
       "store-settings-save", "store-override-save", "site-slide-save", "site-slide-approve", "site-slide-pull", "site-slide-order",
+      "site-song-save", "site-song-order", "site-song-player",
       "photo-upload", "photo-upload-link-create", "photo-upload-link-status",
       "ticket-settings-save", "ticket-event-save", "ticket-door", "ticket-lookup", "ticket-admit", "ticket-release", "ticket-unrelease",
     ]);
@@ -31347,6 +31623,13 @@ export default {
       || url.searchParams.get("action") === "site-slide-approve" || url.searchParams.get("action") === "site-slide-pull"
       || url.searchParams.get("action") === "site-slide-order" || url.searchParams.get("action") === "site-slide-photos") {
       return handleSiteSlideAction(request, env, url, currentUser, corsJson, reportingReadThrough);
+    }
+    // ── The Jukebox (migration-124): session only, reviewers only ──
+    if (url.searchParams.get("action") === "site-songs" || url.searchParams.get("action") === "site-song-file"
+      || url.searchParams.get("action") === "site-song-upload" || url.searchParams.get("action") === "site-song-save"
+      || url.searchParams.get("action") === "site-song-order" || url.searchParams.get("action") === "site-song-player"
+      || url.searchParams.get("action") === "site-song-delete") {
+      return handleSiteSongAction(request, env, url, currentUser, corsJson, reportingReadThrough);
     }
     // ── Website › Analytics (2026-12-07): session only, reviewers only, GET ──
     // ── One-time photo upload links (website MCP, migration-102). A site reviewer; retjg-mcp comes through the agent door. ──

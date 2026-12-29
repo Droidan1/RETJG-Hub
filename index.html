@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v419';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v420';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1863,6 +1863,10 @@
             <div id="nav-home-slides" class="nav-item nav-subitem hidden" data-page="home-slides" onclick="navigateToPage('home-slides')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="m3 13 5-4 4 3 3-2 6 4"/><circle cx="9" cy="20" r="1"/><circle cx="12" cy="20" r="1"/><circle cx="15" cy="20" r="1"/></svg></span>
               <span class="nav-label">Home Slides</span>
+            </div>
+            <div id="nav-site-jukebox" class="nav-item nav-subitem hidden" data-page="site-jukebox" onclick="navigateToPage('site-jukebox')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+              <span class="nav-label">Jukebox</span>
             </div>
             <div id="nav-site-analytics" class="nav-item nav-subitem hidden" data-page="site-analytics" onclick="navigateToPage('site-analytics')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
@@ -7034,6 +7038,126 @@
         <div id="sld-detail" class="sld-panel hidden"></div>
       </div>
     </div><!-- end #page-home-slides -->
+    <!-- Website › Jukebox (Brian, 2026-12-29): the songs made for Bargain Lane that people play on bargainlane.com/jukebox, and
+         the one the home page's player plays. Home Slides' look with its own page-scoped colours. The two panels' frames are
+         fixed markup; jbRender fills #jb-pick, #jb-note, #jb-count and #jb-rows (DESIGN.md §4.8 trap 7). -->
+    <div id="page-site-jukebox" class="hidden">
+      <style>
+        /* Home Slides' tokens, repeated rather than shared: a page's <style> must not reach another page. */
+        #page-site-jukebox{--jb-panel:#ffffff;--jb-panelHi:#fafaf6;--jb-ink:#14110a;--jb-dim:#6b6453;   /* opl-panel / panelHi / ink / inkDim */
+          --jb-hair:rgba(20,16,8,.10);--jb-border:rgba(20,16,8,.18);--jb-field:#ffffff;
+          --jb-warn:#92400e;--jb-warnBg:rgba(245,158,11,.14);--jb-warnB:rgba(245,158,11,.55);         /* amber-800 on the amber wash */
+          --jb-bad:#c0392b;--jb-badB:rgba(192,57,43,.45);
+          --jb-good:#166534;--jb-goodBg:rgba(34,197,94,.12);--jb-goodB:rgba(22,101,52,.35);
+          color:var(--jb-ink)}
+        .dark #page-site-jukebox{--jb-panel:rgb(var(--op-panel));--jb-panelHi:rgb(var(--op-panelHi));--jb-ink:rgb(var(--op-ink));
+          --jb-dim:rgb(var(--op-inkDim));--jb-hair:rgba(255,255,255,.09);--jb-border:rgba(255,255,255,.16);--jb-field:rgba(255,255,255,.04);
+          --jb-warn:#f59e0b;--jb-warnBg:rgba(245,158,11,.16);--jb-warnB:rgba(245,158,11,.5);
+          --jb-bad:#f87171;--jb-badB:rgba(248,113,113,.5);
+          --jb-good:#22c55e;--jb-goodBg:rgba(34,197,94,.14);--jb-goodB:rgba(34,197,94,.45)}            /* op-good: never retints */
+        .dark #page-site-jukebox select,.dark #page-site-jukebox input{color-scheme:dark}              /* §4.8 trap 4 */
+        /* A native list draws its options on its own ground, not the field's see-through one. */
+        #page-site-jukebox option{background:var(--jb-panel);color:var(--jb-ink)}
+        #page-site-jukebox .hidden{display:none!important}
+        #page-site-jukebox .jb-stack>*+*{margin-top:16px}
+        #page-site-jukebox .jb-panel{background:var(--jb-panel);border:1px solid var(--jb-border);border-radius:14px;overflow:hidden;min-width:0}
+        #page-site-jukebox .jb-bar{background:var(--jb-panelHi);border-bottom:1px solid var(--jb-hair);padding:8px 18px;min-height:56px;
+          display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+        #page-site-jukebox .jb-h{font-size:14px;font-weight:600;margin:0;color:var(--jb-ink)}
+        #page-site-jukebox .jb-grow{flex:1 1 0}
+        #page-site-jukebox .jb-dim{font-size:13px;line-height:1.5;color:var(--jb-dim);margin:0}
+        #page-site-jukebox .jb-btn{appearance:none;font:inherit;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;
+          min-height:40px;padding:0 14px;border-radius:9px;cursor:pointer;border:1px solid var(--jb-border);background:var(--jb-panel);color:var(--jb-ink)}
+        #page-site-jukebox .jb-btn:hover{border-color:var(--jb-dim)}
+        #page-site-jukebox .jb-btn:disabled{opacity:.5;cursor:default}
+        #page-site-jukebox .jb-pri{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}   /* never white (§4.8) */
+        #page-site-jukebox .jb-pri:hover{border-color:#06210f}
+        #page-site-jukebox .jb-badbtn{border-color:var(--jb-badB);color:var(--jb-bad)}
+        #page-site-jukebox .jb-in{font:inherit;font-size:14px;color:var(--jb-ink);background:var(--jb-field);border:1px solid var(--jb-border);
+          border-radius:9px;min-height:40px;padding:0 10px;width:100%;box-sizing:border-box}
+        #page-site-jukebox :is(button,select,input):focus-visible{outline:2px solid rgb(var(--accent-green));outline-offset:2px}
+        #page-site-jukebox .jb-home{padding:16px 18px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end}
+        #page-site-jukebox .jb-fld{display:grid;gap:5px;font-size:13px;color:var(--jb-dim);flex:1 1 260px;max-width:420px}
+        #page-site-jukebox .jb-home .jb-dim{min-height:40px;display:flex;align-items:center}
+        #page-site-jukebox .jb-note{margin:0;padding:10px 18px;border-top:1px solid var(--jb-warnB);background:var(--jb-warnBg);color:var(--jb-warn);font-size:13px;font-weight:500}
+        #page-site-jukebox .jb-drop{margin:16px 18px 0;border:2px dashed var(--jb-border);border-radius:12px;padding:18px;text-align:center;background:var(--jb-panelHi)}
+        #page-site-jukebox .jb-drop.over{border-color:rgb(var(--accent-green))}
+        #page-site-jukebox .jb-drop>*+*{margin-top:10px}
+        #page-site-jukebox .jb-msg{min-height:20px;margin:10px 18px;font-size:13px;color:var(--jb-dim);overflow-wrap:anywhere}
+        #page-site-jukebox .jb-msg.good{color:var(--jb-good)}
+        #page-site-jukebox .jb-msg.bad{color:var(--jb-bad)}
+        #page-site-jukebox .jb-row{display:grid;grid-template-columns:80px 44px minmax(180px,1fr) 80px 136px 92px;gap:0 14px;align-items:center;
+          padding:9px 18px;border-top:1px solid var(--jb-hair)}
+        #page-site-jukebox .jb-row>*{min-width:0}
+        #page-site-jukebox .jb-th{padding-block:8px;color:var(--jb-dim);font-size:12px;font-weight:600}
+        #page-site-jukebox .jb-mv{display:flex;gap:4px}
+        #page-site-jukebox .jb-ic{appearance:none;width:38px;height:38px;padding:0;display:grid;place-items:center;border:1px solid var(--jb-border);
+          border-radius:9px;background:var(--jb-panel);color:var(--jb-ink);cursor:pointer}
+        #page-site-jukebox .jb-ic:hover{border-color:var(--jb-dim)}
+        #page-site-jukebox .jb-ic:disabled{opacity:.35;cursor:default}
+        #page-site-jukebox .jb-ic svg{width:12px;height:12px;fill:currentColor}
+        #page-site-jukebox .jb-play{width:40px;height:40px;border-radius:50%}
+        #page-site-jukebox .jb-play.on{background:rgb(var(--accent-green));border-color:rgb(var(--accent-green));color:#06210f}
+        #page-site-jukebox .jb-meta{font-size:13px;line-height:1.45;color:var(--jb-dim);font-variant-numeric:tabular-nums}
+        #page-site-jukebox .jb-chip{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;margin-top:5px;
+          border:1px solid var(--jb-goodB);background:var(--jb-goodBg);color:var(--jb-good)}
+        #page-site-jukebox .jb-sw{appearance:none;font:inherit;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:9px;min-height:40px;
+          padding:0;border:0;background:none;color:var(--jb-ink);cursor:pointer;text-align:left}
+        #page-site-jukebox .jb-sw i{flex:none;width:38px;height:22px;border-radius:99px;background:var(--jb-dim);position:relative;transition:background .15s}
+        #page-site-jukebox .jb-sw i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+        #page-site-jukebox .jb-sw[aria-checked=true] i{background:rgb(var(--accent-green))}
+        #page-site-jukebox .jb-sw[aria-checked=true] i::after{left:19px}
+        #page-site-jukebox .jb-rm{text-align:right}
+        #page-site-jukebox .jb-ask{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:flex-end;padding:10px 0 4px;font-size:13px}
+        #page-site-jukebox .jb-empty{padding:18px;border-top:1px solid var(--jb-hair);font-size:13px;color:var(--jb-dim);margin:0}
+        #page-site-jukebox .jb-err{padding:18px;font-size:13px;color:var(--jb-bad);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        #page-site-jukebox .jb-skrow{height:42px;margin:8px 18px;border-radius:8px}
+        @media (max-width:860px){
+          #page-site-jukebox .jb-bar,#page-site-jukebox .jb-home,#page-site-jukebox .jb-note,#page-site-jukebox .jb-empty,#page-site-jukebox .jb-err{padding-left:14px;padding-right:14px}
+          #page-site-jukebox .jb-drop{margin:12px 14px 0}
+          #page-site-jukebox .jb-msg{margin:10px 14px}
+          #page-site-jukebox .jb-dropword,#page-site-jukebox .jb-th{display:none}
+          /* A song is a card: listen and title, then its length and the arrows, then on/off and Delete. */
+          #page-site-jukebox .jb-row{grid-template-columns:44px minmax(0,1fr) auto;gap:8px 12px;padding:14px}
+          #page-site-jukebox .jb-play{grid-column:1;grid-row:1}
+          #page-site-jukebox .jb-ttl{grid-column:2/-1;grid-row:1}
+          #page-site-jukebox .jb-meta{grid-column:2;grid-row:2}
+          #page-site-jukebox .jb-mv{grid-column:3;grid-row:2;justify-content:flex-end}
+          #page-site-jukebox .jb-st{grid-column:2;grid-row:3}
+          #page-site-jukebox .jb-rm{grid-column:3;grid-row:3}
+          #page-site-jukebox .jb-ic{width:44px;height:44px}
+          #page-site-jukebox .jb-btn,#page-site-jukebox .jb-sw{min-height:44px}
+          #page-site-jukebox .jb-in{font-size:16px;min-height:44px}   /* 16px: iOS doesn't zoom in on the field */
+        }
+      </style>
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-6xl mx-auto min-w-0">
+          <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Jukebox</h1>
+          <p class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">The songs on bargainlane.com's Jukebox page, and the one the home page plays.</p>
+        </div>
+      </div>
+      <div id="jb-fail" class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 hidden"></div>
+      <div id="jb-body" class="max-w-6xl mx-auto px-4 sm:px-6 py-6 jb-stack">
+        <section class="jb-panel" aria-labelledby="jb-h1">
+          <div class="jb-bar"><h2 class="jb-h" id="jb-h1">Home page player</h2><span class="jb-grow"></span>
+            <button type="button" class="jb-sw" id="jb-show" role="switch" aria-checked="false" data-act="show"><i></i>Show it on the home page</button></div>
+          <div class="jb-home"><label class="jb-fld" for="jb-pick">Song it plays<select id="jb-pick" class="jb-in"></select></label>
+            <p class="jb-dim">It starts only when someone taps play.</p></div>
+          <p class="jb-note hidden" id="jb-note"></p>
+        </section>
+        <section class="jb-panel" aria-labelledby="jb-h2">
+          <div class="jb-bar"><h2 class="jb-h" id="jb-h2">Songs</h2><span class="jb-dim" id="jb-count"></span></div>
+          <div class="jb-drop" id="jb-drop">
+            <p class="jb-dropword text-sm">Drop MP3 files here</p>
+            <button type="button" class="jb-btn jb-pri" id="jb-add" data-act="add">Choose MP3s</button>
+            <input type="file" id="jb-file" accept=".mp3,audio/mpeg" multiple hidden>
+            <p class="jb-dim">MP3 only, up to 20 MB each. A new song stays off the site until you switch it on.</p>
+          </div>
+          <p class="jb-msg" id="jb-msg" role="status"></p>
+          <div id="jb-rows"></div>
+        </section>
+      </div>
+    </div><!-- end #page-site-jukebox -->
     <!-- Website › Bin Tickets: slice T1 of the bin tickets (docs/plans/bin-tickets.md §5). Each store's
          next sale days (spots, reserved, pause / reopen, change spots) and, for admins, the store's
          ticket settings. Bin Preview's look (panel + bar + legend, the same chips) with its own page-scoped
@@ -17068,6 +17192,8 @@
     if (typeof camClose === 'function' && cam.page !== name) camClose();
     // Check in (T3): its camera, and its printed list, end with the page as well.
     if (name !== 'bin-checkin' && typeof ckStopScan === 'function') { ckStopScan(); ckEndPrint(); }
+    // The Jukebox's Listen ends with its page.
+    if (name !== 'site-jukebox' && typeof jbStop === 'function') jbStop();
     // …and a sign readied for print must not become the next page's printout.
     if (name !== 'merch-signs' && typeof ssEndPrint === 'function') ssEndPrint();
   }
@@ -17162,7 +17288,7 @@
         && !(page === 'supply-request' && pageLevel('supply-request') >= 1)) return;
 
     // Guard admin-only pages
-    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-analytics', 'store-settings', 'ats'];
+    const adminOnly = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'marketing', 'flow-calendar', 'content', 'comments', 'merch-products', 'home-slides', 'site-jukebox', 'site-analytics', 'store-settings', 'ats'];
     // Store Preview (id bin-preview): the sidebar's rule exactly (admins, superusers, managers of a pilot store).
     if (page === 'bin-preview' && !bpCanOpen(currentUser)) return;
     // Deals Emails: superusers only, as every campaign action is on the worker (handleMarketingCampaignAction).
@@ -17373,6 +17499,9 @@
     }
     if (page === 'home-slides') {
       if (typeof initHomeSlides === 'function') initHomeSlides();
+    }
+    if (page === 'site-jukebox') {
+      if (typeof initJukebox === 'function') initJukebox();
     }
     if (page === 'site-analytics') {
       if (typeof initSiteAnalytics === 'function') initSiteAnalytics();
@@ -25329,6 +25458,231 @@
   function sldTake(j) {
     sld.slides = j.slides || []; sld.stores = j.stores || {};
     sld.chainTz = j.chainTimezone || 'America/New_York'; sld.max = j.maxOnSite || 5;
+  }
+
+  // ── Jukebox (Website › Jukebox, Brian 2026-12-29) ──────────────────────────
+  // The songs made for Bargain Lane: upload the MP3s, switch each on or off, put them in order, and pick the one the home
+  // page's player plays. The worker (handleSiteSongAction) decides who may, reads each file, and strips its tags.
+  // Every change shows at once and is sent in turn (jbSend): two quick taps on an arrow are two moves, in order. Each answer
+  // carries the whole list, and only the last one in the queue is drawn, so an older answer never undoes a newer tap.
+  // 🔑 Reviewers only, like Home Slides: an admin without the Bargain Lane admin grant is told so on the page.
+  const JB_MAX = 20 * 1024 * 1024;
+  const JB_ICON = { up: 'M8 4l6 8H2z', down: 'M8 12L2 4h12z', play: 'M4 2v12l10-6z', stop: 'M3 3h10v10H3z' };
+  const jb = { songs: null, player: null, max: 60, err: null, ask: null, on: null, draft: {}, msg: null, uploading: false,
+    pending: 0, chain: Promise.resolve(), refetch: false, seq: 0, wired: false, audio: null };
+  const jbEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const jbIcon = k => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${JB_ICON[k]}"/></svg>`;
+  const jbTime = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  const jbFind = id => (jb.songs || []).find(s => s.id === id) || null;
+
+  function jbErr(j, r) {
+    switch (j && j.code) {
+      case 'UNCLASSIFIED_ACTION': return "The Jukebox isn't switched on: the server half of this update is missing.";
+      case 'NOT_MIGRATED':        return "The Jukebox isn't set up on the server yet: its database change (migration-124) hasn't run.";
+      case 'REVIEWER_ONLY':       return 'Only a Bargain Lane admin can work on the Jukebox.';
+      case 'NO_BUSINESS_ACCESS':  return "Your account can't work on Bargain Lane.";
+      case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
+    }
+    if (r.status === 401) return 'Your session has expired. Sign in again.';
+    if (r.ok) return "The server's answer was cut off.";
+    return (j && j.error) || `The server answered ${r.status}.`;
+  }
+  // One worker call. Never throws: { j } when the worker said ok, else { err }.
+  async function jbApi(action, body) {
+    let r;
+    try {
+      r = await fetch(`${WORKER_BASE}?action=${action}`, !body ? { credentials: 'include', cache: 'no-store' }
+        : body instanceof FormData ? { method: 'POST', credentials: 'include', body }
+        : { method: 'POST', credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (e) { return { err: "Couldn't reach the server. Try again." }; }
+    const j = await r.json().catch(() => null);
+    return r.ok && j && j.ok ? { j } : { err: jbErr(j, r) };
+  }
+  function jbTake(j) { jb.songs = j.songs || []; jb.player = j.player || { show: true, songId: null }; jb.max = j.maxSongs || 60; }
+  function jbSay(text, kind) {
+    jb.msg = text ? [text, kind || ''] : null;
+    const m = el('jb-msg'); if (m) { m.textContent = text || ''; m.className = `jb-msg ${kind || ''}`; }
+  }
+
+  function initJukebox() {
+    const page = el('page-site-jukebox');
+    if (!page) return;
+    if (!jb.wired) { jb.wired = true; jbWire(page); }
+    jbLoad();
+  }
+  window.initJukebox = initJukebox;
+  async function jbLoad() {
+    // Changes or an upload still going out: they end by drawing what the server holds.
+    if (jb.pending || jb.uploading) return jbRender();
+    const seq = ++jb.seq;
+    Object.assign(jb, { songs: null, err: null, ask: null, draft: {} });
+    jbSay(''); jbRender();
+    const r = await jbApi('site-songs');
+    if (seq !== jb.seq) return;
+    if (r.err) jb.err = r.err; else jbTake(r.j);
+    jbRender();
+  }
+  // Shown at once (the caller changed jb and drew it), sent in turn.
+  function jbSend(action, body) {
+    jb.pending++; jb.seq++;
+    jb.chain = jb.chain.then(async () => {
+      const r = await jbApi(action, body);
+      jb.pending--;
+      if (r.err) { jbSay(r.err, 'bad'); jb.refetch = true; }
+      await jbSettle(r.j);
+    });
+  }
+  // An answer came in. With nothing else on its way it is the truth; after a refusal, ask the server what it holds.
+  async function jbSettle(j) {
+    if (jb.pending) return;
+    if (jb.refetch) {
+      jb.refetch = false;
+      j = (await jbApi('site-songs')).j;
+      if (jb.pending) return;
+    }
+    if (j) { jbTake(j); jbRender(); }
+  }
+
+  // The file's name without .mp3, as a person would type it.
+  const jbTitleOf = name => (String(name).replace(/\.mp3$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'New song').slice(0, 80).trim();
+  async function jbUpload(files) {
+    if (jb.uploading || !files.length || !jb.songs) return;
+    jb.uploading = true; jb.seq++; jbRender();
+    const bad = [], good = [];
+    for (const [i, f] of files.entries()) {
+      if (!/\.mp3$/i.test(f.name)) { bad.push(`${f.name} is not an MP3.`); continue; }
+      if (f.size > JB_MAX) { bad.push(`${f.name} is over 20 MB.`); continue; }
+      jbSay(files.length > 1 ? `Uploading ${i + 1} of ${files.length}: ${f.name}…` : `Uploading ${f.name}…`);
+      const fd = new FormData();
+      fd.append('title', jbTitleOf(f.name)); fd.append('file', f, 'song.mp3');
+      const r = await jbApi('site-song-upload', fd);
+      if (r.err) { bad.push(`${f.name}: ${r.err}`); continue; }
+      good.push(f.name);
+      if (jb.pending) jb.refetch = true; else { jbTake(r.j); jbRender(); }
+    }
+    jb.uploading = false;
+    const n = good.length;
+    jbSay([n ? `${n} ${n === 1 ? 'song' : 'songs'} added. Switch ${n === 1 ? 'it' : 'them'} on to show on the site.` : '', ...bad].filter(Boolean).join(' '), bad.length ? 'bad' : 'good');
+    jbRender();
+  }
+
+  // Listen: any song, on the site or not. One at a time, and never after the page is left (showOnlyPage).
+  function jbStop() {
+    if (jb.on === null) return;
+    jb.on = null; jb.audio.pause(); jb.audio.removeAttribute('src'); jbRender();
+  }
+  window.jbStop = jbStop;
+  function jbListen(id) {
+    if (jb.on === id) return jbStop();
+    if (!jb.audio) {
+      jb.audio = new Audio();
+      jb.audio.addEventListener('ended', jbStop);
+      jb.audio.addEventListener('error', () => { if (jb.on !== null) { jbStop(); jbSay("That song couldn't be played here. Check your connection and try again.", 'bad'); } });
+    }
+    jb.on = id; jb.audio.src = `${WORKER_BASE}?action=site-song-file&id=${id}`;
+    jb.audio.play().catch(() => {});   // a failed load is the error event's; a stop before it started is not a failure
+    jbRender();
+  }
+
+  function jbRender() {
+    const rows = el('jb-rows'); if (!rows) return;
+    el('jb-fail').classList.toggle('hidden', !jb.err); el('jb-body').classList.toggle('hidden', !!jb.err);
+    el('jb-fail').innerHTML = jb.err ? `<div class="jb-panel jb-err">${jbEsc(jb.err)} <button type="button" class="jb-btn" data-act="retry">Retry</button></div>` : '';
+    if (jb.err) return;
+    const ready = !!jb.songs, songs = jb.songs || [], p = jb.player || { show: false, songId: null }, live = songs.filter(s => s.onSite);
+    el('jb-count').textContent = ready ? `${live.length} on the site, ${songs.length - live.length} off` : 'Loading…';
+    const sw = el('jb-show'); sw.setAttribute('aria-checked', String(ready && p.show)); sw.disabled = !ready;
+    const pick = el('jb-pick'); pick.disabled = !ready || !live.length;
+    pick.innerHTML = '<option value="">Pick a song</option>' + live.map(s => `<option value="${s.id}">${jbEsc(s.title)}</option>`).join('');
+    pick.value = p.songId && live.some(s => s.id === p.songId) ? String(p.songId) : '';
+    const note = !ready || !p.show || pick.value ? '' : live.length ? 'No song is picked, so the home page shows only the Jukebox link.'
+      : 'No songs are on the site yet, so the home page shows no player.';
+    el('jb-note').textContent = note; el('jb-note').classList.toggle('hidden', !note);
+    const add = el('jb-add'); add.disabled = !ready || jb.uploading; add.textContent = jb.uploading ? 'Uploading…' : 'Choose MP3s';
+    // The rows are drawn again: keep the keyboard where it was, and a title being typed.
+    const at = document.activeElement && rows.contains(document.activeElement) ? document.activeElement : null;
+    const key = at && at.dataset.k, sel = at && at.tagName === 'INPUT' ? [at.selectionStart, at.selectionEnd] : null;
+    rows.innerHTML = !ready ? '<div class="jb-skrow skel"></div><div class="jb-skrow skel"></div><div class="jb-skrow skel"></div>'
+      : !songs.length ? '<p class="jb-empty">No songs yet. Choose the MP3s above to add them.</p>'
+      : '<div class="jb-row jb-th" aria-hidden="true"><span>Order</span><span></span><span>Title</span><span>Length</span><span>Jukebox page</span><span></span></div>'
+        + songs.map((s, i) => {
+          const t = jbEsc(s.title), on = jb.on === s.id, k = w => `data-k="${w}-${s.id}"`;
+          return `<div class="jb-row" data-id="${s.id}">`
+            + `<span class="jb-mv"><button type="button" class="jb-ic" data-act="up" ${k('up')} aria-label="Move ${t} up"${i ? '' : ' disabled'}>${jbIcon('up')}</button>`
+            + `<button type="button" class="jb-ic" data-act="down" ${k('down')} aria-label="Move ${t} down"${i < songs.length - 1 ? '' : ' disabled'}>${jbIcon('down')}</button></span>`
+            + `<button type="button" class="jb-ic jb-play${on ? ' on' : ''}" data-act="listen" ${k('listen')} aria-label="${on ? 'Stop' : 'Listen to'} ${t}">${jbIcon(on ? 'stop' : 'play')}</button>`
+            + `<span class="jb-ttl"><input type="text" class="jb-in" maxlength="80" ${k('title')} aria-label="Title" value="${jbEsc(jb.draft[s.id] ?? s.title)}">`
+            + `${p.show && p.songId === s.id ? '<span class="jb-chip">Home page song</span>' : ''}</span>`
+            + `<span class="jb-meta">${jbTime(s.seconds)}<br>${(s.bytes / 1048576).toFixed(1)} MB</span>`
+            + `<span class="jb-st"><button type="button" class="jb-sw" role="switch" data-act="live" ${k('live')} aria-checked="${s.onSite}" aria-label="${t} on the site"><i></i>${s.onSite ? 'On the site' : 'Off'}</button></span>`
+            + `<span class="jb-rm">${jb.ask === s.id ? '' : `<button type="button" class="jb-btn" data-act="ask" ${k('ask')} aria-label="Delete ${t}">Delete</button>`}</span>`
+            + (jb.ask === s.id ? `<span class="jb-ask">Delete this song? It comes off the site too.<button type="button" class="jb-btn" data-act="keep" ${k('keep')}>Keep it</button>`
+              + `<button type="button" class="jb-btn jb-badbtn" data-act="delete" ${k('delete')}>Delete song</button></span>` : '') + '</div>';
+        }).join('');
+    if (key) jbFocus(key, sel);
+  }
+  // A control that went away or is disabled hands the keyboard to its neighbour in the same row.
+  function jbFocus(key, sel) {
+    const [w, id] = key.split('-'), next = { up: 'down', down: 'up', ask: 'keep', keep: 'ask' }[w];
+    const n = [w, next].map(x => x && el('jb-rows').querySelector(`[data-k="${x}-${id}"]:not(:disabled)`)).find(Boolean);
+    if (!n) return;
+    n.focus({ preventScroll: true });
+    if (sel && n.setSelectionRange) n.setSelectionRange(sel[0], sel[1]);
+  }
+
+  function jbMove(id, by) {
+    const i = jb.songs.findIndex(s => s.id === id), j = i + by;
+    if (i < 0 || j < 0 || j >= jb.songs.length) return;
+    jb.songs.splice(j, 0, jb.songs.splice(i, 1)[0]);
+    jbRender(); jbSend('site-song-order', { ids: jb.songs.map(s => s.id) });
+  }
+  function jbSaveTitle(input) {
+    const id = Number(input.closest('[data-id]').dataset.id), s = jbFind(id), title = input.value.trim();
+    delete jb.draft[id];
+    if (!s || title === s.title) { if (s) input.value = s.title; return; }
+    if (!title) { input.value = s.title; return jbSay('A song needs a title, so its old one is back.', 'bad'); }
+    // Not drawn again: a tap that ended the typing must still find its button. The server's answer draws it.
+    s.title = title; jbSay(''); jbSend('site-song-save', { id, title });
+  }
+  function jbClick(e) {
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+    const act = b.dataset.act;
+    if (act === 'retry') return jbLoad();
+    if (act === 'add') return el('jb-file').click();
+    if (!jb.songs) return;
+    if (act === 'show') { jb.player.show = !jb.player.show; jbSay(''); jbRender(); return jbSend('site-song-player', { show: jb.player.show }); }
+    const row = b.closest('[data-id]'), s = row && jbFind(Number(row.dataset.id)); if (!s) return;
+    if (act === 'listen') return jbListen(s.id);
+    jbSay('');
+    if (act === 'up' || act === 'down') return jbMove(s.id, act === 'up' ? -1 : 1);
+    if (act === 'ask' || act === 'keep') {
+      jb.ask = act === 'ask' ? s.id : null; jbRender(); return jbFocus(`${act === 'ask' ? 'keep' : 'ask'}-${s.id}`);
+    }
+    if (act === 'live') {
+      s.onSite = !s.onSite;
+      if (!s.onSite && jb.player.songId === s.id) jb.player.songId = null;   // as the worker does
+      jbRender(); return jbSend('site-song-save', { id: s.id, onSite: s.onSite });
+    }
+    if (act === 'delete') {
+      if (jb.on === s.id) jbStop();
+      jb.ask = null; jb.songs = jb.songs.filter(x => x !== s);
+      if (jb.player.songId === s.id) jb.player.songId = null;
+      jbRender(); el('jb-add').focus({ preventScroll: true }); return jbSend('site-song-delete', { id: s.id });
+    }
+  }
+  function jbWire(page) {
+    page.addEventListener('click', jbClick);
+    el('jb-rows').addEventListener('input', e => { const r = e.target.closest('[data-id]'); if (r) jb.draft[r.dataset.id] = e.target.value; });
+    el('jb-rows').addEventListener('change', e => { if (e.target.matches('input')) jbSaveTitle(e.target); });
+    el('jb-rows').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
+    el('jb-pick').addEventListener('change', e => {
+      jb.player.songId = Number(e.target.value) || null; jbSay(''); jbRender(); jbSend('site-song-player', { songId: jb.player.songId });
+    });
+    el('jb-file').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; jbUpload(f); });
+    // Anywhere on the page: a file dropped beside the box would open in place of the Hub.
+    page.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); el('jb-drop').classList.add('over'); } });
+    page.addEventListener('dragleave', e => { if (!page.contains(e.relatedTarget)) el('jb-drop').classList.remove('over'); });
+    page.addEventListener('drop', e => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); el('jb-drop').classList.remove('over'); jbUpload([...e.dataTransfer.files]); });
   }
 
   // ── ATS, available to sell (Brian, 2026-12-22) ──
@@ -52717,6 +53071,7 @@
     'nav-bin-preview': 'bl',
     'nav-store-settings': 'bl',
     'nav-home-slides': 'bl',
+    'nav-site-jukebox': 'bl',
     'nav-site-analytics': 'bl',
     'nav-deals-emails': 'bl',
     'nav-bin-tickets': 'bl',
@@ -53290,6 +53645,8 @@
     // Home Slides (slice 4b): reviewers make and approve them. The worker's isSiteReviewer also needs an admin's
     // Bargain Lane grant to be admin; the client can't see grants, so that refusal is said on the page.
     el('nav-home-slides').classList.toggle('hidden', !isAdmin);
+    // Jukebox (2026-12-29): the same people as Home Slides (the worker asks the same isSiteReviewer).
+    el('nav-site-jukebox').classList.toggle('hidden', !isAdmin);
     // Website › Analytics (2026-12-07): the same people as Home Slides (the worker asks the same isSiteReviewer).
     el('nav-site-analytics').classList.toggle('hidden', !isAdmin);
     // Deals Emails (2026-12-28, out of Admin): superusers only, as the worker's campaign actions are.
@@ -53303,7 +53660,7 @@
     el('nav-bin-checkin').classList.toggle('hidden', !ckCanOpen(user));
     // All of them live in the Website group (2026-12-02). Its audience is the union of theirs, derived from
     // them rather than restated, so a manager with none sees no empty Website header.
-    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-analytics', 'nav-deals-emails', 'nav-bin-tickets', 'nav-bin-checkin']
+    el('nav-website-group').classList.toggle('hidden', ['nav-bin-preview', 'nav-store-settings', 'nav-home-slides', 'nav-site-jukebox', 'nav-site-analytics', 'nav-deals-emails', 'nav-bin-tickets', 'nav-bin-checkin']
       .every(id => el(id).classList.contains('hidden')));
     el('nav-submit-photos').classList.remove('hidden');              // Submit Photos: all users
     // Flow Calendar admin editor: only admins/superusers see the Edit toggle.

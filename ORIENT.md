@@ -115,6 +115,10 @@ trimmed; a query with `next` reads every page, run once in `runQuery`). Two surf
   `change_website_email` (test, send, schedule, pause, resume, cancel, delete). Superusers only: an admin's assistant is not
   offered them (`websiteToolsFor`) and the door refuses it (they are not in `AGENT_WEBSITE_ACTIONS`). Sending to customers is
   never part of saving; its preview says how many people get it, and the worker still wants a test of that exact version.
+  **Jukebox (2026-12-29):** `get_website_songs` and `change_website_jukebox` (rename, switch on or off, order, pick the home
+  page's song, show or hide its player), previewed until `confirm: true`. Uploading and deleting a song is only on the page,
+  Website › Jukebox. The website reads `GET /public/v1/songs` and plays `/public/v1/song/<id>.mp3`, which checks on every
+  request that the song is on.
   Every action routed to a `handleSite*Action`, `handleTicket*Action` or `handleMarketingCampaignAction` handler must be in `WEBSITE_EXPOSED`, and every page
   of the Website menu in `WEBSITE_PAGES`: `scripts/test-mcp-website.mjs` fails until they are. Deploy it
   with `npx wrangler deploy -c <repo>/mcp/wrangler.toml` (dry-run first: ~282 KiB, bindings `API` and

@@ -196,7 +196,7 @@ let chat;
   ok(t.body?.access_token && t.body?.refresh_token, 'an access token and a refresh token');
   chat = t.body;
   const tl = await rpc(chat.access_token, 'tools/list');
-  eq([tl.body?.result?.tools?.length, tl.body?.result?.tools?.some(x => ['get_supply_orders', 'get_supply_matches'].includes(x.name))], [37, false], "an admin's token reads the 39 tools but two: orders and their matches are the superuser's, as on the page");
+  eq([tl.body?.result?.tools?.length, tl.body?.result?.tools?.some(x => ['get_supply_orders', 'get_supply_matches'].includes(x.name))], [38, false], "an admin's token reads the 40 tools but two: orders and their matches are the superuser's, as on the page");
   for (const name of ['get_supply_orders', 'get_supply_matches']) eq((await rpc(chat.access_token, 'tools/call', { name, arguments: {} })).body?.error?.code, -32602, `and cannot call ${name} by name`);
   ok(tl.body?.result?.tools?.every(x => x.annotations?.readOnlyHint === true), 'all read-only (ChatGPT asks to confirm anything else)');
   const before = upstream.length;
@@ -261,7 +261,7 @@ let claude;
   const t = await token(CLAUDE, { grant_type: 'authorization_code', code: loc.searchParams.get('code'), redirect_uri: CLAUDE_CB, code_verifier: verifier });
   eq(t.status, 200, 'public client + PKCE → tokens');
   claude = t.body;
-  eq((await rpc(claude.access_token, 'tools/list')).body?.result?.tools?.length, 37, 'and they work');
+  eq((await rpc(claude.access_token, 'tools/list')).body?.result?.tools?.length, 38, 'and they work');
 }
 
 // Both grants exist now; once section 6 revokes them, their records are gone, so the
@@ -563,7 +563,7 @@ let claude;
   eq((await tok({ client_id: c.client_id }, { grant_type: 'authorization_code', code, redirect_uri: CB, code_verifier: verifier })).status, 401, 'a code without the client secret → 401');
   const t = await tok(c, { grant_type: 'authorization_code', code, redirect_uri: CB, code_verifier: verifier });
   ok(t.status === 200 && t.body?.access_token && t.body?.refresh_token, 'with it → an access token and a refresh token');
-  eq((await rpc(t.body?.access_token, 'tools/list')).body?.result?.tools?.length, 37, "an admin's Gemini reads the same 37 tools as their ChatGPT, and changes nothing");
+  eq((await rpc(t.body?.access_token, 'tools/list')).body?.result?.tools?.length, 38, "an admin's Gemini reads the same 38 tools as their ChatGPT, and changes nothing");
   ok(logs.some(l => l.includes('"mcp_oauth_granted"') && l.includes('"client":"Gemini"')), 'the log says Gemini');
 
   // Google keeps one refresh token and asks servers not to replace it: the first one has to go on working.
@@ -629,7 +629,7 @@ let claude;
 
 // ════ 8. Claude's static key still works, and an unset key never opens ═════
 {
-  eq((await rpc(MCP_KEY, 'tools/list')).body?.result?.tools?.length, 39, 'Bearer MCP_KEY still reads the tools');
+  eq((await rpc(MCP_KEY, 'tools/list')).body?.result?.tools?.length, 40, 'Bearer MCP_KEY still reads the tools');
   eq((await rpc('Bearer ' + MCP_KEY, 'tools/list')).status, 200, '"Bearer Bearer key" still works');
   const saved = env.MCP_KEY;
   env.MCP_KEY = '';
