@@ -957,6 +957,12 @@ on the brand green and 2.28:1 on `accent-green`.
 
 ---
 
+- **Taking a photo on a phone** — give the page an `<input type="file" accept="image/*" capture="environment">` and `.click()` it.
+  On a phone the Hub's own camera (`#hub-cam`, `camOpen()`) opens in the page and hands the field its file and `change`, or
+  `cancel`; a computer gets its file window. Never write a second camera overlay. It is black with white controls in every theme;
+  only Use photo takes the accent, with a `#06210f` label. `data-sharp="1"` on the field asks for more than 1080p, for small print only.
+  A field without `capture` (Submit Photos, website slides) still opens the phone's own chooser.
+
 ## 6. Data states
 
 The card adapts its content based on which of these is true:

@@ -95,8 +95,11 @@ async function toPallet(page, store) {
   await page.waitForFunction(() => document.querySelectorAll('#mos-pallet option').length > 1, null, { timeout: 4000 });
 }
 async function openCamera(page) {
+  // On a phone the Hub's own camera comes first (browser-hub-camera.mjs); this check is about the phone's.
+  await page.click('#mos-ptag-btn'); await page.waitForTimeout(150);
+  if (!(await page.evaluate(() => document.getElementById('hub-cam').open))) return;
   const fc = page.waitForEvent('filechooser', { timeout: 4000 });
-  await page.click('#mos-ptag-btn');
+  await page.click('#hc-phone');
   return fc;
 }
 async function kill(page) {
@@ -151,7 +154,8 @@ section('2. killed while the photo is being read', async () => {
   const c2 = await ctxFor(); page = await boot(c2, MANAGER);
   await page.evaluate(() => window.navigateToPage('mos')); await page.waitForTimeout(300);
   await page.selectOption('#mos-store', 'BL4');
-  await Promise.all([page.waitForEvent('filechooser', { timeout: 4000 }), page.click('[onclick="mosPhotoPick()"]')]);
+  await page.click('[onclick="mosPhotoPick()"]');
+  await Promise.all([page.waitForEvent('filechooser', { timeout: 4000 }), page.click('#hc-phone')]);
   await kill(page); page = await boot(c2, MANAGER);
   eq([await shown(page), await page.evaluate(() => [document.getElementById('mos-store').value, document.getElementById('mos-mode-sticker').getAttribute('aria-pressed')])],
     ['mos', ['BL4', 'true']], "a sticker's Photo button: the same page and store, on Sticker");

@@ -1,3 +1,24 @@
+# The Hub's own camera on every photo button (2026-12-29)
+
+**Ask (Brian):** "Same user had the same issue", then "Build it for all pages. Also Bin Dump, Inventory Receiver and Pallet Processing, before any
+phone test". Plugin match: none (a fix).
+
+**Cause, now known:** problem reports 333 and 334, from that phone on v418: Android closes the Hub while its camera app is open. So on a phone the
+picture is taken inside the page, and the camera app never opens.
+
+- [x] One camera (`camOpen` in `index.html`) for every photo field that opens a camera: Mark Out of Stock (pallet tag and Photo), Bin Dump, Inventory
+      Receiver, Pallet Processing, Price Scan (Photo and furniture) and Backroom. The pages' own reading, retake and store rules are untouched
+- [x] Take, look, then Retake or Use photo. Light, zoom and lens where the phone has them. The phone's Back closes the camera, not the page
+- [x] "Phone camera" is always there, for a sharper picture or a blocked camera. A computer keeps its file window
+- [x] 1080p, light on an old phone; only a Bill of Lading asks for more, because it is sent larger
+- [x] If the phone closes the Hub even so, the report says "the Hub's own camera", so the two can be told apart. Cache v419
+- [x] `scripts/browser-hub-camera.mjs` (new). Seven older checks go through the new camera
+- [ ] Merge (Brian). No worker deploy
+- [ ] Try it on the phone it happened on: a pallet tag on Mark Out of Stock, then a Bill of Lading
+
+**Not covered:** Submit Photos, website photos and slides open the phone's photo chooser, not its camera, so they are as they were. How well a tag
+or a Bill of Lading reads from this camera is only known on a real phone.
+
 # A phone that closes the Hub behind its camera (2026-12-29)
 
 **Ask (Brian):** a user's problem never reached Problem reports. "They were in the mark out of stock page and after scanning a pallet tag the app
@@ -13,7 +34,7 @@ is never reported. Either way the Hub starts on the Dashboard.
 - [x] A new version never reloads the page behind an open camera, and otherwise comes back to the same page. Cache v418
 - [x] `scripts/browser-scan-restart.mjs` (new): 10 of its 24 checks fail without the change; each no-false-alarm guard fails its check when removed
 - [x] Merged (#556, 5712b66) and live 2026-12-29: v418, page and sw.js identical to main, three passes. No worker deploy
-- [ ] Try it on the phone it happened on
+- [x] Tried on that phone 2026-12-29: it closed the Hub behind the camera twice in 22 seconds (reports 333 and 334). The way back worked; the scan didn't
 
 **Not fixed:** the phone can still close the Hub; the photo then has to be taken again. If the reports show it often, the next step is a camera inside
 the page for pallet tags, as Scan QR has

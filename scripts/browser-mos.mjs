@@ -184,7 +184,7 @@ await section('1. All stores refuses', async () => {
   let chooser = false;
   page.on('filechooser', () => { chooser = true; });
   await page.click('#mos-pane-mark button:has-text("Photo")'); await page.waitForTimeout(600);
-  check(!chooser, '🛑 ...and so does Photo — no camera opens');
+  check(!chooser && !(await page.evaluate(() => document.getElementById('hub-cam').open)), '🛑 ...and so does Photo — no camera opens');
   check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);
 });
 
