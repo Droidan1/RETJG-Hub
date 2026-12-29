@@ -1,3 +1,23 @@
+# A phone that closes the Hub behind its camera (2026-12-29)
+
+**Ask (Brian):** a user's problem never reached Problem reports. "They were in the mark out of stock page and after scanning a pallet tag the app
+reloaded and sent them back to the dashboard page. He was on a older android phone". Plugin match: none (a fix).
+
+**Cause (from the code, both reproduced; which one it was that day is not known):** Scan pallet tag opens the phone's camera app. An older Android
+can close the Hub behind it to free memory, and the unsent reports go with the page. Or a new version arrived and reloaded the page mid-scan, which
+is never reported. Either way the Hub starts on the Dashboard.
+
+- [x] While a phone's camera is open, a small note (time, page, field, store) is kept on the phone. The next start reports it ("Page closed while the
+      camera was open: #mos-ptag"), opens the same page, and says the photo was lost. Every photo field, not only this one
+- [x] Mark Out of Stock comes back on the same store with Pallet chosen
+- [x] A new version never reloads the page behind an open camera, and otherwise comes back to the same page. Cache v418
+- [x] `scripts/browser-scan-restart.mjs` (new): 10 of its 24 checks fail without the change; each no-false-alarm guard fails its check when removed
+- [ ] Merge (Brian). No worker deploy
+- [ ] Try it on the phone it happened on
+
+**Not fixed:** the phone can still close the Hub; the photo then has to be taken again. If the reports show it often, the next step is a camera inside
+the page for pallet tags, as Scan QR has
+
 # The sidebar remembers when it's collapsed (2026-12-29)
 
 **Ask (Brian):** "Make the sidebar remember when it's collapsed: read the saved sidebarCollapsed setting in initSidebar so it stays collapsed after a
@@ -5,7 +25,7 @@ reload, add a check to scripts/browser-sidebar-scroll.mjs, and open a PR". Plugi
 
 - [x] `initSidebar` reads the setting the toggle has always saved. Nothing saved, or no storage: it opens in full, as before. Cache v417
 - [x] `scripts/browser-sidebar-scroll.mjs`: collapsed and opened, each through a reload, from the first frame on screen; it fails without the change
-- [ ] Merge (Brian). No worker deploy
+- [x] Merged (#555). No worker deploy
 
 **Good to know:** the setting was being saved before anything read it, so on a device where someone's last use of the toggle was to collapse the
 sidebar, it opens collapsed the first time this version loads
