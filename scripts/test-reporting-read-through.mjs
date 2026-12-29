@@ -104,6 +104,8 @@ db.prepare(`INSERT INTO supply_request_history (id, request_id, type, changed_by
   VALUES ('h1', ?, 'comment', 'u-su', 'bhoward@bargainlane.com', null, null, 'Ordered from Uline', '2026-10-06T14:00:00Z')`).run(SUPPLY_ID);
 db.prepare(`INSERT INTO supply_budgets (store, year, month, budget) VALUES ('BL1', 2026, 10, 250), ('BL2', 2026, 10, 300)`).run();
 db.exec(fs.readFileSync(path.join(repo, 'migration-119.sql'), 'utf8'));   // copies BL1's typed cost into an order
+db.exec(fs.readFileSync(path.join(repo, 'migration-124.sql'), 'utf8'));   // the Jukebox: one song, on the site
+db.prepare("INSERT INTO site_songs (id, title, r2_key, bytes, seconds, on_site, sort, created_by, created_at, updated_at) VALUES (41,'Turn It Up','songs/x.mp3',9000,61,1,1,'b@x','2026-12-29T15:00:00Z','2026-12-29T15:00:00Z')").run();
 // The receipt archive: one paid BL1 order and one voided one.
 db.prepare(`INSERT INTO payment_archive (id, store, date, kind, order_id, amount, banked_at) VALUES
   ('P1','BL1','2026-10-01','payment','O1',4.5,'x'), ('V2','BL1','2026-10-01','void','O2',9,'x')`).run();
@@ -205,6 +207,7 @@ const ACTIONS = {
   'store-settings':      '?action=store-settings&store=BL1',
   'site-slides':         '?action=site-slides',
   'site-slide-photos':   '?action=site-slide-photos&store=BL1&type=bins',
+  'site-songs':          '?action=site-songs',
 };
 
 const fetchW = (r) => worker.fetch(r, env, ctx);
@@ -259,6 +262,7 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   const sl = await bodyOf(await fetchW(withKey(ACTIONS['site-slides'])));
   eq(JSON.stringify(sl?.slides?.map(x => [x.id, x.status, x.photoStore])), '[[55,"approved","BL1"]]', 'site-slides through the key: the seeded slide');
   eq(JSON.stringify((await bodyOf(await fetchW(withKey(ACTIONS['site-slide-photos']))))?.photos?.map(x => x.id)), '[901]', 'site-slide-photos through the key: BL1\'s bin photo only');
+  eq(JSON.stringify((await bodyOf(await fetchW(withKey(ACTIONS['site-songs']))))?.songs?.map(x => [x.id, x.title, x.onSite])), '[[41,"Turn It Up",true]]', 'site-songs through the key: the seeded song');
   const ws = await bodyOf(await fetchW(withKey(ACTIONS['weekly-summary'])));
   eq(ws?.stores?.BL2?.totals?.netSales, bl2Week, 'weekly-summary carries BL2\'s seeded week through the key');
   ok(STORES.every(s => ws?.stores?.[s]), 'weekly-summary through the key covers every store, not a scoped subset');

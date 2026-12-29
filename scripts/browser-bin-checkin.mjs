@@ -637,7 +637,7 @@ await section('7 who else', async () => {
   }
   const { page } = await open(ADMIN, { dark: true, go: false });
   eq(await page.$$eval('#nav-website-sub .nav-subitem', n => n.filter(x => !x.classList.contains('hidden')).map(x => x.dataset.page)),
-    ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], 'an admin has it, last in Website');
+    ['bin-preview', 'store-settings', 'home-slides', 'site-jukebox', 'site-analytics', 'bin-tickets', 'bin-checkin'], 'an admin has it, last in Website');
   check(await page.evaluate(() => window.navBusinessAudit().length === 0), 'every nav id, Check in included, is classified for the business switch');
   await openCK(page);
   check(await page.$('#ck-store') !== null, 'an admin with two ticket stores gets a store picker');

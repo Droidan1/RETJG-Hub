@@ -1,6 +1,6 @@
 // The website writes: what the Hub builds for the Bargain Lane site, changed by an agent through
 // the main worker's agent door (worker.js AGENT_WRITE_ACTIONS) and the Website pages' OWN handlers
-// (handleSitePilotAction, handleSiteSlideAction, handleMarketingCampaignAction), as MCP_KEY_USER. Brian, 2026-12-07: "view and edit
+// (handleSitePilotAction, handleSiteSlideAction, handleSiteSongAction, handleMarketingCampaignAction), as MCP_KEY_USER. Brian, 2026-12-07: "view and edit
 // anything that is built for the website right now and in the future within the Hub." The reads
 // are get_website_* in cli/reporting.mjs.
 //
@@ -28,6 +28,7 @@ export const WEBSITE_WRITE_ACTIONS = [
   'bin-preview-save', 'bin-preview-submit', 'bin-preview-review', 'bin-preview-pull', 'bin-preview-social',
   'store-settings-save', 'store-override-save',
   'site-slide-save', 'site-slide-approve', 'site-slide-pull', 'site-slide-order',
+  'site-song-save', 'site-song-order', 'site-song-player',
   'photo-upload', 'photo-upload-link-create', 'photo-upload-link-status',
   'ticket-settings-save', 'ticket-event-save', 'ticket-lookup', 'ticket-admit', 'ticket-release', 'ticket-unrelease',
   'marketing-campaign-save', 'marketing-campaign-image', 'marketing-campaign-test', 'marketing-campaign-send', 'marketing-campaign-pause',
@@ -52,6 +53,8 @@ export const WEBSITE_EXPOSED = {
   'site-slide-save': 'save_website_slide', 'site-slide-approve': 'save_website_slide, change_website_slide',
   'site-slide-pull': 'change_website_slide', 'site-slide-order': 'order_website_slides',
   'site-analytics': 'get_website_analytics',
+  'site-songs': 'get_website_songs', 'site-song-save': 'change_website_jukebox', 'site-song-order': 'change_website_jukebox',
+  'site-song-player': 'change_website_jukebox',
   'photo-upload-link-create': 'create_website_photo_upload_link', 'photo-upload-link-status': 'check_website_photo_upload',
   'ticket-events': 'get_website_tickets', 'ticket-settings-save': 'update_website_ticket_settings',
   'ticket-event-save': 'change_website_ticket_day', 'ticket-door': 'get_website_checkin, change_website_checkin',
@@ -64,6 +67,9 @@ export const WEBSITE_EXPOSED = {
   'marketing-campaign-cancel': 'change_website_email', 'marketing-campaign-delete': 'change_website_email',
 };
 export const WEBSITE_NOT_EXPOSED = {
+  'site-song-file': 'the MP3 itself, for the page\'s Listen button',
+  'site-song-upload': 'a tool can\'t be handed an MP3 from a chat; it is uploaded on the page',
+  'site-song-delete': 'deletes the song and its file for good, so it is done on the page; op off takes a song off the site',
   'bin-preview-photos': 'the same rows as site-slide-photos for bins and retail; get_website_photos reads that one',
   'ticket-settings': 'the same settings are in ticket-events; get_website_tickets reads that one',
   'marketing-campaign-stats': 'the same counts are in marketing-campaign-get; get_website_emails reads that one',
@@ -74,6 +80,7 @@ export const WEBSITE_PAGES = {
   'bin-preview': { read: ['get_website_previews', 'get_website_photos'], write: ['save_website_preview', 'change_website_preview', 'upload_website_photo'] },
   'store-settings': { read: ['get_website_store'], write: ['update_website_store', 'set_website_store_day'] },
   'home-slides': { read: ['get_website_slides', 'get_website_photos'], write: ['save_website_slide', 'change_website_slide', 'order_website_slides'] },
+  'site-jukebox': { read: ['get_website_songs'], write: ['change_website_jukebox'] },
   'site-analytics': { read: ['get_website_analytics'], write: [] },
   'deals-emails': { read: ['get_website_emails'], write: ['save_website_email', 'change_website_email'] },
   'bin-tickets': { read: ['get_website_tickets'], write: ['update_website_ticket_settings', 'change_website_ticket_day'] },
@@ -153,11 +160,12 @@ function onlyFor(a, op, allowed) {
 }
 
 // ── Reads (through the reporting read-through: the get_website_* queries) ──
-const Q = Object.fromEntries(['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_tickets']
+const Q = Object.fromEntries(['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_tickets', 'get_website_songs']
   .map(n => [n, QUERIES.find(q => q.name === n)]));
 const readStore = (store, read) => runQuery(Q.get_website_store, { storeId: store }, read);
 const readPreviews = (store, read) => runQuery(Q.get_website_previews, { storeId: store, limit: 200 }, read);
 const readSlides = (read) => runQuery(Q.get_website_slides, {}, read);
+const readSongs = (read) => runQuery(Q.get_website_songs, {}, read);
 const readPhotos = (store, type, read) => runQuery(Q.get_website_photos, { storeId: store, photoType: type }, read);
 async function readTickets(store, read) {
   const { now, stores } = await runQuery(Q.get_website_tickets, { storeId: store }, read);
@@ -967,6 +975,81 @@ async function orderSlides(args, { read, write }) {
   return { order: (out.slides || []).filter(x => x.status !== 'pulled').map(slideBrief) };
 }
 
+// ── change_website_jukebox (2026-12-29) ────────────────────────────────────
+const JUKE_OPS = { rename: ['songId', 'title'], on: ['songId'], off: ['songId'], order: ['songIds'], home_song: ['songId'], player: ['show'] };
+const CHANGE_JUKEBOX = {
+  name: 'change_website_jukebox',
+  title: 'Change the website\'s Jukebox',
+  description: 'The songs on the Jukebox page and the home page\'s player. op rename: a song\'s title. op on / off: put a song on the '
+    + 'site or take it off (a song taken off is no longer the home page\'s). op order: every song\'s id, first to last. op home_song: '
+    + 'the song the home page\'s player plays (it must be on the site). op player: show or hide that player. New songs are uploaded, '
+    + 'and songs deleted, on the Hub\'s Website › Jukebox page.' + PROTOCOL,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: Object.keys(JUKE_OPS), description: 'What to change.' },
+      songId: { type: 'integer', minimum: 1, description: 'rename, on, off, home_song: the song\'s id in get_website_songs.' },
+      title: { type: 'string', maxLength: 80, description: 'rename: the new title, up to 80 characters.' },
+      songIds: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 60, description: 'order: every song\'s id, first to last.' },
+      show: { type: 'boolean', description: 'player: true shows the player on the home page, false hides it.' },
+      ...CONFIRM,
+    },
+    required: ['op'],
+    additionalProperties: false,
+  },
+  annotations: { ...PUBLISHES, destructiveHint: false, idempotentHint: true },
+};
+async function changeJukebox(args, { read, write }) {
+  known(args, CHANGE_JUKEBOX);
+  const { op } = args;
+  if (!Object.hasOwn(JUKE_OPS, op)) throw new UsageError(`op is ${Object.keys(JUKE_OPS).join(', ')}`);
+  onlyFor(args, op, ['op', 'confirm', 'confirmToken', ...JUKE_OPS[op]]);
+  const c = confirmOf(args), none = (why) => new QueryError(`${why} Nothing was written.`);
+  const { songs, player } = await readSongs(read);
+  const brief = (s) => ({ id: s.id, title: s.title, onSite: s.onSite });
+  let action, body, show;
+  if (op === 'order') {
+    if (!Array.isArray(args.songIds)) throw new UsageError('songIds: every song\'s id, first to last');
+    const ids = args.songIds.map((x, i) => posInt(x, `songIds[${i}]`));
+    if (new Set(ids).size !== ids.length) throw new UsageError('songIds must all be different');
+    const wrong = [...ids.filter(i => !songs.some(s => s.id === i)), ...songs.filter(s => !ids.includes(s.id)).map(s => s.id)];
+    if (wrong.length) throw none(`songIds must be exactly the songs in get_website_songs; check ${wrong.join(', ')}.`);
+    if (same(ids, songs.map(s => s.id))) throw none('The songs are already in that order.');
+    action = 'site-song-order'; body = { ids };
+    show = { before: songs.map(brief), after: ids.map(i => brief(songs.find(s => s.id === i))) };
+  } else if (op === 'player') {
+    flag(args.show, 'show');
+    if (args.show === player.show) throw none(`The home page's player is already ${player.show ? 'shown' : 'hidden'}.`);
+    action = 'site-song-player'; body = { show: args.show };
+    show = { effect: args.show ? 'The home page shows its player.' : 'The home page shows only the Jukebox link.' };
+  } else {
+    const id = posInt(args.songId, 'songId'), s = songs.find(x => x.id === id);
+    if (!s) throw none(`No song #${id} in get_website_songs.`);
+    if (op === 'rename') {
+      const title = text(args.title, 'title', 80);
+      if (!title) throw new UsageError('title: 1 to 80 characters');
+      if (title === s.title) throw none('That is already its title.');
+      action = 'site-song-save'; body = { id, title };
+      show = { song: brief(s), effect: `Its title becomes "${title}".` };
+    } else if (op === 'home_song') {
+      if (!s.onSite) throw none(`"${s.title}" is not on the site; op on first.`);
+      if (player.songId === id) throw none(`The home page already plays "${s.title}".`);
+      action = 'site-song-player'; body = { songId: id };
+      show = { song: brief(s), effect: `The home page's player plays "${s.title}"${player.show ? '' : ' once the player is shown (it is hidden now)'}.` };
+    } else {
+      if (s.onSite === (op === 'on')) throw none(`"${s.title}" is already ${op === 'on' ? 'on' : 'off'} the site.`);
+      action = 'site-song-save'; body = { id, onSite: op === 'on' };
+      show = { song: brief(s), effect: op === 'on' ? 'Anyone can play it on the Jukebox page.'
+        : `It comes off the Jukebox page${player.songId === id ? ', and the home page has no song until another is picked' : ''}.` };
+    }
+  }
+  const early = await gate(CHANGE_JUKEBOX.name, c, { op, ...show }, { action, body, songs: songs.map(s => [s.id, s.title, s.onSite]), player });
+  if (early) return early;
+  const out = await write(action, body);
+  log({ tool: CHANGE_JUKEBOX.name, op, ...(args.songId && { songId: args.songId }) });
+  return { op, songs: out.songs.map(brief), player: out.player };
+}
+
 // ── Photos (2026-12-07): a new photo into a store's library ────────────────
 // Claude cannot hand a photo from a chat to a tool: it passes text. So a photo comes in one of two ways (Brian: both):
 // from a link this worker downloads (upload_website_photo), or through a one-time upload link the person opens
@@ -1739,11 +1822,11 @@ async function changeEmail(args, { write }) {
     ...((op === 'send' || op === 'schedule') && { next: 'get_website_emails shows its counts; change_website_email op pause or cancel stops it.' }) };
 }
 
-export const WEBSITE_TOOLS = [SAVE_PREVIEW, CHANGE_PREVIEW, UPDATE_STORE, STORE_DAY, SAVE_SLIDE, CHANGE_SLIDE, ORDER_SLIDES,
+export const WEBSITE_TOOLS = [SAVE_PREVIEW, CHANGE_PREVIEW, UPDATE_STORE, STORE_DAY, SAVE_SLIDE, CHANGE_SLIDE, ORDER_SLIDES, CHANGE_JUKEBOX,
   UPLOAD_PHOTO, LINK_TOOL, CHECK_LINK, TICKET_SETTINGS, TICKET_DAY, CHECKIN, CHANGE_CHECKIN, EMAILS, SAVE_EMAIL, CHANGE_EMAIL];
 export const WEBSITE_RUNNERS = {
   save_website_preview: savePreview, change_website_preview: changePreview, update_website_store: updateStore,
-  set_website_store_day: setStoreDay, save_website_slide: saveSlide, change_website_slide: changeSlide, order_website_slides: orderSlides,
+  set_website_store_day: setStoreDay, save_website_slide: saveSlide, change_website_slide: changeSlide, order_website_slides: orderSlides, change_website_jukebox: changeJukebox,
   upload_website_photo: uploadPhoto, create_website_photo_upload_link: createLink, check_website_photo_upload: checkLink,
   update_website_ticket_settings: updateTicketSettings, change_website_ticket_day: changeTicketDay,
   get_website_checkin: getCheckin, change_website_checkin: changeCheckin,

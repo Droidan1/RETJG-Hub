@@ -536,9 +536,11 @@ await section('the Jobs page: views, and taps by job', async () => {
   // The deals sign-up page (Brian, 2026-12-22): a page of the site by name, not one of the "other addresses".
   const was = E.length, other = b.otherViews;
   add('2026-12-05T19:00:00Z', '/deals', 'www.google.com', 'mobile', 'iOS', 2); add('2026-12-05T19:05:00Z', '/deals', 'bargainlane.com');
+  add('2026-12-05T19:06:00Z', '/jukebox', 'bargainlane.com');   // and the Jukebox (2026-12-29)
   fresh(); const dealsView = (await call({ range: '7d' })).body;
   E.length = was;
   eq([dealsView.pages.find(p => p.path === '/deals'), dealsView.otherViews], [{ path: '/deals', name: 'Deals page', views: 3, visits: 2 }, other], 'the deals page: its views and arrivals, by name');
+  eq(dealsView.pages.find(p => p.path === '/jukebox'), { path: '/jukebox', name: 'Jukebox', views: 1, visits: 0 }, 'the Jukebox too');
   eq(b.directions.total, 3, 'the Directions taps are as they were');
   eq((await call({ range: 'today' })).body.jobs, { views: 0, visits: 0, taps: { total: 4, list: 1, notify: 0, jobs: [J('9002', 'Retail Lead', 'Coliseum', 2), J('9001', 'Retail Lead', 'Dupont', 1)] } }, 'today: its own range');
   fresh(); jobFail = true;

@@ -1,3 +1,25 @@
+# Bargain Lane Jukebox: the Hub part (2026-12-29)
+
+**Ask (Brian):** a Jukebox on bargainlane.com: he uploads the MP3s made for Bargain Lane, people play them on their own page, and the home page has a
+player, top right, for a song he picks. He reviewed a preview first, then: "Build it / Hub upload page first, then the website; songs free to play,
+no buying yet". Plugin match: none.
+
+- [x] `migration-124.sql`: `site_songs` and the one-row `site_player`. New tables only, safe to run twice
+- [x] Worker: the public feed `/public/v1/songs` and `/public/v1/song/<id>.mp3` (only songs that are on; seeking works), and the page's own actions.
+      Files are read frame by frame, so only a real MP3 is stored, and its tags are stripped (they can name the maker's account)
+- [x] Website › Jukebox (admins and superusers, as Home Slides): upload, listen, rename, order, on/off, delete, and the home page's song. Cache v420
+- [x] Agent tools: `get_website_songs`, `change_website_jukebox` (preview, then confirm). Uploading and deleting stay on the page
+- [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` (new; three planted breaks each caught, an unbroken copy passes)
+- [ ] Run migration-124, deploy the worker, deploy the MCP (`-c mcp/wrangler.toml`), then merge
+- [x] Website › Analytics names `/jukebox` (without it, its visits would be "Other addresses")
+- [x] The website part (bargainlane-site, branch `claude/jukebox`): `/jukebox` and the home page's player. Both parts were run together on one computer
+      with real MP3s, in Chrome and in the iPhone Simulator's Safari
+- [ ] Upload the songs, switch them on, pick the home page's; then merge and deploy the website
+
+**Order:** migration, worker, MCP, then merge. All three are inert until the page calls them; without the migration the page says so.
+
+**Not in it, by Brian's choice:** buying. No prices, no Buy button.
+
 # The Hub's own camera on every photo button (2026-12-29)
 
 **Ask (Brian):** "Same user had the same issue", then "Build it for all pages. Also Bin Dump, Inventory Receiver and Pallet Processing, before any

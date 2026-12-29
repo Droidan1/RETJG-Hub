@@ -241,7 +241,14 @@ export function makeEnv(repo = '.') {
         }));
         return {
           _store: store,
-          get: async (k) => (store.has(k) ? obj(store.get(k)) : null),
+          // With { range: { offset, length } }: those bytes only, as R2 answers. `size` stays the whole object's.
+          get: async (k, { range } = {}) => {
+            if (!store.has(k)) return null;
+            const v = store.get(k);
+            if (!range) return obj(v);
+            const at = range.offset || 0;
+            return Object.defineProperty(obj({ ...v, bytes: v.bytes.subarray(at, range.length == null ? undefined : at + range.length) }), 'size', { value: v.bytes.length });
+          },
           head: async (k) => (store.has(k) ? meta(store.get(k)) : null),
           put: async (k, body, opts = {}) => {
             const bytes = body instanceof Uint8Array ? body

@@ -98,12 +98,12 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
 {
   const names = (e) => rpc('tools/list', {}, e).then(b => b.result.tools.map(t => t.name));
   const all = await names(env);
-  eq(all.length, 70, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 39 reads and the 31 tools that act as a person');
-  eq(all.slice(39), ['update_supply_request', 'create_clover_item', 'update_clover_item', 'delete_clover_item',
+  eq(all.length, 72, 'static key + MCP_KEY_USER + AGENT_WRITE_KEY → the 40 reads and the 32 tools that act as a person');
+  eq(all.slice(40), ['update_supply_request', 'create_clover_item', 'update_clover_item', 'delete_clover_item',
     'create_supply_request', 'comment_on_supply_request', 'confirm_supply_match', 'reject_supply_match', 'add_supply_order', 'change_supply_order', 'remove_supply_order',
     'set_supply_budget', 'delete_supply_request', 'clear_supply_requests',
     'save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day', 'save_website_slide',
-    'change_website_slide', 'order_website_slides', 'upload_website_photo', 'create_website_photo_upload_link',
+    'change_website_slide', 'order_website_slides', 'change_website_jukebox', 'upload_website_photo', 'create_website_photo_upload_link',
     'check_website_photo_upload', 'update_website_ticket_settings', 'change_website_ticket_day',
     'get_website_checkin', 'change_website_checkin', 'get_website_emails', 'save_website_email', 'change_website_email'], 'the write tools are listed last');
   const t = (await rpc('tools/list')).result.tools.find(x => x.name === 'update_supply_request');
@@ -123,7 +123,7 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
     body: JSON.stringify({ jsonrpc: '2.0', id: id++, method, params: method === 'tools/call' ? { name: 'update_supply_request', arguments: { requestId: R1, status: 'ordered' } } : {} }),
   }), env, { props: { userId: 'u-su', role: 'superuser', email: 'bhoward@bargainlane.com' }, auth: { scope: ['mcp:read'], clientId: 'chatgpt' } }).then(x => x.json());
   const ol = await oauth('tools/list');
-  eq(ol.result?.tools?.length, 39, 'an OAuth superuser is offered the 39 reads only');
+  eq(ol.result?.tools?.length, 40, 'an OAuth superuser is offered the 40 reads only');
   ok(ol.result?.tools?.every(x => x.annotations.readOnlyHint === true), 'all read-only');
   eq((await oauth('tools/call')).error?.code, -32602, 'and cannot call the write');
   eq(row(R1).status, 'pending', 'R1 untouched so far');
@@ -289,7 +289,7 @@ const patches = (from) => upstream.slice(from).filter(u => u.method === 'PATCH')
   }), e, ctx).then(r => r.json());
   const list = await modern('tools/list');
   ok(list.result?.tools?.some(x => x.name === 'update_supply_request'), '2026 era: the static key is offered the write');
-  eq((await modern('tools/list', {}, { ...env, MCP_KEY_USER: '' })).result?.tools?.length, 39, '2026 era: and not without MCP_KEY_USER');
+  eq((await modern('tools/list', {}, { ...env, MCP_KEY_USER: '' })).result?.tools?.length, 40, '2026 era: and not without MCP_KEY_USER');
   const res = await modern('tools/call', { name: 'update_supply_request', arguments: { requestId: R3, status: 'ordered' } });
   await settle();
   eq([res.result?.resultType, JSON.parse(res.result?.content?.[0]?.text || '{}').after?.status], ['complete', 'ordered'], '2026 era: the write runs');

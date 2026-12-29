@@ -31,7 +31,7 @@ const UP = 'test-briefing-key', MCP = 'test-mcp-key', WK = 'test-agent-write-key
 blockNetwork();
 const main = await loadWorker(repo);
 const { db, env: mainEnv } = makeEnv(repo);
-for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql', 'migration-094.sql', 'migration-096.sql', 'migration-102.sql']) {
+for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql', 'migration-094.sql', 'migration-096.sql', 'migration-102.sql', 'migration-124.sql']) {
   db.exec(fs.readFileSync(path.join(repo, f), 'utf8'));
 }
 applyMigrationAlters(db, repo);
@@ -97,15 +97,15 @@ const count = (t) => db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 const preview = (pid) => db.prepare('SELECT * FROM bin_previews WHERE id = ?').get(pid);
 const settings = (s) => db.prepare('SELECT * FROM store_settings WHERE store = ?').get(s);
 const slide = (sid) => db.prepare('SELECT * FROM site_slides WHERE id = ?').get(sid);
-const READS = ['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_analytics'];
+const READS = ['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_analytics', 'get_website_songs'];
 const WRITES = ['save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day',
-  'save_website_slide', 'change_website_slide', 'order_website_slides'];
+  'save_website_slide', 'change_website_slide', 'order_website_slides', 'change_website_jukebox'];
 
 // ── 1. Who is offered what ─────────────────────────────────────────────────
 await section('offered', async () => {
   const list = (await rpc('tools/list')).result.tools;
   const names = list.map(t => t.name);
-  ok(READS.every(r => names.includes(r)) && WRITES.every(w => names.includes(w)), 'the static key is offered the 4 website reads and the 7 writes');
+  ok(READS.every(r => names.includes(r)) && WRITES.every(w => names.includes(w)), 'the static key is offered the website reads and writes');
   const w = list.filter(t => WRITES.includes(t.name));
   ok(w.every(t => t.inputSchema.additionalProperties === false && t.inputSchema.properties.confirm?.type === 'boolean'
     && t.inputSchema.properties.confirmToken?.type === 'string'), 'each write: strict schema with confirm + confirmToken');
@@ -599,6 +599,34 @@ await section('server thumbnails', async () => {
   const hub = await (await main.fetch(new Request('https://api.retjghub.com/?action=photo-upload', { method: 'POST', headers: { Cookie: 'session=sess-u-admin' }, body: form }), mainEnv, ctx)).json();
   ok(hub.ok && !(await r2bytes(thumbOf(hub.r2_key))) && thumbCalls.length === n, 'a Hub upload without a thumbnail: unchanged (none made, no Images call)');
   mainEnv.IMAGES = realImages;
+});
+
+// ── The Jukebox (2026-12-29) ───────────────────────────────────────────────
+await section('jukebox', async () => {
+  const song = (title, on) => Number(db.prepare("INSERT INTO site_songs (title, r2_key, bytes, seconds, on_site, sort, created_by, created_at, updated_at) VALUES (?, 'jukebox/secret.mp3', 1000, 61, ?, 9, 'someone@bargainlane.com', '2026-12-01', '2026-12-01')").run(title, on).lastInsertRowid);
+  const J1 = song('Bargain Queen', 1), J2 = song('Got Stealz', 0);
+  const row = (sid) => db.prepare('SELECT * FROM site_songs WHERE id = ?').get(sid), player = () => db.prepare('SELECT show, song_id FROM site_player').get();
+  const list = await tool('get_website_songs', {});
+  eq([list.songs.map(s => [s.id, s.title, s.onSite]), list.player], [[[J1, 'Bargain Queen', true], [J2, 'Got Stealz', false]], { show: true, songId: null }], 'get_website_songs: every song, and the player');
+  ok(!/secret|someone@/.test(JSON.stringify(list)), 'with no file name and no email');
+  const d0 = doorCalls(), pv = await tool('change_website_jukebox', { op: 'on', songId: J2 });
+  ok(/^PREVIEW/.test(pv.preview) && pv.confirmToken && doorCalls() === d0 && row(J2).on_site === 0, 'op on previews first and writes nothing');
+  await confirmed('change_website_jukebox', { op: 'on', songId: J2 });
+  await confirmed('change_website_jukebox', { op: 'home_song', songId: J2 });
+  await confirmed('change_website_jukebox', { op: 'rename', songId: J2, title: 'Got Stealz!' });
+  await confirmed('change_website_jukebox', { op: 'order', songIds: [J2, J1] });
+  await confirmed('change_website_jukebox', { op: 'player', show: false });
+  eq([row(J2).on_site, row(J2).title, row(J2).sort, row(J1).sort, { ...player() }], [1, 'Got Stealz!', 1, 2, { show: 0, song_id: J2 }], 'and each op, confirmed, is saved');
+  const off = await tool('change_website_jukebox', { op: 'off', songId: J2 });
+  ok(/home page has no song/.test(off.effect), 'taking the home page\'s song off says so');
+  await confirmed('change_website_jukebox', { op: 'off', songId: J2 });
+  eq([row(J2).on_site, player().song_id], [0, null], 'and clears the pick');
+  const stale = await tool('change_website_jukebox', { op: 'off', songId: J1, confirm: true, confirmToken: off.confirmToken });
+  ok(stale.isError && row(J1).on_site === 1, 'another preview\'s token writes nothing');
+  for (const args of [{ op: 'delete', songId: J1 }, { op: 'on', songId: J1 }, { op: 'home_song', songId: J2 }, { op: 'on', songId: 999 }, { op: 'order', songIds: [J1] }, { op: 'player', show: false }, { op: 'rename', songId: J1, title: '<b>x</b>' }, { op: 'on', songId: J2, show: true }]) {
+    const n = doorCalls(), r = await tool('change_website_jukebox', args);
+    ok(r.isError && doorCalls() === n, `refused: ${JSON.stringify(args)}`);
+  }
 });
 
 // ── 12. The future: every website action is in the MCP ─────────────────────

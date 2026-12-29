@@ -1200,6 +1200,15 @@ export const QUERIES = [
     shape: withoutOk,
   },
   {
+    name: 'get_website_songs', cli: 'website-songs', title: "The website's Jukebox songs",
+    description: 'Website › Jukebox: every song made for Bargain Lane in the order the Jukebox page lists them (title, length, onSite: '
+      + 'whether it is on the site), and player, the home page\'s player: whether it shows and the songId it plays (null: none picked, '
+      + 'so the home page shows only the Jukebox link). Songs are free to play.',
+    args: [],
+    request: () => ({ action: 'site-songs' }),
+    shape: withoutOk,
+  },
+  {
     name: 'get_website_photos', cli: 'website-photos', title: 'Photos the website may use',
     description: "One store's photo library photos of one type that a preview or slide may use (retail, bins or event), newest "
       + 'first: their ids and when they were taken. Previews take that store\'s bins or retail photos; a slide takes any of the three.',

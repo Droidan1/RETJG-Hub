@@ -167,7 +167,7 @@ for (const dark of [true, false]) {
       const { page, errs } = await open(ADMIN, { dark, width: w, height: h, mobile });
       check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
       if (!mobile) check(await page.evaluate(() => { const n = document.getElementById('nav-site-analytics');
-        return !!n && !n.classList.contains('hidden') && n.previousElementSibling.id === 'nav-home-slides' && n.closest('#nav-website-sub') && n.textContent.trim() === 'Analytics'; }),
+        return !!n && !n.classList.contains('hidden') && n.previousElementSibling.id === 'nav-site-jukebox' && n.closest('#nav-website-sub') && n.textContent.trim() === 'Analytics'; }),
         `[${t}] Website › Analytics, after Home Slides`);
       await openWA(page);
       eq(await shownPages(page), ['page-site-analytics'], `[${t}] the page opens`);
