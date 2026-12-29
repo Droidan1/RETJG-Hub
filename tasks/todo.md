@@ -1,3 +1,18 @@
+# Settings opened from Admin showed Bargain Lane's sidebar (2026-12-29)
+
+**Ask (Brian):** a superuser on Landing opens Admin with the gear, clicks Settings in the sidebar, and lands in Bargain Lane's. "Is it meant to be or
+is this a bug?", then "Fix it". Plugin match: none (a navigation fix).
+
+**Cause:** Admin's sidebar showed only while the page was exactly Admin. Settings is its own page, so the sidebar fell back to the business you
+are in, and from Landing you are in none, which reads as Bargain Lane. Only the sidebar was wrong: nobody was switched into Bargain Lane.
+
+- [x] Settings, and Accessibility inside it, keep Admin's sidebar when opened from Admin, for the superuser and for admins. Opened from a
+  business they keep that business's. Cache v414
+- [x] On Settings, only Settings is lit, and a tool picked in the sidebar opens Admin on that tool. Swiping back to Settings brings the right
+  sidebar back
+- [x] `scripts/browser-admin-page.mjs`: 10 new checks; the run fails without the fix. Three planted breaks caught, unbroken copy passes
+- [ ] Merge (Brian). No worker deploy
+
 # The Hub opened with its menu dimming the page at exactly 768px (2026-12-29)
 
 **Ask (Brian):** "Fix the Hub opening with its menu dimming the page at exactly 768px wide, and tick the ATS go-live step in tasks/todo.md in

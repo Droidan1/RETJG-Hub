@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v413';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v414';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1942,7 +1942,7 @@
       </nav>
       <!-- Admin's own sidebar (Brian, 2026-11-19): on Admin the business's items give way to the
            admin tools, drawn from the page's rail by adRenderSide(). Shown by #sidebar.ad-mode,
-           which navigateToPage sets on admin-settings and clears everywhere else. -->
+           which navigateToPage sets on admin-settings, keeps for a Settings opened from there, and clears elsewhere. -->
       <div id="ad-side" class="flex-1 px-2 space-y-1 overflow-y-auto" aria-label="Admin tools"></div>
 
       <!-- Bottom Section -->
@@ -16498,7 +16498,7 @@
   // In-memory page-navigation stack. Most recent at top. Used by the
   // swipe-back gesture to return the user to the prior page. Forward
   // navigations push the OUTGOING page onto the stack; goBack pops.
-  // Each entry: { page: string, store: string|null }.
+  // Each entry: { page: string, store: string|null, admin: boolean }.
   let navStack = [];
 
   function pushNavHistory() {
@@ -16506,6 +16506,7 @@
     const entry = {
       page: currentPage,
       store: currentPage === 'store-detail' ? currentStoreName : null,
+      admin: el('sidebar').classList.contains('ad-mode'),   // Settings, opened from Admin
     };
     // De-dup consecutive identical entries.
     const top = navStack[navStack.length - 1];
@@ -17201,7 +17202,11 @@
       // business's bottom bar; its app bar has "‹ Hub" on a phone instead.
       if (n) n.classList.toggle('hidden', preApp || (id === 'bottom-nav' && page === 'admin-settings'));
     });
-    if (el('sidebar')) el('sidebar').classList.toggle('ad-mode', page === 'admin-settings');
+    // Settings and Accessibility belong to no business, so opened from Admin they keep Admin's sidebar
+    // (Brian, 2026-12-29: they swapped in Bargain Lane's). Opened from a business, they keep that one's.
+    const side = el('sidebar');
+    if (side) side.classList.toggle('ad-mode', page === 'admin-settings'
+      || ((page === 'settings' || page === 'accessibility') && side.classList.contains('ad-mode')));
 
     // Business-aware nav. After the role gates above, never instead of them.
     try { applyBusinessNav(); } catch (_) {}
@@ -17212,6 +17217,8 @@
     document.querySelectorAll('.nav-item[data-page]').forEach(item => {
       item.classList.toggle('active', item.dataset.page === navPage);
     });
+    // Admin's tools have no data-page: adShow lights them, and off Admin none is open.
+    if (page !== 'admin-settings') document.querySelectorAll('#ad-side .nav-item.active').forEach(n => n.classList.remove('active'));
 
     // Clean up state
     if (page !== 'store-detail') {
@@ -34622,8 +34629,8 @@
     adShown = null;
     let last = null;
     try { last = sessionStorage.getItem(AD_LAST); } catch (_) {}
-    const [id, biz] = want ? [want, null]
-      : last && last.startsWith('biz:') ? ['biz', last.slice(4)] : [last || 'users', null];
+    const pick = want || last || 'users';
+    const [id, biz] = pick.startsWith('biz:') ? ['biz', pick.slice(4)] : [pick, null];
     adShow(id, biz);
     adWrap().classList.toggle('ad-open', !!want || !adIsPhone());
   }
@@ -34965,8 +34972,13 @@
     el('ad-q').addEventListener('input', adFilter);
     const side = el('ad-side');
     if (side) {
+      const openTool = (id, biz) => {
+        if (currentPage === 'admin-settings') return adOpenTool(id, biz);
+        adPendingTool = biz ? 'biz:' + biz : id;   // from Settings: open Admin on this tool
+        navigateToPage('admin-settings');
+      };
       const go = (n) => n.dataset.adGroup ? adSideAccordion(n.dataset.adGroup)
-        : n.dataset.adHub ? navigateToPage('landing') : adOpenTool(n.dataset.adTool, n.dataset.adBiz || null);
+        : n.dataset.adHub ? navigateToPage('landing') : openTool(n.dataset.adTool, n.dataset.adBiz || null);
       side.addEventListener('click', e => { const n = e.target.closest('.nav-item'); if (n) go(n); });
       side.addEventListener('keydown', e => {
         const n = e.target.closest('.nav-item');
@@ -55060,6 +55072,7 @@
         } else if (prev.page === 'all-stores-detail') {
           showAllStoresDetail(/*fromHistory=*/true);
         } else {
+          if (prev.admin) document.getElementById('sidebar').classList.add('ad-mode');   // navigateToPage keeps it for Settings
           navigateToPage(prev.page, /*pushHistory=*/false);
         }
       }
