@@ -46,8 +46,6 @@ const ALLOWED = [
    'month-to-date loop explicitly `continue`s on d >= todayStr'],
   ['m.aAuction',
    'a sumRows RESULT, not a row — today was already excluded upstream'],
-  ['wk.aAuction',
-   'a sumRows RESULT, not a row'],
 ];
 
 // Strip line comments so prose mentioning m.aAuction is not treated as a read.
@@ -83,6 +81,7 @@ for (const [snippet, why] of ALLOWED) {
 const MUST_USE_HELPER = [
   ['const todayRowAuction = rowAuction(todayRow);', 'All Stores headline, live branch'],
   ['const rAuction = rowAuction(r);', 'combined budget card, month to date'],
+  ['for (const r of wkRows) tA += rowAuction(r) || 0;', 'combined budget card, week'],
   ['cardShowLive ? rowAuction(getTodayRow(m.store)) : null', "store card Net + Auction tile"],
   ['isCurrentWeek ? rowAuction(getTodayRow(storeName)) : null', 'store-detail hero chip + week total'],
   ['const auction = rowAuction(today) || 0;', 'Hourly Snapshot'],
