@@ -19898,8 +19898,9 @@ function randomHex(bytes) {
 }
 
 // The emailed sign-in code: uniform over 100000–999999 from the CSPRNG. It was
-// Math.random() until 2026-10-13. No leading zero on purpose: the login code box
-// is <input type="number">, which drops one (index.html, beside #login-otp).
+// Math.random() until 2026-10-13. No leading zero on purpose: until
+// 2026-12-29 the login code box was <input type="number">, the wrong control for one, and
+// an installed app can still be running that page.
 // Values at or above the largest multiple of 900000 below 2^32 are redrawn, so no
 // code is likelier than another.
 function randomOtpCode() {
@@ -26035,7 +26036,7 @@ async function sendInviteEmail(email, token, env) {
           <div style="border-left:3px solid ${green};padding:0 0 0 16px;margin:0 0 18px">
             <p style="margin:0 0 4px;font-weight:600">1 &middot; Sign in</p>
             <p style="color:#555;font-size:14px;margin:0 0 12px;line-height:1.6">
-              Open the hub, tap <em>Already have an account?</em>, and enter this email address.
+              Open the hub and enter this email address.
               We'll send you a <strong>6-digit code</strong> to type in.
             </p>
             <a href="${site}" style="display:inline-block;background:${green};color:#fff;text-decoration:none;padding:11px 26px;border-radius:8px;font-weight:600">Open RETJG HUB</a>

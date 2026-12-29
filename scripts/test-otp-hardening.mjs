@@ -61,7 +61,7 @@ const age = (seconds) => {
   // Each sample is a first send (rows cleared): the throttle is not under test here.
   try { a = (await login()).otp_code; db.exec('DELETE FROM magic_links'); b = (await login()).otp_code; }
   finally { Math.random = realRandom; }
-  ok(/^[1-9]\d{5}$/.test(a) && /^[1-9]\d{5}$/.test(b), `codes are six digits with no leading zero (the login box is type=number): ${a}, ${b}`);
+  ok(/^[1-9]\d{5}$/.test(a) && /^[1-9]\d{5}$/.test(b), `codes are six digits with no leading zero (older installed apps have a type=number box): ${a}, ${b}`);
   ok(!(a === '550000' && b === '550000') && a !== b, 'codes do not follow Math.random');
   // One code in ten would start with 0 if the range slipped to 000000-999999,
   // which two samples cannot see. A hundred can (missed with p ≈ 3e-5).

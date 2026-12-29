@@ -1,3 +1,26 @@
+# Sign-in page: one card (2026-12-29) — BUILT, not merged; one worker deploy owed after the merge
+
+**Ask (Brian):** "Let's redesign the login page. Build me 3 previews to review first", then "Build One card. Email field open first, associate
+tab beside it; closest to today's page".
+
+**Plugin match:** none (a restyle of an existing page).
+
+- [x] One card: email form open, `Email | Associate code` tabs, passkey under an "or", "Trouble signing in?" and "Invite-only" at the foot.
+  The landing screen with its two buttons is gone
+- [x] Every way in kept: emailed link, emailed code, associate name + code, forgot code, passkey, an expired link's message
+- [x] Codes in six boxes over one real input, so paste and autofill still work
+- [x] Enter submits on every screen (it did only on the email field)
+- [x] Fixed on the way: a card taller than the screen could not be scrolled; coming back to the email form after a send would have found a dead
+  "Sending…" button
+- [x] The invite email no longer says to tap "Already have an account?", a button this removes (`worker.js`)
+- [x] `scripts/browser-login.mjs`; DESIGN.md §3.4; cache v406
+- [ ] Merge (Brian): the page goes live with it
+- [ ] Deploy the main worker (Brian): only the invite email's sentence and a comment change
+- [ ] Try it on a real iPhone and a real Android phone: a code pasted or filled in from the keyboard, and the passkey
+
+**Deploy order:** merge, then the worker. Until the worker goes out, a new invite names a button that is no longer there; the email form it
+leads to is already open. No migration.
+
 # Directions links: the Hub refuses what the website would drop (2026-12-28) — LIVE (#541, main worker fc2815fd, retjg-mcp 5c023a98; bargainlane-site #64, version c74ae6e2); a bad link in the signed-in Store Settings page still to be tried
 
 **Ask (Brian):** fix the review findings on bargainlane-site's PR 64, the Hub part as its own pull request here.

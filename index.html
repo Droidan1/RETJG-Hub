@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v405';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v406';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -868,6 +868,30 @@
     html:not(.dark) .text-opl-inkDimmer { color: #6b6453; }
     html.dark .dark\:text-op-inkDimmer { color: rgb(var(--op-inkDim)); }
 
+    /* ── Sign-in (DESIGN.md §3.4) ─────────────────────────────────────
+       One card: the email form open, the associate code on a tab beside it.
+       Field text is 16px because an iPhone zooms the page on focus under that. */
+    #login-page { --si-edge: #9c9484; --si-well: #f4f3ee; --si-dim: #6b6453; --si-on: #166534; }
+    .dark #login-page { --si-edge: rgb(var(--op-inkDim) / .7); --si-well: rgb(var(--op-bg)); --si-dim: rgb(var(--op-inkDim)); --si-on: rgb(var(--accent-green)); }
+    #login-page :is(button, .si-in):focus-visible { outline: 2px solid var(--si-on); outline-offset: 2px; }
+    .si-tab { min-height: 44px; border-radius: 8px; border: 1px solid transparent; font-size: 15px; font-weight: 600; color: var(--si-dim); }
+    .si-tab[aria-pressed="true"] { color: inherit; background: #ffffff; border-color: var(--si-edge); }
+    .dark .si-tab[aria-pressed="true"] { background: rgb(var(--op-panel)); }
+    .si-in { width: 100%; height: 50px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--si-edge); background: var(--si-well); font-size: 16px; }
+    .si-in::placeholder { color: var(--si-dim); opacity: 1; }
+    /* A six-digit code: ONE real input (paste, autofill, one keypad), with six boxes drawn over it by paintCode().
+       Its text is transparent, never opacity 0: iOS offers no Paste on an invisible field. */
+    .si-code { position: relative; }
+    .si-code > div { position: relative; z-index: 1; pointer-events: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+    .si-code i { height: 54px; display: flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid var(--si-edge); background: var(--si-well);
+      font-style: normal; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .si-code i.on { border-color: var(--si-on); box-shadow: inset 0 0 0 1px var(--si-on); }
+    .si-code input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: none; font-size: 16px;
+      color: transparent; caret-color: transparent; background: transparent; }
+    .si-code input::selection { background: transparent; }
+    /* The browser paints an autofilled field and ignores `background` there: hold the colour change off instead. */
+    .si-code input:autofill { -webkit-text-fill-color: transparent; transition: background-color 99999s; }
+
     /* ── Accessibility page — theme picker ────────────────────────────
        Light side uses opl-* token literals (a <style> block cannot reach
        the Tailwind class names — DESIGN.md §4.8). The dark side goes
@@ -1556,114 +1580,108 @@
   </div>
 
   <!-- Login page -->
-  <div id="login-page" class="hidden fixed inset-0 bg-[#F6F6F6] dark:bg-gray-900 z-50 flex items-center justify-center">
-    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8 w-full max-w-sm mx-4">
-      <div class="flex flex-col items-center mb-6">
-        <img src="retjg-logo.png" alt="RETJG HUB" class="w-16 h-16 rounded-full shadow mb-3">
-        <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">RETJG HUB</h1>
-        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Dashboard</p>
+  <!-- One card (Brian, 2026-12-29; DESIGN.md §3.4). It scrolls: with the keyboard open, or on a short phone, the card is
+       taller than the screen. Hung from the top, not centred, so switching tabs never moves the logo and the tabs. -->
+  <div id="login-page" class="hidden fixed inset-0 z-50 overflow-y-auto bg-opl-bg dark:bg-op-bg text-opl-ink dark:text-op-ink">
+    <div class="min-h-full flex justify-center items-stretch sm:items-start sm:px-4 sm:pt-[10vh] sm:pb-8">
+    <main class="w-full sm:max-w-[432px] flex flex-col bg-opl-panel dark:bg-op-panel sm:rounded-card sm:border border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 sm:px-8 pt-[calc(env(safe-area-inset-top)+2rem)] sm:pt-8 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:pb-6">
+      <div class="flex items-center gap-3 mb-7">
+        <img src="retjg-logo.png" alt="" class="w-12 h-12">
+        <span class="text-[30px] leading-none font-brand text-accent-green uppercase tracking-wide">RETJG HUB</span>
       </div>
-      <!-- Invite-only landing (default) -->
-      <div id="login-invite-only" class="text-center py-2">
-        <p class="text-sm text-gray-700 dark:text-gray-300 font-medium">This dashboard is invite-only.</p>
-        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4">Access is granted by your administrator.</p>
-        <button onclick="showSignInForm()"
-          class="text-xs text-accent-green hover:underline focus:outline-none">
-          Already have an account? Sign in →
-        </button>
-        <!-- The other door. An associate has no email and no invite: their name
-             and a six-digit code an admin gave them IS the account. Same styling
-             as the passkey button below — a second way in, not a second product. -->
-        <div class="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700">
-          <button onclick="showAssociateLogin()"
-            class="w-full bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 dark:hover:bg-gray-600 text-white font-semibold text-sm py-2.5 rounded-lg transition-colors">
-            Associate login
-          </button>
-          <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-2">Use the name and six-digit code your manager gave you.</p>
+      <div id="login-tabs">
+        <h1 class="text-[22px] leading-tight font-semibold">Sign in</h1>
+        <div role="group" aria-label="How to sign in" class="grid grid-cols-2 gap-1 p-1 mt-4 mb-5 rounded-[12px] bg-opl-bg dark:bg-op-bg">
+          <button type="button" id="login-tab-email" class="si-tab transition-colors" aria-pressed="true" onclick="showSignInForm()">Email</button>
+          <!-- The other door. An associate has no email and no invite: their name
+               and a six-digit code an admin gave them IS the account. -->
+          <button type="button" id="login-tab-associate" class="si-tab transition-colors" aria-pressed="false" onclick="showAssociateLogin()">Associate code</button>
         </div>
       </div>
-      <!-- Passkey / Face ID login button -->
-      <div id="passkey-login-wrap" class="hidden mt-4">
-        <button id="passkey-login-btn" onclick="passkeyLogin()"
-          class="w-full flex items-center justify-center gap-2 bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 dark:hover:bg-gray-600 text-white font-semibold text-sm py-2.5 rounded-lg transition-colors border border-gray-700 dark:border-gray-600">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M3 20c0-4 4-7 9-7s9 3 9 7"/><path d="M15 13l1.5 1.5L19 12" stroke-width="2.5"/></svg>
-          Sign in with Face ID / Biometrics
-        </button>
-        <div id="passkey-login-error" class="hidden text-xs text-opl-bad dark:text-[#f87171] mt-2 text-center"></div>
-      </div>
-      <!-- Sign-in form (shown for returning users) -->
-      <div id="login-form-wrap" class="hidden">
-        <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Email address</label>
-        <input id="login-email" type="email" placeholder="you@bargainlane.com"
-          class="w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#3BB54A] mb-3" />
-        <div id="login-error" class="hidden text-xs text-opl-bad dark:text-[#f87171] mb-3"></div>
-        <button id="login-btn" onclick="sendLoginLink()"
-          class="w-full bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-sm py-2.5 rounded-lg transition-colors">
-          Send sign-in link
-        </button>
-      </div>
-      <!-- Sent confirmation + OTP entry -->
-      <div id="login-sent" class="hidden text-center py-4">
-        <div class="text-4xl mb-3">📬</div>
-        <p class="text-sm font-medium text-gray-800 dark:text-gray-100">Check your email</p>
-        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-5">A sign-in link is on its way. It expires in 15 minutes.</p>
-        <div class="border-t border-gray-200 dark:border-gray-600 pt-4">
-          <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">Using the mobile app? Enter your 6-digit code:</p>
-          <input id="login-otp" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="000000" maxlength="6"
-            class="w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-[#3BB54A] mb-2" />
-          <div id="login-otp-error" class="hidden text-xs text-opl-bad dark:text-[#f87171] mb-2"></div>
-          <button onclick="submitOtp()"
-            class="w-full bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-sm py-2.5 rounded-lg transition-colors">
-            Verify code
+      <!-- Email: a sign-in link and code by email, or this device's passkey -->
+      <div id="login-form-wrap">
+        <form novalidate class="space-y-3.5" onsubmit="event.preventDefault(); sendLoginLink()">
+          <div>
+            <label for="login-email" class="block text-[13px] font-medium text-opl-inkDim dark:text-op-inkDim mb-1.5">Email</label>
+            <input id="login-email" type="email" autocomplete="email" placeholder="you@bargainlane.com" class="si-in">
+          </div>
+          <p id="login-error" role="alert" class="hidden text-sm text-opl-bad dark:text-[#f87171]"></p>
+          <button id="login-btn" type="submit" class="w-full h-[50px] rounded-[10px] bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-base transition-colors disabled:opacity-60">Email me a sign-in link</button>
+        </form>
+        <!-- Shown by initPasskeyLoginButton when this device has Face ID, Touch ID or the like -->
+        <div id="passkey-login-wrap" class="hidden">
+          <div class="flex items-center gap-3 my-4 text-[13px] text-opl-inkDim dark:text-op-inkDim before:content-[''] before:flex-1 before:h-px before:bg-[rgba(20,16,8,0.12)] dark:before:bg-op-borderHi after:content-[''] after:flex-1 after:h-px after:bg-[rgba(20,16,8,0.12)] dark:after:bg-op-borderHi">or</div>
+          <button id="passkey-login-btn" type="button" onclick="passkeyLogin()"
+            class="w-full h-[50px] flex items-center justify-center gap-2.5 rounded-[10px] border border-[color:var(--si-edge)] hover:bg-opl-bg dark:hover:bg-op-bg font-semibold text-base transition-colors disabled:opacity-60">
+            <svg class="w-[22px] h-[22px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
+            <span id="passkey-login-label">Face ID or fingerprint</span>
           </button>
+          <p id="passkey-login-error" role="alert" class="hidden mt-2.5 text-sm text-opl-bad dark:text-[#f87171]"></p>
         </div>
+      </div>
+      <!-- Sent + the emailed code. The worker answers the same whether or not the address has an account, so the
+           page can't promise a mail: it says "if". The code is the way in for the installed app, where a link opens
+           the browser instead. -->
+      <div id="login-sent" class="hidden">
+        <h1 class="text-[22px] leading-tight font-semibold">Check your email</h1>
+        <p class="mt-1.5 text-[15px] leading-relaxed text-opl-inkDim dark:text-op-inkDim [overflow-wrap:anywhere]">If <span id="login-sent-to"></span> has an account, a sign-in link is on its way. It works for 15 minutes.</p>
+        <form novalidate class="space-y-3.5 mt-4" onsubmit="event.preventDefault(); submitOtp()">
+          <div>
+            <label for="login-otp" class="block text-[13px] font-medium text-opl-inkDim dark:text-op-inkDim mb-1.5">Or enter the 6-digit code from the email. In the phone app, use the code.</label>
+            <div class="si-code"><div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><input id="login-otp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code"></div>
+          </div>
+          <p id="login-otp-error" role="alert" class="hidden text-sm text-opl-bad dark:text-[#f87171]"></p>
+          <button id="login-otp-btn" type="submit" class="w-full h-[50px] rounded-[10px] bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-base transition-colors disabled:opacity-60">Verify code</button>
+        </form>
+        <button type="button" onclick="showSignInForm()" class="mt-1.5 min-h-[44px] text-sm font-medium text-accent-green hover:underline">Use a different email</button>
       </div>
       <!-- Associate sign-in -->
       <div id="login-associate" class="hidden">
-        <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Your name</label>
-        <input id="assoc-name" type="text" autocomplete="off" placeholder="First and last"
-          class="w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#3BB54A]" />
-        <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mt-3 mb-1">Six-digit code</label>
-        <!-- 🔑 type="text" + inputmode="numeric", NOT type="number" like the OTP field
-             above it: a number input drops a leading zero, and 012345 is a perfectly
-             ordinary code. Same numeric keypad on a phone either way. -->
-        <input id="assoc-pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"
-          autocomplete="one-time-code" placeholder="000000"
-          class="w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-[#3BB54A]" />
-        <div id="assoc-error" class="hidden text-xs text-opl-bad dark:text-[#f87171] mt-3"></div>
-        <button id="assoc-btn" onclick="associateLogin()"
-          class="w-full bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-sm py-2.5 rounded-lg transition-colors mt-4">
-          Sign in
-        </button>
-        <div class="flex items-center justify-between mt-3">
-          <button onclick="showLoginPage()" class="text-xs text-gray-500 dark:text-gray-400 hover:underline">← Back</button>
-          <button onclick="showAssociateReset()" class="text-xs text-accent-green hover:underline">Forgot your code?</button>
-        </div>
+        <form novalidate class="space-y-3.5" onsubmit="event.preventDefault(); associateLogin()">
+          <div>
+            <label for="assoc-name" class="block text-[13px] font-medium text-opl-inkDim dark:text-op-inkDim mb-1.5">Your name</label>
+            <input id="assoc-name" type="text" autocomplete="off" placeholder="First and last" class="si-in">
+          </div>
+          <div>
+            <!-- 🔑 type="text" + inputmode="numeric", NOT type="number": a number input is the wrong
+                 control for a code, and 012345 is a perfectly ordinary one. Same keypad on a phone. -->
+            <label for="assoc-pin" class="block text-[13px] font-medium text-opl-inkDim dark:text-op-inkDim mb-1.5">Six-digit code</label>
+            <div class="si-code"><div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><input id="assoc-pin" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code"></div>
+          </div>
+          <p id="assoc-error" role="alert" class="hidden text-sm text-opl-bad dark:text-[#f87171]"></p>
+          <button id="assoc-btn" type="submit" class="w-full h-[50px] rounded-[10px] bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-base transition-colors disabled:opacity-60">Sign in</button>
+        </form>
+        <button type="button" onclick="showAssociateReset()" class="mt-1.5 min-h-[44px] text-sm font-medium text-accent-green hover:underline">Forgot your code?</button>
       </div>
       <!-- Forgot the code. This only TELLS an admin someone is waiting — an
            associate cannot reset their own code, which is the point of it. -->
       <div id="login-associate-reset" class="hidden">
-        <p class="text-sm text-gray-700 dark:text-gray-300 font-medium mb-1">Forgot your code?</p>
-        <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">Only an admin can set a new one. Tell us your name and we'll let them know.</p>
-        <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Your name</label>
-        <input id="assoc-reset-name" type="text" autocomplete="off" placeholder="First and last"
-          class="w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#3BB54A]" />
-        <div id="assoc-reset-done" class="hidden text-xs text-op-good mt-3 font-medium"></div>
-        <button id="assoc-reset-btn" onclick="associateResetRequest()" class="w-full bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-sm py-2.5 rounded-lg transition-colors" style="margin-top:1rem">
-          Ask for a new code
-        </button>
-        <button onclick="showAssociateLogin()" class="text-xs text-gray-500 dark:text-gray-400 hover:underline mt-3">← Back to sign in</button>
+        <h1 class="text-[22px] leading-tight font-semibold">Forgot your code?</h1>
+        <p class="mt-1.5 text-[15px] leading-relaxed text-opl-inkDim dark:text-op-inkDim">Only an admin can set a new one. Enter your name and we'll let them know.</p>
+        <form novalidate class="space-y-3.5 mt-4" onsubmit="event.preventDefault(); associateResetRequest()">
+          <div>
+            <label for="assoc-reset-name" class="block text-[13px] font-medium text-opl-inkDim dark:text-op-inkDim mb-1.5">Your name</label>
+            <input id="assoc-reset-name" type="text" autocomplete="off" placeholder="First and last" class="si-in">
+          </div>
+          <p id="assoc-reset-done" role="status" class="hidden text-sm text-op-good font-medium"></p>
+          <button id="assoc-reset-btn" type="submit" class="w-full h-[50px] rounded-[10px] bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-base transition-colors disabled:opacity-60">Ask for a new code</button>
+        </form>
+        <button type="button" onclick="showAssociateLogin()" class="mt-1.5 min-h-[44px] text-sm font-medium text-accent-green hover:underline">Back to sign in</button>
       </div>
       <!-- Trouble signing in? (Problem Reports Phase 2, 2026-12-08): a note from someone signed out, with the steps that
-           led here. On every sign-in screen. gray-600 / gray-300: accent-green on white is ~2.3:1. -->
-      <div id="login-trouble-wrap" class="mt-5 pt-3 border-t border-gray-200 dark:border-gray-700 text-center">
+           led here. On every sign-in screen; at the foot of the screen on a phone. -->
+      <div class="mt-auto pt-5">
+      <div id="login-trouble-wrap" class="pt-2 border-t border-[rgba(20,16,8,0.12)] dark:border-op-borderHi">
         <button id="login-trouble" type="button" onclick="troubleSigningIn()"
-          class="text-xs text-gray-600 dark:text-gray-300 underline hover:no-underline focus:outline-none focus:ring-1 focus:ring-accent-green rounded">Trouble signing in?</button>
+          class="min-h-[44px] text-sm font-medium text-opl-inkDim dark:text-op-inkDim underline underline-offset-[3px] hover:no-underline">Trouble signing in?</button>
+        <p class="text-[13px] text-opl-inkDim dark:text-op-inkDim">Invite-only. Ask your administrator for access.</p>
       </div>
+      </div>
+    </main>
     </div>
   </div>
 
-  <div id="splash" class="flex flex-col items-center justify-center min-h-screen absolute inset-0 bg-[#F6F6F6] dark:bg-gray-900 z-50">
+  <div id="splash" class="flex flex-col items-center justify-center min-h-screen absolute inset-0 bg-opl-bg dark:bg-op-bg z-50">
     <img src="retjg-logo.png" alt="" class="w-16 h-16 mb-3">
     <div class="text-3xl font-display text-accent-green dark:text-accent-green mb-2">RETJG HUB</div>
     <div id="splash-msg" class="text-gray-500 dark:text-gray-400 text-sm loading-dot">Loading…</div>
@@ -47637,19 +47655,39 @@
     if (window.hubLog) window.hubLog.page('sign-in');   // Problem Reports: a report from here names the screen
     el('splash').classList.add('hidden');
     el('login-page').classList.remove('hidden');
-    // Always reset to invite-only landing; if there's an error, jump straight to form
-    el('login-invite-only').classList.toggle('hidden', !!errorMsg);
-    el('login-form-wrap').classList.toggle('hidden', !errorMsg);
-    el('login-sent').classList.add('hidden');
-    el('login-associate').classList.add('hidden');
-    el('login-associate-reset').classList.add('hidden');
-    // Restored rather than left alone: showAssociateLogin hides it, and "← Back"
-    // comes through here. Without this the biometric button never returns.
-    el('passkey-login-wrap').classList.toggle('hidden', !passkeyAvailable);
-    if (errorMsg) {
-      el('login-error').textContent = errorMsg;
-      el('login-error').classList.remove('hidden');
-    }
+    showLoginStep('email');
+    el('login-error').textContent = errorMsg || '';
+    el('login-error').classList.toggle('hidden', !errorMsg);
+  }
+
+  // One screen of the card at a time. The two tabs show on the two ways in, not on the screens that follow them.
+  const LOGIN_STEPS = { email: 'login-form-wrap', associate: 'login-associate', sent: 'login-sent', reset: 'login-associate-reset' };
+  function showLoginStep(step) {
+    for (const s in LOGIN_STEPS) el(LOGIN_STEPS[s]).classList.toggle('hidden', s !== step);
+    el('login-tabs').classList.toggle('hidden', step !== 'email' && step !== 'associate');
+    el('login-tab-email').setAttribute('aria-pressed', String(step === 'email'));
+    el('login-tab-associate').setAttribute('aria-pressed', String(step === 'associate'));
+  }
+
+  // The six boxes drawn over a code's one input (.si-code). Every write to the input goes through setCode, or the
+  // boxes keep showing the old digits.
+  function paintCode(input) {
+    const focused = document.activeElement === input;
+    input.parentElement.querySelectorAll('i').forEach((box, i) => {
+      box.textContent = input.value[i] || '';
+      box.classList.toggle('on', focused && i === Math.min(input.value.length, 5));
+    });
+  }
+  function setCode(id, value) {
+    const input = el(id);
+    // No maxlength on the inputs: it would cut a pasted "123 456" to "123 45" before the space is dropped here.
+    input.value = value.replace(/\D/g, '').slice(0, 6);
+    paintCode(input);
+  }
+  for (const id of ['login-otp', 'assoc-pin']) {
+    el(id).addEventListener('input', () => setCode(id, el(id).value));
+    el(id).addEventListener('focus', () => paintCode(el(id)));
+    el(id).addEventListener('blur', () => paintCode(el(id)));
   }
 
   // Trouble signing in? (Problem Reports Phase 2): a note sent signed out. Its answers are its own: no "sign out and
@@ -47670,8 +47708,7 @@
   window.troubleSigningIn = troubleSigningIn;
 
   function showSignInForm() {
-    el('login-invite-only').classList.add('hidden');
-    el('login-form-wrap').classList.remove('hidden');
+    showLoginStep('email');
     el('login-email').focus();
   }
 
@@ -52334,11 +52371,16 @@
 
   async function sendLoginLink() {
     const email = el('login-email').value.trim();
-    if (!email) return;
+    const errEl = el('login-error');
+    errEl.classList.add('hidden');
+    if (!email.includes('@')) {
+      errEl.textContent = 'Enter your email address.';
+      errEl.classList.remove('hidden');
+      return;
+    }
     const btn = el('login-btn');
     btn.disabled = true;
     btn.textContent = 'Sending…';
-    el('login-error').classList.add('hidden');
     try {
       const resp = await fetch(`${WORKER_BASE}?action=auth-login`, {
         method: 'POST',
@@ -52346,17 +52388,18 @@
         body: JSON.stringify({ email }),
       });
       const data = await resp.json();
-      if (data.ok) {
-        el('login-form-wrap').classList.add('hidden');
-        el('login-sent').classList.remove('hidden');
-      } else {
-        throw new Error(data.error || 'Unknown error');
-      }
+      if (!data.ok) throw new Error(data.error || 'Unknown error');
+      el('login-sent-to').textContent = email;
+      el('login-otp-error').classList.add('hidden');
+      setCode('login-otp', '');
+      showLoginStep('sent');
+      el('login-otp').focus();
     } catch (e) {
-      el('login-error').textContent = e.message;
-      el('login-error').classList.remove('hidden');
-      btn.disabled = false;
-      btn.textContent = 'Send sign-in link';
+      errEl.textContent = e.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;   // "Use a different email" comes back to this button
+      btn.textContent = 'Email me a sign-in link';
     }
   }
 
@@ -52391,29 +52434,23 @@
   }
 
   // ── Associate sign-in ─────────────────────────────────────────────────
-  // Remembered so showLoginPage can put the biometric button back; see there.
-  let passkeyAvailable = false;
-
   function showAssociateLogin() {
     if (window.hubLog) window.hubLog.page('sign-in');
-    ['login-invite-only', 'login-form-wrap', 'login-sent', 'login-associate-reset', 'passkey-login-wrap']
-      .forEach(id => el(id).classList.add('hidden'));
-    el('login-associate').classList.remove('hidden');
+    showLoginStep('associate');
     el('assoc-error').classList.add('hidden');
-    el('assoc-pin').value = '';
+    setCode('assoc-pin', '');
     // The phone remembers the NAME, so day to day this is a six-digit code and
     // nothing else. Convenience only — the worker re-checks both, and a wrong
     // name is refused with exactly the message a wrong code gets.
-    try { el('assoc-name').value = localStorage.getItem('assoc-name') || ''; } catch (_) {}
+    try { if (!el('assoc-name').value) el('assoc-name').value = localStorage.getItem('assoc-name') || ''; } catch (_) {}
     el(el('assoc-name').value ? 'assoc-pin' : 'assoc-name').focus();
   }
 
   function showAssociateReset() {
-    el('login-associate').classList.add('hidden');
-    el('login-associate-reset').classList.remove('hidden');
+    showLoginStep('reset');
     el('assoc-reset-done').classList.add('hidden');
     el('assoc-reset-btn').disabled = false;
-    try { el('assoc-reset-name').value = localStorage.getItem('assoc-name') || ''; } catch (_) {}
+    el('assoc-reset-name').value = el('assoc-name').value;   // what they typed, or the name this phone remembers
     el('assoc-reset-name').focus();
   }
 
@@ -52444,7 +52481,7 @@
       errEl.classList.remove('hidden');
       // Clear the code, keep the name: the code is what was wrong, and retyping
       // the name on a phone is the part people give up on.
-      el('assoc-pin').value = '';
+      setCode('assoc-pin', '');
       el('assoc-pin').focus();
       btn.disabled = false;
       btn.textContent = 'Sign in';
@@ -52488,7 +52525,6 @@
     try {
       const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
       if (available) {
-        passkeyAvailable = true;
         el('passkey-login-wrap')?.classList.remove('hidden');
       }
     } catch(e) { /* ignore */ }
@@ -52499,7 +52535,7 @@
     const errEl = el('passkey-login-error');
     errEl.classList.add('hidden');
     btn.disabled = true;
-    btn.textContent = 'Waiting for biometrics…';
+    el('passkey-login-label').textContent = 'Waiting for your device…';
     try {
       // Get challenge from server (no email = discoverable credential)
       const beginResp = await fetch(`${WORKER_BASE}?action=passkey-auth-begin`, {
@@ -52547,7 +52583,7 @@
       }
     } finally {
       btn.disabled = false;
-      btn.innerHTML = `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M3 20c0-4 4-7 9-7s9 3 9 7"/><path d="M15 13l1.5 1.5L19 12" stroke-width="2.5"/></svg>Sign in with Face ID / Biometrics`;
+      el('passkey-login-label').textContent = 'Face ID or fingerprint';
     }
   }
 
@@ -52686,11 +52722,6 @@
   function escHtml(s) {
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
-
-  // Allow Enter key on email input
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && document.activeElement?.id === 'login-email') sendLoginLink();
-  });
 
   // ═══════════════════════════════════════════════════════════════
   //  USERS PAGE

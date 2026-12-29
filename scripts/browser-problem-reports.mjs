@@ -588,7 +588,7 @@ await section('14. sign-in', async () => {
     const { page, errs } = await open('signedOut', { dark });
     check(await page.evaluate(() => !document.getElementById('login-page').classList.contains('hidden')), `[${theme}] the sign-in screen shows`);
     await page.evaluate(() => { window.__answers['auth-login'] = { status: 500, body: { error: 'D1 down' } }; });
-    await page.click('button[onclick="showSignInForm()"]');
+    await page.click('#login-tab-email');
     await page.fill('#login-email', 'qzxmail@example.com');
     await page.click('#login-btn');
     await page.waitForTimeout(300);
@@ -598,7 +598,7 @@ await section('14. sign-in', async () => {
     check(rs.some(r => r.kind === 'server' && r.message === 'auth-login → 500' && r.page === 'sign-in'), `[${theme}] a failed sign-in call is sent, from page sign-in (${JSON.stringify(rs.map(r => [r.page, r.message]))})`);
     check(rs.some(r => r.kind === 'error' && r.page === 'sign-in'), `[${theme}] a crash on the sign-in screen is sent`);
     const sm = sm0(rs);
-    check(sm.includes('page sign-in') && sm.includes('tap showSignInForm()') && sm.includes('tap #login-btn'), `[${theme}] steps: page sign-in, the taps (${JSON.stringify(sm.slice(-6))})`);
+    check(sm.includes('page sign-in') && sm.includes('tap #login-tab-email') && sm.includes('tap #login-btn'), `[${theme}] steps: page sign-in, the taps (${JSON.stringify(sm.slice(-6))})`);
     check(!/qzxmail/.test(JSON.stringify(rs)), `[${theme}] the typed email is in no report`);
     const low = (await page.evaluate(CONTRAST, '#login-trouble-wrap')).filter(x => x.r < 4.5);
     eq(low, [], `[${theme}] "Trouble signing in?" is at least 4.5:1`);
