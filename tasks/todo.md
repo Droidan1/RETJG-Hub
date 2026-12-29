@@ -1,4 +1,26 @@
-# T13: this week showed a whole year (2026-12-29)
+# Weekly card: today's live sales count (2026-12-29)
+
+**Ask (Brian):** "Fix the dashboard's Weekly card so it counts today's live sales like the Monthly card does, then open the PR".
+
+**Plugin match:** none (a one-line fix).
+
+**Cause:** the page blanks today's saved figures so the live till totals can be added without counting twice. Live sales (online auction +
+Whatnot) never come from the tills, so today's survive only in `auctionRaw`. Monthly reads them through `rowAuction()`; Weekly summed the
+blanked field, so its total, its percentage and "remaining" were short until the nightly save.
+
+- [x] Weekly adds each day's live sales through `rowAuction()`, on the desktop card and the phone's summary (`index.html`, "All Stores Budget — Weekly")
+- [x] `scripts/test-today-auction-reads.mjs` now requires that read; it had listed the old one as safe
+- [x] `scripts/browser-weekly-card-today.mjs`: Weekly equals Monthly over the same days, today's till total is not counted twice, another week
+  gets none of today's. 3 of its 16 checks fail on the old page
+- [x] Cache v407
+- [ ] Merge (Brian). Page only: it goes live by itself, no worker deploy
+
+**Found, not fixed:**
+- All Stores leaves live sales out too: its headline and By Store tab for the whole week (`_asWeekTotals`), its Daily tab for today
+  (`buildAllStoresWeeklyTable`). So that page reads lower than the dashboard's cards.
+- `scripts/browser-no-pace-bell.mjs:92` expects five store cards and uses the real date, so it fails since South Bend closed. It is not in `npm test`.
+
+# T13: this week showed a whole year (2026-12-29) — LIVE (#545, main worker eb324d69)
 
 **Ask (Brian):** "Yesterday we removed South Bend from the hub, but make sure that their sales are still in the weekly and monthly number".
 
@@ -15,11 +37,10 @@ was Jan 1–3 plus Dec 27–31, and the sum runs from the first day to the last:
 - [x] Also fixed by it: Jan 1–2 would have been stored apart from their week; fiscal 2026's week 1 showed only Dec 28–31; the Rebuild button
   could not reach the current week, and in January would have covered only January
 - [x] `scripts/test-week-one-two-years.mjs`: 17 of its 20 checks fail on the old code
-- [ ] Merge, and deploy the worker (Brian). No migration, no page change
-- [ ] After the deploy: T13's last row matches the Retail Summary's This Week
+- [x] Merge, and deploy the worker (Brian). No migration, no page change
+- [x] After the deploy: T13's last row matched the Retail Summary for every store on three passes; the 12 weeks before it did not change
 
-**Found, not fixed:** the dashboard's Weekly card leaves out TODAY's live sales until the nightly save; the Monthly card counts them
-(`index.html`, "All Stores Budget — Weekly": `wk.aAuction` is null for today, where Monthly uses `rowAuction`).
+**Found:** the dashboard's Weekly card left out today's live sales until the nightly save. Fixed in the entry above.
 
 # Sign-in page: one card (2026-12-29) — LIVE (#543, v406, main worker 0b24285c); a try on real phones still owed
 
