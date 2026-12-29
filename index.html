@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v417';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v418';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -55,7 +55,36 @@
     var leaving = false;
     // 🔑 Every reload the page does itself goes through here, so the calls it cuts off are steps, not reports. Defined
     // first, before anything here that could throw: sign-in, sign-out and the update reload all depend on it.
-    window.hubReload = function () { leaving = true; try { step('reloading'); } catch (e) {} location.reload(); };
+    // comeBack: open the same page afterwards (a new version). Signing in or out starts afresh, so nothing is kept.
+    window.hubReload = function (comeBack) {
+      leaving = true;
+      try { step('reloading'); if (comeBack === true) backSave('update'); else backClear(); } catch (e) {}
+      location.reload();
+    };
+    // ── Coming back after the page was closed under someone (2026-12-29) ──
+    // A photo field on a phone opens the camera app. An older Android can close the Hub behind it to free memory: no
+    // error, no pagehide, the photo and everything waiting here gone, and the app reopens on its first page. So while a
+    // camera is open, one small note is kept in localStorage: when, which page, which field, and the field's own
+    // data-keep (a store code). The next start reads it once, reports it, and opens that page again.
+    // Phones only: a computer's file window leaves its other tabs usable, and one of those must not read this as a restart.
+    var BACK_KEY = 'hubBack', BACK_FOR = 10 * 60e3, BACK_AFTER = 15e3, backTimer = null, cameraOpen = false, back = null;
+    function backSave(why, id, keep) {
+      try {
+        localStorage.setItem(BACK_KEY, JSON.stringify({ t: Date.now(), page: currentPage, why: why, id: id || '', keep: keep || '',
+          biz: sessionStorage.getItem('retjg.activeBusiness') || '' }));
+      } catch (e) {}
+    }
+    function backClear() {
+      clearTimeout(backTimer); cameraOpen = false;
+      try { localStorage.removeItem(BACK_KEY); } catch (e) {}
+    }
+    // The photo is back, or the person is without one: opening a large photo can close the page too, so a little longer.
+    function backSoon() { if (cameraOpen) { clearTimeout(backTimer); backTimer = setTimeout(backClear, BACK_AFTER); } }
+    try {
+      back = JSON.parse(localStorage.getItem(BACK_KEY) || 'null');
+      localStorage.removeItem(BACK_KEY);
+      if (!back || !(Date.now() - back.t < BACK_FOR) || !/^[a-z0-9-]{1,40}$/.test(String(back.page))) back = null;
+    } catch (e) { back = null; }
 
     function step(m, key) {
       try {
@@ -151,7 +180,7 @@
       return (name + ': ' + scrub(msg)).slice(0, 140) + (file ? where(file, line) : stackWhere(err)) + fnName(err);
     }
 
-    function report(kind, message, stuck) {
+    function report(kind, message, stuck, page) {
       try {
         var now = Date.now(), msg = String(message).slice(0, 200), key = kind + '|' + msg;
         for (var i = 0; i < pending.length; i++) if (pending[i].key === key) { pending[i].body.count++; return; }
@@ -166,7 +195,7 @@
           if (autoTimes.length >= MAX_AUTO) return;
           autoTimes.push(now);
         }
-        pending.push({ key: key, body: { kind: kind, page: currentPage, message: msg, appVersion: HUB_VERSION,
+        pending.push({ key: key, body: { kind: kind, page: page || currentPage, message: msg, appVersion: HUB_VERSION,
           device: device(), steps: snapshot(), count: 1 } });
         step(kind + ' reported');
         if (!timer) timer = setTimeout(flush, 60000);
@@ -529,12 +558,29 @@
         if (t && t.tagName === 'SELECT') step('chose ' + (t.id && SLUG.test(t.id) ? '#' + maskDigits(t.id) : 'select in ' + where2(t)));
       } catch (x) {}
     }, true);
-    window.addEventListener('pagehide', function () { flush(); });
+    // An orderly exit (a reload the person asked for, closing the app from inside it) is not a restart.
+    window.addEventListener('pagehide', function () { flush(); if (cameraOpen) backClear(); });
+    var isFile = function (t) { return !!t && t.tagName === 'INPUT' && t.type === 'file'; };
+    document.addEventListener('click', function (e) {   // a button's .click() on a hidden photo field arrives here too
+      try {
+        if (!isFile(e.target) || !matchMedia('(pointer: coarse)').matches) return;
+        var id = e.target.id;
+        clearTimeout(backTimer); cameraOpen = true;
+        backSave('camera', id && SLUG.test(id) ? '#' + maskDigits(id) : 'a photo field', e.target.getAttribute('data-keep'));
+      } catch (x) {}
+    }, true);
+    document.addEventListener('change', function (e) { if (isFile(e.target)) backSoon(); }, true);
+    document.addEventListener('cancel', function (e) { if (isFile(e.target) && cameraOpen) backClear(); }, true);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') backSoon(); });
+    if (back && back.why === 'camera') report('error', 'Page closed while the camera was open: ' + String(back.id).slice(0, 60), false, back.page);
     window.addEventListener('online', function () { flush(); });
 
     window.hubLog = {
       version: HUB_VERSION,
       step: function (m) { step(String(m)); },
+      // Coming back: the note the last page left, handed over once; and whether a camera is open now.
+      takeBack: function () { var b = back; back = null; return b; },
+      cameraOpen: function () { return cameraOpen; },
       report: function (kind, m) { report(kind, String(m)); },
       // A page id, never free text: navigateToPage can be handed a URL hash.
       page: function (p) { currentPage = /^[a-z0-9-]{1,40}$/.test(String(p)) ? String(p) : 'other'; step('page ' + currentPage); },
@@ -41829,7 +41875,7 @@
     // picked on this one (oppbuys-mos-3, as bin-dump-3). It used to snap back to the first
     // store without firing onchange, so a sticker looked up at Dupont was saved to Coliseum
     // after a round trip. Only a real store is kept — never "All stores".
-    const prev = sel.value;
+    const prev = sel.value || mosState.backStore;   // backStore: the Hub was closed behind the camera (comeBackPage)
     const stores = mosStores();
     sel.innerHTML = (stores.length > 1 ? ['<option value="ALL">All stores</option>'] : [])
       .concat(stores.map(s => `<option value="${s}">${escapeHtml(MOS_LABELS[s] || s)}</option>`)).join('');
@@ -45387,6 +45433,7 @@
   function mosPalletScan() {
     if (mosState.busy || !mosClaimStore()) return;
     syncCameraCapture(el('mos-ptag'));
+    el('mos-ptag').dataset.keep = mosState.store;   // to come back to, if the phone closes the Hub behind the camera
     el('mos-ptag').click();
   }
   window.mosPalletScan = mosPalletScan;
@@ -45693,7 +45740,10 @@
   // 12-megapixel still is sharper than any preview frame, so a creased or curled
   // label that the live loop keeps missing usually reads first time from a photo.
   // The Photo button: the same refusal as Scan and Look it up, before the camera opens.
-  function mosPhotoPick() { if (mosClaimStore()) el('mos-photo').click(); }
+  function mosPhotoPick() {
+    el('mos-photo').dataset.keep = mosEntryStore();   // as mosPalletScan's
+    if (mosClaimStore()) el('mos-photo').click();
+  }
   window.mosPhotoPick = mosPhotoPick;
 
   async function mosPhoto(input) {
@@ -51453,6 +51503,28 @@
     return 'dashboard';
   }
 
+  // The page to open again after the Hub was closed behind the phone's camera, or reloaded for a new version (hubLog's
+  // note), or null for the usual first page. Only a page this account's own sidebar shows, so never a page it can't
+  // open and never one that needs more than its name (a store's detail). A link that says where to go wins.
+  function comeBackPage(back) {
+    if (/[?&](view|cf_store)=/.test(window.location.search) || window.location.hash.length > 1) return null;
+    if (!activeBusiness() && userBusinesses(currentUser).some(b => b.id === back.biz)) {
+      setActiveBusiness(back.biz);   // the relaunched app may have lost it, and would open on the business picker
+      applyBusinessNav(back.biz);
+    }
+    const open = [...document.querySelectorAll('#sidebar .nav-item[data-page]')].some(n => n.dataset.page === back.page
+      && !n.classList.contains('hidden') && !n.closest('#sidebar [id$="-group"].hidden'));
+    if (!open) return null;
+    if (back.page === 'mos') mosState.backStore = back.keep;   // initMos opens on it
+    return back.page;
+  }
+  function comeBackSay(back) {
+    const tag = back.id === '#mos-ptag';
+    if (tag) mosSetMode('pallet');
+    uiAlert('Your phone closed the Hub while the camera was open, so the photo was lost. Check the page, then take it again.'
+      + (tag ? ' If it keeps happening, pick the pallet from the list.' : ''), { title: 'Take the photo again' });
+  }
+
   // ── Which business each nav item belongs to ──────────────────────
   // Every existing item is Bargain Lane's — that is the honest state today, not
   // a placeholder. `null` means CROSS-BUSINESS: it belongs to the Hub itself and
@@ -54619,8 +54691,10 @@
             const ps = document.getElementById('page-merch-signs');
             if (ps && !ps.classList.contains('hidden')) return;
           }
+          // A camera is open, or its photo is just back: a reload now would lose it.
+          if (window.hubLog && window.hubLog.cameraOpen()) return;
           swRefreshing = true;
-          hubReload();
+          hubReload(true);
         });
       }
       // Deep-link: notification tap focuses the window then SW posts a navigate message
@@ -54707,8 +54781,13 @@
       // dashboard (today `staff`) sat on an empty shell whose every request
       // 403s, and a multi-business account had no way to reach the picker.
       // pushHistory=false so this initial placement isn't a back-stack entry.
-      const landing = landingPageFor(currentUser);
+      const back = window.hubLog ? window.hubLog.takeBack() : null;
+      const landing = (back && comeBackPage(back)) || landingPageFor(currentUser);
       if (landing !== 'dashboard') navigateToPage(landing, false);
+      if (back && back.why === 'camera') {
+        window.hubLog.flush();   // now, not in a minute: the phone may close the page again
+        if (landing === back.page) comeBackSay(back);
+      }
       // The popups and coach-marks below are all about the DASHBOARD — they
       // point at #hero-more-toggle, store cards, the date chip. Firing them over
       // the picker or the no-access screen would anchor them to elements that
