@@ -3398,18 +3398,35 @@ function getISOWeekDates(year, week) {
   return out;
 }
 
+// 🔑 A week's YEAR is the year its SUNDAY falls in, on all seven of its days. Labels restart at 1
+// every fiscal year and the fiscal year starts in December, so 2026-01-01 and 2026-12-27 are both
+// "week 1" with a 2026 date. Pairing the label with each day's own year joined the two, and
+// buildStoreWeekly reads first day to last: T13's week 1 showed the whole of 2026 (2026-12-29).
+// By Sunday, Dec 28 2025 – Jan 3 2026 is 1-2025 and Dec 27 2026 – Jan 2 2027 is 1-2026.
+const weekSunday = (ymd) => addDaysYmd(ymd, -new Date(ymd + "T12:00:00Z").getUTCDay());
+const weekYearOf = (ymd) => weekSunday(ymd).slice(0, 4);
+const WEEK_MATCH_SQL = "week = ? AND date(date, 'weekday 6', '-6 days') LIKE ?";   // binds: label, `${year}-%`
+
+// Whether a stored summary was built from the days of `w` ({ start, end }) and no others, up to its
+// Saturday once that day is in. One that was not (see above) is ignored and built live.
+function weekSummaryFits(summary, w) {
+  const d = summary.dates;
+  if (!Array.isArray(d) || !d.length || !w.start) return true;
+  const sat = addDaysYmd(weekSunday(w.start), 6), last = d[d.length - 1];
+  return d[0] >= weekSunday(w.start) && last <= sat && (w.end < sat || last === sat);
+}
+
 // Resolve a sheet-derived `week` label to its 7 dates. Trusts D1 since the
 // `week` column is whatever the Google Sheet says, not strictly ISO. Falls
 // back to ISO calc only when D1 has no rows for that (week, year) yet.
+// `year` is weekYearOf() any of its days.
 async function resolveWeekDates(env, week, year) {
   if (env.DB) {
     try {
       // D1 weeks are stored across all stores; DISTINCT date for the week
-      // covers the same dates regardless of store. Filter by year via the
-      // `date LIKE 'YYYY-%'` prefix so cross-year duplicate week numbers
-      // don't collide.
+      // covers the same dates regardless of store.
       const { results } = await env.DB.prepare(
-        "SELECT DISTINCT date FROM daily_sales WHERE week = ? AND date LIKE ? ORDER BY date"
+        `SELECT DISTINCT date FROM daily_sales WHERE ${WEEK_MATCH_SQL} ORDER BY date`
       ).bind(String(week), `${year}-%`).all();
       if (results && results.length) return results.map(r => r.date);
     } catch (e) {
@@ -3820,7 +3837,7 @@ async function rollupWeekSummariesIfReady(env, todayStr) {
     "SELECT DISTINCT week FROM daily_sales WHERE date = ?"
   ).bind(todayStr).all();
   if (!results || !results.length) return;
-  const year = parseInt(todayStr.slice(0, 4), 10);
+  const year = weekYearOf(todayStr);
   for (const r of results) {
     if (!r.week) continue;
     const { errors } = await writeWeekSummariesForWeek(env, r.week, year);
@@ -33983,7 +34000,7 @@ export default {
       }
       // Rebuild week-summary KV for the affected week so T13 L2 data is current
       if (env.DB && env.SALES_SNAPSHOTS) {
-        const year = dateParam.slice(0, 4);
+        const year = weekYearOf(dateParam);
         const { results: wkRows } = await env.DB.prepare(
           "SELECT DISTINCT week FROM daily_sales WHERE date = ?"
         ).bind(dateParam).all().catch(() => ({ results: [] }));
@@ -35557,7 +35574,7 @@ export default {
             anchorDate = endDate;
           } else if (endWeek) {
             const anchor = await env.DB.prepare(
-              "SELECT MAX(date) as d FROM daily_sales WHERE week = ? AND date LIKE ?"
+              `SELECT MAX(date) as d FROM daily_sales WHERE ${WEEK_MATCH_SQL}`
             ).bind(String(endWeek), `${year}-%`).first();
             anchorDate = anchor?.d;
           }
@@ -35643,6 +35660,9 @@ export default {
           // Shared BL12/BL16 account: attribute this whole week to one store.
           // wkObj.start is the week's MIN(date); the cutover is a week boundary.
           const isPostCutover = (wkObj.start || "") >= WRS_CUTOVER;
+          // Use the week's OWN year, not the request year — the end=DATE
+          // anchor can trail across a year boundary.
+          const wkYear = wkObj.start ? weekYearOf(wkObj.start) : year;
           await Promise.all(scopedStoresT13.map(async (s) => {
             // Zero the gated store for this week (BL12 after the cutover, BL16
             // before it). Zeroing every surface here — totals, L2 maps, and the
@@ -35662,14 +35682,13 @@ export default {
             let summary = null;
             if (env.SALES_SNAPSHOTS) {
               summary = await env.SALES_SNAPSHOTS.get(
-                `week-summary:${s.toLowerCase()}:${wk}-${(wkObj.start || "").slice(0, 4) || year}`, "json"
+                `week-summary:${s.toLowerCase()}:${wk}-${wkYear}`, "json"
               );
+              if (summary && !weekSummaryFits(summary, wkObj)) summary = null;
             }
             if (!summary) {
               liveBuilds++;
-              // Use the week's OWN year (from its start date), not the request
-              // year — the end=DATE anchor can trail across a year boundary.
-              const dates = await resolveWeekDates(env, wk, (wkObj.start || "").slice(0, 4) || year);
+              const dates = await resolveWeekDates(env, wk, wkYear);
               if (dates.length) {
                 const bundle = await buildStoreWeekly(env, s, dates);
                 summary = { totals: bundle.totals, l2Qty: bundle.l2Qty, l2Net: bundle.l2Net, l3Qty: bundle.l3Qty, l3Net: bundle.l3Net, l2Orders: bundle.l2Orders, l3Orders: bundle.l3Orders };
@@ -36267,7 +36286,7 @@ export default {
       const affectedWeeks = new Set();
       for (const r of results) {
         if (!r.ok) continue;
-        const year = r.date.slice(0, 4);
+        const year = weekYearOf(r.date);
         try {
           const row = await env.DB.prepare(
             "SELECT DISTINCT week FROM daily_sales WHERE date = ? AND week IS NOT NULL LIMIT 1"
@@ -43047,20 +43066,23 @@ export default {
       // weeks" and reported success while rebuilding weeks nobody was looking
       // at. Anchor on MIN(date) the same way ?action=weekly-t13 does, and cap at
       // today so pre-seeded future weeks cannot crowd out real ones.
-      const anchor = url.searchParams.get("end") || getETToday().dateStr;
+      // Grouped by Saturday, not by label, for the reason ?action=weekly-t13 is: a
+      // label repeats across the year end. So `year` only says where a PAST year ends.
+      const today = getETToday().dateStr;
+      const anchor = url.searchParams.get("end") || (year < today.slice(0, 4) ? `${year}-12-31` : today);
       const { results } = await env.DB.prepare(
-        `SELECT week, MIN(date) AS start_date
+        `SELECT MAX(week) AS week, MIN(date) AS start_date
            FROM daily_sales
-          WHERE week IS NOT NULL AND date LIKE ? AND date <= ?
-          GROUP BY week
+          WHERE week IS NOT NULL AND date <= ?
+          GROUP BY date(date, 'weekday 6')
           ORDER BY MIN(date) DESC
           LIMIT ?`
-      ).bind(`${year}-%`, anchor, trailing).all();
-      // Each week carries its OWN year, taken from its start date — the KV key
-      // and resolveWeekDates must agree with what weekly-t13 reads back.
+      ).bind(anchor, trailing).all();
+      // Each week carries its OWN year — the KV key and resolveWeekDates must
+      // agree with what weekly-t13 reads back.
       const weeks = (results || [])
         .filter(r => r.week)
-        .map(r => ({ week: String(r.week), year: String(r.start_date).slice(0, 4) }))
+        .map(r => ({ week: String(r.week), year: weekYearOf(r.start_date) }))
         .reverse();
 
       const summary = {

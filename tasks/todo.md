@@ -1,3 +1,26 @@
+# T13: this week showed a whole year (2026-12-29)
+
+**Ask (Brian):** "Yesterday we removed South Bend from the hub, but make sure that their sales are still in the weekly and monthly number".
+
+**Answer:** they are: the dashboard's Weekly and Monthly cards, the landing page's month to date, Retail Summary and the emails were each checked
+against the saved days. The Retail Summary's T13 tab was wrong for every store, for another reason.
+
+**Cause:** week numbers restart every fiscal year, and fiscal 2027's week 1 starts Dec 27, 2026. When Dec 27–31 were given their budgets on
+Dec 28 (a copy of week 1, Brian's ask) they were labelled week 1 too. The lookup paired the label with each day's own year, so "week 1 of 2026"
+was Jan 1–3 plus Dec 27–31, and the sum runs from the first day to the last: the whole year. The 2027 budget file would have done the same.
+
+- [x] A week's year is the year of its Sunday, on all seven days (`weekYearOf`), wherever a `week-summary:` key is written or read: the nightly
+  job, a day pulled again, saved hours, the Rebuild button, T13 and weekly-summary
+- [x] A stored summary built from other days is ignored and built live, so the wrong ones from last night's run stop showing on deploy
+- [x] Also fixed by it: Jan 1–2 would have been stored apart from their week; fiscal 2026's week 1 showed only Dec 28–31; the Rebuild button
+  could not reach the current week, and in January would have covered only January
+- [x] `scripts/test-week-one-two-years.mjs`: 17 of its 20 checks fail on the old code
+- [ ] Merge, and deploy the worker (Brian). No migration, no page change
+- [ ] After the deploy: T13's last row matches the Retail Summary's This Week
+
+**Found, not fixed:** the dashboard's Weekly card leaves out TODAY's live sales until the nightly save; the Monthly card counts them
+(`index.html`, "All Stores Budget — Weekly": `wk.aAuction` is null for today, where Monthly uses `rowAuction`).
+
 # Sign-in page: one card (2026-12-29) — LIVE (#543, v406, main worker 0b24285c); a try on real phones still owed
 
 **Ask (Brian):** "Let's redesign the login page. Build me 3 previews to review first", then "Build One card. Email field open first, associate
