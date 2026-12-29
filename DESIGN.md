@@ -406,6 +406,33 @@ than quietly 2.54:1.
 **`inkDimmer` is never text.** `#5a6478` is 2.99:1 on `op-panel` and `#9c9484`
 is 3.01:1 on `opl-panel`; it is for borders and badge outlines only (§4.8 trap 5).
 
+### 3.4 Sign-in
+
+One card (Brian, 2026-12-29, chosen from three previews). `#login-page` in
+`index.html`, styles `.si-*`.
+
+- **Email first, associates on a tab beside it.** `Email | Associate code` is
+  the only choice on the page; there is no landing screen in front of it.
+  `showLoginStep()` shows one of four screens (email, associate, sent,
+  reset) and the tabs only on the first two.
+- **Card:** 432px, `op-panel` / `opl-panel` on the page ground, 1px hairline,
+  `rounded-card`, no shadow. Under 640px it is the whole screen, with
+  "Trouble signing in?" at the foot. It hangs from the top (10vh), not
+  centred, so switching tabs never moves the logo or the tabs, and it
+  scrolls when the keyboard or a short screen leaves it too little room.
+- **Fields** are 50px tall with 16px text (an iPhone zooms the page on focus
+  under 16px) and an edge of at least 3:1: `--si-edge`. Buttons are 44px or
+  more. `bg-[#3BB54A]` carries `text-[#06210f]`, not white (2.7:1).
+- **A six-digit code is one real input under six drawn boxes** (`.si-code`),
+  so paste, autofill and the phone's keypad work as they do in any field.
+  Every write goes through `setCode()`, or the boxes keep the old digits. No
+  `maxlength`: it cuts a pasted `123 456` before the space is dropped.
+- **Never say a mail was sent.** The worker answers the same for an address
+  with no account, so the page says "If … has an account".
+
+`scripts/browser-login.mjs` walks every way in, then measures all four
+screens in all four themes at four sizes.
+
 ---
 
 ## 4. Dashboard components
