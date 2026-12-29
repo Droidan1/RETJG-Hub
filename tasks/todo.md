@@ -12,7 +12,7 @@ is never reported. Either way the Hub starts on the Dashboard.
 - [x] Mark Out of Stock comes back on the same store with Pallet chosen
 - [x] A new version never reloads the page behind an open camera, and otherwise comes back to the same page. Cache v418
 - [x] `scripts/browser-scan-restart.mjs` (new): 10 of its 24 checks fail without the change; each no-false-alarm guard fails its check when removed
-- [ ] Merge (Brian). No worker deploy
+- [x] Merged (#556, 5712b66) and live 2026-12-29: v418, page and sw.js identical to main, three passes. No worker deploy
 - [ ] Try it on the phone it happened on
 
 **Not fixed:** the phone can still close the Hub; the photo then has to be taken again. If the reports show it often, the next step is a camera inside
