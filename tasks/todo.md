@@ -1,3 +1,14 @@
+# Push notification security PR (#561): fix before merge (2026-12-29)
+
+**Ask (Brian):** "add jmt17.google.com and android.googleapis.com to the allowed push services, remove the global_fetch_strictly_public
+setting, and update its tests". Follows a review of the four Stitch PRs (#559 to #562).
+
+- [x] `worker.js`: both Google hosts allowed, by exact name
+- [x] `wrangler.toml`: the setting removed from production and staging. It only changes how a worker calls its own domain; Cloudflare always blocks
+      private addresses. `mcp/wrangler.toml` keeps it: the MCP sign-in needs it there
+- [x] `scripts/test-push-endpoint-security.mjs`: both hosts accepted, two look-alikes refused, the setting's check gone
+- [ ] Merge, then a worker deploy with #559, #560 and #562
+
 # Bargain Lane Jukebox: the Hub part (2026-12-29)
 
 **Ask (Brian):** a Jukebox on bargainlane.com: he uploads the MP3s made for Bargain Lane, people play them on their own page, and the home page has a

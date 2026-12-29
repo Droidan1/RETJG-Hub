@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// Regression tests for Web Push endpoint validation, ownership scoping, and
-// Cloudflare Workers runtime SSRF hardening (global_fetch_strictly_public).
-import fs from 'node:fs';
-import path from 'node:path';
+// Regression tests for Web Push endpoint validation and ownership scoping.
 import { webcrypto } from 'node:crypto';
 import { loadWorker, makeEnv, req, ctx, recordStatements } from './lib/worker-harness.mjs';
 
@@ -54,6 +51,8 @@ console.log('push-subscribe endpoint validation (reject invalid / SSRF URLs)');
     ['https non-allowlisted host', 'https://evil.example.com/push'],
     ['https suffix-spoofed host', 'https://fcm.googleapis.com.evil.com/fcm/send/abc'],
     ['https prefix-spoofed host', 'https://notfcm.googleapis.com/fcm/send/abc'],
+    ['https other Google host', 'https://www.google.com/fcm/send/abc'],
+    ['https subdomain of an exact host', 'https://evil.jmt17.google.com/fcm/send/abc'],
     ['https bare suffix host (no subdomain)', 'https://push.apple.com/token'],
     ['https embedded credentials', 'https://user:pass@fcm.googleapis.com/fcm/send/abc'],
     ['https non-default port', 'https://fcm.googleapis.com:8443/fcm/send/abc'],
@@ -106,6 +105,8 @@ console.log('push-subscribe endpoint validation (accept allowlisted hosts)');
   const validForMgr = [
     ['Samsung push', 'https://us-east.push.samsungosp.com/tok-6'],
     ['FCM explicit default port 443', 'https://fcm.googleapis.com:443/fcm/send/tok-7'],
+    ['Google jmt17', 'https://jmt17.google.com/fcm/send/tok-8'],
+    ['Google legacy GCM', 'https://android.googleapis.com/gcm/send/tok-9'],
   ];
   for (const [label, endpoint] of validForMgr) {
     const resp = await worker.fetch(
@@ -119,7 +120,7 @@ console.log('push-subscribe endpoint validation (accept allowlisted hosts)');
     );
     eq(resp.status, 200, `accepts ${label} endpoint`);
   }
-  eq(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n, 7, 'all 7 allowlisted endpoints stored');
+  eq(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n, 9, 'all 9 allowlisted endpoints stored');
 }
 
 // ── 3. Cross-user ownership protection in push-subscribe ────────────────────
@@ -222,20 +223,6 @@ console.log('sendWebPush defense-in-depth and push-test scoped deletion');
   eq(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint = ?').get(otherEndpoint).n, 1, 'other user subscription untouched');
   const deleteSqls = sqls.filter(s => /DELETE\s+FROM\s+push_subscriptions/i.test(s));
   ok(deleteSqls.length === 1 && /AND\s+user_id\s*=\s*\?/i.test(deleteSqls[0]), 'push-test DELETE query is scoped by user_id = ?');
-}
-
-// ── 5. wrangler.toml runtime SSRF flag check ────────────────────────────────
-console.log('wrangler.toml global_fetch_strictly_public');
-{
-  const toml = fs.readFileSync(path.join(repo, 'wrangler.toml'), 'utf8');
-  const stagingIdx = toml.indexOf('[env.staging]');
-  ok(stagingIdx > 0, 'wrangler.toml has [env.staging] section');
-  const topSection = toml.slice(0, stagingIdx);
-  const stagingSection = toml.slice(stagingIdx);
-  ok(/compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"[^\]]*\]/.test(topSection),
-    'top-level wrangler.toml sets global_fetch_strictly_public');
-  ok(/compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"[^\]]*\]/.test(stagingSection),
-    '[env.staging] in wrangler.toml sets global_fetch_strictly_public');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

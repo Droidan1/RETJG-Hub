@@ -20609,10 +20609,13 @@ async function encryptPushPayload(plaintext, p256dhB64, authB64) {
   return out;
 }
 
-// Allowlisted Web Push service hosts (Chrome/Edge FCM, Firefox/Mozilla, Safari/Apple, Windows WNS, Samsung).
+// Allowlisted Web Push service hosts (Chrome/Edge FCM, Google's two other hosts, Firefox/Mozilla, Safari/Apple,
+// Windows WNS, Samsung). A host missing here is refused and gets no alerts: github.com/pushpad/known-push-services.
 // Keep easy to extend if a browser vendor introduces a new Web Push domain.
 const PUSH_ENDPOINT_EXACT_HOSTS = new Set([
   'fcm.googleapis.com',
+  'android.googleapis.com',
+  'jmt17.google.com',
   'updates.push.services.mozilla.com',
 ]);
 const PUSH_ENDPOINT_SUFFIX_HOSTS = [
