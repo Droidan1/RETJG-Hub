@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v418';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v419';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -572,7 +572,7 @@
     document.addEventListener('change', function (e) { if (isFile(e.target)) backSoon(); }, true);
     document.addEventListener('cancel', function (e) { if (isFile(e.target) && cameraOpen) backClear(); }, true);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') backSoon(); });
-    if (back && back.why === 'camera') report('error', 'Page closed while the camera was open: ' + String(back.id).slice(0, 60), false, back.page);
+    if (back && back.why === 'camera') report('error', 'Page closed while ' + (back.own ? "the Hub's own camera" : 'the camera') + ' was open: ' + String(back.id).slice(0, 60), false, back.page);
     window.addEventListener('online', function () { flush(); });
 
     window.hubLog = {
@@ -580,7 +580,11 @@
       step: function (m) { step(String(m)); },
       // Coming back: the note the last page left, handed over once; and whether a camera is open now.
       takeBack: function () { var b = back; back = null; return b; },
-      cameraOpen: function () { return cameraOpen; },
+      cameraOpen: function () { return cameraOpen || !!document.querySelector('#hub-cam[open]'); },
+      // The tap just noted opened the Hub's own camera, not the phone's: a report should say which one closed the page.
+      ownCamera: function () {
+        try { var n = JSON.parse(localStorage.getItem(BACK_KEY)); n.own = 1; localStorage.setItem(BACK_KEY, JSON.stringify(n)); } catch (e) {}
+      },
       report: function (kind, m) { report(kind, String(m)); },
       // A page id, never free text: navigateToPage can be handed a URL hash.
       page: function (p) { currentPage = /^[a-z0-9-]{1,40}$/.test(String(p)) ? String(p) : 'other'; step('page ' + currentPage); },
@@ -1730,6 +1734,53 @@
 
   <!-- Hourly Snapshot overlay (Phase 3) — populated by openHourlySnapshot() -->
   <div id="hourly-overlay" class="hidden" role="dialog" aria-modal="true" aria-label="Hourly sales snapshot"></div>
+
+  <!-- The Hub's own camera (see camOpen()). A real <dialog>: it sits over every page and form without a z-index, holds
+       the focus, and the phone's Back closes it rather than the page. Black in every theme, as a camera is. -->
+  <style>
+    #hub-cam{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:#000;color:#fff;overflow:hidden}
+    #hub-cam[open]{display:flex;flex-direction:column}
+    #hub-cam .hc-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+    #hc-video,#hc-shot{display:none;width:100%;height:100%;object-fit:contain}   /* contain: what is on screen is what is taken */
+    #hub-cam[data-state="live"] #hc-video,#hub-cam[data-state="shot"] #hc-shot{display:block}
+    #hc-say{margin:0;padding:0 24px;max-width:420px;text-align:center;font-size:16px;line-height:1.45}
+    #hc-say:empty{display:none}
+    #hub-cam .hc-tools{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px;display:flex;gap:8px}
+    #hub-cam button{min-width:44px;min-height:44px;border-radius:22px;padding:0 14px;border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.6);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+    #hub-cam button:focus-visible,#hc-zoom:focus-visible{outline:3px solid #fff;outline-offset:2px}
+    #hub-cam button[aria-pressed="true"]{background:#fff;color:#111}
+    #hc-zoom{height:44px;margin:0 12%;accent-color:rgb(var(--accent-green))}
+    #hub-cam .hc-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;min-height:calc(96px + env(safe-area-inset-bottom));padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+    #hub-cam .hc-bar>:first-child,#hc-again{justify-self:start}
+    #hc-phone,#hc-use{justify-self:end}
+    #hub-cam #hc-shoot{width:72px;height:72px;border-radius:50%;padding:0;border:4px solid #000;background:#fff;box-shadow:0 0 0 3px #fff}
+    #hub-cam #hc-shoot:disabled{opacity:.35}
+    #hub-cam #hc-use{border-color:transparent;background:rgb(var(--accent-green));color:#06210f}
+    #hc-again,#hc-use,#hub-cam[data-state="shot"] :is(#hc-cancel,#hc-shoot,#hc-phone),#hub-cam[data-state="stopped"] #hc-shoot,#hub-cam:not([data-state="live"]) .hc-tools,#hub-cam [hidden]{display:none}
+    #hub-cam:not([data-state="live"]) #hc-zoom{visibility:hidden}
+    #hub-cam[data-state="shot"] :is(#hc-again,#hc-use),#hub-cam[data-state="stopped"] #hc-again{display:block}
+    #hub-cam[data-state="shot"] #hc-again{grid-column:1}
+    #hub-cam[data-state="shot"] #hc-use{grid-column:3}
+  </style>
+  <dialog id="hub-cam" role="dialog" aria-modal="true" aria-label="Take a photo" data-state="opening">
+    <div class="hc-stage">
+      <video id="hc-video" playsinline muted></video>
+      <canvas id="hc-shot" role="img" aria-label="The photo you took"></canvas>
+      <p id="hc-say" role="status"></p>
+      <div class="hc-tools">
+        <button type="button" id="hc-torch" aria-pressed="false" hidden>Light</button>
+        <button type="button" id="hc-lens" hidden>Lens</button>
+      </div>
+    </div>
+    <input id="hc-zoom" type="range" aria-label="Camera zoom" hidden>
+    <div class="hc-bar">
+      <button type="button" id="hc-cancel">Cancel</button>
+      <button type="button" id="hc-shoot" aria-label="Take the photo"></button>
+      <button type="button" id="hc-again">Retake</button>
+      <button type="button" id="hc-phone">Phone camera</button>
+      <button type="button" id="hc-use">Use photo</button>
+    </div>
+  </dialog>
 
   <div id="app" class="hidden min-h-screen flex">
     <!-- Sidebar -->
@@ -17014,6 +17065,7 @@
     // navigateToPage (oppbuys-mos-2, merch-price-scan-8).
     if (name !== 'mos' && typeof mosStopScan === 'function') mosStopScan();
     if (name !== 'merch-scan' && typeof psStopScan === 'function') psStopScan();
+    if (typeof camClose === 'function' && cam.page !== name) camClose();
     // Check in (T3): its camera, and its printed list, end with the page as well.
     if (name !== 'bin-checkin' && typeof ckStopScan === 'function') { ckStopScan(); ckEndPrint(); }
     // …and a sign readied for print must not become the next page's printout.
@@ -38805,6 +38857,156 @@
     else input.removeAttribute('capture');
   }
 
+  // ══ The Hub's own camera (Brian, 2026-12-29) ═════════════════════════════════════════
+  // On an older Android the camera app takes so much memory that the phone closes the Hub behind it, and the photo
+  // never arrives (Problem reports 333 and 334, 22 seconds apart). So on a phone the picture is taken in the page.
+  //
+  // 🔑 ONE HOOK, AND THE PAGES DO NOT KNOW. A photo field about to open a camera (it has `capture`) opens this instead,
+  // and gets back what the phone's camera would have given it: a file and `change`, or `cancel`. So each page's own
+  // reading, retake and store rules are untouched, and a photo field added later is covered too.
+  // A computer keeps its file window, and "Phone camera" is always on screen: for a sharper picture, a blocked camera
+  // or a browser that can't do this.
+  const cam = { input: null, page: '', state: '', stream: null, gen: 0, lens: null, lenses: [], pass: false };
+
+  document.addEventListener('click', e => {
+    const f = e.target;
+    if (cam.pass || !(f instanceof HTMLInputElement) || f.type !== 'file' || !f.hasAttribute('capture')) return;
+    try { if (!matchMedia('(pointer: coarse)').matches || !el('hub-cam').showModal || !navigator.mediaDevices.getUserMedia) return; }
+    catch (x) { return; }
+    e.preventDefault();
+    camOpen(f);
+  }, true);
+
+  function camOpen(input) {
+    // One camera at a time: a phone refuses the second, or takes the first one's picture away.
+    if (psScanning || psStarting) { psStopScan(); psStatus(''); }
+    mosStopScan();
+    cam.input = input; cam.page = currentPage;
+    if (window.hubLog) window.hubLog.ownCamera();
+    el('hub-cam').showModal();
+    camStart();
+  }
+  function camSet(state, say) {
+    cam.state = el('hub-cam').dataset.state = state;
+    el('hc-say').textContent = say || '';
+    el('hc-shoot').disabled = state !== 'live';
+    el('hc-again').textContent = state === 'stopped' ? 'Try again' : 'Retake';
+  }
+  // Also ends a start still in flight: its number is stale, and it switches off what it opened.
+  function camOff() {
+    cam.gen++;
+    if (cam.stream) cam.stream.getTracks().forEach(t => t.stop());
+    cam.stream = null;
+    el('hc-video').srcObject = null;
+    el('hc-torch').setAttribute('aria-pressed', 'false');
+  }
+  const camTrack = () => cam.stream && cam.stream.getVideoTracks()[0];
+
+  async function camStart() {
+    camOff();
+    const gen = cam.gen;
+    camSet('opening', 'Opening the camera…');
+    let stream = null;
+    try {
+      // 1080p is more than the 1280px a tag is sent at, and light on a phone short of memory. A Bill of Lading is sent
+      // at 1800px (data-sharp), so it asks for more. `ideal`: a camera without it gives what it has.
+      const sharp = cam.input.dataset.sharp === '1';
+      const want = { width: { ideal: sharp ? 3840 : 1920 }, height: { ideal: sharp ? 2160 : 1080 }, advanced: [{ focusMode: 'continuous' }] };
+      if (cam.lens) want.deviceId = { exact: cam.lens }; else want.facingMode = { ideal: 'environment' };
+      stream = await navigator.mediaDevices.getUserMedia({ video: want });
+      if (gen !== cam.gen) { stream.getTracks().forEach(t => t.stop()); return; }
+      cam.stream = stream;               // before play(), so a stop during it ends this stream
+      const v = el('hc-video');
+      v.muted = true; v.srcObject = stream;
+      await v.play();
+    } catch (e) {
+      if (gen !== cam.gen) return;       // closed or restarted meanwhile: nothing to say
+      camOff(); cam.lens = null;         // a remembered lens that is gone would fail every time
+      const name = (e && e.name) || 'Error';
+      camSet('stopped', name === 'NotAllowedError'
+        ? "The camera is blocked for the Hub. Allow it in your browser's settings, or use the phone's camera."
+        : "The camera did not open. Try again, or use the phone's camera.");
+      if (window.hubLog && name !== 'NotAllowedError') window.hubLog.report('error', `The Hub's camera did not open: ${name}`);
+      return;
+    }
+    if (gen !== cam.gen) return;
+    const v = el('hc-video'), track = camTrack(), zoom = el('hc-zoom');
+    if (window.hubLog) window.hubLog.step(`camera ${v.videoWidth}x${v.videoHeight}`);
+    let caps = {};
+    try { caps = track.getCapabilities() || {}; } catch (e) {}
+    el('hc-torch').hidden = !caps.torch;
+    zoom.hidden = !(caps.zoom && caps.zoom.max > 1);
+    if (!zoom.hidden) {
+      zoom.min = Math.max(1, caps.zoom.min || 1); zoom.max = Math.min(caps.zoom.max, 6);
+      zoom.step = caps.zoom.step || 0.1; zoom.value = zoom.min;
+    }
+    camSet('live');
+    try { cam.lenses = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').map(d => d.deviceId); } catch (e) {}
+    el('hc-lens').hidden = cam.lenses.length < 2;
+  }
+
+  function camShoot() {
+    const v = el('hc-video'), c = el('hc-shot');
+    if (cam.state !== 'live' || !v.videoWidth) return;
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    camOff();                            // off while the picture is looked at: Retake starts it again
+    camSet('shot');
+  }
+  function camUse() {
+    if (cam.state !== 'shot') return;
+    const gen = cam.gen, input = cam.input;
+    el('hc-shot').toBlob(b => {
+      if (gen !== cam.gen) return;       // Retake, a second tap, or closed meanwhile
+      if (!b) { camSet('stopped', 'That photo could not be kept. Take it again.'); return; }
+      const files = new DataTransfer();
+      files.items.add(new File([b], 'photo.jpg', { type: 'image/jpeg' }));
+      cam.input = null;
+      camClose();
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, 'image/jpeg', 0.92);
+  }
+  function camClose() { camOff(); if (el('hub-cam').open) el('hub-cam').close(); }
+  // Every way out ends here: Cancel, the phone's Back, Escape, a photo, a page change. Without a photo it says so, as a
+  // phone's own camera does.
+  el('hub-cam').addEventListener('close', () => {
+    if (el('hub-cam').open) return;      // this arrives a moment late: it has been opened again since
+    camOff();
+    el('hc-shot').width = el('hc-shot').height = 0;   // a full picture's memory, given back
+    const input = cam.input;
+    cam.input = null;
+    if (input) input.dispatchEvent(new Event('cancel', { bubbles: true }));
+  });
+  // The Hub's edge swipe goes back a page, and would do it behind the camera.
+  el('hub-cam').addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+  el('hc-cancel').addEventListener('click', camClose);
+  el('hc-shoot').addEventListener('click', camShoot);
+  el('hc-use').addEventListener('click', camUse);
+  el('hc-again').addEventListener('click', camStart);
+  el('hc-phone').addEventListener('click', () => {
+    const input = cam.input;
+    cam.input = null;
+    camClose();                          // first: the camera app can't have it while the page does
+    cam.pass = true;
+    try { if (input) input.click(); } finally { cam.pass = false; }
+  });
+  el('hc-zoom').addEventListener('input', e => { const t = camTrack(); if (t) t.applyConstraints({ advanced: [{ zoom: Number(e.target.value) }] }).catch(() => {}); });
+  el('hc-torch').addEventListener('click', async e => {
+    const b = e.currentTarget, t = camTrack(), on = b.getAttribute('aria-pressed') !== 'true';
+    try { await t.applyConstraints({ advanced: [{ torch: on }] }); if (t === camTrack()) b.setAttribute('aria-pressed', String(on)); } catch (x) {}
+  });
+  el('hc-lens').addEventListener('click', () => {
+    const t = camTrack(), now = t && t.getSettings().deviceId;
+    cam.lens = cam.lenses[(cam.lenses.indexOf(now) + 1) % cam.lenses.length];
+    camStart();
+  });
+  // Nor may it outlive the page being seen (stopCamerasWhenHidden). A picture already taken stays.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !el('hub-cam').open || (cam.state !== 'live' && cam.state !== 'opening')) return;
+    camOff(); camSet('stopped', 'The camera stopped while the app was in the background.');
+  });
+
   // 🔑 `max` and `quality` are PARAMETERS, defaulting to the values every existing
   // caller was hardcoded to. 1280px / q0.82 was tuned for a printed pallet tag and a
   // product shot; a Bill of Lading is a dense form whose trailer and seal numbers are
@@ -40764,13 +40966,13 @@
   }
 
   // ── Camera ────────────────────────────────────────────────────────────────
-  // 🔑 The native camera via <input capture>, not getUserMedia — it is what survives
-  // inside an installed PWA, which is where this page lives.
+  // 🔑 The photo field, as everywhere: on a phone it opens the Hub's own camera (camOpen), on a computer a file window.
   // 🔑 syncCameraCapture runs on EVERY open, not once at init: a tablet can gain or lose
   // a mouse, and the attribute is cheap to re-assert.
   function irPick() {
     const input = el('ir-photo');
     syncCameraCapture(input);
+    input.dataset.sharp = irState.mode === 'bol' ? '1' : '';   // small print, sent at IR_BOL_MAX_PX
     try {
       input.click();
     } catch (e) {

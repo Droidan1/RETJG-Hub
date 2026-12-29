@@ -595,6 +595,8 @@ async function contrast(page, label, rootSel = '#page-backroom', min = 11) {
 }
 // The camera opens a file chooser; the generated photo is handed to it, as a person would pick one.
 async function pickPhoto(page, sel) {
+  const phone = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);   // there, through the Hub's own camera
+  if (phone) { await page.click(sel); sel = '#hc-phone'; }
   const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click(sel)]);
   await fc.setFiles([PHOTO]);
 }

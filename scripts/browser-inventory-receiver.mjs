@@ -420,7 +420,10 @@ for (const [label, opts, wantCapture] of [
   });
   check(cap === wantCapture, `[${label}] Inventory Receiver capture is ${JSON.stringify(wantCapture)} (got ${JSON.stringify(cap)})`);
   check(bd === wantCapture, `[${label}] Bin Dump capture is ${JSON.stringify(wantCapture)} — same rule, no phone regression`);
-  check(chooser, `[${label}] a picker actually opened`);
+  await page.waitForTimeout(300);
+  const cam = await page.evaluate(() => document.getElementById('hub-cam').open);
+  check(label === 'phone' ? cam && !chooser : chooser && !cam, `[${label}] ${label === 'phone' ? "the Hub's own camera" : 'a file window'} actually opened`);
+  if (cam) await page.click('#hc-cancel');
 
   // ── Bin Dump's typed entry ────────────────────────────────────
   // 🛑 Checked HERE because this context is the one already watching for a file chooser,
@@ -434,7 +437,7 @@ for (const [label, opts, wantCapture] of [
   await page.evaluate(() => window.bdCloseModal());
   await page.click('#bd-manual');
   await page.waitForTimeout(500);
-  check(!chooser, `[${label}] 🛑 Bin Dump's Enter Manually opens NO camera`);
+  check(!chooser && !(await page.evaluate(() => document.getElementById('hub-cam').open)), `[${label}] 🛑 Bin Dump's Enter Manually opens NO camera`);
   check(await page.isVisible('#bd-modal'), `[${label}] ...it opens the form`);
   check(!(await page.isVisible('#bd-m-shot')), `[${label}] ...with the photo block hidden`);
   check(await page.isVisible('#bd-m-manual'), `[${label}] ...and its own instructions visible`);

@@ -214,8 +214,10 @@ const dialogWith = (page, text) => page.evaluate(t => [...document.querySelector
   .some(d => d.style.zIndex === '99999' && d.textContent.includes(t)), text);
 const waitDialog = (page, text) => page.waitForFunction(t => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
   .some(d => d.style.zIndex === '99999' && d.textContent.includes(t)), text, { timeout: 5000 });
+// On a phone the button opens the Hub's own camera (browser-hub-camera.mjs); a file comes in through its Phone camera button.
 async function pickPhoto(page, file, via = '#bd-begin .bd-primary') {
-  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click(via)]);
+  await page.click(via); await page.waitForSelector('#hub-cam[open]', { timeout: 3000 });
+  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click('#hc-phone')]);
   await fc.setFiles(file);
 }
 
@@ -329,7 +331,7 @@ await section('5. store (bin-dump-3)', async () => {
   let chooser = false;
   page.on('filechooser', () => { chooser = true; });
   await page.click('#bd-begin .bd-primary'); await page.waitForTimeout(600);
-  check(!chooser, '🛑 on "All stores", Begin opens no camera');
+  check(!chooser && !(await page.evaluate(() => document.getElementById('hub-cam').open)), '🛑 on "All stores", Begin opens no camera');
   check(/Pick the store this pallet is going into first/.test(await page.textContent('#bd-status')), '...and says to pick a store');
   check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'bd-store'), '...pointing at the picker');
   await page.click('#bd-manual'); await settle(page);
@@ -411,8 +413,7 @@ await section('8. Retake (bin-dump-14)', async () => {
   await page.click('#bd-manual'); await settle(page);
   await page.fill('#bd-f-barcode', 'PRM-777-1');
   await page.fill('#bd-f-pallet_name', 'TYPED BY HAND');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click('#bd-m-retake')]);
-  void fc;                                                        // …and dismissed: no file is set
+  await page.click('#bd-m-retake'); await page.click('#hc-cancel');   // the camera opens, and is dismissed
   await page.waitForTimeout(600);
   check(await modalOpen(page), '🛑 the typed form is still open after the camera is dismissed');
   check(await page.inputValue('#bd-f-barcode') === 'PRM-777-1' && await page.inputValue('#bd-f-pallet_name') === 'TYPED BY HAND',

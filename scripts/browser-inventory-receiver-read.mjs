@@ -221,12 +221,15 @@ const box = (page, sel) => page.evaluate(s => {
   return { h: r.height, on: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
            top: !!hit && (hit === e || e.contains(hit)), text: e.textContent.trim() };
 }, sel);
+// On a phone the button opens the Hub's own camera (browser-hub-camera.mjs); a file comes in through its Phone camera button.
 async function pickPhoto(page, file, via = '#ir-begin .ir-primary') {
-  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click(via)]);
+  await page.click(via); await page.waitForSelector('#hub-cam[open]', { timeout: 3000 });
+  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click('#hc-phone')]);
   await fc.setFiles(file);
 }
 async function dismissChooser(page, via) {
-  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click(via)]);
+  await page.click(via); await page.waitForSelector('#hub-cam[open]', { timeout: 3000 });
+  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 3000 }), page.click('#hc-phone')]);
   void fc;                                   // …and dismissed: no file is set, no change event
 }
 async function openReadBack(page) {
