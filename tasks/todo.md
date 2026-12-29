@@ -1,4 +1,4 @@
-# Sign-in page: one card (2026-12-29) — BUILT, not merged; one worker deploy owed after the merge
+# Sign-in page: one card (2026-12-29) — LIVE (#543, v406, main worker 0b24285c); a try on real phones still owed
 
 **Ask (Brian):** "Let's redesign the login page. Build me 3 previews to review first", then "Build One card. Email field open first, associate
 tab beside it; closest to today's page".
@@ -14,12 +14,16 @@ tab beside it; closest to today's page".
   "Sending…" button
 - [x] The invite email no longer says to tap "Already have an account?", a button this removes (`worker.js`)
 - [x] `scripts/browser-login.mjs`; DESIGN.md §3.4; cache v406
-- [ ] Merge (Brian): the page goes live with it
-- [ ] Deploy the main worker (Brian): only the invite email's sentence and a comment change
+- [x] Merge (Brian): the live page matched main byte for byte on three passes
+- [x] Deploy the main worker (Brian): only the invite email's sentence and a comment changed; the live code holds the exact build from main
 - [ ] Try it on a real iPhone and a real Android phone: a code pasted or filled in from the keyboard, and the passkey
 
-**Deploy order:** merge, then the worker. Until the worker goes out, a new invite names a button that is no longer there; the email form it
-leads to is already open. No migration.
+**Deploy order:** merge, then the worker. No migration.
+
+**Review:** who can sign in did not change: the page makes the same calls with the same fields. The new check first passed a page nobody could
+scroll, because a script can scroll a box with overflow hidden and a person can't; it now turns a real wheel. All seven planted breaks are
+caught. Two suites run at the same time can trip over the harness's one temp file (`scripts/lib/worker-harness.mjs:24`); `npm test` runs them
+one by one, so it never does.
 
 # Directions links: the Hub refuses what the website would drop (2026-12-28) — LIVE (#541, main worker fc2815fd, retjg-mcp 5c023a98; bargainlane-site #64, version c74ae6e2); a bad link in the signed-in Store Settings page still to be tried
 
