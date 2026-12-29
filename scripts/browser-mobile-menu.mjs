@@ -63,9 +63,9 @@ const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-
 const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'deals-emails', 'bin-tickets', 'bin-checkin'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
-// Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver.
+// Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver; Pallet Processing, between them, on 2026-12-29.
 // ATS (2026-12-22): Warehouse, in every business, for admins and superusers.
-const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys'];
+const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys'];
 // Each role's phone, written down. '@switch' / '@report' / '@signout' are the action rows (Report a problem, 2026-12-07).
 const EXPECT = {
   superuser: { role: 'superuser', businesses: [BL, ECOM], biz: 'bl',
@@ -83,18 +83,18 @@ const EXPECT = {
   manager: { role: 'manager', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan', 'merch-signs']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // A manager of the Bin Preview pilot store (Dupont, BL4): Bin Preview, under Website, and nothing else there.
   pilotManager: { role: 'manager', stores: ['BL4'], businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Website', ['bin-preview', 'bin-tickets', 'bin-checkin']], ['Merchandising', ['merch-scan', 'merch-signs']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // The router admits an executive to Price Scan but not Sign Studio; the
   // Merchandising header used to hide both from them. No Supply, so four tabs, not five.
   executive: { role: 'executive', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Menu'],
     menu: [['Store', ['dashboard', 'weekly-summary', 'discounts', 'labor']], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // Receiver is granted but has no bar tab of its own, so it lives on the Menu.
   // Submit Photos is open to every associate with no grant (2026-10-13) — on the Menu under
   // Marketing, never on the bar (Brian, 2026-11-24: the bar is granted pages + Menu).
