@@ -263,8 +263,9 @@ V1 "comfortable" density:
   `#sidebar.ad-mode`): Back to Hub, then every group as a collapsible
   heading (the Inventory/Marketing dropdown pattern), one open at a
   time, so it fits a 900px laptop. Settings and Accessibility opened from
-  Admin keep that sidebar (2026-12-29); opened from a business, they keep
-  that business's.
+  Admin keep that sidebar (2026-12-29) and, below 1024px, have no business's
+  bottom bar: Settings has Admin's "‹ Hub" link instead. Opened from a
+  business, they keep that business's.
   The business sidebar's four groups (Marketing, Website, Merchandising,
   Inventory) open one at a time too, since 2026-12-09: opening one closes the
   others, and navigating leaves only the active page's group open

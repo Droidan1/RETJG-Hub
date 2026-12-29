@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v414';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v415';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -9872,6 +9872,8 @@
       <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
         <div class="max-w-3xl mx-auto">
           <div>
+            <!-- Only when opened from Admin (navigateToPage), where there is no bottom bar. -->
+            <button type="button" id="set-hub" onclick="navigateToPage('landing')" class="hidden lg:hidden inline-flex items-center min-h-[40px] -mt-2 text-sm font-semibold text-accent-green">‹ Hub</button>
             <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Settings</h1>
           </div>
         </div>
@@ -17196,17 +17198,19 @@
     // .sidebar or .bn-float, so `.hidden` actually wins here (unlike the
     // .sidebar .nav-item specificity trap fixed at the top of this file).
     const preApp = (page === 'landing' || page === 'no-access');
+    // Admin is hub-level too (2026-11-19): it keeps the sidebar — its OWN — but no business's bottom
+    // bar; its app bar has "‹ Hub" on a phone instead. Settings and Accessibility belong to no business,
+    // so opened from Admin they are the same (Brian, 2026-12-29: they swapped in Bargain Lane's sidebar,
+    // and its bar on a tablet turned upright). Opened from a business, they keep that one's.
+    const side = el('sidebar');
+    const inAdmin = page === 'admin-settings'
+      || ((page === 'settings' || page === 'accessibility') && !!side && side.classList.contains('ad-mode'));
     ['sidebar', 'bottom-nav'].forEach(id => {
       const n = el(id);
-      // Admin is hub-level too (2026-11-19): it keeps the sidebar — its OWN, below — but no
-      // business's bottom bar; its app bar has "‹ Hub" on a phone instead.
-      if (n) n.classList.toggle('hidden', preApp || (id === 'bottom-nav' && page === 'admin-settings'));
+      if (n) n.classList.toggle('hidden', preApp || (id === 'bottom-nav' && inAdmin));
     });
-    // Settings and Accessibility belong to no business, so opened from Admin they keep Admin's sidebar
-    // (Brian, 2026-12-29: they swapped in Bargain Lane's). Opened from a business, they keep that one's.
-    const side = el('sidebar');
-    if (side) side.classList.toggle('ad-mode', page === 'admin-settings'
-      || ((page === 'settings' || page === 'accessibility') && side.classList.contains('ad-mode')));
+    if (side) side.classList.toggle('ad-mode', inAdmin);
+    if (el('set-hub')) el('set-hub').classList.toggle('hidden', !inAdmin);
 
     // Business-aware nav. After the role gates above, never instead of them.
     try { applyBusinessNav(); } catch (_) {}

@@ -126,12 +126,15 @@ ok(!/ROLE_DOT/.test(html), 'the unused Role-column colour map is gone');
 const side = html.indexOf('<div id="ad-side"');
 ok(side > html.indexOf('</nav>', html.indexOf('<aside id="sidebar"')) && side < html.indexOf('<!-- Bottom Section -->'),
   "Admin's sidebar sits outside the sidebar's <nav>, so the phone Menu (which walks #sidebar nav) never lists it");
-ok(/side\.classList\.toggle\('ad-mode', page === 'admin-settings'\n\s+\|\| \(\(page === 'settings' \|\| page === 'accessibility'\) && side\.classList\.contains\('ad-mode'\)\)\);/.test(html),
+ok(/const inAdmin = page === 'admin-settings'\n\s+\|\| \(\(page === 'settings' \|\| page === 'accessibility'\) && !!side && side\.classList\.contains\('ad-mode'\)\);/.test(html)
+  && /side\.classList\.toggle\('ad-mode', inAdmin\);/.test(html),
   "…and replaces the business's items on Admin, and on a Settings opened from Admin (2026-12-29), only");
 ok(/#sidebar\.ad-mode > nav, #sidebar\.ad-mode #nav-switch-business, #sidebar\.ad-mode #nav-report-problem\{display:none !important\}/.test(html),
    "…hiding every business item while it does, and Report a problem (2026-12-07: Admin's list needs the height)");
-ok(/preApp \|\| \(id === 'bottom-nav' && page === 'admin-settings'\)/.test(html), 'Admin has no business bottom bar on a phone');
+ok(/preApp \|\| \(id === 'bottom-nav' && inAdmin\)/.test(html), 'Admin, and a Settings opened from it, have no business bottom bar on a phone or an upright tablet');
 ok(/id="ad-hub" onclick="navigateToPage\('landing'\)" class="lg:hidden/.test(page), "…and a ‹ Hub link instead");
+ok(/id="set-hub" onclick="navigateToPage\('landing'\)" class="hidden lg:hidden/.test(html) && /el\('set-hub'\)\.classList\.toggle\('hidden', !inAdmin\);/.test(html),
+  '…on Settings too, only when it was opened from Admin');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
