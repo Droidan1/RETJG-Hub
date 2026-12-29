@@ -1,3 +1,38 @@
+# Pallet Processing page (2026-12-29)
+
+**Ask (Brian):** "I want to add a new page in the Inventory sidebar, "Pallet Processing". This allows a store to process non-sellable units into
+a sellable unit", replacing the stores' monthly sheet. After the preview: "For FGP TJX - SEASONAL - SCG: add all the seasonal pairings, then
+build the real page".
+
+**Plugin match:** none (store operations; no plugin skill covers it).
+
+**Decided by Brian:** the office adjusts the other system by hand and ticks the pallet, or asks the store; counts are saved as they go; the items
+offered follow the pallet's type ("a seasonal pallet should only be allowed seasonal item", "a TJX pallet can be anything"); an item off the
+list is allowed with a note and flagged; managers, and associates given the page; no tag = pick the type and take a photo; a pallet that is
+already a sellable item is counted apart; fewer units than the tag says = Finish asks what happened.
+
+- [x] `migration-123.sql`: five new tables, 59 sellable items, 12 pallet types. SCG becomes any of the 15 seasonal items. Safe to run twice;
+  a second run keeps the office's edits
+- [x] Worker: `handlePalletProcessing`, 14 `pallet-*` actions. A tag is processed once across stores, held by the write itself; two phones on one
+  pallet cannot overwrite each other unseen; the office ticks the counts it was shown; then the pallet is locked (undo is the office's)
+- [x] Page: Process and Log for stores; To adjust, Log, Pallet types and Process for the office; Log only for executives. In the Inventory
+  sidebar, grantable to associates (view = log, edit = process) with a phone tab for them. Cache v408
+- [x] `scripts/test-pallet-processing.mjs` and `scripts/browser-pallet-processing.mjs` (the page on the real worker, phone and desktop, both
+  themes). 33 planted breaks, each caught; an unbroken copy passes both
+- [x] A fresh review found nine bugs, all in counts saved over bad Wi-Fi or from two phones; each fixed, with a check that fails without the fix.
+  The lesson: a save is named by an id, never by its number. Two phones at 5 that each add one both send 6, and by number the second looks
+  like the first sent twice
+- [ ] Migration 123, then the worker, then the merge (Brian). Until the migration runs the page says it isn't set up yet
+- [ ] A real tag scanned on a real phone, and a real pallet finished and adjusted
+
+**To confirm with Brian (each is an edit on the Pallet types tab, no code):**
+- Pairings set by his rule rather than named by him: SHG (same 15 as SCG), Home Decor, Small Soft, FG Throw Away (anything), FG T Home Decor
+- Pallet types seen on past tags with no pairing, so they can become anything and are flagged: FGP ONE - OTHER (the most common), general
+  merchandise bins, coats, fall/winter apparel, JCPS bedding, JCPS small soft, backpacks, winter shoes
+- Seasonal names with no item number found, so not on the list: Christmas, Easter and Valentines candy, Lawn & Garden, FG Costumes
+
+**Found, not fixed:** on phones Backroom's sticky total sits 4px under the floating bar (`#page-backroom .bk-foot`, 78px; this page uses 84px).
+
 # Weekly card: today's live sales count (2026-12-29)
 
 **Ask (Brian):** "Fix the dashboard's Weekly card so it counts today's live sales like the Monthly card does, then open the PR".

@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v407';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v408';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1909,6 +1909,10 @@
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h12v9H1z"/><path d="M13 10h4.5l3.5 3.5V16H13z"/><circle cx="5.5" cy="18.5" r="1.9"/><circle cx="17" cy="18.5" r="1.9"/></svg></span>
               <span class="nav-label">Inventory Receiver</span>
             </div>
+            <div id="nav-pallet-processing" class="nav-item nav-subitem" data-page="pallet-processing" onclick="navigateToPage('pallet-processing')">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h18M5 17v3M12 17v3M19 17v3"/><rect x="5" y="10" width="14" height="7" rx="1"/><path d="M12 7V2M9 4.5 12 2l3 2.5"/></svg></span>
+              <span class="nav-label">Pallet Processing</span>
+            </div>
             <div id="nav-backroom" class="nav-item nav-subitem" data-page="backroom" onclick="navigateToPage('backroom')">
               <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/></svg></span>
               <span class="nav-label">Backroom Inventory</span>
@@ -2021,6 +2025,10 @@
       <!-- Backroom Inventory for an associate granted it (2026-12-03), the same reason as Bin Dump. -->
       <button id="bn-backroom" data-tab="backroom" aria-label="Backroom Inventory" onclick="navigateToPage('backroom')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
         <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="7" height="6" rx="1"/><rect x="13" y="3" width="7" height="6" rx="1"/><rect x="8.5" y="10" width="7" height="6" rx="1"/><path d="M2 19h20M4 19v2M12 19v2M20 19v2"/></svg><span class="bn-lb">Backroom</span>
+      </button>
+      <!-- Pallet Processing for an associate granted it (2026-12-29), the same reason again. -->
+      <button id="bn-pallet-processing" data-tab="pallet-processing" aria-label="Pallet Processing" onclick="navigateToPage('pallet-processing')" class="bn-tab hidden flex-1 flex-col items-center py-1 font-semibold text-opl-inkDim dark:text-op-inkDim">
+        <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h18M5 17v3M12 17v3M19 17v3"/><rect x="5" y="10" width="14" height="7" rx="1"/><path d="M12 7V2M9 4.5 12 2l3 2.5"/></svg><span class="bn-lb">Pallets</span>
       </button>
       <!-- Price Scan for an associate granted it (2026-09-30) — the same reason as the two
            above. Managers do not get it back: it left their bar for the Menu on 2026-09-22. -->
@@ -4972,6 +4980,204 @@
       </div>
 
     </div><!-- end #page-inventory-receiver -->
+
+    <!-- ══ Pallet Processing (2026-12-29) ════════════════════════════════════════
+         A store turns a pallet into items it can sell; the office then adjusts the inventory system
+         by hand and ticks the pallet adjusted. Worker: handlePalletProcessing (migration-123).
+         DESIGN.md §4.8's panel + bar, its own `pp-` classes, colours stated for both themes. -->
+    <div id="page-pallet-processing" class="hidden">
+      <style>
+        /* 🛑 [hidden] loses to an author `display`, so it is made to win once for the page. */
+        #page-pallet-processing [hidden]{display:none !important}
+        #page-pallet-processing{
+          --pp-panel:#ffffff;--pp-panelHi:#fafaf6;--pp-ink:#14110a;--pp-dim:#6b6453;
+          --pp-hair:rgba(20,16,8,.10);--pp-border:rgba(20,16,8,.22);
+          --pp-brand:#166534;--pp-brandWash:rgba(34,197,94,.10);--pp-brandEdge:rgba(22,101,52,.30);
+          --pp-fill:rgb(var(--accent-green));--pp-onFill:#06210f;
+          --pp-good:#166534;--pp-goodWash:rgba(34,197,94,.10);--pp-goodEdge:rgba(22,101,52,.30);
+          --pp-warn:#92400e;--pp-warnWash:rgba(245,158,11,.16);--pp-warnEdge:rgba(180,83,9,.45);
+          --pp-bad:#a93226;--pp-badWash:rgba(192,57,43,.10);--pp-badEdge:rgba(192,57,43,.40);
+          --pp-blue:#1d4ed8;--pp-blueWash:rgba(59,130,246,.08);--pp-blueEdge:rgba(59,130,246,.40);
+          color:var(--pp-ink);color-scheme:light;font-size:14px;line-height:1.5}
+        .dark #page-pallet-processing{
+          --pp-panel:rgb(var(--op-panel));--pp-panelHi:rgb(var(--op-panelHi));--pp-ink:rgb(var(--op-ink));--pp-dim:rgb(var(--op-inkDim));
+          --pp-hair:rgba(255,255,255,.09);--pp-border:rgba(255,255,255,.16);
+          --pp-brand:rgb(var(--accent-green));--pp-brandWash:rgb(var(--accent-green) / .10);--pp-brandEdge:rgb(var(--accent-green) / .30);
+          --pp-good:#22c55e;--pp-goodWash:rgba(34,197,94,.10);--pp-goodEdge:rgba(34,197,94,.30);
+          --pp-warn:#f59e0b;--pp-warnWash:rgba(245,158,11,.14);--pp-warnEdge:rgba(245,158,11,.45);
+          --pp-bad:#f87171;--pp-badWash:rgba(239,68,68,.12);--pp-badEdge:rgba(239,68,68,.42);
+          --pp-blue:#60a5fa;--pp-blueWash:rgba(96,165,250,.08);--pp-blueEdge:rgba(96,165,250,.38);
+          color-scheme:dark}
+        #page-pallet-processing :focus-visible{outline:2px solid var(--pp-brand);outline-offset:2px}
+        #page-pallet-processing b{font-weight:600}
+        #page-pallet-processing .pp-dim{color:var(--pp-dim)}
+        #page-pallet-processing .pp-sm{font-size:12px}
+        #page-pallet-processing .pp-num{font-variant-numeric:tabular-nums}
+        #page-pallet-processing .pp-t{font-weight:600;font-size:14px;color:var(--pp-ink);overflow-wrap:anywhere}
+
+        /* Header: store picker and tabs, as Backroom's. */
+        #page-pallet-processing .pp-sel{height:40px;border-radius:8px;border:1px solid var(--pp-border);background:var(--pp-panel);color:var(--pp-ink);
+          padding:0 10px;font-family:inherit;font-size:13px;max-width:100%}
+        #page-pallet-processing .pp-sel option{background:var(--pp-panel);color:var(--pp-ink)}
+        #page-pallet-processing .pp-tabs{display:flex;gap:2px;margin:12px 0 -16px;overflow-x:auto;scrollbar-width:none}
+        #page-pallet-processing .pp-tab{background:transparent;border:0;border-bottom:2px solid transparent;font-family:inherit;font-size:14px;font-weight:600;
+          padding:10px 12px;color:var(--pp-dim);white-space:nowrap;cursor:pointer}
+        #page-pallet-processing .pp-tab:hover{color:var(--pp-ink)}
+        #page-pallet-processing .pp-tab:focus-visible{outline-offset:-3px}
+        #page-pallet-processing .pp-tab[aria-selected="true"]{color:var(--pp-brand);border-bottom-color:var(--pp-brand)}
+        #page-pallet-processing .pp-tab-n{font-size:11px;padding:1px 6px;border-radius:999px;margin-left:6px;background:var(--pp-warnWash);color:var(--pp-warn);font-weight:600}
+
+        #page-pallet-processing .pp-stack{display:flex;flex-direction:column;gap:14px;max-width:980px;margin:0 auto}
+        #page-pallet-processing .pp-panel{background:var(--pp-panel);border:1px solid var(--pp-hair);border-radius:14px;overflow:hidden;color:var(--pp-ink)}
+        #page-pallet-processing .pp-bar{background:var(--pp-panelHi);border-bottom:1px solid var(--pp-hair);padding:10px 15px;display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;min-height:46px}
+        #page-pallet-processing .pp-bar b{font-size:14px;font-weight:600;color:var(--pp-ink)}
+        #page-pallet-processing .pp-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        #page-pallet-processing .pp-pad{padding:15px}
+        #page-pallet-processing .pp-empty{padding:26px 15px;text-align:center;color:var(--pp-dim);font-size:13px}
+
+        #page-pallet-processing .pp-btn{font-family:inherit;border:1px solid transparent;border-radius:10px;font-weight:600;font-size:14px;min-height:44px;padding:0 18px;cursor:pointer;
+          transition:filter .15s,background .15s}
+        #page-pallet-processing .pp-btn:disabled{opacity:.45;cursor:not-allowed}
+        #page-pallet-processing .pp-pri{background:var(--pp-fill);color:var(--pp-onFill)}
+        #page-pallet-processing .pp-pri:hover:not(:disabled){filter:brightness(1.07)}
+        #page-pallet-processing .pp-gho{background:transparent;border-color:var(--pp-border);color:var(--pp-ink)}
+        #page-pallet-processing .pp-gho:hover:not(:disabled){background:var(--pp-panelHi)}
+        #page-pallet-processing .pp-b-sm{min-height:36px;font-size:13px;padding:0 13px;border-radius:8px}
+        #page-pallet-processing .pp-link{background:none;border:0;font-family:inherit;color:var(--pp-brand);font-weight:600;font-size:13px;padding:10px 0;text-align:left;cursor:pointer}
+        #page-pallet-processing .pp-link.bad{color:var(--pp-bad)}
+
+        /* Start card and the how-to */
+        #page-pallet-processing .pp-cap{text-align:center;padding:26px 20px}
+        #page-pallet-processing .pp-cap h2{font-size:17px;font-weight:600;color:var(--pp-ink)}
+        #page-pallet-processing .pp-cap p{color:var(--pp-dim);font-size:13px;max-width:330px;margin:5px auto 16px}
+        #page-pallet-processing .pp-cap-b{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+        #page-pallet-processing .pp-how{border-top:1px solid var(--pp-hair)}
+        #page-pallet-processing .pp-how summary{padding:13px 15px;font-size:13px;font-weight:600;cursor:pointer}
+        #page-pallet-processing .pp-how summary:focus-visible{outline-offset:-3px}
+        #page-pallet-processing .pp-how ol{list-style:decimal;margin:0;padding:0 15px 15px 33px;color:var(--pp-dim);font-size:13px}
+        #page-pallet-processing .pp-how li{margin-bottom:6px}
+        #page-pallet-processing .pp-how li b{color:var(--pp-ink);font-weight:600}
+
+        #page-pallet-processing .pp-row{display:flex;gap:12px;align-items:center;padding:12px 15px;border:0;border-bottom:1px solid var(--pp-hair);width:100%;
+          background:transparent;color:var(--pp-ink);font-family:inherit;font-size:14px;text-align:left}
+        #page-pallet-processing .pp-row:last-child{border-bottom:0}
+        #page-pallet-processing button.pp-row{cursor:pointer}
+        #page-pallet-processing button.pp-row:hover{background:var(--pp-panelHi)}
+        #page-pallet-processing button.pp-row:focus-visible{outline-offset:-3px}
+        #page-pallet-processing .pp-row-m{flex:1;min-width:0;overflow-wrap:anywhere}
+        #page-pallet-processing .pp-chip{display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:5px;border:1px solid var(--pp-border);color:var(--pp-dim);white-space:nowrap}
+        #page-pallet-processing .pp-chip.g{background:var(--pp-goodWash);border-color:var(--pp-goodEdge);color:var(--pp-good)}
+        #page-pallet-processing .pp-chip.w{background:var(--pp-warnWash);border-color:var(--pp-warnEdge);color:var(--pp-warn)}
+        #page-pallet-processing .pp-chip.b{background:var(--pp-blueWash);border-color:var(--pp-blueEdge);color:var(--pp-blue)}
+        #page-pallet-processing .pp-chip.r{background:var(--pp-badWash);border-color:var(--pp-badEdge);color:var(--pp-bad)}
+        #page-pallet-processing .pp-chips{display:flex;gap:6px;flex-wrap:wrap}
+        #page-pallet-processing .pp-note{border:1px solid var(--pp-warnEdge);background:linear-gradient(var(--pp-warnWash),var(--pp-warnWash)),var(--pp-panel);color:var(--pp-ink);
+          border-radius:10px;padding:10px 12px;font-size:13px;overflow-wrap:anywhere}
+        #page-pallet-processing .pp-note.r{border-color:var(--pp-badEdge);background:linear-gradient(var(--pp-badWash),var(--pp-badWash)),var(--pp-panel)}
+        #page-pallet-processing .pp-note b{font-weight:600}
+        #page-pallet-processing .pp-note .pp-btn{margin-top:9px;background:var(--pp-panel)}
+
+        /* Counting */
+        #page-pallet-processing .pp-pick{display:flex;gap:8px;flex-wrap:wrap}
+        #page-pallet-processing .pp-pick button{border:1px solid var(--pp-border);background:transparent;color:var(--pp-ink);font-family:inherit;border-radius:10px;min-height:44px;
+          padding:6px 13px;font-size:13px;font-weight:500;text-align:left;cursor:pointer}
+        #page-pallet-processing .pp-pick button:hover{background:var(--pp-panelHi)}
+        #page-pallet-processing .pp-fld{display:block;margin-bottom:12px}
+        #page-pallet-processing .pp-fld>span{display:block;font-size:12px;font-weight:500;color:var(--pp-dim);margin-bottom:4px}
+        #page-pallet-processing .pp-in{width:100%;height:44px;background:var(--pp-panel);color:var(--pp-ink);border:1px solid var(--pp-border);border-radius:9px;padding:0 12px;font-family:inherit;font-size:16px}
+        #page-pallet-processing .pp-in::placeholder{color:var(--pp-dim);opacity:1}
+        #page-pallet-processing select.pp-in option{background:var(--pp-panel);color:var(--pp-ink)}
+        #page-pallet-processing textarea.pp-in{height:84px;padding:10px 12px;resize:vertical}
+        #page-pallet-processing .pp-step{display:flex;align-items:center;flex-shrink:0;border:1px solid var(--pp-border);border-radius:10px;overflow:hidden;background:var(--pp-panel)}
+        #page-pallet-processing .pp-step button{width:44px;height:44px;border:0;background:transparent;color:var(--pp-ink);font-family:inherit;font-size:20px;line-height:1;cursor:pointer;touch-action:manipulation}
+        #page-pallet-processing .pp-step button:hover{background:var(--pp-panelHi)}
+        #page-pallet-processing .pp-step button:focus-visible,#page-pallet-processing .pp-step input:focus-visible{outline-offset:-3px}
+        #page-pallet-processing .pp-step input{width:66px;height:44px;border:0;border-left:1px solid var(--pp-hair);border-right:1px solid var(--pp-hair);border-radius:0;background:transparent;
+          color:var(--pp-ink);text-align:center;font-family:inherit;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+        #page-pallet-processing .pp-step input::placeholder{color:var(--pp-dim);opacity:1}
+        #page-pallet-processing .pp-res{max-height:250px;overflow-y:auto;border:1px solid var(--pp-hair);border-radius:10px;margin-top:8px}
+        /* The footer clears the phone's floating bar (#bottom-nav, up to 82px over the safe area) below lg. */
+        #page-pallet-processing .pp-foot{position:sticky;bottom:0;z-index:3;background:var(--pp-panel);border-top:1px solid var(--pp-hair);padding:12px 20px;display:flex;gap:12px;align-items:center}
+        @media (max-width:1023px){#page-pallet-processing .pp-foot{bottom:calc(84px + env(safe-area-inset-bottom))}}
+        #page-pallet-processing .pp-foot-t{flex:1;min-width:0}
+        #page-pallet-processing .pp-foot-n{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15;color:var(--pp-ink)}
+        #page-pallet-processing .pp-foot-m{font-size:12px;color:var(--pp-dim)}
+        #page-pallet-processing .pp-foot-m.bad{color:var(--pp-bad)}
+
+        /* Log and office */
+        #page-pallet-processing .pp-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+        #page-pallet-processing .pp-tile{background:var(--pp-panel);border:1px solid var(--pp-hair);border-radius:12px;padding:11px 13px;color:var(--pp-ink)}
+        #page-pallet-processing .pp-tile span{font-size:11px;font-weight:500;color:var(--pp-dim);display:block}
+        #page-pallet-processing .pp-tile b{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.25}
+        #page-pallet-processing .pp-seg{display:inline-flex;border:1px solid var(--pp-border);border-radius:8px;overflow:hidden}
+        #page-pallet-processing .pp-seg button{background:transparent;border:0;color:var(--pp-dim);font-family:inherit;font-size:13px;font-weight:500;min-height:36px;padding:0 12px;cursor:pointer}
+        #page-pallet-processing .pp-seg button+button{border-left:1px solid var(--pp-border)}
+        #page-pallet-processing .pp-seg button:focus-visible{outline-offset:-3px}
+        #page-pallet-processing .pp-seg button[aria-pressed="true"]{background:var(--pp-fill);color:var(--pp-onFill);font-weight:600}
+        #page-pallet-processing table.pp-tbl{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;color:var(--pp-ink)}
+        #page-pallet-processing .pp-tbl th{font-size:11px;font-weight:600;color:var(--pp-dim);text-align:left;background:var(--pp-panelHi);padding:8px 12px;border-bottom:1px solid var(--pp-hair);white-space:nowrap}
+        #page-pallet-processing .pp-tbl td{padding:10px 12px;font-size:13px;border-bottom:1px solid var(--pp-hair);vertical-align:top;overflow-wrap:anywhere}
+        #page-pallet-processing .pp-tbl tr:last-child td{border-bottom:0}
+        #page-pallet-processing .pp-tbl th.n,#page-pallet-processing .pp-tbl td.n{text-align:right}
+        #page-pallet-processing .pp-move{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+        #page-pallet-processing .pp-move h3{font-size:12px;font-weight:500;color:var(--pp-dim);margin-bottom:5px}
+        #page-pallet-processing .pp-mv{display:flex;gap:10px;font-size:13px;padding:3px 0}
+        #page-pallet-processing .pp-mv i{font-style:normal;font-weight:600;min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+        #page-pallet-processing .pp-mv>span{min-width:0;overflow-wrap:anywhere}
+        #page-pallet-processing .pp-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+
+        /* Dialogs: over the header and the phone's bar, under uiConfirm. */
+        #page-pallet-processing .pp-ov{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;
+          padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);overscroll-behavior:contain}
+        #page-pallet-processing .pp-dlg{background:var(--pp-panel);color:var(--pp-ink);border:1px solid var(--pp-border);border-radius:14px;width:100%;max-width:460px;max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+        #page-pallet-processing .pp-dlg-b{padding:15px;overflow-y:auto;overscroll-behavior:contain}
+        #page-pallet-processing .pp-dlg-f{border-top:1px solid var(--pp-hair);padding:12px 15px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+        #page-pallet-processing .pp-dlg img{display:block;max-width:100%;max-height:60vh;margin:0 auto;border-radius:10px;border:1px solid var(--pp-hair)}
+        #page-pallet-processing .pp-opt{display:flex;gap:10px;align-items:center;min-height:44px;padding:4px 12px;border:1px solid var(--pp-border);border-radius:10px;margin-bottom:8px;cursor:pointer;font-size:14px}
+        #page-pallet-processing .pp-opt:has(:checked){border-color:var(--pp-brand);background:var(--pp-brandWash)}
+        #page-pallet-processing .pp-opt input{accent-color:var(--pp-brand);width:18px;height:18px;flex-shrink:0}
+        #page-pallet-processing .pp-toast{position:fixed;left:50%;bottom:calc(160px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:var(--pp-ink);color:var(--pp-panel);
+          border-radius:10px;padding:10px 14px;font-size:13px;font-weight:500;display:flex;gap:14px;align-items:center;width:max-content;max-width:92%}
+        #page-pallet-processing .pp-toast button{background:none;border:0;font-family:inherit;color:inherit;font-size:13px;font-weight:600;text-decoration:underline;min-height:28px;cursor:pointer}
+
+        @media (max-width:640px){
+          #page-pallet-processing .pp-sel{height:44px;font-size:16px}
+          #page-pallet-processing .pp-tab{padding:10px 9px}
+          #page-pallet-processing .pp-tiles{grid-template-columns:1fr 1fr}
+          #page-pallet-processing .pp-move{grid-template-columns:1fr}
+          #page-pallet-processing .pp-line{flex-wrap:wrap}
+          #page-pallet-processing .pp-line .pp-step{margin-left:auto}
+          #page-pallet-processing .pp-b-sm,#page-pallet-processing .pp-seg button{min-height:44px}
+          #page-pallet-processing .pp-foot{padding:10px 14px}
+          #page-pallet-processing table.pp-stk,#page-pallet-processing .pp-stk tbody,#page-pallet-processing .pp-stk tr,#page-pallet-processing .pp-stk td{display:block}
+          #page-pallet-processing .pp-stk thead{display:none}
+          #page-pallet-processing .pp-stk tr{padding:11px 14px;border-bottom:1px solid var(--pp-hair)}
+          #page-pallet-processing .pp-stk tr:last-child{border-bottom:0}
+          #page-pallet-processing .pp-stk td,#page-pallet-processing .pp-stk td.n{border:0;padding:2px 0;text-align:left}
+          #page-pallet-processing .pp-stk td[data-l]::before{content:attr(data-l) " ";color:var(--pp-dim)}
+        }
+      </style>
+
+      <div class="bg-opl-panel dark:bg-op-panel border-b border-[rgba(20,16,8,0.08)] dark:border-op-border px-4 sm:px-6 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sticky top-0 z-10 transition-colors">
+        <div class="max-w-7xl mx-auto flex items-end gap-3 flex-wrap">
+          <div class="flex-1 min-w-0">
+            <h1 class="text-2xl font-brand text-accent-green uppercase tracking-wide">Pallet Processing</h1>
+            <p id="pp-lead" class="text-sm text-opl-inkDim dark:text-op-inkDim mt-0.5">Turn a pallet into items you can sell</p>
+          </div>
+          <select id="pp-store" class="pp-sel" aria-label="Store" hidden></select>
+        </div>
+        <div class="max-w-7xl mx-auto"><div id="pp-tabs" class="pp-tabs" role="tablist" aria-label="Pallet Processing sections"></div></div>
+      </div>
+      <!-- 🔑 Each of these is replaced whole by its own render (§4.8 trap 7). The file input is outside them all. -->
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-10"><div id="pp-body" class="pp-stack"></div></div>
+      <div id="pp-foot" class="pp-foot" hidden>
+        <div class="pp-foot-t"><div id="pp-total" class="pp-foot-n"></div><div id="pp-saved" class="pp-foot-m" role="status"></div></div>
+        <button type="button" class="pp-btn pp-pri" data-pp="finish">Finish pallet</button>
+      </div>
+      <input id="pp-file" type="file" accept="image/*" capture="environment" hidden>
+      <div id="pp-ov"></div>
+      <div id="pp-toast" role="status"></div>
+    </div><!-- end #page-pallet-processing -->
 
     <!-- ══ Backroom Inventory (Phase 1, 2026-12-03; pallet photos, Phase 2) ══════
          Each store counts the pallets in its backroom once a week, by category, with optional
@@ -16933,6 +17139,12 @@
       const allowed = ['superuser', 'admin', 'executive', 'district_manager', 'manager'];
       if (!allowed.includes(role) && pageLevel('backroom') < 1) return;
     }
+    // Pallet Processing: same shape again. Who may count and who is the office is the worker's answer.
+    if (page === 'pallet-processing') {
+      const role = currentUser && currentUser.role;
+      const allowed = ['superuser', 'admin', 'executive', 'district_manager', 'manager'];
+      if (!allowed.includes(role) && pageLevel('pallet-processing') < 1) return;
+    }
     if (page === 'mos') {
       const role = currentUser && currentUser.role;
       const allowed = ['superuser', 'admin', 'executive', 'district_manager', 'manager'];
@@ -17105,6 +17317,9 @@
     }
     if (page === 'backroom') {
       if (typeof initBackroom === 'function') initBackroom();
+    }
+    if (page === 'pallet-processing') {
+      if (typeof initPalletProcessing === 'function') initPalletProcessing();
     }
     if (page === 'mos') {
       if (typeof initMos === 'function') initMos();
@@ -41632,6 +41847,589 @@
   window.initMos = initMos;
 
   // ═══════════════════════════════════════════════════════════════
+  // Pallet Processing (Inventory, 2026-12-29)
+  // ═══════════════════════════════════════════════════════════════
+  // A store scans a pallet, counts what it became, and finishes it; the office adjusts the inventory system by hand and
+  // ticks it adjusted, or asks the store. The worker (handlePalletProcessing) owns every rule: what a pallet may become,
+  // who may do what, and that a tag is processed once. This page draws its answers.
+  //
+  // 🔑 Counts save themselves. Each line holds `units` (what is on the screen), `saved` (what the worker last confirmed,
+  // null = not there yet), `v` (the id of that save) and `sent` (a save not answered yet); ppSave sends the difference,
+  // one request per line at a time.
+  // `pick`: the store on the counting tab and on the reading tabs, kept apart so counting at one store never narrows
+  // the office's list. `writes` goes up with every write, so a read that began before one is not drawn over it.
+  const PP = { tab: '', store: '', pick: {}, board: null, err: null, seq: 0, writes: 0, refused: 0, work: null, q: '',
+    log: null, logErr: null, logSeq: 0, month: '', logBy: 'pallet', dlg: null, scan: 0, fileFor: '', busy: false };
+  const ppEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const ppShort = s => String(s || '').replace(/^FG BL /, '').replace(/^FG /, '');
+  const ppUnits = p => p.lines.reduce((a, l) => a + l.units, 0);
+  const ppN = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+  const ppWhen = iso => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const ppDay = ymd => new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  const ppMonth = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+  const ppGet = id => PP.board && PP.board.pallets.find(p => p.id === +id);
+  const ppTitle = p => p.tag || 'No tag';
+  const ppStoreName = id => { const s = PP.board.stores.find(x => x.id === id); return s ? s.label : id; };
+  // The two lists, by number.
+  const ppItem = no => PP.board.items.find(i => i.no === String(no));
+  const ppType = no => PP.board.types.find(t => t.no === String(no));
+  const ppItemName = no => (ppItem(no) || {}).name || `Item ${no}`;
+  const ppTypeName = p => (ppType(p.type) || ppItem(p.type) || {}).name || p.type_name || `Item ${p.type}`;
+  const ppKnown = no => !!(ppType(no) || ppItem(no));
+  const ppSame = p => !ppType(p.type) && !!ppItem(p.type);                                             // already sellable
+  const ppAllowed = p => { const t = ppType(p.type); return t ? (t.any ? null : t.items) : ppItem(p.type) ? [p.type] : null; };   // null = anything
+  const ppOff = (p, l) => { if (p.status !== 'open') return l.off; const a = ppAllowed(p); return !!a && !a.includes(l.item); };
+  const PP_ST = { open: ['In progress', 'b'], review: ['Waiting for office', ''], question: ['Question from office', 'w'], done: ['Adjusted', 'g'] };
+  function ppFlags(p) {
+    const f = [], gap = p.tag_units - ppUnits(p);
+    if (!p.tag) f.push(['No tag', 'w']);
+    if (!ppKnown(p.type)) f.push(['New pallet type', 'w']);
+    if (p.lines.some(l => ppOff(p, l))) f.push(['Item not on list', 'w']);
+    if (p.status !== 'open' && p.why) f.push(p.why === 'Tag was wrong' ? ['Tag count wrong', 'r'] : [`${gap.toLocaleString('en-US')} short: ${p.why.toLowerCase()}`, 'r']);
+    if (ppSame(p)) f.push(['Already sellable', 'b']);
+    return f.map(([t, c]) => `<span class="pp-chip ${c}">${ppEsc(t)}</span>`).join('');
+  }
+
+  const ppId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  async function ppCall(action, params, body) {
+    const writes = body !== undefined && action !== 'pallet-scan';
+    if (writes) PP.writes++;
+    try { return await ppAsk(action, params, body); } finally { if (writes) PP.writes++; }
+  }
+  async function ppAsk(action, params, body) {
+    const q = Object.entries(params || {}).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
+    let r;
+    try {
+      r = await fetch(`${WORKER_BASE}?action=${action}${q}`, body === undefined ? { credentials: 'include' } : {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (_) { throw Object.assign(new Error('No connection. Check the Wi-Fi and try again.'), { net: true }); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw Object.assign(new Error(j.error || `The server did not answer (${r.status}). Try again.`), { code: j.code, j, net: r.status >= 500 && !j.code });
+    return j;
+  }
+  // A pallet as the worker holds it takes its place on the board; one that is adjusted or cancelled leaves it. Counts
+  // still on their way from this phone keep theirs: they are judged by their own save.
+  function ppPut(p) {
+    PP.log = null;
+    const at = PP.board.pallets.findIndex(x => x.id === p.id), old = at >= 0 ? PP.board.pallets[at] : null;
+    p.lines.forEach(l => { l.saved = l.units; });
+    for (const x of old ? old.lines : []) {
+      if (p.status !== 'open' || !(x.busy || ppUnsent(x))) { clearTimeout(x.timer); continue; }
+      const i = p.lines.findIndex(l => l.item === x.item);
+      if (i >= 0) p.lines[i] = x; else p.lines.push(x);
+    }
+    if (!['open', 'review', 'question'].includes(p.status)) { if (old) PP.board.pallets.splice(at, 1); }
+    else if (old) Object.assign(old, p); else PP.board.pallets.push(p);
+    if (PP.work === p.id && p.status !== 'open') PP.work = null;
+  }
+  // Gone from the server: gone from here, with whatever was still to be sent for it.
+  function ppDrop(id) {
+    const p = ppGet(id); if (!p) return;
+    p.lines.forEach(l => clearTimeout(l.timer));
+    PP.board.pallets = PP.board.pallets.filter(x => x.id !== id);
+    if (PP.work === id) PP.work = null;
+  }
+  // The worker said no. Its answer may carry the pallet as it now stands.
+  function ppRefused(e) {
+    if (e.j && e.j.pallet) ppPut(e.j.pallet);
+    if (e.code === 'GONE') ppLoad();
+    PP.dlg = null; ppRender(); uiAlert(e.message);
+  }
+
+  // ── Page ──────────────────────────────────────────────────────────────
+  function initPalletProcessing() {
+    Object.assign(PP, { dlg: null, log: null, logErr: null, month: '', q: '' });
+    if (!ppPending()) PP.work = null;                       // counts still being sent keep their pallet open
+    ppRender(); ppLoad();
+  }
+  window.initPalletProcessing = initPalletProcessing;
+  async function ppLoad() {
+    if (ppPending()) return;                                // never read over counts not sent yet
+    const seq = ++PP.seq, writes = PP.writes;
+    try {
+      const j = await ppCall('pallet-board');
+      if (seq !== PP.seq || ppPending()) return;
+      if (writes !== PP.writes) return ppLoad();            // something was saved meanwhile: this answer may be older
+      j.pallets.forEach(p => p.lines.forEach(l => { l.saved = l.units; }));
+      PP.board = j; PP.err = null;
+      if (PP.work && (ppGet(PP.work) || {}).status !== 'open') PP.work = null;
+    } catch (e) { if (seq !== PP.seq) return; PP.err = e; }
+    if (!PP.dlg) ppRender();
+  }
+  const ppTabs = () => { const b = PP.board; return b.office ? ['review', 'log', 'types', 'process'] : b.can_edit ? ['process', 'log'] : ['log']; };
+  const PP_TAB = { process: 'Process', log: 'Log', review: 'To adjust', types: 'Pallet types' };
+  function ppTab(t) { PP.tab = t; PP.work = null; PP.q = ''; ppRender(); ppLoad(); }
+  const ppPane = html => { el('pp-body').innerHTML = html; };
+  const ppInStore = p => PP.store === 'all' || p.store === PP.store;
+
+  function ppRender() {
+    const b = PP.board, sel = el('pp-store');
+    if (!b || !b.stores.length) {
+      el('pp-tabs').innerHTML = ''; sel.hidden = true; el('pp-foot').hidden = true; el('pp-ov').innerHTML = '';
+      const e = PP.err;
+      ppPane(b ? '<div class="pp-panel"><div class="pp-empty">You have no open store on your account.</div></div>'
+        : !e ? '<div class="pp-panel"><div class="pp-empty">Loading…</div></div>'
+        : `<div class="pp-panel"><div class="pp-empty">${e.code === 'NOT_MIGRATED' ? "<b>Pallet Processing isn't set up yet.</b><br>Its database change (migration-123) hasn't run on the server." : ppEsc(e.message)}
+          <div class="pp-cap-b"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="retry">Try again</button></div></div></div>`);
+      return;
+    }
+    const tabs = ppTabs(), office = b.office;
+    if (!tabs.includes(PP.tab)) PP.tab = tabs[0];
+    // Counting is at one store; reading can be at all of them.
+    const one = PP.tab === 'process', ids = b.stores.map(s => s.id), all = !one && ids.length > 1;
+    PP.store = PP.pick[one ? 'count' : 'read'];
+    if (!ids.includes(PP.store) && !(all && PP.store === 'all')) PP.store = all ? 'all' : ids[0];
+    const w = PP.work && ppGet(PP.work);
+    el('pp-lead').textContent = office && !one ? 'Adjust inventory for pallets the stores have finished' : 'Turn a pallet into items you can sell';
+    sel.hidden = PP.tab === 'types' || !!w || ids.length < 2;
+    sel.innerHTML = (all ? '<option value="all">All stores</option>' : '') + b.stores.map(s => `<option value="${ppEsc(s.id)}">${ppEsc(s.id)} · ${ppEsc(s.label)}</option>`).join('');
+    sel.value = PP.store;
+    const waiting = b.pallets.filter(p => p.status === 'review').length;
+    el('pp-tabs').innerHTML = tabs.map(t => `<button type="button" class="pp-tab" role="tab" aria-selected="${PP.tab === t}" data-pp="tab" data-v="${t}">${PP_TAB[t]}${t === 'review' && waiting ? `<span class="pp-tab-n">${waiting}</span>` : ''}</button>`).join('');
+    ppPane((PP.err ? `<div class="pp-note r">Could not refresh: ${ppEsc(PP.err.message)} <button type="button" class="pp-link" data-pp="retry">Try again</button></div>` : '')
+      + (w ? ppWorkHtml(w) : { process: ppProcessHtml, log: ppLogHtml, review: ppReviewHtml, types: ppTypesHtml }[PP.tab]()));
+    el('pp-foot').hidden = !w;
+    if (w) ppFoot();
+    ppDrawDlg();
+    if (PP.tab === 'log' && !w) ppLoadLog();
+  }
+
+  // ── Process ───────────────────────────────────────────────────────────
+  function ppProcessHtml() {
+    const mine = PP.board.pallets.filter(ppInStore), open = mine.filter(p => p.status === 'open'), asked = mine.filter(p => p.status === 'question');
+    return asked.map(p => `<div class="pp-note"><b>Question from the office about ${ppEsc(ppTitle(p))}</b><div>${ppEsc((ppAsked(p) || {}).body)}</div>
+        <button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="answer" data-id="${p.id}">Answer or fix</button></div>`).join('')
+    + `<div class="pp-panel"><div class="pp-cap"><h2>Scan a pallet tag</h2><p>Get the whole tag in frame. You check what it read before the pallet starts.</p>
+        <button type="button" class="pp-btn pp-pri" data-pp="scan">Scan tag</button>
+        <div class="pp-cap-b"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="type">Type it in</button><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="notag">No tag on pallet</button></div></div>
+      <details class="pp-how"><summary>How pallet processing works</summary><ol>
+        <li><b>Start the pallet.</b> Scan its tag. Think of it as tipping the whole pallet into a bucket.</li>
+        <li><b>Empty the bucket.</b> As you sticker items, pick what each one is and how many. The item number is the five digits on the sticker: BL-50006-1.5 is 50006.</li>
+        <li><b>One pallet can make several items.</b> A TJX pallet might become 3 tables, 5 kitchen items and 13 toys.</li>
+        <li><b>Finish</b> when the pallet is empty. The office then adjusts the inventory.</li></ol></details></div>
+      <div class="pp-panel"><div class="pp-bar"><b>In progress</b></div>${open.map(p => `<button type="button" class="pp-row" data-pp="open" data-id="${p.id}"><span class="pp-row-m"><span class="pp-t">${ppEsc(ppTitle(p))}</span><br>
+        <span class="pp-dim pp-sm">${ppEsc(ppTypeName(p))} · started ${ppWhen(p.started_at)} by ${ppEsc(p.started_by)}</span></span><span class="pp-num pp-t">${ppN(ppUnits(p), 'unit')}</span></button>`).join('')
+        || '<div class="pp-empty">No pallets in progress. Scan a tag to start one.</div>'}</div>`;
+  }
+  const ppAsked = p => p.talk.filter(t => t.office).pop();
+
+  function ppLineHtml(p, l, own) {
+    const nm = ppEsc(ppShort(ppItemName(l.item)));
+    return `<div class="pp-row pp-line"><div class="pp-row-m"><div class="pp-t">${nm}</div><div class="pp-dim pp-sm pp-num">${l.item}${l.note ? ' · ' + ppEsc(l.note) : ''}</div>
+      ${ppOff(p, l) ? '<span class="pp-chip w">Not on this list</span>' : ''}${own ? '' : `<div><button type="button" class="pp-link" style="padding:6px 0" data-pp="rm" data-item="${l.item}">Remove</button></div>`}</div>
+      <div class="pp-step"><button type="button" data-pp="dec" data-item="${l.item}" aria-label="One less ${nm}">−</button><input type="text" inputmode="numeric" autocomplete="off" value="${l.units || ''}" placeholder="0" data-qty="${l.item}" aria-label="Units of ${nm}"><button type="button" data-pp="inc" data-item="${l.item}" aria-label="One more ${nm}">+</button></div></div>`;
+  }
+  function ppWorkHtml(p) {
+    const al = ppAllowed(p), more = p.lines.filter(l => !al || !al.includes(l.item)), q = ppAsked(p);
+    const rows = (al || []).map(i => ppLineHtml(p, p.lines.find(l => l.item === i) || { item: i, units: 0 }, true)).join('') + more.map(l => ppLineHtml(p, l)).join('');
+    return `<div><button type="button" class="pp-link" data-pp="back">‹ All pallets</button>
+      <div class="pp-t" style="font-size:18px">${ppEsc(ppTitle(p))}</div><div class="pp-dim">${ppEsc(ppTypeName(p))} · ${ppEsc(p.type)}</div>
+      <div id="pp-flags" class="pp-chips" style="margin-top:7px">${ppWorkFlags(p)}</div></div>
+      ${q ? `<div class="pp-note"><b>Office:</b> ${ppEsc(q.body)}</div>` : ''}
+      <div class="pp-panel"><div class="pp-bar"><b>Items created</b><span class="pp-dim pp-sm">This pallet can become ${al ? (al.length === 1 ? 'one item' : al.length + ' items') : 'anything'}</span></div>
+      ${rows || '<div class="pp-empty">Nothing yet. Pick the first item below.</div>'}</div>
+      ${al ? '<button type="button" class="pp-link" data-pp="off">+ Item not on this list</button>' : `<div class="pp-panel"><div class="pp-bar"><b>Add an item</b></div><div class="pp-pad">
+        <div class="pp-pick">${PP.board.items.filter(i => i.common && !p.lines.some(l => l.item === i.no)).map(i => `<button type="button" data-pp="add" data-item="${i.no}">${ppEsc(ppShort(i.name))}</button>`).join('')}</div>
+        <label class="pp-fld" style="margin:14px 0 0"><span>Or search by name or number</span><input class="pp-in" type="text" id="pp-q" value="${ppEsc(PP.q)}" autocomplete="off"></label><div id="pp-res">${ppResults(p)}</div></div></div>`}
+      <button type="button" class="pp-link bad" data-pp="cancelp">Cancel this pallet</button>`;
+  }
+  const ppWorkFlags = p => (p.tag_units > 1 ? `<span class="pp-chip">Tag says ${ppN(p.tag_units, 'unit')}</span>` : '') + ppFlags(p);
+  // Items by name or number that are not on the pallet yet.
+  const ppFind = (p, q, skip) => PP.board.items.filter(i => !(skip || []).includes(i.no) && !p.lines.some(l => l.item === i.no) && `${i.no} ${i.name}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const ppItemRows = (list, act) => list.map(i => `<button type="button" class="pp-row" data-pp="${act}" data-item="${i.no}"><span class="pp-row-m">${ppEsc(ppShort(i.name))}</span><span class="pp-dim pp-num">${i.no}</span></button>`).join('')
+    || '<div class="pp-empty">No item matches, or it is already added.</div>';
+  const ppResults = p => PP.q.trim() ? `<div class="pp-res">${ppItemRows(ppFind(p, PP.q), 'add')}</div>` : '';
+
+  // ── Counts, saved as they change ──────────────────────────────────────
+  const ppUnsent = l => !!l.sent || l.units !== l.saved && !(l.saved === null && !l.units && !l.added);
+  const ppPending = () => !!PP.board && PP.board.pallets.some(p => p.status === 'open' && p.lines.some(l => l.busy || ppUnsent(l)));
+  function ppFoot(bad) {
+    const p = ppGet(PP.work); if (!p) return;
+    const n = ppUnits(p), m = el('pp-saved'), stuck = p.lines.some(l => l.stuck && ppUnsent(l));
+    el('pp-total').textContent = p.tag_units > 1 ? `${n.toLocaleString('en-US')} of ${ppN(p.tag_units, 'unit')}` : ppN(n, 'unit');
+    m.classList.toggle('bad', !!bad || stuck);
+    m.textContent = bad || (stuck ? 'Not saved yet. Trying again…' : ppPending() ? 'Saving…' : 'Saved');
+  }
+  function ppSet(item, units) {
+    const p = ppGet(PP.work); if (!p) return;
+    let l = p.lines.find(x => x.item === item);
+    if (!l) p.lines.push(l = { item, units: 0, saved: null, off: false, note: null });
+    l.units = Math.max(0, Math.min(99999, units));
+    clearTimeout(l.timer); l.timer = setTimeout(() => ppSave(p, l), 500);
+    ppFoot();
+  }
+  async function ppSave(p, l) {
+    clearTimeout(l.timer);
+    if (l.busy) return l.busy;
+    // 🛑 With nothing to send, the function below would finish before `l.busy` is set, and leave it set for good: every
+    // later count on this line would wait on it and never be sent.
+    if (!ppUnsent(l)) return ppFoot();
+    l.busy = (async () => {
+      while (ppUnsent(l)) {
+        // A save whose answer never came is sent again just as it was, then whatever was typed since: a new one in its
+        // place would find the first had landed, and read as someone else's count.
+        const s = l.sent || (l.sent = { units: l.units, was: l.v || null, save: ppId() });
+        try {
+          await ppCall('pallet-line', null, { id: p.id, item: l.item, note: l.note || undefined, ...s });
+          l.saved = s.units; l.v = s.save; l.sent = null; l.stuck = false;
+        } catch (e) {
+          if (e.net) { l.stuck = true; l.timer = setTimeout(() => ppSave(p, l), 4000); break; }     // kept, and sent again
+          ppLineRefused(p, l, e); break;
+        }
+      }
+      l.busy = null;
+      if (PP.work === p.id) ppFoot();
+    })();
+    ppFoot();
+    return l.busy;
+  }
+  // Someone else changed this item, or the pallet moved on: what the worker has is what counts now, and the person is
+  // told. Nothing that was waiting on this count (Finish) goes ahead.
+  function ppLineRefused(p, l, e) {
+    PP.refused++;
+    const nm = ppShort(ppItemName(l.item)), now = e.j && e.j.pallet;
+    Object.assign(l, { sent: null, busy: null, added: false, stuck: false, units: l.saved || 0 });
+    const q = ppGet(p.id);
+    if (q && l.saved === null) q.lines = q.lines.filter(x => x !== l);
+    if (now) ppPut(now);
+    if (e.code === 'GONE') { ppDrop(p.id); ppLoad(); }
+    PP.dlg = null; ppRender();
+    const theirs = now && now.status === 'open' && now.lines.find(x => x.item === l.item);
+    uiAlert(!now || now.status !== 'open' ? e.message
+      : theirs ? `Someone else counted ${nm} on this pallet at the same time. It now says ${ppN(theirs.units, 'unit')}. Check it and count on from there.`
+      : `Someone else took ${nm} off this pallet. Add it again if it belongs there.`);
+  }
+  // Send everything now. True when every count on the screen is on the server: false if one could not be sent, or was
+  // refused (the person has been told, and has to look again).
+  async function ppFlush() {
+    const p = ppGet(PP.work), refused = PP.refused; if (!p) return true;
+    await Promise.all(p.lines.filter(l => l.busy || ppUnsent(l)).map(l => ppSave(p, l)));
+    return PP.refused === refused && !p.lines.some(ppUnsent);
+  }
+  function ppFocus(item) { const i = el('pp-body').querySelector(`[data-qty="${item}"]`); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } }
+  function ppAdd(item, note) {
+    const p = ppGet(PP.work);
+    const l = { item, units: 0, saved: null, added: true, off: !!note, note: note || null };
+    p.lines.push(l); PP.q = ''; ppSave(p, l); ppRender(); ppFocus(item);
+  }
+  // Everything sent and still on this pallet, or say why not.
+  async function ppReady() {
+    if (await ppFlush()) return !!ppGet(PP.work);
+    const p = ppGet(PP.work);
+    if (p && p.lines.some(ppUnsent)) ppFoot('Not saved yet. Check the connection, then finish.');
+    return false;
+  }
+  async function ppFinish(why, note) {
+    if (PP.busy) return;
+    PP.busy = true;
+    try {
+      if (!await ppReady()) return;
+      const p = ppGet(PP.work), lines = Object.fromEntries(p.lines.filter(l => l.units).map(l => [l.item, l.units]));
+      const sent = q => { ppPut(q); PP.work = null; PP.dlg = null; ppRender(); ppToast(`${ppTitle(q)} sent to the office: ${ppN(ppUnits(q), 'unit')}`); };
+      try { sent((await ppCall('pallet-finish', null, { id: p.id, lines, why, why_note: note })).pallet); }
+      catch (e) {
+        const now = e.j && e.j.pallet;
+        // Finished already, with these counts: the first answer was lost.
+        if (now && now.status === 'review' && now.lines.length === Object.keys(lines).length && now.lines.every(l => lines[l.item] === l.units)) sent(now);
+        else if (e.net) { PP.dlg = null; ppRender(); ppFoot(e.message); } else ppRefused(e);
+      }
+    } finally { PP.busy = false; }
+  }
+
+  // ── Log ───────────────────────────────────────────────────────────────
+  async function ppLoadLog() {
+    if (PP.log && PP.log.store === PP.store && PP.log.month === (PP.month || PP.log.month)) return;
+    const seq = ++PP.logSeq, store = PP.store, writes = PP.writes;
+    try {
+      const j = await ppCall('pallet-log', { store, month: PP.month });
+      if (seq !== PP.logSeq) return;
+      if (writes !== PP.writes) return ppLoadLog();
+      PP.log = { ...j, store }; PP.month = j.month; PP.logErr = null;
+    } catch (e) { if (seq !== PP.logSeq) return; PP.logErr = e; PP.log = { store, month: PP.month, months: PP.month ? [PP.month] : [], pallets: [] }; }
+    if (PP.tab === 'log' && !PP.work && !PP.dlg) ppRender();
+  }
+  function ppLogHtml() {
+    const g = PP.log;
+    if (!g || g.store !== PP.store || (PP.month && g.month !== PP.month)) return '<div class="pp-panel"><div class="pp-empty">Loading…</div></div>';
+    if (PP.logErr) return `<div class="pp-panel"><div class="pp-empty">${ppEsc(PP.logErr.message)}<div class="pp-cap-b"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="relog">Try again</button></div></div></div>`;
+    const list = g.pallets, all = PP.store === 'all', made = list.filter(p => !ppSame(p)), sum = x => x.reduce((a, p) => a + ppUnits(p), 0).toLocaleString('en-US'), by = {};
+    made.forEach(p => p.lines.forEach(l => { by[l.item] = (by[l.item] || 0) + l.units; }));
+    const tile = (t, v) => `<div class="pp-tile"><span>${t}</span><b>${v}</b></div>`;
+    const act = p => PP.board.can_edit && p.status === 'review' ? `<button type="button" class="pp-link" data-pp="reopen" data-id="${p.id}">Fix a mistake</button>`
+      : PP.board.office && p.status === 'done' ? `<button type="button" class="pp-link" data-pp="unadjust" data-id="${p.id}">Undo adjusted</button>` : '';
+    return `<div class="pp-tiles">${tile('Pallets processed', list.length)}${tile('Sellable units created', sum(made))}${tile('Already sellable', sum(list.filter(ppSame)))}${tile('Not adjusted yet', list.filter(p => p.status !== 'done').length)}</div>
+    <div class="pp-panel"><div class="pp-bar"><select id="pp-month" class="pp-sel" aria-label="Month">${g.months.map(m => `<option value="${m}"${m === g.month ? ' selected' : ''}>${ppMonth(m)}</option>`).join('')}</select>
+      <div class="pp-seg">${[['pallet', 'By pallet'], ['item', 'By item']].map(([v, t]) => `<button type="button" data-pp="logby" data-v="${v}" aria-pressed="${PP.logBy === v}">${t}</button>`).join('')}</div>
+      <div class="pp-right"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="csv"${list.length ? '' : ' disabled'}>Export CSV</button></div></div>
+    ${!list.length ? '<div class="pp-empty">No finished pallets this month.</div>'
+      : PP.logBy === 'item' ? `<table class="pp-tbl"><thead><tr><th>Item created</th><th class="n">Units</th></tr></thead><tbody>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([i, n]) => `<tr><td>${ppEsc(ppShort(ppItemName(i)))}<div class="pp-dim pp-sm">${i}</div></td><td class="n"><b>${n.toLocaleString('en-US')}</b></td></tr>`).join('')}</tbody></table>`
+      : `<table class="pp-tbl pp-stk"><thead><tr><th>Finished</th><th>Pallet</th><th>Items created</th><th class="n">Units</th><th>Status</th></tr></thead><tbody>${list.map(p => `<tr><td>${ppWhen(p.finished_at)}${all ? ` · ${ppEsc(p.store)}` : ''}<div class="pp-dim pp-sm">${ppEsc(p.finished_by)}</div></td>
+      <td><div class="pp-t">${ppEsc(ppTitle(p))}</div><div class="pp-dim pp-sm">${ppEsc(ppTypeName(p))}</div></td><td>${p.lines.map(l => `<div>${l.units.toLocaleString('en-US')} × ${ppEsc(ppShort(ppItemName(l.item)))}</div>`).join('')}</td>
+      <td class="n" data-l="Units"><b>${ppUnits(p).toLocaleString('en-US')}</b></td><td><div class="pp-chips"><span class="pp-chip ${PP_ST[p.status][1]}">${PP_ST[p.status][0]}</span>${ppFlags(p)}</div>${act(p)}</td></tr>`).join('')}</tbody></table>`}</div>`;
+  }
+  // One row per item created, as the Google Sheet had it.
+  function ppCsv() {
+    const g = PP.log;
+    // A cell starting like a formula is made plain text: a note is typed by hand and opens in Excel.
+    const cell = v => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const rows = [['Finished', 'Store', 'Pallet ID', 'Pallet item', 'Pallet type', 'Units on tag', 'Item created', 'Item name', 'Units created', 'On the list', 'Item note', 'Count note', 'Status', 'Processed by', 'Adjusted by']];
+    for (const p of g.pallets) for (const l of p.lines) rows.push([ppWhen(p.finished_at), p.store, p.tag || 'No tag', p.type, ppTypeName(p), p.tag_units, l.item, ppItemName(l.item), l.units,
+      l.off ? 'No' : 'Yes', l.note, [p.why, p.why_note].filter(Boolean).join(': '), PP_ST[p.status][0], p.finished_by, p.adjusted_by]);
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `pallet-processing-${g.store}-${g.month}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // ── The office ────────────────────────────────────────────────────────
+  function ppReviewHtml() {
+    const list = PP.board.pallets.filter(p => p.status === 'review' && ppInStore(p)), asked = PP.board.pallets.filter(p => p.status === 'question' && ppInStore(p));
+    return (list.map(p => `<div class="pp-panel"><div class="pp-bar"><b>${ppEsc(ppTitle(p))}</b><span class="pp-dim pp-sm">${ppEsc(p.store)} · ${ppEsc(ppStoreName(p.store))} · ${ppWhen(p.finished_at)} · ${ppEsc(p.finished_by)}</span></div><div class="pp-pad">
+      ${ppFlags(p) ? `<div class="pp-chips" style="margin-bottom:12px">${ppFlags(p)}</div>` : ''}
+      ${p.talk.length ? `<div class="pp-note" style="margin-bottom:12px">${p.talk.map(t => `<div><b>${t.office ? 'Office' : ppEsc(t.by)}:</b> ${ppEsc(t.body)}</div>`).join('')}</div>` : ''}
+      <div class="pp-move"><div><h3>Take out of inventory</h3><div class="pp-mv"><i>${p.tag_units.toLocaleString('en-US')}</i><span>${ppEsc(ppTypeName(p))} <span class="pp-dim pp-num">${ppEsc(p.type)}</span></span></div></div>
+      <div><h3>Put into inventory</h3>${p.lines.map(l => `<div class="pp-mv"><i>${l.units.toLocaleString('en-US')}</i><span>${ppEsc(ppItemName(l.item))} <span class="pp-dim pp-num">${l.item}</span>${l.off ? ` <span class="pp-chip w">Not on list</span><br><span class="pp-dim pp-sm">${ppEsc(l.note)}</span>` : ''}</span></div>`).join('')}</div></div>
+      ${p.why_note ? `<div class="pp-dim pp-sm" style="margin-top:8px">Store's note: ${ppEsc(p.why_note)}</div>` : ''}
+      <div class="pp-acts"><button type="button" class="pp-btn pp-pri pp-b-sm" data-pp="adjust" data-id="${p.id}">Mark adjusted</button><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="ask" data-id="${p.id}">Ask the store</button>
+      ${p.photo ? `<button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="photo" data-id="${p.id}">See photo</button>` : ''}${ppKnown(p.type) ? '' : `<button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="newtype" data-id="${p.id}">Add this pallet type</button>`}</div></div></div>`).join('')
+      || `<div class="pp-panel"><div class="pp-empty">Every finished pallet${PP.store === 'all' ? '' : ` at ${ppEsc(ppStoreName(PP.store))}`} has been adjusted.</div></div>`)
+    + (asked.length ? `<div class="pp-panel"><div class="pp-bar"><b>Waiting on a store</b></div>${asked.map(p => `<div class="pp-row"><div class="pp-row-m"><div class="pp-t">${ppEsc(ppTitle(p))}</div>
+      <div class="pp-dim pp-sm">${ppEsc(p.store)} · ${ppEsc(ppStoreName(p.store))} · The office asked: ${ppEsc((ppAsked(p) || {}).body)}</div></div></div>`).join('')}</div>` : '');
+  }
+  function ppTypesHtml() {
+    return `<div class="pp-panel"><div class="pp-bar"><b>What each pallet can become</b><div class="pp-right"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="newtype">Add pallet type</button><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="newitem">Add sellable item</button></div></div>
+    <table class="pp-tbl pp-stk"><thead><tr><th>Pallet type</th><th>Can become</th><th></th></tr></thead><tbody>${PP.board.types.map(t => `<tr><td><div class="pp-t">${ppEsc(t.name)}</div><div class="pp-dim pp-sm">${ppEsc(t.no)}</div></td>
+      <td>${t.any ? 'Anything' : t.items.map(i => `<div>${ppEsc(ppShort(ppItemName(i)))} <span class="pp-dim">${ppEsc(i)}</span></div>`).join('')}</td><td class="n"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="edittype" data-v="${ppEsc(t.no)}" aria-label="Edit ${ppEsc(t.name)}">Edit</button></td></tr>`).join('')}</tbody></table>
+    <div class="pp-pad pp-dim pp-sm" style="border-top:1px solid var(--pp-hair)">A pallet that is already a sellable item can only become that same item. A type not listed here can become anything, and is marked "New pallet type".</div></div>`;
+  }
+
+  // ── Dialogs ───────────────────────────────────────────────────────────
+  let ppBack = null, ppToastT, ppUndo;
+  function ppOpenDlg(d) { el('pp-toast').innerHTML = ''; if (!PP.dlg) ppBack = document.activeElement; PP.dlg = d; ppDrawDlg(); const o = el('pp-ov'); const f = o.querySelector('.pp-in') || o.querySelector('button,input'); if (f) f.focus(); }
+  function ppCloseDlg() { PP.scan++; PP.dlg = null; ppDrawDlg(); if (ppBack && document.contains(ppBack)) ppBack.focus(); }
+  function ppToast(msg, undo) {
+    el('pp-toast').innerHTML = `<div class="pp-toast"><span>${ppEsc(msg)}</span>${undo ? '<button type="button" data-pp="undo">Undo</button>' : ''}</div>`;
+    ppUndo = undo; clearTimeout(ppToastT); ppToastT = setTimeout(() => { el('pp-toast').innerHTML = ''; }, 6000);
+  }
+  const ppCancelB = (t = 'Cancel') => `<button type="button" class="pp-btn pp-gho" data-pp="close">${t}</button>`;
+  const ppGoB = (act, t, d = '') => `<button type="button" class="pp-btn pp-pri" data-pp="${act}"${d}>${t}</button>`;
+  const ppFld = (label, input) => `<label class="pp-fld"><span>${label}</span>${input}</label>`;
+  function ppDrawDlg() {
+    const d = PP.dlg, o = el('pp-ov');
+    if (!d) { o.innerHTML = ''; return; }
+    const [h, b, f] = PP_DLG[d.k](d);
+    o.innerHTML = `<div class="pp-ov"><div class="pp-dlg" role="dialog" aria-modal="true" aria-label="${ppEsc(h)}"><div class="pp-bar"><b>${ppEsc(h)}</b></div><div class="pp-dlg-b">${b}<div id="pp-err"></div></div><div class="pp-dlg-f">${f}</div></div></div>`;
+    if (d.err) ppErr(d.err);
+  }
+  function ppErr(msg) { const e = el('pp-err'); if (e) { e.innerHTML = `<div class="pp-note r" role="alert" style="margin-top:10px">${ppEsc(msg)}</div>`; e.scrollIntoView({ block: 'nearest' }); } }
+  const ppNewType = no => /^\d{5}$/.test(no) && !ppKnown(no);
+  const PP_DLG = {
+    reading: () => ['Reading the tag', '<p class="pp-dim">This takes a few seconds. You check it before the pallet starts.</p>', ppCancelB()],
+    verify: d => ['Check the tag', `${d.read ? '<p class="pp-dim" style="margin-bottom:12px">Fix anything the camera read wrong.</p>' : ''}
+      ${ppFld('Pallet ID', `<input class="pp-in" id="pp-v-tag" value="${ppEsc(d.tag)}" placeholder="P-000000-000000" autocomplete="off" autocapitalize="characters" spellcheck="false">`)}
+      ${ppFld('Item number on the tag', `<input class="pp-in" id="pp-v-type" inputmode="numeric" autocomplete="off" value="${ppEsc(d.type)}">`)}
+      <div id="pp-v-name" class="pp-dim pp-sm" style="margin:-6px 0 12px"></div>
+      <div id="pp-v-new" hidden>${ppFld('Name on the tag', `<input class="pp-in" id="pp-v-tname" value="${ppEsc(d.name)}" autocomplete="off" autocapitalize="characters">`)}</div>
+      ${ppFld('# of Units on the tag', `<input class="pp-in" id="pp-v-qty" inputmode="numeric" autocomplete="off" value="${ppEsc(d.units)}">`)}
+      ${d.doubt ? `<div class="pp-note">Check the # of Units. ${ppEsc(d.doubt)}</div>` : ''}`, ppCancelB() + ppGoB('start', 'Start pallet')],
+    notag: d => ['Pallet with no tag', `${ppFld('What kind of pallet is it?', `<select class="pp-in" id="pp-n-type"><option value="">Choose a pallet type</option><optgroup label="Pallet types">${PP.board.types.map(t => `<option value="${ppEsc(t.no)}"${t.no === d.type ? ' selected' : ''}>${ppEsc(t.name)}</option>`).join('')}</optgroup>
+        <optgroup label="Already sellable">${PP.board.items.map(i => `<option value="${ppEsc(i.no)}"${i.no === d.type ? ' selected' : ''}>${ppEsc(i.name)}</option>`).join('')}</optgroup></select>`)}
+      ${d.photo ? `<img alt="The pallet" src="data:image/jpeg;base64,${d.photo}" style="margin-bottom:10px">` : ''}
+      <button type="button" class="pp-btn pp-gho" style="width:100%" data-pp="ntphoto">${d.photo ? 'Retake photo' : 'Take a photo of the pallet'}</button><p class="pp-dim pp-sm" style="margin-top:8px">The office uses the photo to work out which pallet it was.</p>`, ppCancelB() + ppGoB('startnt', 'Start pallet')],
+    off: d => ['Item not on this list', d.item ? `<div class="pp-t">${ppEsc(ppShort(ppItemName(d.item)))}</div><div class="pp-dim pp-sm pp-num" style="margin-bottom:12px">${d.item}</div>
+        ${ppFld('What did you find?', '<input class="pp-in" id="pp-o-note" maxlength="200" placeholder="Example: box of candy at the bottom">')}<p class="pp-dim pp-sm">The office checks this item before adjusting inventory.</p>`
+      : `${ppFld('Search by name or number', '<input class="pp-in" id="pp-o-q" autocomplete="off">')}<div class="pp-res" id="pp-o-res">${ppOffRows('')}</div>`, ppCancelB() + (d.item ? ppGoB('offadd', 'Add item') : '')],
+    short: () => {
+      const p = ppGet(PP.work), made = ppUnits(p), n = p.tag_units - made;
+      return n > 0 ? [`${ppN(n, 'unit')} short`, `<p style="margin-bottom:12px">The tag says ${p.tag_units.toLocaleString('en-US')} and you created ${made.toLocaleString('en-US')}. What happened to the other ${n.toLocaleString('en-US')}?</p>
+          ${['Damaged', 'Thrown away', 'Missing', 'Tag was wrong'].map(x => `<label class="pp-opt"><input type="radio" name="pp-why" value="${x}">${x}</label>`).join('')}${ppFld('Note (optional)', '<input class="pp-in" id="pp-s-note" maxlength="200">')}`, ppCancelB('Keep counting') + ppGoB('shortok', 'Finish pallet')]
+        : [`${ppN(-n, 'unit')} over`, `<p>The tag says ${p.tag_units.toLocaleString('en-US')} and you created ${made.toLocaleString('en-US')}. Finish only if the tag's count was wrong.</p>`, ppCancelB('Check my counts') + ppGoB('overok', 'Tag was wrong, finish')];
+    },
+    ask: () => ['Ask the store', ppFld('Your question', '<textarea class="pp-in" id="pp-ask-t" maxlength="500" placeholder="Example: which item number is this?"></textarea>'), ppCancelB() + ppGoB('askok', 'Send to store')],
+    answer: d => { const p = ppGet(d.id); return [ppTitle(p), `<div class="pp-note" style="margin-bottom:14px"><b>Office:</b> ${ppEsc((ppAsked(p) || {}).body)}</div>${p.lines.map(l => `<div class="pp-mv"><i>${l.units.toLocaleString('en-US')}</i><span>${ppEsc(ppShort(ppItemName(l.item)))}</span></div>`).join('')}
+        <div style="margin-top:14px">${ppFld('Your answer', '<textarea class="pp-in" id="pp-ans-t" maxlength="500"></textarea>')}</div>`, `<button type="button" class="pp-btn pp-gho" data-pp="reopen" data-id="${p.id}">Fix the counts</button>` + ppGoB('answerok', 'Send answer')]; },
+    photo: d => ['Photo', `<img alt="Photo of the pallet" src="${WORKER_BASE}?action=pallet-photo&id=${+d.id}">`, ppCancelB('Close')],
+    edittype: d => {
+      const t = (d.no && ppType(d.no)) || { items: [] }, has = i => t.items.includes(i.no);
+      return [d.no ? t.name : 'Add pallet type', `${d.no ? '' : ppFld('Item number', `<input class="pp-in" id="pp-t-no" inputmode="numeric" autocomplete="off" value="${ppEsc(d.type)}">`) + ppFld('Name on the tag', `<input class="pp-in" id="pp-t-name" autocomplete="off" autocapitalize="characters" value="${ppEsc(d.name)}">`)}
+        <label class="pp-opt"><input type="checkbox" id="pp-t-any"${t.any ? ' checked' : ''}>Anything</label><div class="pp-dim pp-sm" style="margin:12px 0 8px">Or only these items</div>
+        ${ppFld('Find an item', '<input class="pp-in" id="pp-t-q" autocomplete="off">')}
+        <div id="pp-t-list">${PP.board.items.slice().sort((a, b) => has(b) - has(a) || a.name.localeCompare(b.name)).map(i => `<label class="pp-opt"><input type="checkbox" name="pp-to" value="${ppEsc(i.no)}"${has(i) ? ' checked' : ''}><span class="pp-row-m">${ppEsc(ppShort(i.name))}</span><span class="pp-dim pp-num">${ppEsc(i.no)}</span></label>`).join('')}</div>`, ppCancelB() + ppGoB('typeok', 'Save')];
+    },
+    newitem: () => ['Add sellable item', `${ppFld('Item number', '<input class="pp-in" id="pp-i-no" inputmode="numeric" autocomplete="off">')}${ppFld('Name', '<input class="pp-in" id="pp-i-name" autocomplete="off" autocapitalize="characters" placeholder="FG BL HOME - ">')}
+      <p class="pp-dim pp-sm">Pallets that can become anything offer it right away. For the others, edit the pallet type.</p>`, ppCancelB() + ppGoB('itemok', 'Save')],
+  };
+  const ppOffRows = q => { const p = ppGet(PP.work); return ppItemRows(ppFind(p, q, ppAllowed(p) || []), 'offpick'); };
+  // The name beside the item number, and a box for the name when the number is on neither list.
+  function ppVerifyName() {
+    const no = el('pp-v-type').value.trim(), t = ppType(no) || ppItem(no), fresh = ppNewType(no);
+    el('pp-v-name').textContent = t ? t.name : fresh ? 'New pallet type. You can pick any item.' : '';
+    el('pp-v-new').hidden = !fresh;
+  }
+
+  // ── Starting a pallet ─────────────────────────────────────────────────
+  function ppPick(what) { PP.fileFor = what; el('pp-file').click(); }
+  async function ppFile(input) {
+    const f = input.files && input.files[0], what = PP.fileFor;
+    input.value = '';                                       // so the same file can be picked again
+    if (!f) return;
+    const gen = ++PP.scan;
+    if (what === 'notag') {
+      try { const b64 = await psShrink(f); if (gen === PP.scan && PP.dlg) { PP.dlg.photo = b64; ppDrawDlg(); } }
+      catch (e) { ppErr('That photo could not be opened. Take it again.'); }
+      return;
+    }
+    ppOpenDlg({ k: 'reading' });
+    let photo = null;
+    try {
+      photo = await psShrink(f);
+      const j = await ppCall('pallet-scan', null, { image_b64: photo, media_type: 'image/jpeg' });
+      if (gen !== PP.scan) return;
+      ppOpenVerify({ read: true, tag: j.tag, type: j.type, name: j.name, units: j.units, doubt: j.units_doubt, photo,
+        err: j.tag || j.type ? '' : 'Nothing on that photo could be read. Type the tag in, or cancel and scan again.' });
+    } catch (e) {
+      if (gen !== PP.scan) return;
+      ppOpenVerify({ photo, err: photo ? `${e.message}` : 'That photo could not be opened. Scan again, or type the tag in.' });
+    }
+  }
+  function ppOpenVerify(d) { ppOpenDlg({ k: 'verify', ...d }); ppVerifyName(); }
+  async function ppStart(body) {
+    if (PP.busy) return;
+    PP.busy = true;
+    try {
+      // One id for one pallet: the same start sent again (its answer was lost) opens what it started, not a second one.
+      const d = PP.dlg, what = JSON.stringify([PP.store, body.no_tag, body.tag, body.type, body.units, body.name]);
+      if (d.what !== what) { d.what = what; d.start = ppId(); }
+      const j = await ppCall('pallet-start', null, { store: PP.store, start_id: d.start, ...body });
+      ppPut(j.pallet); PP.dlg = null; PP.work = j.pallet.status === 'open' ? j.pallet.id : null; PP.q = ''; ppRender(); el('main-scroll')?.scrollTo(0, 0);
+    } catch (e) {
+      const m = e.code === 'DUPLICATE_TAG' && e.j.match;
+      if (m && m.open) ppLoad();                             // it may be this store's, started on another phone
+      ppErr(!m ? e.message : `${e.message} ${m.open ? 'Started' : 'Finished'} ${ppDay(m.day)}${m.by ? ` by ${m.by}` : ''}${m.same_store ? '' : m.label ? ` at ${m.label}` : ' at another store'}${m.units ? `: ${ppN(m.units, 'unit')}` : ''}.`);
+    } finally { PP.busy = false; }
+  }
+
+  // One write, then the page as it now stands. `keep` leaves the dialog open with the reason when it is refused.
+  async function ppDo(action, body, then) {
+    if (PP.busy) return;
+    PP.busy = true;
+    try { const j = await ppCall(action, null, body); PP.dlg = null; if (j.pallet) ppPut(j.pallet); then(j.pallet); }
+    catch (e) { if (PP.dlg && !(e.j && e.j.pallet)) ppErr(e.message); else ppRefused(e); }
+    finally { PP.busy = false; }
+  }
+  const ppVal = id => el(id).value.trim();
+  const PP_ACT = {
+    retry: () => ppLoad(), relog: () => { PP.log = null; ppRender(); }, close: ppCloseDlg, tab: d => ppTab(d.v),
+    undo: () => { const u = ppUndo; el('pp-toast').innerHTML = ''; if (u) u(); },
+    scan: () => ppPick('scan'), type: () => ppOpenVerify({}), notag: () => ppOpenDlg({ k: 'notag' }), ntphoto: () => { PP.dlg.type = el('pp-n-type').value; ppPick('notag'); },
+    start: () => ppStart({ tag: ppVal('pp-v-tag'), type: ppVal('pp-v-type'), units: ppVal('pp-v-qty'), name: ppVal('pp-v-tname'), image_b64: PP.dlg.photo || undefined, media_type: 'image/jpeg' }),
+    startnt: () => ppStart({ no_tag: true, type: el('pp-n-type').value, image_b64: PP.dlg.photo || undefined, media_type: 'image/jpeg' }),
+    open: d => { PP.work = +d.id; PP.q = ''; ppRender(); el('main-scroll')?.scrollTo(0, 0); },
+    back: async () => { await ppFlush(); PP.work = null; PP.q = ''; ppRender(); ppLoad(); },
+    add: d => ppAdd(d.item), inc: d => ppBump(d.item, 1), dec: d => ppBump(d.item, -1),
+    rm: async d => {
+      const id = PP.work, find = () => { const p = ppGet(id); return p && p.lines.find(x => x.item === d.item); };
+      let l = find();
+      const refused = PP.refused;
+      if (!l || PP.busy) return;
+      PP.busy = true;
+      try {
+        // A save already on its way is settled first: until it is answered, nobody knows whether the item is there.
+        if (l.busy || l.sent) await ppSave(ppGet(id), l);
+        l = find();
+        if (!l || PP.refused !== refused) return;
+        if (l.sent) return ppFoot('No connection. Check the Wi-Fi and try again.');
+        clearTimeout(l.timer);
+        if (l.saved !== null) await ppCall('pallet-line', null, { id, item: l.item, remove: true, was: l.v });
+        const p = ppGet(id);
+        p.lines = p.lines.filter(x => x.item !== l.item); ppRender();
+        ppToast('Item removed', () => {
+          const q = ppGet(id);
+          if (!q || PP.work !== id || q.lines.some(x => x.item === l.item)) return;
+          const n = { item: l.item, units: l.units, saved: null, added: true, off: l.off, note: l.note };
+          q.lines.push(n); ppSave(q, n); ppRender();
+        });
+      } catch (e) { if (e.net) ppFoot(e.message); else ppRefused(e); }
+      finally { PP.busy = false; }
+    },
+    off: () => ppOpenDlg({ k: 'off' }), offpick: d => ppOpenDlg({ k: 'off', item: d.item }),
+    offadd: () => { const n = ppVal('pp-o-note'); if (!n) return ppErr('Say what you found, so the office can check it.'); const it = PP.dlg.item; PP.dlg = null; ppAdd(it, n); },
+    finish: async () => {
+      if (PP.busy) return;
+      // Asked of the screen at once, and again once everything is sent: the other phone may have changed it.
+      const missing = () => {
+        const p = ppGet(PP.work), al = ppAllowed(p);
+        if (!ppUnits(p)) { ppFoot('Add at least one item first'); return true; }
+        const z = p.lines.find(l => !l.units && !(al && al.includes(l.item)));
+        if (z) { ppFocus(z.item); ppFoot(`How many ${ppShort(ppItemName(z.item))}?`); }
+        return !!z;
+      };
+      if (missing()) return;
+      PP.busy = true;
+      try { if (!await ppReady()) return; } finally { PP.busy = false; }
+      if (missing()) return;
+      const p = ppGet(PP.work);
+      if (p.tag_units > 1 && ppUnits(p) !== p.tag_units) return ppOpenDlg({ k: 'short' });
+      ppFinish();
+    },
+    shortok: () => { const w = el('pp-ov').querySelector('[name=pp-why]:checked'); if (!w) return ppErr('Pick what happened.'); ppFinish(w.value, ppVal('pp-s-note')); },
+    overok: () => ppFinish('Tag was wrong'),
+    cancelp: async () => {
+      const p = ppGet(PP.work);
+      if (!await uiConfirm('The items counted so far are removed, and the tag can be scanned again.', { title: 'Cancel this pallet?', okText: 'Cancel pallet', cancelText: 'Keep it', danger: true })) return;
+      await ppFlush();                                      // nothing left on its way to a pallet that is gone
+      ppDo('pallet-cancel', { id: p.id }, () => { ppDrop(p.id); ppRender(); ppToast('Pallet cancelled'); });
+    },
+    reopen: d => ppDo('pallet-reopen', { id: +d.id }, p => { PP.tab = 'process'; PP.pick.count = p.store; PP_ACT.open(p); }),
+    logby: d => { PP.logBy = d.v; ppRender(); }, csv: ppCsv,
+    adjust: d => { const p = ppGet(d.id); ppDo('pallet-adjust', { id: p.id, rev: p.rev }, q => { ppRender(); ppToast(`${ppTitle(q)} marked adjusted`, () => PP_ACT.unadjust(d)); }); },
+    unadjust: d => ppDo('pallet-adjust', { id: +d.id, undo: true }, q => { ppRender(); ppToast(`${ppTitle(q)} is back in To adjust`); }),
+    ask: d => ppOpenDlg({ k: 'ask', id: +d.id }), askok: () => ppDo('pallet-ask', { id: PP.dlg.id, text: ppVal('pp-ask-t') }, p => { ppRender(); ppToast(`Sent to ${ppStoreName(p.store)}`); }),
+    answer: d => ppOpenDlg({ k: 'answer', id: +d.id }), answerok: () => ppDo('pallet-answer', { id: PP.dlg.id, text: ppVal('pp-ans-t') }, () => { ppRender(); ppToast('Answer sent to the office'); }),
+    photo: d => ppOpenDlg({ k: 'photo', id: +d.id }),
+    newtype: d => { const p = d.id && ppGet(d.id); ppOpenDlg({ k: 'edittype', type: p && p.type, name: p && p.type_name }); }, edittype: d => ppOpenDlg({ k: 'edittype', no: d.v }), newitem: () => ppOpenDlg({ k: 'newitem' }),
+    typeok: () => {
+      const d = PP.dlg, items = [...el('pp-ov').querySelectorAll('[name=pp-to]:checked')].map(x => x.value);
+      ppDo('pallet-type-save', { any: el('pp-t-any').checked, items, ...(d.no ? { type: d.no } : { create: true, type: ppVal('pp-t-no'), name: ppVal('pp-t-name') }) }, () => { ppRender(); ppLoad(); ppToast('Pallet type saved'); });
+    },
+    itemok: () => ppDo('pallet-item-save', { item: ppVal('pp-i-no'), name: ppVal('pp-i-name') }, () => { ppRender(); ppLoad(); ppToast('Item added'); }),
+  };
+  function ppBump(item, by) {
+    const l = ppGet(PP.work).lines.find(x => x.item === item), n = Math.max(0, (l ? l.units : 0) + by);
+    ppSet(item, n);
+    el('pp-body').querySelector(`[data-qty="${item}"]`).value = n || '';
+  }
+  (() => {
+    const page = el('page-pallet-processing');
+    page.addEventListener('click', e => { const b = e.target.closest('[data-pp]'); if (b && !b.disabled) PP_ACT[b.dataset.pp](b.dataset); });
+    page.addEventListener('input', e => {
+      const t = e.target;
+      if (t.dataset.qty) { const c = t.value.replace(/\D/g, '').slice(0, 5); if (c !== t.value) t.value = c; ppSet(t.dataset.qty, +c || 0); }
+      else if (t.id === 'pp-q') { PP.q = t.value; el('pp-res').innerHTML = ppResults(ppGet(PP.work)); }
+      else if (t.id === 'pp-o-q') el('pp-o-res').innerHTML = ppOffRows(t.value);
+      else if (t.id === 'pp-v-type') ppVerifyName();
+      else if (t.id === 'pp-t-q') { const q = t.value.trim().toLowerCase(); el('pp-t-list').querySelectorAll('.pp-opt').forEach(o => { o.hidden = !o.textContent.toLowerCase().includes(q); }); }
+    });
+    page.addEventListener('change', e => {
+      if (e.target.id === 'pp-store') { PP.pick[PP.tab === 'process' ? 'count' : 'read'] = e.target.value; ppRender(); }
+      else if (e.target.id === 'pp-month') { PP.month = e.target.value; ppRender(); }
+      else if (e.target.id === 'pp-file') ppFile(e.target);
+    });
+    page.addEventListener('keydown', e => {
+      if (!PP.dlg) return;
+      if (e.key === 'Escape') { e.preventDefault(); return ppCloseDlg(); }
+      if (e.key !== 'Tab') return;
+      const f = [...el('pp-ov').querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled && x.offsetParent), a = document.activeElement;
+      if (!f.length) return;
+      if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    // A phone put down mid-count sends what it has; a tab closed with counts unsent asks first.
+    document.addEventListener('visibilitychange', () => { if (document.hidden && ppPending()) ppFlush(); });
+    window.addEventListener('beforeunload', e => { if (ppPending()) e.preventDefault(); });
+  })();
+
+  // ═══════════════════════════════════════════════════════════════
   //  BACKROOM INVENTORY (Phase 1, 2026-12-03)
   // ═══════════════════════════════════════════════════════════════
   // Each store counts its backroom pallets once a week, by category. The plan and the API
@@ -50558,6 +51356,8 @@
     // Bin ticket check-in (T3, 2026-12-09): door staff are often associates. View lists and finds tickets, edit also
     // admits and releases. Appended, so no associate's front door moves.
     { id: 'bin-checkin', label: 'Bin ticket check-in', nav: 'nav-bin-checkin' },
+    // Pallet Processing (2026-12-29): view reads the log, edit also counts pallets. Appended, so no front door moves.
+    { id: 'pallet-processing', label: 'Pallet Processing', nav: 'nav-pallet-processing' },
   ];
   // Pages EVERY associate may open, no grant needed (Brian, 2026-10-13: associates
   // upload photos too, so the weekly targets fill across shifts). The worker already
@@ -51588,6 +52388,7 @@
     'nav-bin-dump': 'bl',
     'nav-inventory-receiver': 'bl',
     'nav-backroom': 'bl',
+    'nav-pallet-processing': 'bl',
     'nav-opportunity-buys': 'bl',
     'nav-mos': 'bl',
     'nav-labor': 'bl',
@@ -52246,6 +53047,9 @@
     // Backroom Inventory: the same floor audience, plus any associate granted the page.
     el('nav-backroom').classList.toggle('hidden',
       !binDumpRoles.includes(user.role) && pageLevel('backroom', user) < 1);
+    // Pallet Processing: the same audience again.
+    el('nav-pallet-processing').classList.toggle('hidden',
+      !binDumpRoles.includes(user.role) && pageLevel('pallet-processing', user) < 1);
     // Opportunity Buys: visible to the same floor audience, because a manager pricing
     // into a buy needs to see it. Managers CANNOT open or close one — that is an explicit
     // role check in the worker (obRequireEdit), not a page level, because canUsePage admits
@@ -52265,7 +53069,7 @@
     const seesInvFloor = binDumpRoles.includes(user.role)
       || pageLevel('bin-dump', user) >= 1 || pageLevel('inventory-receiver', user) >= 1
       || pageLevel('mos', user) >= 1 || pageLevel('opportunity-buys', user) >= 1
-      || pageLevel('backroom', user) >= 1;
+      || pageLevel('backroom', user) >= 1 || pageLevel('pallet-processing', user) >= 1;
     el('nav-inventory-group').classList.toggle('hidden', !isAdmin && !seesInvFloor);
     el('nav-supply-request').classList.toggle('hidden', !isAdmin && user.role !== 'district_manager' && user.role !== 'manager');
     // Admin's one door is Landing's header button (Brian, 2026-11-19): the gear for the superuser
@@ -54388,6 +55192,7 @@
       gate('bn-bin-dump', roleReady && vis('nav-bin-dump') && !seesDash, 'flex');
       gate('bn-mos', roleReady && vis('nav-mos') && !seesDash, 'flex');
       gate('bn-backroom', roleReady && vis('nav-backroom') && !seesDash, 'flex');
+      gate('bn-pallet-processing', roleReady && vis('nav-pallet-processing') && !seesDash, 'flex');
       // Price Scan, on the same terms (Brian, 2026-09-30). `!seesDash` is what keeps it off
       // the manager bar, which gave this tab up for the Menu on 2026-09-22.
       gate('bn-merch-scan', roleReady && vis('nav-merch-scan') && !seesDash, 'flex');

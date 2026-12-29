@@ -5912,6 +5912,21 @@ const ACTION_BUSINESS = new Map([
   ["backroom-reminders", "bl"],
   ["backroom-reminders-save", "bl"],
   ["backroom-reminders-test", "bl"],
+  // Pallet Processing (migration-123): every action is a store's; the last four are the office's.
+  ["pallet-board", "bl"],
+  ["pallet-log", "bl"],
+  ["pallet-photo", "bl"],
+  ["pallet-scan", "bl"],
+  ["pallet-start", "bl"],
+  ["pallet-line", "bl"],
+  ["pallet-finish", "bl"],
+  ["pallet-reopen", "bl"],
+  ["pallet-answer", "bl"],
+  ["pallet-cancel", "bl"],
+  ["pallet-adjust", "bl"],
+  ["pallet-ask", "bl"],
+  ["pallet-type-save", "bl"],
+  ["pallet-item-save", "bl"],
   // Inventory Receiver. A different operation from Bin Dump — see the route block —
   // but the same business: Bargain Lane's own dock.
   ["truck-approvers", "bl"],
@@ -17707,6 +17722,452 @@ const TRUCK_BOL_FIELDS = ["bol_no", "ship_from", "ship_from_addr", "ship_to", "b
 // large — shorten it. Do not remove the guard.
 const TRUCK_BARCODE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
+// ── Pallet Processing: turning a pallet into items the store can sell ────────
+//
+// migration-123, page #page-pallet-processing (Brian, 2026-12-29). A store scans a pallet, records what it became as it
+// goes, and finishes it; the office (admins and superusers) adjusts the inventory system by hand and ticks it adjusted,
+// or sends it back with a question. Statuses: open → review ⇄ question → done; an open one can be cancelled.
+//
+// 🔑 WHAT A PALLET MAY BECOME (Brian): "a seasonal pallet should only be allowed seasonal item … a TJX pallet can be
+// anything". pallet_types holds the list. A pallet that is already a sellable item becomes only itself. A number on
+// neither list becomes anything, and the office sees "New pallet type". An item off the list is never refused: it needs
+// a note and is flagged for the office.
+//
+// 🔑 Who: view is the page's log, edit counts pallets. An executive sees and never counts (as in Backroom Inventory):
+// canUsePage admits every financial role, so that is a role check here. The office's actions are absent from
+// ACTION_PAGE, so no associate's grant reaches them, and each asks backroomIsAdmin.
+const PALLET_TAG_RE = /^(PRM-\d{4,6}-\d{1,3}|P-\d{6}-\d{6})$/;
+const PALLET_WHY = ["Damaged", "Thrown away", "Missing", "Tag was wrong"];
+// A tag is processed once. A year, not forever: PRM-<truck>-<index> is only as unique as truck numbers, which come round
+// again (see BIN_DUMP_BARCODE_WINDOW_MS), and there is no way past this refusal but "No tag".
+const PALLET_REPEAT_MS = 365 * 24 * 60 * 60 * 1000;
+const palletText = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+// An id the page makes up for each start and each save, so the same one sent again (its answer was lost) is known from
+// another person's.
+const palletSaveId = (v) => (/^[\w-]{8,60}$/.test(String(v ?? "")) ? String(v) : null);
+const palletWhole = (v, min) => {
+  const n = typeof v === "number" ? v : /^\d{1,5}$/.test(String(v ?? "").trim()) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= min && n <= 99999 ? n : null;
+};
+
+// The two lists the office edits: items { number: name } and types { number: { name, any, items } }.
+async function palletLists(env) {
+  const [i, t] = await env.DB.batch([
+    env.DB.prepare("SELECT item_no, name, pos FROM pallet_items ORDER BY pos IS NULL, pos, name"),
+    env.DB.prepare("SELECT item_no, name, any_item, items_json FROM pallet_types ORDER BY name"),
+  ]);
+  const items = (i.results || []).map(r => ({ no: r.item_no, name: r.name, common: r.pos !== null }));
+  const types = (t.results || []).map(r => ({ no: r.item_no, name: r.name, any: !!r.any_item, items: JSON.parse(r.items_json) }));
+  const itemNames = new Map(items.map(r => [r.no, r.name])), typeBy = new Map(types.map(r => [r.no, r]));
+  return {
+    items, types, itemNames, typeBy,
+    nameOf: (no) => typeBy.get(no)?.name || itemNames.get(no) || null,
+    // null = anything
+    allowed: (no) => typeBy.has(no) ? (typeBy.get(no).any ? null : typeBy.get(no).items) : itemNames.has(no) ? [no] : null,
+  };
+}
+
+// Pallet rows with their items and messages, as the page draws them.
+async function palletsOut(env, rows) {
+  if (!rows.length) return [];
+  const ids = JSON.stringify(rows.map(r => r.id));
+  const [l, m] = await env.DB.batch([
+    env.DB.prepare(`SELECT pallet_id, item_no, units, off_list, note, save_id FROM pallet_lines
+                     WHERE pallet_id IN (SELECT value FROM json_each(?)) ORDER BY pallet_id, added_at, rowid`).bind(ids),
+    env.DB.prepare(`SELECT pallet_id, from_office, body, sent_by, sent_at FROM pallet_messages
+                     WHERE pallet_id IN (SELECT value FROM json_each(?)) ORDER BY id`).bind(ids),
+  ]);
+  const by = new Map(rows.map(r => [r.id, { lines: [], talk: [] }]));
+  for (const x of l.results || []) by.get(x.pallet_id).lines.push({ item: x.item_no, units: x.units, off: !!x.off_list, note: x.note, v: x.save_id });
+  for (const x of m.results || []) by.get(x.pallet_id).talk.push({ office: !!x.from_office, body: x.body, by: x.sent_by, at: x.sent_at });
+  return rows.map(r => ({
+    id: r.id, store: r.store, tag: r.tag, type: r.type_no, type_name: r.type_name, tag_units: r.tag_units,
+    photo: !!r.photo_key, status: r.status, rev: r.rev, why: r.why, why_note: r.why_note,
+    started_by: r.started_by, started_at: r.started_at, finished_by: r.finished_by, finished_at: r.finished_at,
+    finished_day: r.finished_day, adjusted_by: r.adjusted_by, adjusted_at: r.adjusted_at, ...by.get(r.id),
+  }));
+}
+
+async function handlePalletProcessing(request, url, env, currentUser, isAdminSecret, corsJson, now) {
+  const out = (body, status) => new Response(JSON.stringify(body), { status: status || 200, headers: corsJson });
+  const no = (status, code, error, more) => out({ error, code, ...more }, status);
+  // A signed-in person, always, as in Backroom: every row here names who did it.
+  if (!currentUser) return no(403, "NEEDS_USER", "Sign in to process pallets");
+  isAdminSecret = false;
+  if (!env.DB) return out({ error: "DB not configured" }, 500);
+  try { await env.DB.prepare("SELECT 1 FROM pallet_items LIMIT 1").first(); }
+  catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return no(503, "NOT_MIGRATED", "Pallet Processing isn't set up yet");
+    throw e;
+  }
+  const at = new Date(now).toISOString(), who = actorLabel(currentUser);
+  const office = backroomIsAdmin(currentUser);
+  const canEdit = canUsePage(currentUser, false, "pallet-processing", "edit") && currentUser.role !== "executive";
+  const readOnly = () => canEdit ? null : no(403, "READ_ONLY", "You can see pallets but not process them");
+  const officeOnly = () => office ? null : no(403, "OFFICE_ONLY", "Only the office can do that");
+  const myStores = ALL_STORES.filter(s => canAccessStore(currentUser, s) && !storeClosedNow(s));
+  // ?store= : one store, or every store this person holds.
+  const storesAsked = () => {
+    const s = String(url.searchParams.get("store") || "").trim().toUpperCase();
+    if (!s || s === "ALL") return { stores: myStores };
+    const denied = storeActionGuard(s, currentUser, false, corsJson, { allowClosed: true });
+    return denied ? { denied } : { stores: [s] };
+  };
+  const post = request.method === "POST";
+  let body = {};
+  if (post) { try { body = (await request.json()) || {}; } catch (_) { return no(400, "BAD_BODY", "That request could not be read"); } }
+  // One pallet by id, for someone who holds its store.
+  const load = async (id) => {
+    const n = Number(id);
+    const row = Number.isInteger(n) ? await env.DB.prepare("SELECT * FROM pallet_jobs WHERE id = ?").bind(n).first() : null;
+    if (!row || row.status === "cancelled") return { err: no(404, "GONE", "That pallet is no longer here") };
+    if (!canAccessStore(currentUser, row.store)) return { err: no(403, "NO_STORE_ACCESS", "Forbidden for this store") };
+    return { row };
+  };
+  const fresh = async (id) => (await palletsOut(env, [await env.DB.prepare("SELECT * FROM pallet_jobs WHERE id = ?").bind(id).first()]))[0];
+  const moved = async (id) => no(409, "CHANGED", "Someone else changed this pallet. Here is how it stands now.", { pallet: await fresh(id) });
+  const changes = (r) => (r && r.meta && r.meta.changes) || 0;
+  const photoType = (t) => ["image/jpeg", "image/png", "image/webp"].includes(t) ? t : "image/jpeg";
+  const photoIn = (b) => {
+    const b64 = String(b?.image_b64 || "");
+    if (b64.length > 8_000_000) return { err: no(400, "TOO_LARGE", "That photo is too large. Try again a little further back.") };
+    return { b64, type: photoType(b?.media_type) };
+  };
+
+  // ── What is going on now: pallets in progress, waiting for the office, and waiting on a store ──
+  if (url.searchParams.get("action") === "pallet-board" && request.method === "GET") {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "view", corsJson);
+    if (pageDenied) return pageDenied;
+    const { stores, denied } = storesAsked();
+    if (denied) return denied;
+    const lists = await palletLists(env);
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM pallet_jobs WHERE status IN ('open', 'review', 'question')
+          AND store IN (SELECT value FROM json_each(?)) ORDER BY COALESCE(finished_at, started_at), id`
+    ).bind(JSON.stringify(stores)).all();
+    return out({
+      ok: true, office, can_edit: canEdit, stores: myStores.map(id => ({ id, label: STORE_LABELS[id] || id })),
+      items: lists.items, types: lists.types, pallets: await palletsOut(env, results || []),
+    });
+  }
+
+  // ── The log: one Eastern month of finished pallets ──
+  if (url.searchParams.get("action") === "pallet-log" && request.method === "GET") {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "view", corsJson);
+    if (pageDenied) return pageDenied;
+    const { stores, denied } = storesAsked();
+    if (denied) return denied;
+    const current = backroomEtYmd(now).slice(0, 7);
+    const month = url.searchParams.get("month") || current;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return no(400, "BAD_MONTH", "Pick a month");
+    const inStores = JSON.stringify(stores);
+    const [rows, months] = await env.DB.batch([
+      env.DB.prepare(`SELECT * FROM pallet_jobs WHERE status IN ('review', 'question', 'done') AND finished_day BETWEEN ? AND ?
+                         AND store IN (SELECT value FROM json_each(?)) ORDER BY finished_at DESC, id DESC`)
+        .bind(`${month}-01`, `${month}-31`, inStores),
+      env.DB.prepare(`SELECT DISTINCT substr(finished_day, 1, 7) AS m FROM pallet_jobs
+                       WHERE finished_day IS NOT NULL AND status <> 'cancelled' AND store IN (SELECT value FROM json_each(?))`).bind(inStores),
+    ]);
+    const all = [...new Set([current, month, ...(months.results || []).map(r => r.m)])].sort().reverse();
+    return out({ ok: true, month, months: all, pallets: await palletsOut(env, rows.results || []) });
+  }
+
+  if (url.searchParams.get("action") === "pallet-photo" && request.method === "GET") {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "view", corsJson);
+    if (pageDenied) return pageDenied;
+    const { row, err } = await load(url.searchParams.get("id") || "x");
+    if (err) return err;
+    const obj = row.photo_key && env.MEDIA ? await env.MEDIA.get(row.photo_key) : null;
+    if (!obj) return no(404, "NO_PHOTO", "No photo for this pallet");
+    const h = new Headers(corsJson);
+    h.set("Content-Type", row.photo_type || "image/jpeg");
+    h.set("Cache-Control", "private, max-age=2592000, immutable");
+    return new Response(obj.body, { headers: h });
+  }
+
+  // ── Reading a tag. Stores nothing: the person checks it, then pallet-start saves it. ──
+  if (url.searchParams.get("action") === "pallet-scan" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    if (!env.ANTHROPIC_API_KEY) return no(400, "NO_READER", "Tag reading is not configured on this environment");
+    const p = photoIn(body);
+    if (p.err) return p.err;
+    if (!p.b64) return no(400, "NO_PHOTO", "No photo");
+    const got = await readPalletTagPhoto(env, p.b64, p.type, "pallet processing tag");
+    if (!got.ok) return no(502, "UNREAD", "Could not read that photo. Try again, or type the tag in.");
+    const f = got.fields, doubt = truckQtyCheck(f);
+    return out({ ok: true, tag: f.barcode, type: f.item_no, name: f.pallet_name, units: f.units,
+      // A quantity that may be the PO, as Bin Dump asks about it (BOL 7930).
+      units_doubt: doubt && doubt.level !== "look" ? doubt.why : null });
+  }
+
+  if (url.searchParams.get("action") === "pallet-start" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    const denied = storeActionGuard(body.store, currentUser, false, corsJson, { closedMsg: "there are no pallets to process" });
+    if (denied) return denied;
+    const store = String(body.store).trim().toUpperCase(), noTag = body.no_tag === true;
+    const lists = await palletLists(env);
+    const type = String(body.type ?? "").trim();
+    const tag = noTag ? null : String(body.tag ?? "").trim().toUpperCase();
+    const units = noTag ? 1 : palletWhole(body.units, 1);
+    const startId = palletSaveId(body.start_id);
+    if (!startId) return no(400, "BAD_BODY", "That request could not be read");
+    const p = photoIn(body);
+    if (p.err) return p.err;
+    if (noTag) {
+      if (!lists.nameOf(type)) return no(400, "BAD_TYPE", "Choose the pallet type first.");
+      if (!p.b64) return no(400, "NO_PHOTO", "Take a photo of the pallet first.");
+    } else {
+      if (!PALLET_TAG_RE.test(tag)) return no(400, "BAD_TAG", "That is not a full pallet ID. It looks like P-123456-123456 or PRM-12345-6.");
+      if (!/^\d{5}$/.test(type)) return no(400, "BAD_TYPE", "The item number is the 5 digits next to Item on the tag.");
+      if (units === null) return no(400, "BAD_UNITS", "Enter the # of Units printed on the tag. Most pallets say 1.");
+    }
+    if (p.b64 && !env.MEDIA) return out({ error: "Storage not configured" }, 500);
+    // Across stores, as Bin Dump's check is: one pallet cannot be in two places. Another store's pallet is named only by
+    // its day to someone who does not hold that store.
+    const since = new Date(now - PALLET_REPEAT_MS).toISOString();
+    const taken = async () => {
+      const d = tag && await env.DB.prepare(
+        `SELECT id, store, status, started_by, started_at, finished_by, finished_at,
+                (SELECT COALESCE(SUM(units), 0) FROM pallet_lines WHERE pallet_id = j.id) AS units
+           FROM pallet_jobs j WHERE tag = ? AND status <> 'cancelled' AND started_at >= ? ORDER BY id DESC LIMIT 1`).bind(tag, since).first();
+      if (!d) return null;
+      const seen = canAccessStore(currentUser, d.store), open = d.status === "open", mine = d.store === store;
+      const when = backroomEtYmd(Date.parse(d.finished_at || d.started_at));
+      return no(409, "DUPLICATE_TAG", open ? "This pallet is already in progress." : "This pallet was already processed.", {
+        match: { open, day: when, same_store: mine, ...(seen ? { id: d.id, label: STORE_LABELS[d.store] || d.store,
+          by: d.finished_by || d.started_by, units: d.units } : {}) },
+      });
+    };
+    // The same press again, because its answer was lost: the pallet it started.
+    const again = async () => {
+      const r = await env.DB.prepare("SELECT * FROM pallet_jobs WHERE start_id = ?").bind(startId).first();
+      return r && r.store === store && r.status !== "cancelled" ? out({ ok: true, pallet: (await palletsOut(env, [r]))[0] }) : null;
+    };
+    const dup = (await again()) || (await taken());
+    if (dup) return dup;
+    let key = null;
+    if (p.b64) {
+      let bytes;
+      try { bytes = Uint8Array.from(atob(p.b64), c => c.charCodeAt(0)); }
+      catch (_) { return no(400, "BAD_PHOTO", "That photo could not be read. Take it again."); }
+      key = `pallet-photos/${store}/${at.slice(0, 7)}/${crypto.randomUUID()}.${p.type === "image/png" ? "png" : p.type === "image/webp" ? "webp" : "jpg"}`;
+      await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: p.type } });
+    }
+    const drop = async () => { if (key) { try { await env.MEDIA.delete(key); } catch (_) { /* an orphan photo, nothing more */ } } };
+    let res;
+    try {
+      // The check again, inside the write: two phones on one tag cannot both start it.
+      res = await env.DB.prepare(
+        `INSERT INTO pallet_jobs (store, tag, type_no, type_name, tag_units, photo_key, photo_type, started_by, started_at, start_id)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM pallet_jobs WHERE tag = ? AND status <> 'cancelled' AND started_at >= ?)
+            AND NOT EXISTS (SELECT 1 FROM pallet_jobs WHERE start_id = ?)`
+      ).bind(store, tag, type, lists.nameOf(type) || palletText(body.name, 80).toUpperCase() || null, units,
+             key, key ? p.type : null, who, at, startId, tag, since, startId).run();
+    } catch (e) { await drop(); throw e; }
+    if (!changes(res)) { await drop(); return (await again()) || (await taken()) || no(409, "CHANGED", "That pallet could not be started. Try again."); }
+    return out({ ok: true, pallet: await fresh(res.meta.last_row_id) });
+  }
+
+  // ── One item's count, saved as it is typed. `save` is the phone's id for this save; `was` is the id of the save this
+  //    phone last saw on the item (null = not on the pallet yet), so two people counting one pallet cannot overwrite each
+  //    other without being told. 🛑 Ids, not counts: two phones at 5 that each add one both send 6, and by count the
+  //    second looks like the first sent twice. ──
+  if (url.searchParams.get("action") === "pallet-line" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    if (row.status !== "open") return moved(row.id);
+    const lists = await palletLists(env);
+    const item = String(body.item ?? "").trim(), remove = body.remove === true;
+    if (!lists.itemNames.has(item)) return no(400, "BAD_ITEM", "That item is not on the list of sellable items.");
+    const units = remove ? 0 : palletWhole(body.units, 0);
+    if (units === null) return no(400, "BAD_UNITS", "Enter a whole number.");
+    const was = body.was == null ? null : palletSaveId(body.was), save = remove ? null : palletSaveId(body.save);
+    if ((body.was != null && !was) || (!remove && !save)) return no(400, "BAD_BODY", "That request could not be read");
+    const lineNow = () => env.DB.prepare("SELECT save_id FROM pallet_lines WHERE pallet_id = ? AND item_no = ?").bind(row.id, item).first();
+    const stillOpen = "EXISTS (SELECT 1 FROM pallet_jobs WHERE id = ? AND status = 'open')";
+    let res;
+    if (remove) {
+      res = await env.DB.prepare(`DELETE FROM pallet_lines WHERE pallet_id = ? AND item_no = ? AND save_id = ? AND ${stillOpen}`)
+        .bind(row.id, item, was, row.id).run();
+    } else if (was === null) {
+      const list = lists.allowed(row.type_no), off = !!list && !list.includes(item), note = palletText(body.note, 200);
+      if (off && !note) return no(400, "NEED_NOTE", "Say what you found, so the office can check it.");
+      res = await env.DB.prepare(
+        `INSERT INTO pallet_lines (pallet_id, item_no, units, off_list, note, added_at, updated_by, updated_at, save_id)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${stillOpen} ON CONFLICT (pallet_id, item_no) DO NOTHING`
+      ).bind(row.id, item, units, off ? 1 : 0, note || null, at, who, at, save, row.id).run();
+    } else {
+      res = await env.DB.prepare(
+        `UPDATE pallet_lines SET units = ?, updated_by = ?, updated_at = ?, save_id = ? WHERE pallet_id = ? AND item_no = ? AND save_id = ? AND ${stillOpen}`
+      ).bind(units, who, at, save, row.id, item, was, row.id).run();
+    }
+    if (!changes(res)) {
+      const cur = await lineNow(), p = await fresh(row.id);
+      // The same save again, because its answer was lost, already did its work.
+      const done = p.status === "open" && (remove ? !cur : !!cur && cur.save_id === save);
+      if (!done) return moved(row.id);
+    }
+    return out({ ok: true, item, units: remove ? null : units });
+  }
+
+  if (url.searchParams.get("action") === "pallet-finish" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    if (row.status !== "open") return moved(row.id);
+    const lists = await palletLists(env), list = lists.allowed(row.type_no);
+    const lines = (await env.DB.prepare("SELECT item_no, units, save_id FROM pallet_lines WHERE pallet_id = ? ORDER BY item_no").bind(row.id).all()).results || [];
+    const total = lines.reduce((a, l) => a + l.units, 0);
+    // body.lines: { item: units } as the person saw them. Anything else is not what they agreed to.
+    const seen = Object.entries(body.lines && typeof body.lines === "object" ? body.lines : {}).filter(([, n]) => n);
+    const counted = lines.filter(l => l.units);
+    if (seen.length !== counted.length || counted.some(l => body.lines[l.item_no] !== l.units)) return moved(row.id);
+    if (!total) return no(400, "NOTHING", "Add at least one item first.");
+    // An item someone added and never counted is asked about; an empty row of the pallet's own list is just unused.
+    const blank = lines.find(l => !l.units && !(list && list.includes(l.item_no)));
+    if (blank) return no(400, "NEED_UNITS", `How many ${lists.itemNames.get(blank.item_no)}?`, { item: blank.item_no });
+    const short = row.tag_units > 1 ? row.tag_units - total : 0;
+    let why = null, note = null;
+    if (short) {
+      why = body.why;
+      if (!(short > 0 ? PALLET_WHY : ["Tag was wrong"]).includes(why)) {
+        return no(400, "NEED_WHY", short > 0 ? "Say what happened to the missing units." : "Finish only if the tag's count was wrong.", { short });
+      }
+      note = palletText(body.why_note, 200) || null;
+    }
+    const day = backroomEtYmd(now), rev = row.rev + 1;
+    const [done] = await env.DB.batch([
+      // finished_* is the first finish: a fix made later stays in the month the pallet was processed.
+      env.DB.prepare(
+        `UPDATE pallet_jobs SET status = 'review', rev = ?, why = ?, why_note = ?, finished_by = COALESCE(finished_by, ?),
+                finished_at = COALESCE(finished_at, ?), finished_day = COALESCE(finished_day, ?)
+          WHERE id = ? AND status = 'open' AND rev = ?
+            AND (SELECT group_concat(save_id) FROM (SELECT save_id FROM pallet_lines WHERE pallet_id = ? ORDER BY item_no)) = ?`
+      ).bind(rev, why, note, who, at, day, row.id, row.rev, row.id, lines.map(l => l.save_id).join(",")),
+      env.DB.prepare("DELETE FROM pallet_lines WHERE pallet_id = ? AND units = 0 AND EXISTS (SELECT 1 FROM pallet_jobs WHERE id = ? AND status = 'review' AND rev = ?)")
+        .bind(row.id, row.id, rev),
+      // The list may have been edited since the item was added; the office sees it judged as it stands at the finish.
+      env.DB.prepare(
+        `UPDATE pallet_lines SET off_list = CASE WHEN ? IS NULL OR item_no IN (SELECT value FROM json_each(COALESCE(?, '[]'))) THEN 0 ELSE 1 END
+          WHERE pallet_id = ? AND EXISTS (SELECT 1 FROM pallet_jobs WHERE id = ? AND status = 'review' AND rev = ?)`
+      ).bind(list && "1", list && JSON.stringify(list), row.id, row.id, rev),
+    ]);
+    if (!changes(done)) return moved(row.id);
+    return out({ ok: true, pallet: await fresh(row.id) });
+  }
+
+  // "Fix a mistake", and "Fix the counts" from the office's question. Not once it is adjusted: the count is in the
+  // inventory system by then.
+  if (url.searchParams.get("action") === "pallet-reopen" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    const res = await env.DB.prepare("UPDATE pallet_jobs SET status = 'open' WHERE id = ? AND status IN ('review', 'question')").bind(row.id).run();
+    if (!changes(res)) return row.status === "done" ? no(409, "ADJUSTED", "The office has already adjusted this pallet, so it is locked.") : moved(row.id);
+    return out({ ok: true, pallet: await fresh(row.id) });
+  }
+
+  if (url.searchParams.get("action") === "pallet-answer" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    const text = palletText(body.text, 500);
+    if (!text) return no(400, "NO_TEXT", "Type your answer, or fix the counts.");
+    return say(row.id, text, false, "status = 'question'", "review");
+  }
+
+  if (url.searchParams.get("action") === "pallet-cancel" && post) {
+    const pageDenied = requirePage(currentUser, isAdminSecret, "pallet-processing", "edit", corsJson) || readOnly();
+    if (pageDenied) return pageDenied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    const res = await env.DB.prepare("UPDATE pallet_jobs SET status = 'cancelled', cancelled_by = ?, cancelled_at = ? WHERE id = ? AND status = 'open'")
+      .bind(who, at, row.id).run();
+    return changes(res) ? out({ ok: true }) : moved(row.id);
+  }
+
+  // ── The office ──
+  if (url.searchParams.get("action") === "pallet-adjust" && post) {
+    const denied = officeOnly();
+    if (denied) return denied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    const res = body.undo === true
+      ? await env.DB.prepare("UPDATE pallet_jobs SET status = 'review', adjusted_by = NULL, adjusted_at = NULL WHERE id = ? AND status = 'done'").bind(row.id).run()
+      // rev: the counts on this screen, not ones the store has changed since.
+      : await env.DB.prepare("UPDATE pallet_jobs SET status = 'done', adjusted_by = ?, adjusted_at = ? WHERE id = ? AND status = 'review' AND rev = ?")
+          .bind(who, at, row.id, palletWhole(body.rev, 0)).run();
+    return changes(res) ? out({ ok: true, pallet: await fresh(row.id) }) : moved(row.id);
+  }
+
+  if (url.searchParams.get("action") === "pallet-ask" && post) {
+    const denied = officeOnly();
+    if (denied) return denied;
+    const { row, err } = await load(body.id);
+    if (err) return err;
+    const text = palletText(body.text, 500);
+    if (!text) return no(400, "NO_TEXT", "Type your question first.");
+    return say(row.id, text, true, "status = 'review'", "question");
+  }
+
+  // What a kind of pallet can become. `create` adds one; without it the row must exist, and its name stays.
+  if (url.searchParams.get("action") === "pallet-type-save" && post) {
+    const denied = officeOnly();
+    if (denied) return denied;
+    const lists = await palletLists(env);
+    const type = String(body.type ?? "").trim(), any = body.any === true;
+    const items = any ? [] : [...new Set((Array.isArray(body.items) ? body.items : []).map(String))];
+    if (!any && !items.length) return no(400, "NO_ITEMS", "Pick at least one item, or Anything.");
+    const stray = items.find(i => !lists.itemNames.has(i));
+    if (stray) return no(400, "BAD_ITEM", "One of those items is no longer on the list. Close this and open it again.");
+    let name = lists.typeBy.get(type)?.name;
+    if (body.create === true) {
+      name = palletText(body.name, 80).toUpperCase();
+      if (!/^\d{5}$/.test(type) || !name) return no(400, "BAD_TYPE", "Enter the 5-digit item number and the name.");
+      if (lists.nameOf(type)) return no(409, "TAKEN", "That item number is already on a list.");
+    } else if (!name) return no(404, "GONE", "That pallet type is no longer here");
+    await env.DB.prepare(
+      `INSERT INTO pallet_types (item_no, name, any_item, items_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (item_no) DO UPDATE SET any_item = excluded.any_item, items_json = excluded.items_json,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at`
+    ).bind(type, name, any ? 1 : 0, JSON.stringify(items), who, at).run();
+    return out({ ok: true });
+  }
+
+  // A new sellable item, so a new category never waits for a code change.
+  if (url.searchParams.get("action") === "pallet-item-save" && post) {
+    const denied = officeOnly();
+    if (denied) return denied;
+    const lists = await palletLists(env);
+    const item = String(body.item ?? "").trim(), name = palletText(body.name, 80).toUpperCase();
+    if (!/^\d{5}$/.test(item) || !name) return no(400, "BAD_ITEM", "Enter the 5-digit item number and the name.");
+    if (lists.nameOf(item)) return no(409, "TAKEN", "That item number is already on a list.");
+    await env.DB.prepare("INSERT INTO pallet_items (item_no, name, added_by, added_at) VALUES (?, ?, ?, ?)").bind(item, name, who, at).run();
+    return out({ ok: true });
+  }
+
+  return no(404, "UNKNOWN_ACTION", "Unknown action");
+
+  // A question or an answer, and the status that goes with it: both or neither.
+  async function say(id, text, fromOffice, when, to) {
+    const [msg] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO pallet_messages (pallet_id, from_office, body, sent_by, sent_at)
+                      SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pallet_jobs WHERE id = ? AND ${when})`)
+        .bind(id, fromOffice ? 1 : 0, text, who, at, id),
+      env.DB.prepare(`UPDATE pallet_jobs SET status = ? WHERE id = ? AND ${when}`).bind(to, id),
+    ]);
+    return changes(msg) ? out({ ok: true, pallet: await fresh(id) }) : moved(id);
+  }
+}
+
 // ── Inventory Receiver: is this quantity the one on the tag? (2026-12-22, BOL 7930) ─────────────
 //
 // A creased tag hid "# of Units", so the reader's order-pairing put the PO, 5267, in units and left the PO blank.
@@ -25039,6 +25500,18 @@ const ACTION_PAGE = new Map([
   ["backroom-photo-upload", ["backroom", "edit"]],
   ["backroom-photo-update", ["backroom", "edit"]],
   ["backroom-photo-delete", ["backroom", "edit"]],
+  // Pallet Processing (2026-12-29): view is the log, edit counts pallets. The office's four (pallet-adjust, -ask,
+  // -type-save, -item-save) are absent on purpose: admins and superusers only, never an associate.
+  ["pallet-board",  ["pallet-processing", "view"]],
+  ["pallet-log",    ["pallet-processing", "view"]],
+  ["pallet-photo",  ["pallet-processing", "view"]],
+  ["pallet-scan",   ["pallet-processing", "edit"]],
+  ["pallet-start",  ["pallet-processing", "edit"]],
+  ["pallet-line",   ["pallet-processing", "edit"]],
+  ["pallet-finish", ["pallet-processing", "edit"]],
+  ["pallet-reopen", ["pallet-processing", "edit"]],
+  ["pallet-answer", ["pallet-processing", "edit"]],
+  ["pallet-cancel", ["pallet-processing", "edit"]],
   ["bin-dump-list",   ["bin-dump", "view"]],
   ["bin-dump-photo",  ["bin-dump", "view"]],
   ["bin-dump-scan",   ["bin-dump", "edit"]],
@@ -40057,6 +40530,11 @@ export default {
     // Backroom Inventory: every backroom-* action, past the auth, financial and business gates above.
     if ((url.searchParams.get("action") || "").startsWith("backroom-")) {
       return handleBackroom(request, url, env, currentUser, isAdminSecret, corsJson, Date.now());
+    }
+
+    // Pallet Processing: every pallet-* action, past the same gates.
+    if ((url.searchParams.get("action") || "").startsWith("pallet-")) {
+      return handlePalletProcessing(request, url, env, currentUser, isAdminSecret, corsJson, Date.now());
     }
 
     // GET ?action=bin-dump-list&store=BL1[&weeks=8]
