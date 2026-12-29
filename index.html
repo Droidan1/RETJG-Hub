@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v416';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v417';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -46966,8 +46966,8 @@
   function initSidebar() {
     const sidebar = el("sidebar");
     const btn = el("sidebar-toggle");
-    // Always opens EXPANDED, so the full nav is visible on launch. (The user can still
-    // collapse it via the toggle mid-session.)
+    // Opens the way it was left on this device: collapsed if that was the last use of the toggle, otherwise in full.
+    try { sidebar.classList.toggle('collapsed', localStorage.getItem('sidebarCollapsed') === 'true'); } catch (_) { /* no storage: in full */ }
     btn.onclick = () => {
       sidebar.classList.toggle('collapsed');
       localStorage.setItem('sidebarCollapsed', sidebar.classList.contains('collapsed'));

@@ -250,7 +250,8 @@ V1 "comfortable" density:
 ### 3.1 Desktop (≥1024 px) — sidebar + main
 
 - **Sidebar** (`#sidebar`): persistent, `op-sidebar` bg, 256 px wide
-  / 64 px collapsed. Nav items: Dashboard, Weekly Retail Summary,
+  / 64 px collapsed; it opens the way it was left on that device
+  (`localStorage.sidebarCollapsed`). Nav items: Dashboard, Weekly Retail Summary,
   Inventory, Supply Request, Users, Settings. Role-
   gated items (`#nav-inventory`, `#nav-users`,
   `#nav-settings`) start `.hidden` and are revealed by app logic.

@@ -1,3 +1,15 @@
+# The sidebar remembers when it's collapsed (2026-12-29)
+
+**Ask (Brian):** "Make the sidebar remember when it's collapsed: read the saved sidebarCollapsed setting in initSidebar so it stays collapsed after a
+reload, add a check to scripts/browser-sidebar-scroll.mjs, and open a PR". Plugin match: none (a small navigation fix).
+
+- [x] `initSidebar` reads the setting the toggle has always saved. Nothing saved, or no storage: it opens in full, as before. Cache v417
+- [x] `scripts/browser-sidebar-scroll.mjs`: collapsed and opened, each through a reload, from the first frame on screen; it fails without the change
+- [ ] Merge (Brian). No worker deploy
+
+**Good to know:** the setting was being saved before anything read it, so on a device where someone's last use of the toggle was to collapse the
+sidebar, it opens collapsed the first time this version loads
+
 # The last of the old slide-out menu, removed (2026-12-29)
 
 **Ask (Brian):** "Clean up the leftover slide-out menu code noted in tasks/todo.md: the hidden #mobile-menu-btn, the max-width: 768px .sidebar rules,
@@ -9,7 +21,7 @@ and the "Close mobile sidebar" step in navigateToPage. Open a PR". Plugin match:
 - [x] Gone too (Brian: "Yes, remove the initSidebar line in the same PR"): the line that started the sidebar narrow when the Hub was opened under
   768px wide. An iPad mini opened upright and then turned sideways now gets the full sidebar
 - [x] `scripts/browser-sidebar-scroll.mjs`: both turns; each fails without its change
-- [ ] Merge (Brian). No worker deploy
+- [x] Merge (Brian, #554). No worker deploy
 
 # Settings opened from Admin, tablet turned upright: Bargain Lane's bottom bar (2026-12-29)
 
