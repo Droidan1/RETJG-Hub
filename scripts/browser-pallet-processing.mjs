@@ -223,19 +223,27 @@ const journey = (scheme, width) => section(`journey ${scheme} ${width}`, async (
   check(/Finished .* by Morgan/.test(dup) && /8 units/.test(dup), `${at} a tag done before says when, who and how many (${dup})`);
   await page.keyboard.press('Escape'); check(!(await page.$('.pp-dlg')), `${at} Escape closes a dialog`);
 
-  // The office.
-  const o = await open(w, 'u-admin', { scheme, width });
-  is(await o.tabs(), ['To adjust', 'Log', 'Pallet types', 'Process'], `${at} the office opens on To adjust`);
-  let t = await o.text();
-  check(/Take out of inventory/.test(t) && /6 short: damaged/.test(t) && /Item not on list/.test(t) && /Mugs at the bottom/.test(t) && /Six broken/.test(t), `${at} with what to take out, put in, and check`);
+  // The office works in the log: what to take out and put in, a box to tick, and a question for the store.
+  const o = await open(w, 'u-admin', { scheme, width }), row = (id) => o.page.evaluate(x => document.querySelector(`[data-pp="tick"][data-id="${x}"]`)?.closest('tr').innerText.replace(/\s+/g, ' ') || '', id);
+  const box = (id) => `[data-pp="tick"][data-id="${id}"]`, idOf = (tag) => w.db.prepare('SELECT id FROM pallet_jobs WHERE tag = ?').get(tag).id, statusOf = (id) => w.db.prepare('SELECT status FROM pallet_jobs WHERE id = ?').get(id).status;
+  const first = idOf(TAG), second = idOf('P-120126-700002');
+  is(await o.tabs(), ['Log', 'Pallet types', 'Process'], `${at} the office opens on the Log, with no To adjust tab`);
+  await o.page.waitForSelector(box(second));
+  let t = await row(second);
+  check(/SEASONAL - SCG 50430/.test(t) && /30 units on tag/.test(t) && /20 × SEASONAL - CHRISTMAS - GM 10377/.test(t) && /4 × HOME - KITCHEN 10390/.test(t), `${at} a row says what to take out and put in, by number (${t})`);
+  check(/6 short: damaged/.test(t) && /Item not on list/.test(t) && /Mugs at the bottom/.test(t) && /Six broken/.test(t), `${at} and what to check`);
   is(await o.page.$eval('.pp-tab-n', e => e.textContent), '2', `${at} two waiting`);
+  if (width >= 768) check(await o.page.evaluate(() => { const r = [...document.querySelectorAll('.pp-tbl tbody tr')].every(tr => { const c = tr.lastElementChild; return c.querySelector('[data-pp="tick"]') && c.querySelector('[data-pp="ask"]'); }); return r && document.querySelector('.pp-tbl thead th:last-child').textContent === 'Adjusted'; }), `${at} the box and Ask the store are on the right of every row`);
   await o.look('office');
   await o.page.click('[data-pp="photo"]'); await o.page.waitForFunction(() => document.querySelector('.pp-dlg img').naturalWidth > 0); check(true, 'the photo opens'); await o.tap('close');
-  const second = w.db.prepare("SELECT id FROM pallet_jobs WHERE tag = 'P-120126-700002'").get().id;
-  await o.tap('ask', `[data-id="${second}"]`); await o.page.fill('#pp-ask-t', 'Are the mugs seasonal?'); await o.tap('askok'); await o.page.waitForSelector('text=Waiting on a store');
-  await o.tap('adjust'); await o.page.waitForSelector('text=Every finished pallet has been adjusted');
-  await o.tap('undo'); await o.page.waitForSelector('[data-pp="adjust"]'); check(true, 'adjusted can be undone');
-  await o.tap('adjust'); await o.page.waitForSelector('text=Every finished pallet has been adjusted');
+  await o.tap('ask', `[data-id="${second}"]`); await o.page.fill('#pp-ask-t', 'Are the mugs seasonal?'); await o.tap('askok'); await o.page.waitForSelector('text=Waiting on the store');
+  is([await o.page.$(box(second)), statusOf(second)], [null, 'question'], `${at} a pallet asked about cannot be ticked until the store answers`);
+  await o.page.click(box(first)); await o.page.waitForSelector('[data-pp="undo"]');
+  is([await o.page.isChecked(box(first)), statusOf(first), await o.page.$('.pp-tab-n')], [true, 'done', null], `${at} 🔑 ticking the box adjusts the pallet, and its row stays`);
+  await o.look('ticked');
+  await o.page.click(box(first)); await o.page.waitForFunction(() => /not adjusted any more/.test(document.getElementById('pp-toast').textContent));
+  is([await o.page.isChecked(box(first)), statusOf(first)], [false, 'review'], `${at} and unticking takes it back`);
+  await o.tap('undo'); await o.page.waitForFunction(() => /marked adjusted/.test(document.getElementById('pp-toast').textContent)); is(statusOf(first), 'done', `${at} Undo puts the tick back`);
 
   // The store answers by fixing the count.
   await page.evaluate(() => window.navigateToPage('pallet-processing')); await page.waitForSelector('[data-pp="answer"]');
@@ -252,7 +260,10 @@ const journey = (scheme, width) => section(`journey ${scheme} ${width}`, async (
   is(await page.$$eval('[data-pp="reopen"]', e => e.length), 1, `${at} only the pallet not adjusted can be fixed`);
   const [dl] = await Promise.all([page.waitForEvent('download'), m.tap('csv')]);
   const csv = fs.readFileSync(await dl.path(), 'utf8').split('\r\n');
-  check(csv.length === 5 && csv.some(r => /700002.*10390.*,10,No,Mugs at the bottom/.test(r)), `${at} the CSV has a row for each item (${csv.length - 1})`);
+  const cells = csv.slice(1).map(r => r.split(','));
+  is(cells.map(c => c.slice(-13, -6)), [['P-120126-700002', '50430', 'FGP TJX - SEASONAL - SCG', '30', '10390', 'FG BL HOME - KITCHEN', '10'], ['', '', '', '', '10377', 'FG BL SEASONAL - CHRISTMAS - GM', '20'],
+    [TAG, '50202', 'PALLET TJX', '1', '50251', cells[2].at(-8), '3'], ['', '', '', '', '10390', 'FG BL HOME - KITCHEN', '5']], `${at} 🔑 the CSV has a row for each item, and says what the pallet was once`);
+  check(cells.every(c => c.includes('BL1')) && /,10,No,Mugs at the bottom/.test(csv[1]), `${at} the rest is on every row`);
   await m.tap('logby', '[data-v="item"]'); check(/20/.test(await m.text('.pp-tbl')), `${at} and by item`); await m.look('items');
 
   // Pallet types.
@@ -313,10 +324,10 @@ const troubles = () => section('troubles', async () => {
   await a.tap('cancelp'); await page.click('[data-act="ok"]'); await page.waitForSelector('[data-pp="scan"]');
   is(w.db.prepare("SELECT COUNT(*) AS n FROM pallet_jobs WHERE status = 'cancelled'").get().n, 1, 'a pallet can be cancelled');
   // The office's screen is behind the store's.
-  const o = await open(w, 'u-admin'), row = w.db.prepare("SELECT id FROM pallet_jobs WHERE status = 'review'").get();
+  const o = await open(w, 'u-admin'), row = w.db.prepare("SELECT id FROM pallet_jobs WHERE status = 'review'").get(); await o.page.waitForSelector('[data-pp="tick"]');
   await w.api('u-mgr1', 'pallet-reopen', { id: row.id }); await countOn(w, 'u-mgr1', row.id, '50251', 30); await finishOn(w, 'u-mgr1', row.id);
-  await o.tap('adjust'); await o.page.click('[data-act="ok"]');
-  check(/30/.test(await o.text('.pp-move')) && w.db.prepare('SELECT status FROM pallet_jobs WHERE id = ?').get(row.id).status === 'review', '🛑 counts changed behind the office are shown again, not ticked');
+  await o.tap('tick'); await o.page.click('[data-act="ok"]');
+  check(/30 ×/.test(await o.text('.pp-tbl')) && !(await o.page.isChecked('[data-pp="tick"]')) && w.db.prepare('SELECT status FROM pallet_jobs WHERE id = ?').get(row.id).status === 'review', '🛑 counts changed behind the office are shown again, not ticked');
   await o.done(); await a.done();
 });
 
@@ -326,7 +337,8 @@ const races = () => section('races', async () => {
   const fresh = async (o, lines) => {
     const { pallet } = await startOn(w, 'u-mgr1', { tag: `P-120126-81${String(++ids).padStart(4, '0')}`, ...o });
     for (const [i, u] of Object.entries(lines || {})) await countOn(w, 'u-mgr1', pallet.id, i, u);
-    await page.evaluate(() => window.navigateToPage('pallet-processing')); await page.click(`[data-pp="open"][data-id="${pallet.id}"]`); return pallet.id;
+    // The last message sits over the list for 6 s: put away, or the click below waits it out and times out on a busy computer.
+    await page.evaluate(() => { document.getElementById('pp-toast').innerHTML = ''; window.navigateToPage('pallet-processing'); }); await page.click(`[data-pp="open"][data-id="${pallet.id}"]`); return pallet.id;
   };
   const status = (id) => w.db.prepare('SELECT status FROM pallet_jobs WHERE id = ?').get(id).status;
   const okay = () => page.click('[data-act="ok"]');
@@ -404,8 +416,46 @@ const races = () => section('races', async () => {
   // 7. The office counts at one store, then goes back to its list.
   await startOn(w, 'u-mgr2', { store: 'BL4', tag: 'P-120126-840001' }).then(async ({ pallet }) => { await countOn(w, 'u-mgr2', pallet.id, '50251', 1); await finishOn(w, 'u-mgr2', pallet.id); });
   const o = await open(w, 'u-admin'); await o.tap('tab', '[data-v="process"]'); is(await o.page.inputValue('#pp-store'), 'BL1', 'counting is at one store');
-  await o.tap('tab', '[data-v="review"]'); check(/840001/.test(await o.text()), "🛑 7. To adjust still shows every store's pallets"); 
-  await o.page.selectOption('#pp-store', 'BL14'); check(/at .* has been adjusted/.test(await o.text()), 'and names the store when it is narrowed to one'); await o.done();
+  await o.tap('tab', '[data-v="log"]'); await o.page.waitForSelector('text=P-120126-840001'); check(true, "🛑 7. the log still shows every store's pallets");
+  await o.done();
+});
+
+// ── The office ticking its way down the log ────────────────────────────────
+const office = () => section('office', async () => {
+  const w = world(), ready = async (n, store = 'BL1') => { const u = store === 'BL1' ? 'u-mgr1' : 'u-mgr2', { pallet } = await startOn(w, u, { store, tag: `P-120126-85${String(n).padStart(4, '0')}` }); await countOn(w, u, pallet.id, '50251', n); await finishOn(w, u, pallet.id); return pallet.id; };
+  const a = await ready(1), b1 = await ready(2), c = await ready(3), old = await ready(4, 'BL4');
+  w.db.prepare("UPDATE pallet_jobs SET finished_day = '2026-01-15', finished_at = '2026-01-15T15:00:00.000Z' WHERE id = ?").run(old);
+  const o = await open(w, 'u-admin'), { page, net } = o, box = (id) => `[data-pp="tick"][data-id="${id}"]`, status = (id) => w.db.prepare('SELECT status FROM pallet_jobs WHERE id = ?').get(id).status;
+  await page.waitForSelector(box(a));
+  is([await page.$(box(old)), await page.$eval('.pp-tab-n', e => e.textContent)], [null, '4'], 'the log is one month; the number on the tab counts them all');
+
+  // Several ticked in a row, before the first is answered.
+  net.slow = 400; for (const id of [a, b1, c]) await page.click(box(id));
+  is(await page.$$eval('[data-pp="tick"]', e => e.map(x => x.checked)), [true, true, true], 'a box shows its tick at once');
+  await page.waitForFunction(() => !document.querySelector('[data-pp="ask"]')); net.slow = 0;
+  is([a, b1, c].map(status), ['done', 'done', 'done'], '🛑 boxes ticked in a row are all saved, none dropped');
+  is(await page.$$eval('[data-pp="tick"]', e => e.map(x => x.checked)), [true, true, true], 'and stay ticked');
+
+  // No connection; then an answer that never comes.
+  net.down = true; await page.click(box(a)); await page.click('[data-act="ok"]'); net.down = false;
+  is([await page.isChecked(box(a)), status(a)], [true, 'done'], '🛑 a tick that could not be changed goes back to what is saved');
+  net.lose = true; await page.click(box(a)); await page.click('[data-act="ok"]'); is(status(a), 'review', '(it was saved; the answer was lost)');
+  await page.click(box(a)); await page.waitForFunction(() => /not adjusted any more/.test(document.getElementById('pp-toast').textContent));
+  is([await page.isChecked(box(a)), await page.$('[data-act="ok"]')], [false, null], 'pressed again it settles, and blames nobody');
+
+  // Typing a question while a tick is still being saved.
+  net.slow = 500; await page.click(box(a)); await ready(5); net.slow = 0; await o.tap('tab', '[data-v="log"]'); const e = w.db.prepare("SELECT id FROM pallet_jobs WHERE tag = 'P-120126-850005'").get().id; await page.waitForSelector(box(e));
+  net.slow = 500; await page.click(box(b1)); await o.tap('ask', `[data-id="${e}"]`); await page.fill('#pp-ask-t', 'Which one is this?'); await page.waitForTimeout(900); net.slow = 0;
+  is([await page.inputValue('#pp-ask-t'), status(b1)], ['Which one is this?', 'review'], '🛑 a tick answered meanwhile does not wipe the question being typed'); await o.tap('close');
+
+  // The filter: whichever month, and the way back.
+  await o.tap('logby', '[data-v="todo"]'); await page.waitForSelector(box(old));
+  is([await page.$('.pp-tile'), await page.$('#pp-month'), await page.$$eval('[data-pp="tick"]', x => x.map(y => +y.dataset.id))], [null, null, [old, b1, e]], '🛑 Not adjusted has every month, oldest first');
+  await o.look('todo');
+  await page.click(box(old)); await page.waitForFunction(x => !document.querySelector(x), box(old)); is(status(old), 'done', 'ticked, it leaves that list');
+  await o.tap('undo'); await page.waitForSelector(box(old)); is(status(old), 'review', '🛑 and Undo brings it back');
+  await page.selectOption('#pp-store', 'BL14'); check(/at .* has been adjusted/.test(await o.text()), 'an empty list names the store it is narrowed to');
+  await o.done();
 });
 
 // ── Who sees what ──────────────────────────────────────────────────────────
@@ -426,10 +476,10 @@ const who = () => section('who', async () => {
   for (const h of [e, s, m2]) await h.done();
 });
 
-// ONLY=journey|troubles|who|races runs one part.
+// ONLY=journey|troubles|who|races|office runs one part.
 const only = process.env.ONLY;
 if (!only || only === 'journey') await Promise.all([journey('light', 390), journey('dark', 390), journey('light', 1280), journey('dark', 1280)]);
-await Promise.all([(!only || only === 'troubles') && troubles(), (!only || only === 'who') && who(), (!only || only === 'races') && races()]);
+await Promise.all([(!only || only === 'troubles') && troubles(), (!only || only === 'who') && who(), (!only || only === 'races') && races(), (!only || only === 'office') && office()]);
 await b.close(); srv.close();
 console.log(`\n${n - failures} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

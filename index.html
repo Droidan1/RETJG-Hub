@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v408';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v409';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -5028,6 +5028,7 @@
         #page-pallet-processing .pp-tab-n{font-size:11px;padding:1px 6px;border-radius:999px;margin-left:6px;background:var(--pp-warnWash);color:var(--pp-warn);font-weight:600}
 
         #page-pallet-processing .pp-stack{display:flex;flex-direction:column;gap:14px;max-width:980px;margin:0 auto}
+        #page-pallet-processing .pp-stack.wide{max-width:1240px}
         #page-pallet-processing .pp-panel{background:var(--pp-panel);border:1px solid var(--pp-hair);border-radius:14px;overflow:hidden;color:var(--pp-ink)}
         #page-pallet-processing .pp-bar{background:var(--pp-panelHi);border-bottom:1px solid var(--pp-hair);padding:10px 15px;display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;min-height:46px}
         #page-pallet-processing .pp-bar b{font-size:14px;font-weight:600;color:var(--pp-ink)}
@@ -5119,12 +5120,16 @@
         #page-pallet-processing .pp-tbl td{padding:10px 12px;font-size:13px;border-bottom:1px solid var(--pp-hair);vertical-align:top;overflow-wrap:anywhere}
         #page-pallet-processing .pp-tbl tr:last-child td{border-bottom:0}
         #page-pallet-processing .pp-tbl th.n,#page-pallet-processing .pp-tbl td.n{text-align:right}
-        #page-pallet-processing .pp-move{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-        #page-pallet-processing .pp-move h3{font-size:12px;font-weight:500;color:var(--pp-dim);margin-bottom:5px}
         #page-pallet-processing .pp-mv{display:flex;gap:10px;font-size:13px;padding:3px 0}
         #page-pallet-processing .pp-mv i{font-style:normal;font-weight:600;min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
         #page-pallet-processing .pp-mv>span{min-width:0;overflow-wrap:anywhere}
-        #page-pallet-processing .pp-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+        #page-pallet-processing .pp-adj{display:flex;gap:6px 14px;align-items:center}
+        #page-pallet-processing .pp-adj .pp-btn,#page-pallet-processing .pp-tbl .pp-id{white-space:nowrap}
+        /* As a table, the column's heading names the box. */
+        @media (min-width:768px){#page-pallet-processing .pp-tick span{display:none}}
+        @media (min-width:768px) and (max-width:1279px){#page-pallet-processing .pp-adj{flex-direction:column;align-items:flex-start}}
+        #page-pallet-processing .pp-tick{display:inline-flex;align-items:center;gap:8px;min-height:36px;font-size:13px;font-weight:500;cursor:pointer}
+        #page-pallet-processing .pp-tick input{accent-color:var(--pp-brand);width:20px;height:20px;flex-shrink:0;cursor:pointer}
 
         /* Dialogs: over the header and the phone's bar, under uiConfirm. */
         #page-pallet-processing .pp-ov{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;
@@ -5144,11 +5149,12 @@
           #page-pallet-processing .pp-sel{height:44px;font-size:16px}
           #page-pallet-processing .pp-tab{padding:10px 9px}
           #page-pallet-processing .pp-tiles{grid-template-columns:1fr 1fr}
-          #page-pallet-processing .pp-move{grid-template-columns:1fr}
           #page-pallet-processing .pp-line{flex-wrap:wrap}
           #page-pallet-processing .pp-line .pp-step{margin-left:auto}
           #page-pallet-processing .pp-b-sm,#page-pallet-processing .pp-seg button{min-height:44px}
           #page-pallet-processing .pp-foot{padding:10px 14px}
+        }
+        @media (max-width:767px){
           #page-pallet-processing table.pp-stk,#page-pallet-processing .pp-stk tbody,#page-pallet-processing .pp-stk tr,#page-pallet-processing .pp-stk td{display:block}
           #page-pallet-processing .pp-stk thead{display:none}
           #page-pallet-processing .pp-stk tr{padding:11px 14px;border-bottom:1px solid var(--pp-hair)}
@@ -41856,10 +41862,10 @@
   // 🔑 Counts save themselves. Each line holds `units` (what is on the screen), `saved` (what the worker last confirmed,
   // null = not there yet), `v` (the id of that save) and `sent` (a save not answered yet); ppSave sends the difference,
   // one request per line at a time.
-  // `pick`: the store on the counting tab and on the reading tabs, kept apart so counting at one store never narrows
-  // the office's list. `writes` goes up with every write, so a read that began before one is not drawn over it.
+  // `pick`: the store on the counting tab and on the log, kept apart so counting at one store never narrows
+  // the office's list. `ticks`: pallets whose Adjusted box is being saved. `writes` goes up with every write, so a read that began before one is not drawn over it.
   const PP = { tab: '', store: '', pick: {}, board: null, err: null, seq: 0, writes: 0, refused: 0, work: null, q: '',
-    log: null, logErr: null, logSeq: 0, month: '', logBy: 'pallet', dlg: null, scan: 0, fileFor: '', busy: false };
+    log: null, logErr: null, logSeq: 0, month: '', logBy: 'pallet', ticks: new Set(), dlg: null, scan: 0, fileFor: '', busy: false };
   const ppEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const ppShort = s => String(s || '').replace(/^FG BL /, '').replace(/^FG /, '');
   const ppUnits = p => p.lines.reduce((a, l) => a + l.units, 0);
@@ -41910,7 +41916,10 @@
   // A pallet as the worker holds it takes its place on the board; one that is adjusted or cancelled leaves it. Counts
   // still on their way from this phone keep theirs: they are judged by their own save.
   function ppPut(p) {
-    PP.log = null;
+    const row = PP.log ? PP.log.pallets.findIndex(x => x.id === p.id) : -1;
+    if (row < 0) PP.log = null;
+    else if (p.status === 'open') PP.log.pallets.splice(row, 1);
+    else PP.log.pallets[row] = p;
     const at = PP.board.pallets.findIndex(x => x.id === p.id), old = at >= 0 ? PP.board.pallets[at] : null;
     p.lines.forEach(l => { l.saved = l.units; });
     for (const x of old ? old.lines : []) {
@@ -41930,10 +41939,11 @@
     if (PP.work === id) PP.work = null;
   }
   // The worker said no. Its answer may carry the pallet as it now stands.
-  function ppRefused(e) {
+  function ppRefused(e, keepDlg) {
     if (e.j && e.j.pallet) ppPut(e.j.pallet);
-    if (e.code === 'GONE') ppLoad();
-    PP.dlg = null; ppRender(); uiAlert(e.message);
+    if (e.code === 'GONE') { PP.log = null; ppLoad(); }
+    if (!keepDlg) PP.dlg = null;
+    ppRender(); uiAlert(e.message);
   }
 
   // ── Page ──────────────────────────────────────────────────────────────
@@ -41956,9 +41966,9 @@
     } catch (e) { if (seq !== PP.seq) return; PP.err = e; }
     if (!PP.dlg) ppRender();
   }
-  const ppTabs = () => { const b = PP.board; return b.office ? ['review', 'log', 'types', 'process'] : b.can_edit ? ['process', 'log'] : ['log']; };
-  const PP_TAB = { process: 'Process', log: 'Log', review: 'To adjust', types: 'Pallet types' };
-  function ppTab(t) { PP.tab = t; PP.work = null; PP.q = ''; ppRender(); ppLoad(); }
+  const ppTabs = () => { const b = PP.board; return b.office ? ['log', 'types', 'process'] : b.can_edit ? ['process', 'log'] : ['log']; };
+  const PP_TAB = { process: 'Process', log: 'Log', types: 'Pallet types' };
+  function ppTab(t) { if (PP.log) PP.log.stale = true; PP.tab = t; PP.work = null; PP.q = ''; ppRender(); ppLoad(); }
   const ppPane = html => { el('pp-body').innerHTML = html; };
   const ppInStore = p => PP.store === 'all' || p.store === PP.store;
 
@@ -41985,12 +41995,15 @@
     sel.innerHTML = (all ? '<option value="all">All stores</option>' : '') + b.stores.map(s => `<option value="${ppEsc(s.id)}">${ppEsc(s.id)} · ${ppEsc(s.label)}</option>`).join('');
     sel.value = PP.store;
     const waiting = b.pallets.filter(p => p.status === 'review').length;
-    el('pp-tabs').innerHTML = tabs.map(t => `<button type="button" class="pp-tab" role="tab" aria-selected="${PP.tab === t}" data-pp="tab" data-v="${t}">${PP_TAB[t]}${t === 'review' && waiting ? `<span class="pp-tab-n">${waiting}</span>` : ''}</button>`).join('');
+    el('pp-tabs').innerHTML = tabs.map(t => `<button type="button" class="pp-tab" role="tab" aria-selected="${PP.tab === t}" data-pp="tab" data-v="${t}">${PP_TAB[t]}${t === 'log' && office && waiting ? `<span class="pp-tab-n">${waiting}</span>` : ''}</button>`).join('');
+    el('pp-body').classList.toggle('wide', office && PP.tab === 'log');
+    const at = document.activeElement, box = at && at.dataset.pp === 'tick' && at.dataset.id;
     ppPane((PP.err ? `<div class="pp-note r">Could not refresh: ${ppEsc(PP.err.message)} <button type="button" class="pp-link" data-pp="retry">Try again</button></div>` : '')
-      + (w ? ppWorkHtml(w) : { process: ppProcessHtml, log: ppLogHtml, review: ppReviewHtml, types: ppTypesHtml }[PP.tab]()));
+      + (w ? ppWorkHtml(w) : { process: ppProcessHtml, log: ppLogHtml, types: ppTypesHtml }[PP.tab]()));
     el('pp-foot').hidden = !w;
     if (w) ppFoot();
-    ppDrawDlg();
+    if (box) { const b2 = el('pp-body').querySelector(`[data-pp="tick"][data-id="${box}"]`); if (b2) b2.focus({ preventScroll: true }); }
+    if (!PP.dlg) ppDrawDlg();                               // an open one is left alone: someone may be typing in it
     if (PP.tab === 'log' && !w) ppLoadLog();
   }
 
@@ -42138,7 +42151,7 @@
 
   // ── Log ───────────────────────────────────────────────────────────────
   async function ppLoadLog() {
-    if (PP.log && PP.log.store === PP.store && PP.log.month === (PP.month || PP.log.month)) return;
+    if (PP.log && !PP.log.stale && PP.log.store === PP.store && PP.log.month === (PP.month || PP.log.month)) return;
     const seq = ++PP.logSeq, store = PP.store, writes = PP.writes;
     try {
       const j = await ppCall('pallet-log', { store, month: PP.month });
@@ -42148,33 +42161,70 @@
     } catch (e) { if (seq !== PP.logSeq) return; PP.logErr = e; PP.log = { store, month: PP.month, months: PP.month ? [PP.month] : [], pallets: [] }; }
     if (PP.tab === 'log' && !PP.work && !PP.dlg) ppRender();
   }
+  // What the log shows by pallet: one month, or for the office everything not adjusted yet, whichever month it was
+  // finished in. A tick is judged against the counts in the row it was made on.
+  const ppTodo = () => PP.board.office && PP.logBy === 'todo';
+  const ppWaiting = () => PP.board.pallets.filter(p => p.status !== 'open' && ppInStore(p)).sort((a, b) => a.finished_at < b.finished_at ? -1 : 1);
+  const ppRow = id => (ppTodo() ? ppWaiting() : (PP.log || { pallets: [] }).pallets).find(p => p.id === +id);
+  function ppLogTable(list) {
+    const office = PP.board.office, num = v => `<span class="pp-dim pp-num">${ppEsc(v)}</span>`, link = (act, p, t) => `<button type="button" class="pp-link" data-pp="${act}" data-id="${p.id}">${t}</button>`;
+    const adj = p => p.status === 'question' ? '<span class="pp-dim pp-sm">Waiting on the store</span>'
+      : `<div class="pp-adj"><label class="pp-tick"><input type="checkbox" data-pp="tick" data-id="${p.id}" aria-label="Adjusted: ${ppEsc(ppTitle(p))}"${(p.status === 'done') !== PP.ticks.has(p.id) ? ' checked' : ''}><span>Adjusted</span></label>
+        ${p.status === 'review' ? `<button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="ask" data-id="${p.id}">Ask the store</button>` : ''}</div>`;
+    return `<table class="pp-tbl pp-stk"><thead><tr><th>Finished</th><th>Pallet</th><th>Items created</th><th class="n">Units</th><th>Status</th>${office ? '<th>Adjusted</th>' : ''}</tr></thead><tbody>${list.map(p => `<tr>
+      <td>${ppWhen(p.finished_at)}${PP.store === 'all' ? ` · ${ppEsc(p.store)}` : ''}<div class="pp-dim pp-sm">${ppEsc(p.finished_by)}</div></td>
+      <td><div class="pp-t pp-id">${ppEsc(ppTitle(p))}</div><div class="pp-sm">${ppEsc(ppTypeName(p))} ${num(p.type)}</div>${p.tag ? `<div class="pp-dim pp-sm">${ppN(p.tag_units, 'unit')} on tag</div>` : ''}
+        ${office && p.photo ? link('photo', p, 'See photo') : ''}${office && !ppKnown(p.type) ? link('newtype', p, 'Add this pallet type') : ''}</td>
+      <td>${p.lines.map(l => `<div>${l.units.toLocaleString('en-US')} × ${ppEsc(ppShort(ppItemName(l.item)))} ${num(l.item)}${l.off ? `<div class="pp-dim pp-sm">Not on list: ${ppEsc(l.note)}</div>` : ''}</div>`).join('')}</td>
+      <td class="n" data-l="Units"><b>${ppUnits(p).toLocaleString('en-US')}</b></td>
+      <td><div class="pp-chips"><span class="pp-chip ${PP_ST[p.status][1]}">${PP_ST[p.status][0]}</span>${ppFlags(p)}</div>${p.why_note ? `<div class="pp-dim pp-sm">Store's note: ${ppEsc(p.why_note)}</div>` : ''}
+        ${p.talk.map(t => `<div class="pp-sm"><b>${t.office ? 'Office' : ppEsc(t.by)}:</b> ${ppEsc(t.body)}</div>`).join('')}${PP.board.can_edit && p.status === 'review' ? link('reopen', p, 'Fix a mistake') : ''}</td>
+      ${office ? `<td>${adj(p)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+  }
+  // The office ticks a pallet adjusted, or takes the tick back. Each box saves by itself, so several can be ticked in a row.
+  async function ppTick(id, on, rev) {
+    if (PP.ticks.has(id)) return ppRender();
+    PP.ticks.add(id); ppRender();
+    let q, err;
+    try { q = (await ppCall('pallet-adjust', null, on ? { id, rev } : { id, undo: true })).pallet; }
+    catch (e) {
+      const now = e.j && e.j.pallet;                        // already so: the first answer was lost, or someone else did it
+      if (now && now.status === (on ? 'done' : 'review')) q = now; else err = e;
+    }
+    PP.ticks.delete(id);
+    if (err) return ppRefused(err, true);
+    ppPut(q); ppRender();
+    ppToast(`${ppTitle(q)} ${on ? 'marked adjusted' : 'is not adjusted any more'}`, () => ppTick(id, !on, q.rev));
+  }
   function ppLogHtml() {
+    const seg = `<div class="pp-seg">${[['pallet', 'By pallet'], ['item', 'By item'], ...(PP.board.office ? [['todo', 'Not adjusted']] : [])].map(([v, t]) => `<button type="button" data-pp="logby" data-v="${v}" aria-pressed="${PP.logBy === v}">${t}</button>`).join('')}</div>`;
+    if (ppTodo()) {
+      const list = ppWaiting();
+      return `<div class="pp-panel"><div class="pp-bar"><b>Every month</b>${seg}</div>${list.length ? ppLogTable(list)
+        : `<div class="pp-empty">Every finished pallet${PP.store === 'all' ? '' : ` at ${ppEsc(ppStoreName(PP.store))}`} has been adjusted.</div>`}</div>`;
+    }
     const g = PP.log;
     if (!g || g.store !== PP.store || (PP.month && g.month !== PP.month)) return '<div class="pp-panel"><div class="pp-empty">Loading…</div></div>';
     if (PP.logErr) return `<div class="pp-panel"><div class="pp-empty">${ppEsc(PP.logErr.message)}<div class="pp-cap-b"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="relog">Try again</button></div></div></div>`;
-    const list = g.pallets, all = PP.store === 'all', made = list.filter(p => !ppSame(p)), sum = x => x.reduce((a, p) => a + ppUnits(p), 0).toLocaleString('en-US'), by = {};
+    const list = g.pallets, made = list.filter(p => !ppSame(p)), sum = x => x.reduce((a, p) => a + ppUnits(p), 0).toLocaleString('en-US'), by = {};
     made.forEach(p => p.lines.forEach(l => { by[l.item] = (by[l.item] || 0) + l.units; }));
     const tile = (t, v) => `<div class="pp-tile"><span>${t}</span><b>${v}</b></div>`;
-    const act = p => PP.board.can_edit && p.status === 'review' ? `<button type="button" class="pp-link" data-pp="reopen" data-id="${p.id}">Fix a mistake</button>`
-      : PP.board.office && p.status === 'done' ? `<button type="button" class="pp-link" data-pp="unadjust" data-id="${p.id}">Undo adjusted</button>` : '';
     return `<div class="pp-tiles">${tile('Pallets processed', list.length)}${tile('Sellable units created', sum(made))}${tile('Already sellable', sum(list.filter(ppSame)))}${tile('Not adjusted yet', list.filter(p => p.status !== 'done').length)}</div>
     <div class="pp-panel"><div class="pp-bar"><select id="pp-month" class="pp-sel" aria-label="Month">${g.months.map(m => `<option value="${m}"${m === g.month ? ' selected' : ''}>${ppMonth(m)}</option>`).join('')}</select>
-      <div class="pp-seg">${[['pallet', 'By pallet'], ['item', 'By item']].map(([v, t]) => `<button type="button" data-pp="logby" data-v="${v}" aria-pressed="${PP.logBy === v}">${t}</button>`).join('')}</div>
+      ${seg}
       <div class="pp-right"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="csv"${list.length ? '' : ' disabled'}>Export CSV</button></div></div>
     ${!list.length ? '<div class="pp-empty">No finished pallets this month.</div>'
       : PP.logBy === 'item' ? `<table class="pp-tbl"><thead><tr><th>Item created</th><th class="n">Units</th></tr></thead><tbody>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([i, n]) => `<tr><td>${ppEsc(ppShort(ppItemName(i)))}<div class="pp-dim pp-sm">${i}</div></td><td class="n"><b>${n.toLocaleString('en-US')}</b></td></tr>`).join('')}</tbody></table>`
-      : `<table class="pp-tbl pp-stk"><thead><tr><th>Finished</th><th>Pallet</th><th>Items created</th><th class="n">Units</th><th>Status</th></tr></thead><tbody>${list.map(p => `<tr><td>${ppWhen(p.finished_at)}${all ? ` · ${ppEsc(p.store)}` : ''}<div class="pp-dim pp-sm">${ppEsc(p.finished_by)}</div></td>
-      <td><div class="pp-t">${ppEsc(ppTitle(p))}</div><div class="pp-dim pp-sm">${ppEsc(ppTypeName(p))}</div></td><td>${p.lines.map(l => `<div>${l.units.toLocaleString('en-US')} × ${ppEsc(ppShort(ppItemName(l.item)))}</div>`).join('')}</td>
-      <td class="n" data-l="Units"><b>${ppUnits(p).toLocaleString('en-US')}</b></td><td><div class="pp-chips"><span class="pp-chip ${PP_ST[p.status][1]}">${PP_ST[p.status][0]}</span>${ppFlags(p)}</div>${act(p)}</td></tr>`).join('')}</tbody></table>`}</div>`;
+      : ppLogTable(list)}</div>`;
   }
-  // One row per item created, as the Google Sheet had it.
+  // One row per item created, as the Google Sheet had it. What the pallet was is on its first row only (Brian, 2026-12-29).
   function ppCsv() {
     const g = PP.log;
     // A cell starting like a formula is made plain text: a note is typed by hand and opens in Excel.
     const cell = v => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const rows = [['Finished', 'Store', 'Pallet ID', 'Pallet item', 'Pallet type', 'Units on tag', 'Item created', 'Item name', 'Units created', 'On the list', 'Item note', 'Count note', 'Status', 'Processed by', 'Adjusted by']];
-    for (const p of g.pallets) for (const l of p.lines) rows.push([ppWhen(p.finished_at), p.store, p.tag || 'No tag', p.type, ppTypeName(p), p.tag_units, l.item, ppItemName(l.item), l.units,
-      l.off ? 'No' : 'Yes', l.note, [p.why, p.why_note].filter(Boolean).join(': '), PP_ST[p.status][0], p.finished_by, p.adjusted_by]);
+    for (const p of g.pallets) p.lines.forEach((l, i) => rows.push([ppWhen(p.finished_at), p.store, ...(i ? ['', '', '', ''] : [p.tag || 'No tag', p.type, ppTypeName(p), p.tag_units]), l.item, ppItemName(l.item), l.units,
+      l.off ? 'No' : 'Yes', l.note, [p.why, p.why_note].filter(Boolean).join(': '), PP_ST[p.status][0], p.finished_by, p.adjusted_by]));
     const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = `pallet-processing-${g.store}-${g.month}.csv`;
@@ -42183,20 +42233,6 @@
   }
 
   // ── The office ────────────────────────────────────────────────────────
-  function ppReviewHtml() {
-    const list = PP.board.pallets.filter(p => p.status === 'review' && ppInStore(p)), asked = PP.board.pallets.filter(p => p.status === 'question' && ppInStore(p));
-    return (list.map(p => `<div class="pp-panel"><div class="pp-bar"><b>${ppEsc(ppTitle(p))}</b><span class="pp-dim pp-sm">${ppEsc(p.store)} · ${ppEsc(ppStoreName(p.store))} · ${ppWhen(p.finished_at)} · ${ppEsc(p.finished_by)}</span></div><div class="pp-pad">
-      ${ppFlags(p) ? `<div class="pp-chips" style="margin-bottom:12px">${ppFlags(p)}</div>` : ''}
-      ${p.talk.length ? `<div class="pp-note" style="margin-bottom:12px">${p.talk.map(t => `<div><b>${t.office ? 'Office' : ppEsc(t.by)}:</b> ${ppEsc(t.body)}</div>`).join('')}</div>` : ''}
-      <div class="pp-move"><div><h3>Take out of inventory</h3><div class="pp-mv"><i>${p.tag_units.toLocaleString('en-US')}</i><span>${ppEsc(ppTypeName(p))} <span class="pp-dim pp-num">${ppEsc(p.type)}</span></span></div></div>
-      <div><h3>Put into inventory</h3>${p.lines.map(l => `<div class="pp-mv"><i>${l.units.toLocaleString('en-US')}</i><span>${ppEsc(ppItemName(l.item))} <span class="pp-dim pp-num">${l.item}</span>${l.off ? ` <span class="pp-chip w">Not on list</span><br><span class="pp-dim pp-sm">${ppEsc(l.note)}</span>` : ''}</span></div>`).join('')}</div></div>
-      ${p.why_note ? `<div class="pp-dim pp-sm" style="margin-top:8px">Store's note: ${ppEsc(p.why_note)}</div>` : ''}
-      <div class="pp-acts"><button type="button" class="pp-btn pp-pri pp-b-sm" data-pp="adjust" data-id="${p.id}">Mark adjusted</button><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="ask" data-id="${p.id}">Ask the store</button>
-      ${p.photo ? `<button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="photo" data-id="${p.id}">See photo</button>` : ''}${ppKnown(p.type) ? '' : `<button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="newtype" data-id="${p.id}">Add this pallet type</button>`}</div></div></div>`).join('')
-      || `<div class="pp-panel"><div class="pp-empty">Every finished pallet${PP.store === 'all' ? '' : ` at ${ppEsc(ppStoreName(PP.store))}`} has been adjusted.</div></div>`)
-    + (asked.length ? `<div class="pp-panel"><div class="pp-bar"><b>Waiting on a store</b></div>${asked.map(p => `<div class="pp-row"><div class="pp-row-m"><div class="pp-t">${ppEsc(ppTitle(p))}</div>
-      <div class="pp-dim pp-sm">${ppEsc(p.store)} · ${ppEsc(ppStoreName(p.store))} · The office asked: ${ppEsc((ppAsked(p) || {}).body)}</div></div></div>`).join('')}</div>` : '');
-  }
   function ppTypesHtml() {
     return `<div class="pp-panel"><div class="pp-bar"><b>What each pallet can become</b><div class="pp-right"><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="newtype">Add pallet type</button><button type="button" class="pp-btn pp-gho pp-b-sm" data-pp="newitem">Add sellable item</button></div></div>
     <table class="pp-tbl pp-stk"><thead><tr><th>Pallet type</th><th>Can become</th><th></th></tr></thead><tbody>${PP.board.types.map(t => `<tr><td><div class="pp-t">${ppEsc(t.name)}</div><div class="pp-dim pp-sm">${ppEsc(t.no)}</div></td>
@@ -42383,12 +42419,11 @@
     },
     reopen: d => ppDo('pallet-reopen', { id: +d.id }, p => { PP.tab = 'process'; PP.pick.count = p.store; PP_ACT.open(p); }),
     logby: d => { PP.logBy = d.v; ppRender(); }, csv: ppCsv,
-    adjust: d => { const p = ppGet(d.id); ppDo('pallet-adjust', { id: p.id, rev: p.rev }, q => { ppRender(); ppToast(`${ppTitle(q)} marked adjusted`, () => PP_ACT.unadjust(d)); }); },
-    unadjust: d => ppDo('pallet-adjust', { id: +d.id, undo: true }, q => { ppRender(); ppToast(`${ppTitle(q)} is back in To adjust`); }),
+    tick: d => { const p = ppRow(d.id); if (p) ppTick(p.id, p.status !== 'done', p.rev); },
     ask: d => ppOpenDlg({ k: 'ask', id: +d.id }), askok: () => ppDo('pallet-ask', { id: PP.dlg.id, text: ppVal('pp-ask-t') }, p => { ppRender(); ppToast(`Sent to ${ppStoreName(p.store)}`); }),
     answer: d => ppOpenDlg({ k: 'answer', id: +d.id }), answerok: () => ppDo('pallet-answer', { id: PP.dlg.id, text: ppVal('pp-ans-t') }, () => { ppRender(); ppToast('Answer sent to the office'); }),
     photo: d => ppOpenDlg({ k: 'photo', id: +d.id }),
-    newtype: d => { const p = d.id && ppGet(d.id); ppOpenDlg({ k: 'edittype', type: p && p.type, name: p && p.type_name }); }, edittype: d => ppOpenDlg({ k: 'edittype', no: d.v }), newitem: () => ppOpenDlg({ k: 'newitem' }),
+    newtype: d => { const p = d.id && ppRow(d.id); ppOpenDlg({ k: 'edittype', type: p && p.type, name: p && p.type_name }); }, edittype: d => ppOpenDlg({ k: 'edittype', no: d.v }), newitem: () => ppOpenDlg({ k: 'newitem' }),
     typeok: () => {
       const d = PP.dlg, items = [...el('pp-ov').querySelectorAll('[name=pp-to]:checked')].map(x => x.value);
       ppDo('pallet-type-save', { any: el('pp-t-any').checked, items, ...(d.no ? { type: d.no } : { create: true, type: ppVal('pp-t-no'), name: ppVal('pp-t-name') }) }, () => { ppRender(); ppLoad(); ppToast('Pallet type saved'); });
