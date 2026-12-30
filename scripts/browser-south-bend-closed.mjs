@@ -70,7 +70,7 @@ await Promise.all(CASES.map(async (cs) => {
     const real = window.fetch;
     window.fetch = async (u, o) => {
       const s = String(u), J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: ['bl'] });
+      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
       const q = s.includes('?') ? new URL(s, location.href).searchParams : null;
       if (s.includes('history_d1=true')) {
         const out = {};

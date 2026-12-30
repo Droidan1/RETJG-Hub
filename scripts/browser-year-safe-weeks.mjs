@@ -125,7 +125,7 @@ for (const cs of CASES) {
       const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
       if (s.includes('auth-me')) {
         return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin',
-                   stores: null, pages: {}, businesses: ['bl'] });
+                   stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
       }
       if (s.includes('history_d1=true')) {
         window.__histUrls.push(s);
