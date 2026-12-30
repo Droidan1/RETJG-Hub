@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v425';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v426';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -53644,8 +53644,11 @@
             : 'border-dashed border-[rgba(20,16,8,0.16)] dark:border-[rgba(255,255,255,0.13)]');
 
       const dimName = isLive ? '' : ' text-opl-inkDim dark:text-op-inkDim';
+      // Bargain Lane's count is the open stores, as on the card's Stores tile. b.unitCount is every
+      // store unit the account can see, closed ones included.
+      const units = b.id === 'bl' ? f.storeCount : b.unitCount;
       const sub = b.id === 'ecom' ? (f ? ` · ${f.unitCount} companies` : '')
-        : b.connected ? ` · ${b.unitCount} ${b.unitNoun}${b.unitCount === 1 ? '' : 's'}` : ' · sites pending';
+        : b.connected ? ` · ${units} ${b.unitNoun}${units === 1 ? '' : 's'}` : ' · sites pending';
       card.innerHTML =
         `<div class="flex items-start justify-between gap-3">
            <div class="min-w-0">
