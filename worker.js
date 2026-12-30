@@ -30909,25 +30909,37 @@ export default {
             error: "Enter your name and your six-digit code", code: "BAD_INPUT",
           }), { status: 400, headers: corsJson });
         }
-        const row = await env.DB.prepare(
-          `SELECT id, pin_hash, pin_failures, status FROM users
-            WHERE pin_hash IS NOT NULL AND lower(name) = lower(?)`
-        ).bind(name).first();
+        // Check before claiming an attempt so a misconfigured environment does
+        // not burn an associate's remaining attempts.
+        if (!env || !env.PIN_PEPPER) throw new Error("PIN_NOT_CONFIGURED");
         const generic = () => new Response(JSON.stringify({
           error: "That name and code didn't match", code: "BAD_CODE",
         }), { status: 401, headers: corsJson });
-        if (!row || row.status !== "active") return generic();
-        // Ten wrong codes and the account is done until an admin sets a new one.
-        // Checked BEFORE the hash, so a locked account cannot be used as an
-        // oracle by watching how long the answer takes.
-        if ((row.pin_failures || 0) >= PIN_MAX_FAILURES) {
-          return new Response(JSON.stringify({
-            error: "Too many wrong codes. Ask an admin to set you a new one.", code: "LOCKED",
-          }), { status: 401, headers: corsJson });
+        // 🛑 CLAIM AN ATTEMPT AND READ THE HASH IN ONE STATEMENT. "Check the
+        // counter, hash the code, then increment" lets concurrent guesses all
+        // pass the limit before any increment lands. Here every attempt spends
+        // one try first, and an account at PIN_MAX_FAILURES is never read again.
+        const row = await env.DB.prepare(
+          `UPDATE users SET pin_failures = COALESCE(pin_failures, 0) + 1
+            WHERE pin_hash IS NOT NULL AND status = 'active'
+              AND lower(name) = lower(?) AND COALESCE(pin_failures, 0) < ?
+            RETURNING id, pin_hash`
+        ).bind(name, PIN_MAX_FAILURES).first();
+        if (!row) {
+          // Ten wrong codes and the account is done until an admin sets a new one.
+          const locked = await env.DB.prepare(
+            `SELECT 1 AS locked FROM users
+              WHERE pin_hash IS NOT NULL AND status = 'active'
+                AND lower(name) = lower(?) AND COALESCE(pin_failures, 0) >= ?`
+          ).bind(name, PIN_MAX_FAILURES).first();
+          if (locked) {
+            return new Response(JSON.stringify({
+              error: "Too many wrong codes. Ask an admin to set you a new one.", code: "LOCKED",
+            }), { status: 401, headers: corsJson });
+          }
+          return generic();
         }
-        if ((await pinHash(env, pin)) !== row.pin_hash) {
-          await env.DB.prepare("UPDATE users SET pin_failures = pin_failures + 1 WHERE id = ?")
-            .bind(row.id).run().catch(() => {});
+        if (!timingSafeEqualStr(await pinHash(env, pin), row.pin_hash)) {
           return generic();
         }
         const now = new Date().toISOString();
