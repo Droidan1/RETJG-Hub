@@ -1,3 +1,19 @@
+# One Face ID answer signs in only once (2026-12-30) — branch `claude/passkey-one-use`
+
+**Ask (Brian):** "Fix the issue you found in worker.js where the same Face ID sign-in answer sent twice at once could be accepted twice".
+
+- [x] Proved first: two copies sent at once made two sessions, and so did a later copy while KV still had the deleted challenge
+- [x] The write to `last_used` now decides it: an answer counts only if its passkey has not been used since that sign-in started. If the write fails,
+      nobody is signed in. No migration and no page change
+- [x] A sign-in started by the old worker mid-deploy still finishes on the new one
+- [x] Tested: 14 new assertions in `test-passkey-auth.mjs`, 7 of which fail on main; five planted breaks caught, an unbroken copy passes; the full
+      suite; `browser-passkey.mjs` 40/40
+- [ ] Worker deploy (no migration) and merge, in either order
+
+**Trade-off:** one passkey shared by two devices (iCloud, Google), signing in on both within the same few seconds: the first to finish wins, the other
+is told to try again.
+**Found, not fixed:** the emailed sign-in link (`auth-verify`) and emailed code (`auth-verify-otp`) can each be used twice if sent twice at once.
+
 # Face ID and fingerprint sign-in, improved (2026-12-30) — branch `claude/passkey-improve`
 
 **Ask (Brian):** "I want to improve the sign in with face ID and or finger print. Review the code and help me improve it in anyways". Plugin match: none.
