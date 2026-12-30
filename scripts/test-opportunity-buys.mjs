@@ -672,7 +672,7 @@ console.log('Opportunity buys');
   const bodySecs = (src) => [...src.matchAll(/<td[^>]*>/g)].map(m => /ob-sec/.test(m[0]));
 
   for (const [name, headMark, rowMark] of [
-    ['list',   '<th>PO</th>',    'onclick="obOpenDetail('],
+    ['list',   '<th>PO</th>',    'data-ob-open="'],
     ['detail', '<th>Store</th>', '<td>${escapeHtml(l.store)}</td>'],
   ]) {
     const hAt = js.indexOf(headMark);
