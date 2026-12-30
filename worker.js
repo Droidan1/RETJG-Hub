@@ -41124,11 +41124,14 @@ export default {
           code: "NEED_APPROVAL",
         }), { status: 403, headers: corsJson }) };
       }
+      // Before an attempt is claimed below: with no key no code can be checked, and a
+      // right one must not count toward the manager's lockout.
+      if (!env.PIN_PEPPER) throw new Error("PIN_NOT_CONFIGURED");
       const generic = () => ({ err: new Response(JSON.stringify({
         error: "That name and code didn't match", code: "BAD_APPROVAL",
       }), { status: 401, headers: corsJson }) });
       const row = await env.DB.prepare(
-        `SELECT id, name, email, role, stores, approval_pin_hash, approval_pin_failures, status
+        `SELECT id, name, email, role, stores, status
            FROM users WHERE approval_pin_hash IS NOT NULL AND lower(name) = lower(?)`
       ).bind(name).first();
       if (!row || row.status !== "active") return generic();
@@ -41137,18 +41140,25 @@ export default {
       // store the truck is at. A non-BL admin or a manager from another store cannot
       // wave a pallet through somewhere they do not work.
       if (!canApproveBlAtStore(row, store)) return generic();
-      if ((row.approval_pin_failures || 0) >= PIN_MAX_FAILURES) {
+      // 🛑 CLAIM AN ATTEMPT ATOMICALLY BEFORE HASHING. Checking approval_pin_failures
+      // in a SELECT and incrementing after pinHash lets concurrent requests all read
+      // the same pre-increment count and exceed PIN_MAX_FAILURES in one burst.
+      const claimed = await env.DB.prepare(
+        `UPDATE users SET approval_pin_failures = COALESCE(approval_pin_failures, 0) + 1
+          WHERE id = ? AND status = 'active' AND approval_pin_hash IS NOT NULL AND COALESCE(approval_pin_failures, 0) < ?
+          RETURNING id, name, email, approval_pin_hash`
+      ).bind(row.id, PIN_MAX_FAILURES).first();
+      if (!claimed) {
         return { err: new Response(JSON.stringify({
           error: "Too many wrong codes. Ask an admin to set a new one.", code: "APPROVAL_LOCKED",
         }), { status: 401, headers: corsJson }) };
       }
-      if ((await pinHash(env, pin)) !== row.approval_pin_hash) {
-        await env.DB.prepare("UPDATE users SET approval_pin_failures = approval_pin_failures + 1 WHERE id = ?")
-          .bind(row.id).run().catch(() => {});
+      const digest = await pinHash(env, pin);
+      if (!timingSafeEqualStr(digest, claimed.approval_pin_hash)) {
         return generic();
       }
-      await env.DB.prepare("UPDATE users SET approval_pin_failures = 0 WHERE id = ?").bind(row.id).run().catch(() => {});
-      return { label: row.name || row.email };
+      await env.DB.prepare("UPDATE users SET approval_pin_failures = 0 WHERE id = ?").bind(claimed.id).run().catch(() => {});
+      return { label: claimed.name || claimed.email };
     };
 
     // GET ?action=truck-approvers&store=BL1 — names for the approval picker.
