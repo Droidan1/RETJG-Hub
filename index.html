@@ -13352,9 +13352,23 @@
 
   function el(id) { return document.getElementById(id); }
   function escapeHtml(str) {
-    const div = document.createElement("div");
-    div.appendChild(document.createTextNode(String(str)));
-    return div.innerHTML;
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function safeHttpUrl(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    try {
+      const u = new URL(trimmed);
+      return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+    } catch (_) {
+      return '';
+    }
   }
   // ── PWA-safe dialogs ────────────────────────────────────────────────
   // Native confirm()/alert() block the JS thread AND don't render in an
@@ -17868,7 +17882,7 @@
 
     const SR_GOOD = 'text-green-700 dark:text-op-good', SR_WARN = 'text-amber-700 dark:text-op-warn', SR_BAD = 'text-opl-bad dark:text-[#f87171]';
     const SR_DIM  = 'text-opl-inkDim dark:text-op-inkDim', SR_INK = 'text-opl-ink dark:text-op-ink';
-    const srAttr  = (v) => escapeHtml(v == null ? '' : String(v)).replace(/"/g,'&quot;');
+    const srAttr  = (v) => escapeHtml(v == null ? '' : String(v));
     const srDay   = (ymd) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
     const srNames = (items) => (items||[]).map(i => i.name + (i.qty ? ` ×${i.qty}` : '')).join(', ');
 
@@ -24278,7 +24292,7 @@
 
   // escapeHtml serialises a text node, which leaves " and ' alone. This page writes stored text into
   // value="…" attributes, so quotes are escaped too: a store name with a " in it must not end the attribute.
-  const bpEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const bpEsc = s => escapeHtml(s == null ? '' : s);
   const bpIsReviewer = () => spIsAdmin();
   function bpStoreName(code) {
     const s = STORES.find(x => x.startsWith(code + '/'));
@@ -25415,7 +25429,7 @@
     seq: 0, wired: false,
   };
   // A new page's escaper is quote-safe from its first line (tasks/lessons.md): stored text goes into value="…".
-  const sldEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const sldEsc = s => escapeHtml(s == null ? '' : String(s));
   const sldTzOf = store => (store && sld.stores[store] && sld.stores[store].timezone) || sld.chainTz;
   const sldZone = tz => ({ 'America/New_York': 'Eastern', 'America/Detroit': 'Eastern', 'America/Indiana/Indianapolis': 'Eastern',
     'America/Chicago': 'Central' })[tz] || tz;
@@ -25470,7 +25484,7 @@
   const JB_ICON = { up: 'M8 4l6 8H2z', down: 'M8 12L2 4h12z', play: 'M4 2v12l10-6z', stop: 'M3 3h10v10H3z' };
   const jb = { songs: null, player: null, max: 60, err: null, ask: null, on: null, draft: {}, msg: null, uploading: false,
     pending: 0, chain: Promise.resolve(), refetch: false, seq: 0, wired: false, audio: null };
-  const jbEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const jbEsc = s => escapeHtml(s == null ? '' : String(s));
   const jbIcon = k => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${JB_ICON[k]}"/></svg>`;
   const jbTime = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   const jbFind = id => (jb.songs || []).find(s => s.id === id) || null;
@@ -26661,7 +26675,7 @@
     seq: 0, setSeq: 0, wired: false,
   };
   // A new page's escaper is quote-safe from its first line (tasks/lessons.md): server text goes into attributes too.
-  const tkEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const tkEsc = s => escapeHtml(s == null ? '' : String(s));
   const tkNum = n => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) ? '—' : String(Number(n));
   const tkKey = (store, date) => `${store}|${date}`;
   const tkStoreOf = code => ((tk.data && tk.data.stores) || []).find(s => s.store === code) || null;
@@ -27153,7 +27167,7 @@
     filter: '',
   };
   // A new page's escaper is quote-safe from its first line (tasks/lessons.md): server text goes into attributes too.
-  const ckEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const ckEsc = s => escapeHtml(s == null ? '' : String(s));
   const ckNum = n => Number.isFinite(Number(n)) && n !== null && n !== '' ? String(Number(n)) : '—';
   const ckPl = (n, one, many) => `${n} ${Number(n) === 1 ? one : many}`;
   // A store's name from the fixed map, never from STORES: STORES is cut to the user's own stores at sign-in, and a
@@ -29012,11 +29026,12 @@
         : ignored
         ? '<span class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim border border-[rgba(20,16,8,0.15)] dark:border-op-border rounded px-1.5 py-0.5">Dismissed</span>'
         : '';
+      const postHref = safeHttpUrl(c.post_url);
       const actions = replied
-        ? (c.post_url ? `<a href="${fbcEsc(c.post_url)}" target="_blank" rel="noopener" class="text-[11px] font-semibold text-accent-blue">View on Facebook ↗</a>` : '')
-        : `<button onclick="fbcDraft('${cid}')" class="text-[11px] font-semibold px-2.5 py-1 rounded-md border border-[rgba(20,16,8,0.12)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink">${c.draft_reply ? 'Redraft' : '✨ Draft reply'}</button>
-           <button onclick="fbcSend('${cid}')" class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-accent-green/15 border border-accent-green/50 text-accent-green">Approve &amp; post</button>
-           <button onclick="fbcIgnore('${cid}', ${ignored ? 'true' : 'false'})" class="text-[11px] font-semibold px-2.5 py-1 rounded-md border border-[rgba(20,16,8,0.12)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim">${ignored ? 'Restore' : 'Dismiss'}</button>`;
+        ? (postHref ? `<a href="${fbcEsc(postHref)}" target="_blank" rel="noopener" class="text-[11px] font-semibold text-accent-blue">View on Facebook ↗</a>` : '')
+        : `<button type="button" data-fbc-action="draft" data-fbc-id="${cid}" class="text-[11px] font-semibold px-2.5 py-1 rounded-md border border-[rgba(20,16,8,0.12)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim hover:text-opl-ink dark:hover:text-op-ink">${c.draft_reply ? 'Redraft' : '✨ Draft reply'}</button>
+           <button type="button" data-fbc-action="send" data-fbc-id="${cid}" class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-accent-green/15 border border-accent-green/50 text-accent-green">Approve &amp; post</button>
+           <button type="button" data-fbc-action="ignore" data-fbc-id="${cid}" data-fbc-ignored="${ignored ? '1' : '0'}" class="text-[11px] font-semibold px-2.5 py-1 rounded-md border border-[rgba(20,16,8,0.12)] dark:border-op-border text-opl-inkDim dark:text-op-inkDim">${ignored ? 'Restore' : 'Dismiss'}</button>`;
       const box = replied
         ? `<div class="text-sm mt-2 p-2 rounded-md bg-black/5 dark:bg-white/5">${fbcEsc(c.draft_reply)}</div>`
         : `<textarea id="fbc-r-${cid}" rows="2" placeholder="Write a reply, or draft one…" class="w-full mt-2 text-sm p-2 rounded-md bg-transparent border border-[rgba(20,16,8,0.12)] dark:border-op-border">${fbcEsc(c.draft_reply)}</textarea>`;
@@ -29030,6 +29045,18 @@
         <div class="flex gap-1.5 flex-wrap mt-2 items-center" id="fbc-a-${cid}">${actions}</div>
       </div>`;
     }).join('');
+    if (typeof list.addEventListener === 'function' && !list._fbcDelegated) {
+      list._fbcDelegated = true;
+      list.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-fbc-action]');
+        if (!btn) return;
+        const cid = btn.dataset.fbcId || '';
+        const action = btn.dataset.fbcAction;
+        if (action === 'draft') fbcDraft(cid);
+        else if (action === 'send') fbcSend(cid);
+        else if (action === 'ignore') fbcIgnore(cid, btn.dataset.fbcIgnored === '1');
+      });
+    }
   }
 
   function fbcStoreLabel(code) { const m = STORES.find(s => s.split('/')[0] === code); return m ? m.slice(m.indexOf(' ') + 1) : code; }
@@ -29178,10 +29205,12 @@
     const title = escapeHtml(dr.caption || dr.topic || (ctStoreLabel(dr.store) + ' post'));
     let meta, metaClass, actions, extra = '';
     if (kind === 'published') {
-      meta = (dr.post_url ? 'Live' : 'Posted') + ' · ' + escapeHtml(ctStoreLabel(dr.store));
+      const postHref = safeHttpUrl(dr.post_url);
+      const googleHref = safeHttpUrl(dr.google_url);
+      meta = (postHref ? 'Live' : 'Posted') + ' · ' + escapeHtml(ctStoreLabel(dr.store));
       metaClass = 'text-accent-green';
-      actions = (dr.post_url ? `<a href="${escapeHtml(dr.post_url)}" target="_blank" rel="noopener" class="shrink-0 text-[11px] font-semibold text-accent-blue px-1">View ↗</a>` : '')
-        + (dr.google_url ? `<a href="${escapeHtml(dr.google_url)}" target="_blank" rel="noopener" class="shrink-0 text-[11px] font-semibold text-accent-blue px-1">Google ↗</a>` : '')
+      actions = (postHref ? `<a href="${escapeHtml(postHref)}" target="_blank" rel="noopener" class="shrink-0 text-[11px] font-semibold text-accent-blue px-1">View ↗</a>` : '')
+        + (googleHref ? `<a href="${escapeHtml(googleHref)}" target="_blank" rel="noopener" class="shrink-0 text-[11px] font-semibold text-accent-blue px-1">Google ↗</a>` : '')
         + `<button onclick="ctDeleteDraft(${dr.id})" aria-label="Delete record" class="shrink-0 text-[11px] font-semibold text-opl-bad dark:text-[#f87171] px-1">Delete</button>`;
     } else if (kind === 'scheduled') {
       if (dr.status === 'schedule_error') {
@@ -32053,7 +32082,7 @@
           ? `<span class="text-opl-inkDim dark:text-op-inkDim mr-0.5">${expanded ? '▾' : '▸'}</span>`
           : '<span class="inline-block w-3 mr-0.5"></span>';
         const tap = kids.length
-          ? ` role="button" tabindex="0" class="cursor-pointer hover:bg-[rgba(20,16,8,0.02)] dark:hover:bg-[rgba(255,255,255,0.02)]" onclick="toggleT13L2('${kind}','${escapeHtml(cat).replace(/'/g, "\\'")}')"`
+          ? ` role="button" tabindex="0" data-t13-kind="${escapeHtml(kind)}" data-t13-cat="${escapeHtml(cat)}" class="cursor-pointer hover:bg-[rgba(20,16,8,0.02)] dark:hover:bg-[rgba(255,255,255,0.02)]"`
           : '';
         html += `<tr${tap} class="border-b border-[rgba(20,16,8,0.05)] dark:border-op-border/50">
           <td class="px-2.5 py-2 text-xs font-medium text-opl-ink dark:text-op-ink whitespace-nowrap ${stickyL}">${chevron}${escapeHtml(cat)}${kids.length ? `<span class="ml-1.5 text-[11px] text-opl-inkDim dark:text-op-inkDim">${kids.length}</span>` : ''}</td>
@@ -32226,7 +32255,8 @@
       return;
     }
 
-    el('wrs-pane-t13').innerHTML = filterHtml +
+    const t13Pane = el('wrs-pane-t13');
+    t13Pane.innerHTML = filterHtml +
       '<h3 class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim mb-3 px-0.5">Weekly net sales</h3>' + topHtml +
       '<h3 class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim mt-6 mb-3 px-0.5">Units sold by category × week</h3>' + unitsHtml +
       '<h3 class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim mt-6 mb-3 px-0.5">Net sales by category × week</h3>' + netHtml +
@@ -32234,6 +32264,22 @@
       '<h3 class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim mt-6 mb-3 px-0.5">Orders by store × week</h3>' + ordersHtml +
       '<h3 class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim mt-6 mb-3 px-0.5">Average cart × week</h3>' + cartHtml +
       '<h3 class="text-[11px] font-semibold text-opl-inkDim dark:text-op-inkDim mt-6 mb-3 px-0.5">Average items per basket × week</h3>' + itemsHtml;
+    if (typeof t13Pane.addEventListener === 'function' && !t13Pane._t13Delegated) {
+      t13Pane._t13Delegated = true;
+      const onT13Toggle = (e) => {
+        const row = e.target.closest('[data-t13-cat]');
+        if (!row) return;
+        toggleT13L2(row.dataset.t13Kind || '', row.dataset.t13Cat || '');
+      };
+      t13Pane.addEventListener('click', onT13Toggle);
+      t13Pane.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const row = e.target.closest('[data-t13-cat]');
+        if (!row) return;
+        e.preventDefault();
+        toggleT13L2(row.dataset.t13Kind || '', row.dataset.t13Cat || '');
+      });
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -32333,7 +32379,7 @@
       const hasL3 = Array.isArray(c.l3Rows) && c.l3Rows.length > 0;
       const expanded = wrsExpandedL2.has(`${storeKey}:${c.category}`);
       const meta = [c.qty ? `${fmtInt(c.qty)} qty` : null, c.asp != null ? `ASP ${fmtDollar(c.asp)}` : null].filter(Boolean).join(' · ');
-      const tapAttr = hasL3 ? `role="button" tabindex="0" onclick="toggleL2Expansion('${escapeHtml(storeKey)}','${escapeHtml(String(c.category).replace(/'/g, "\\'"))}')" class="cursor-pointer ` : `class="`;
+      const tapAttr = hasL3 ? `role="button" tabindex="0" data-wrs-toggle-l2="1" data-wrs-store="${escapeHtml(storeKey)}" data-wrs-cat="${escapeHtml(String(c.category))}" class="cursor-pointer ` : `class="`;
       cardsHtml += `<div ${tapAttr}bg-opl-panel dark:bg-op-panel border border-[rgba(20,16,8,0.08)] dark:border-op-border rounded-[13px] px-3.5 py-3 flex items-center gap-3">
         <span class="flex-shrink-0 w-2.5 h-2.5 rounded-sm" style="background:${color}"></span>
         <div class="flex-1 min-w-0">
@@ -32374,7 +32420,7 @@
       const expanded = wrsExpandedL2.has(expandKey);
       const label = isL3 ? row.l3 : row.category;
       const chevron = hasL3
-        ? `<button onclick="toggleL2Expansion('${escapeHtml(storeKey)}','${escapeHtml(row.category)}')" class="mr-1 text-opl-inkDim dark:text-op-inkDim hover:text-[#3BB54A] transition-colors" title="Toggle detail">${expanded ? '▾' : '▸'}</button>`
+        ? `<button type="button" data-wrs-toggle-l2="1" data-wrs-store="${escapeHtml(storeKey)}" data-wrs-cat="${escapeHtml(row.category)}" class="mr-1 text-opl-inkDim dark:text-op-inkDim hover:text-[#3BB54A] transition-colors" title="Toggle detail">${expanded ? '▾' : '▸'}</button>`
         : (isLegacy && !isL3 ? '<span class="mr-1 text-opl-inkDim dark:text-op-inkDim" title="L3/cost unavailable — re-snapshot this week">◦</span>' : '<span class="mr-1 inline-block w-3"></span>');
       const ns = row.netSales || 0;
       const tot = itemTotals.netSales || 1;
@@ -32443,8 +32489,24 @@
       <div class="border-t border-gray-100 dark:border-gray-700">${tableHtml}</div>
     </details>`;
 
-    el('wrs-pane-store').innerHTML = headerHtml + profitHtml + coverageHtml + cardsHtml + detailsHtml;
-    setTimeout(() => firstHint('wrs-cat', '#wrs-pane-store [onclick^="toggleL2Expansion"]', "Tap a category to expand its sub-categories &amp; cost detail."), 450);
+    const wrsPane = el('wrs-pane-store');
+    wrsPane.innerHTML = headerHtml + profitHtml + coverageHtml + cardsHtml + detailsHtml;
+    if (typeof wrsPane.addEventListener === 'function' && !wrsPane._wrsDelegated) {
+      wrsPane._wrsDelegated = true;
+      wrsPane.addEventListener('click', (e) => {
+        const target = e.target.closest('[data-wrs-toggle-l2]');
+        if (!target) return;
+        toggleL2Expansion(target.dataset.wrsStore || '', target.dataset.wrsCat || '');
+      });
+      wrsPane.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const target = e.target.closest('[role="button"][data-wrs-toggle-l2]');
+        if (!target) return;
+        e.preventDefault();
+        toggleL2Expansion(target.dataset.wrsStore || '', target.dataset.wrsCat || '');
+      });
+    }
+    setTimeout(() => firstHint('wrs-cat', '#wrs-pane-store [data-wrs-toggle-l2]', "Tap a category to expand its sub-categories &amp; cost detail."), 450);
   }
 
   function toggleL2Expansion(storeKey, l2) {
@@ -33556,7 +33618,7 @@
   // pick: reading a file, or why it was refused. file: the file read (and its source). store: the store picked for a
   // Loyalzoo file ('' until one is). dry / imp: the last dry run and import of it.
   const cimState = { pick: null, file: null, store: '', dry: null, imp: null, busy: false, msg: '', tone: '', now: null, nowErr: '', nowBusy: false };
-  const cimEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const cimEsc = s => escapeHtml(s == null ? '' : String(s));
   const cimNum = n => (Number(n) || 0).toLocaleString('en-US');
   const cimPlural = (n, one, many) => `${cimNum(n)} ${n === 1 ? one : many}`;
 
@@ -34119,7 +34181,7 @@
     warmedUp: false, cur: null, draft: null, base: '', preview: null, audienceNow: null, today: null, pv: 'light', pvShown: null, when: '',
     busy: '', msg: '', tone: '', showProblems: false, pollErr: '', seq: 0, listSeq: 0, nextK: 1 };
   let dleTimer = null;
-  const dleEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const dleEsc = s => escapeHtml(s == null ? '' : String(s));
   const dleNum = n => (Number(n) || 0).toLocaleString('en-US');
   const dlePlural = (n, one, many) => `${dleNum(n)} ${Number(n) === 1 ? one : many}`;
   const dleKb = n => (Number(n) % 1024 ? `${(Number(n) / 1024).toFixed(1)} KB` : `${Number(n) / 1024} KB`);
@@ -42470,7 +42532,7 @@
   // the office's list. `ticks`: pallets whose Adjusted box is being saved. `writes` goes up with every write, so a read that began before one is not drawn over it.
   const PP = { tab: '', store: '', pick: {}, board: null, err: null, seq: 0, writes: 0, refused: 0, work: null, q: '',
     log: null, logErr: null, logSeq: 0, month: '', logBy: 'pallet', ticks: new Set(), dlg: null, scan: 0, fileFor: '', busy: false };
-  const ppEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const ppEsc = s => escapeHtml(s == null ? '' : s);
   const ppShort = s => String(s || '').replace(/^FG BL /, '').replace(/^FG /, '');
   const ppUnits = p => p.lines.reduce((a, l) => a + l.units, 0);
   const ppN = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
@@ -43112,7 +43174,7 @@
 
   // Quote-safe from the first template (lessons: "Fixing the escape at the source…"):
   // escapeHtml leaves quotes alone, and these values also land inside attributes.
-  const bkEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const bkEsc = s => escapeHtml(s == null ? '' : s);
   const bkPlural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
   // Pallets come in halves (2026-12-08: Live Sales "will dip in a pallet and only take half"), at every location.
   // Every pallet figure the page prints goes through bkPal: 2½, ½, 0 — never 2.5.
@@ -45024,7 +45086,7 @@
       // 🔑 .ob-sec MARKS A COLUMN BY ROLE, NOT BY POSITION. Below 640px these are hidden so
       // what remains fits a phone. Tying it to the role means a column added later does not
       // silently inherit "the one that disappears" from wherever it landed in the row.
-      return `<tr class="ob-row" onclick="obOpenDetail('${escapeHtml(b.po)}')">
+      return `<tr class="ob-row" data-ob-open="${escapeHtml(b.po)}">
         <td class="ob-po">${escapeHtml(b.po)}</td>
         <td>${escapeHtml(b.label || '')}</td>
         <td class="ob-dim ob-sec">${escapeHtml(b.vendor || '')}</td>
@@ -45045,7 +45107,30 @@
         <th class="ob-sec">Received</th>
       </tr></thead>
       <tbody>${rows}</tbody></table>`;
+    obBindBodyEvents(body);
     obFade();
+  }
+
+  function obBindBodyEvents(body) {
+    if (!body || typeof body.addEventListener !== 'function' || body._obDelegated) return;
+    body._obDelegated = true;
+    body.addEventListener('click', (e) => {
+      const actEl = e.target.closest('[data-ob-action]');
+      if (actEl) {
+        const po = actEl.dataset.obPo || '';
+        const action = actEl.dataset.obAction;
+        if (action === 'edit') obEditOpen(po);
+        else if (action === 'toggle-closed') obSetClosed(po, actEl.dataset.obClose === '1');
+        else if (action === 'delete') obDelete(po);
+        else if (action === 'replace-manifest') obReplaceManifest(po);
+        else if (action === 'open') obOpenDetail(po);
+        return;
+      }
+      const openRow = e.target.closest('tr[data-ob-open]');
+      if (openRow) { obOpenDetail(openRow.dataset.obOpen || ''); return; }
+      const toggleRow = e.target.closest('tr[data-ob-toggle]');
+      if (toggleRow) { obToggleRow(toggleRow.dataset.obToggle || ''); }
+    });
   }
 
   async function obOpenDetail(po) {
@@ -45103,11 +45188,11 @@
 
     const act = obCanEdit
       ? `<div style="padding:14px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-           <button class="ob-btn" onclick="obEditOpen('${escapeHtml(buy.po)}')">Edit units and stores</button>
-           <button class="ob-btn" onclick="obSetClosed('${escapeHtml(buy.po)}', ${buy.status === 'open'})">
+           <button type="button" class="ob-btn" data-ob-action="edit" data-ob-po="${escapeHtml(buy.po)}">Edit units and stores</button>
+           <button type="button" class="ob-btn" data-ob-action="toggle-closed" data-ob-po="${escapeHtml(buy.po)}" data-ob-close="${buy.status === 'open' ? '1' : '0'}">
              ${buy.status === 'open' ? 'Close this buy' : 'Reopen this buy'}
            </button>
-           <button id="ob-del" class="ob-btn ob-btn-danger" onclick="obDelete('${escapeHtml(buy.po)}')">Delete this buy</button>
+           <button type="button" id="ob-del" class="ob-btn ob-btn-danger" data-ob-action="delete" data-ob-po="${escapeHtml(buy.po)}">Delete this buy</button>
            <span class="ob-dim" style="font-size:12px">
              ${buy.status === 'open'
                ? 'Closing stops new labels naming this PO. Nothing already printed is affected.'
@@ -45116,10 +45201,12 @@
          </div>`
       : '';
 
+    const obBody = el('ob-body');
     if (!lines.length) {
-      el('ob-body').innerHTML = man + act
+      obBody.innerHTML = man + act
         + `<div class="ob-empty">Nothing has been priced into this buy yet.
              Pick PO ${escapeHtml(buy.po)} on Price Scan and every label you print will land here.</div>`;
+      obBindBodyEvents(obBody);
       obFade();
       return;
     }
@@ -45141,7 +45228,7 @@
       <td class="ob-dim ob-sec">${escapeHtml(obDay(l.last_print))}</td>
     </tr>`).join('');
 
-    el('ob-body').innerHTML = man + act + `<table>
+    obBody.innerHTML = man + act + `<table>
       <thead><tr>
         <th>Store</th><th>Item</th><th class="ob-sec">Category</th><th class="ob-sec">Code</th>
         <th class="ob-num ob-sec">Our price</th><th class="ob-num ob-sec">Street</th>
@@ -45149,6 +45236,7 @@
         <th class="ob-num ob-sec">Presses</th><th class="ob-sec">Last print</th>
       </tr></thead>
       <tbody>${rows}</tbody></table>`;
+    obBindBodyEvents(obBody);
     obFade();
   }
 
@@ -45241,7 +45329,7 @@
     const control = canReplace
       ? `<div class="ob-man-r">
            <input id="ob-m-csv" type="file" accept=".csv,text/csv">
-           <button id="ob-m-go" class="ob-btn" onclick="obReplaceManifest('${escapeHtml(buy.po)}')">
+           <button type="button" id="ob-m-go" class="ob-btn" data-ob-action="replace-manifest" data-ob-po="${escapeHtml(buy.po)}">
              ${m ? 'Replace manifest' : 'Upload manifest'}
            </button>
          </div>
@@ -45501,7 +45589,7 @@
       const p = tracked ? obPct(b.sold, b.units) : null;
       const days = obDaysSince(b);
       const po = escapeHtml(b.po);
-      let tr = `<tr class="ob-row" data-po="${po}" onclick="obToggleRow('${po}')">
+      let tr = `<tr class="ob-row" data-po="${po}" data-ob-toggle="${po}">
         <td class="ob-l"><span class="ob-po">PO ${po}</span>${b.status === 'closed' ? ' <span class="ob-badge ob-closed">Closed</span>' : ''}
           <span class="ob-sub">${escapeHtml(b.label || b.vendor || '')}${partial ? '<span class="ob-part">Partial</span>' : ''}</span></td>
         <td class="ob-num">${days === null ? '<span class="ob-dim">—</span>' : days}</td>
@@ -45524,7 +45612,8 @@
       const p = tracked ? obPct(sKnown, u) : null;
       return `<td class="ob-num"><span class="ob-hc${obTint(p, false)}"><b>${tracked ? obN(sAll) : '—'}</b><small>${u ? 'of ' + obN(u) : 'no units'}</small></span></td>`;
     }).join('');
-    el('ob-body').innerHTML = `<table id="ob-rep">
+    const obRepBody = el('ob-body');
+    obRepBody.innerHTML = `<table id="ob-rep">
       <thead><tr><th class="ob-l">PO</th><th class="ob-num" title="Days since received">Days</th>
         <th class="ob-num">Units</th><th class="ob-num">Sold</th><th class="ob-num">%</th>
         ${stores.map(st => `<th class="ob-num">${escapeHtml(st)}</th>`).join('')}</tr></thead>
@@ -45533,6 +45622,7 @@
           <td class="ob-num">${units ? obN(units) : '—'}</td><td class="ob-num">${tracked ? obN(sold) : '—'}</td>
           <td class="ob-num">${tracked && pct !== null ? pct + '%' : '—'}</td>${tot}</tr>
       </tbody></table>`;
+    obBindBodyEvents(obRepBody);
     const leg = el('ob-legend');
     if (leg) leg.innerHTML = `
       <span><span class="ob-sw good"></span>60% or more sold</span>
@@ -45563,8 +45653,8 @@
       <div class="ob-kidbar"><span class="ob-barlbl" style="font-size:11px;font-weight:600;">PO ${po} by store</span>
         <span class="ob-dim" style="font-size:12px">${escapeHtml([b.vendor, b.received_on ? 'received ' + b.received_on : ''].filter(Boolean).join(' · '))}</span>
         <span style="flex:1"></span>
-        ${obCanEdit ? `<button class="ob-btn" onclick="event.stopPropagation(); obEditOpen('${po}')">Edit units and stores</button>` : ''}
-        <button class="ob-btn" onclick="event.stopPropagation(); obOpenDetail('${po}')">Labels</button></div>
+        ${obCanEdit ? `<button type="button" class="ob-btn" data-ob-action="edit" data-ob-po="${po}">Edit units and stores</button>` : ''}
+        <button type="button" class="ob-btn" data-ob-action="open" data-ob-po="${po}">Labels</button></div>
       ${here.length ? `<table><thead><tr><th>Store</th><th class="ob-num">Units</th><th class="ob-num">Labeled</th>
         <th class="ob-num">Sold</th><th class="ob-num">Refunded</th><th class="ob-num">Sell-through</th></tr></thead>
         <tbody>${rows}</tbody></table>` : '<div class="ob-dim" style="font-size:12.5px">Nothing set, printed or sold at any store yet.</div>'}
@@ -48022,7 +48112,7 @@
   // inside quotes: `TV Stand 32" Oak` ended data-item-name at `32`, and the selection —
   // and the sale it schedules — took the name from there. fcEsc / irEsc / laborEsc do
   // the same for their own modules.
-  const invEsc = s => escapeHtml(s == null ? '' : s).replace(/"/g, '&quot;');
+  const invEsc = s => escapeHtml(s == null ? '' : s);
 
   function renderInvTable() {
     const query = (el('inv-view-search')?.value || '').toLowerCase();
@@ -48993,9 +49083,9 @@
         const badge = `<span class="${SCHED_STATUS_CLASS[g.status] || 'invbdg'}">${SCHED_STATUS_LABEL[g.status] || g.status}</span>`;
         const finished = ['completed', 'cancelled', 'error'].includes(g.status);
         const action = (g.status === 'pending' || g.status === 'active')
-          ? `<button type="button" class="invbtn invbtn-danger" onclick="cancelSaleSchedule('${escapeHtml(g.scheduleGroup)}')">${g.status === 'active' ? 'Cancel &amp; restore' : 'Cancel'}</button>`
+          ? `<button type="button" class="invbtn invbtn-danger" data-sched-action="cancel" data-sched-group="${escapeHtml(g.scheduleGroup)}">${g.status === 'active' ? 'Cancel &amp; restore' : 'Cancel'}</button>`
           : finished
-            ? `<button type="button" class="invbtn invbtn-ghost invbtn-sm" onclick="removeSaleSchedule('${escapeHtml(g.scheduleGroup)}')">Remove</button>`
+            ? `<button type="button" class="invbtn invbtn-ghost invbtn-sm" data-sched-action="remove" data-sched-group="${escapeHtml(g.scheduleGroup)}">Remove</button>`
             : '';
         const items = g.items.map(item => {
           // An item that failed to revert is the one row worth finding on this page:
@@ -49021,6 +49111,16 @@
           <div class="invitems">${items}</div>
         </div>`;
       }).join('');
+      if (typeof list.addEventListener === 'function' && !list._schedDelegated) {
+        list._schedDelegated = true;
+        list.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sched-action]');
+          if (!btn) return;
+          const group = btn.dataset.schedGroup || '';
+          if (btn.dataset.schedAction === 'cancel') cancelSaleSchedule(group);
+          else if (btn.dataset.schedAction === 'remove') removeSaleSchedule(group);
+        });
+      }
     } catch (err) {
       invStrip('inv-sched-status', 'Error: ' + escapeHtml(err.message), 'error');
     }
@@ -49309,7 +49409,8 @@
     // Inferring a pattern from the RETURN rows would send 14 of 37 to the wrong
     // page. Falls back to the item, then to no link at all — an unlinked id
     // beats a link that 404s.
-    const href = c.ebay_url || (c.item_id ? `https://www.ebay.com/itm/${encodeURIComponent(c.item_id)}` : '');
+    const rawHref = c.ebay_url || (c.item_id ? `https://www.ebay.com/itm/${encodeURIComponent(c.item_id)}` : '');
+    const href = safeHttpUrl(rawHref);
     const caseCell = href
       ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"
             class="eb-link" onclick="event.stopPropagation()">${escapeHtml(c.case_id || '—')} &#8599;</a>`
@@ -49377,9 +49478,18 @@
     // remove the chip you would use to get back.
     const accts = (ebData && ebData.accounts) || [];
     setHtml('eb-acct-chips', [
-      `<span class="eb-chip ${ebAccount === '' ? 'eb-chip-on' : ''}" onclick="ebSetAccount('')">All</span>`,
-      ...accts.map(a => `<span class="eb-chip ${ebAccount === a ? 'eb-chip-on' : ''}" onclick="ebSetAccount('${escapeHtml(a)}')">${escapeHtml(a)}</span>`),
+      `<span class="eb-chip ${ebAccount === '' ? 'eb-chip-on' : ''}" data-eb-acct="">All</span>`,
+      ...accts.map(a => `<span class="eb-chip ${ebAccount === a ? 'eb-chip-on' : ''}" data-eb-acct="${escapeHtml(a)}">${escapeHtml(a)}</span>`),
     ].join(''));
+    const ebChipsEl = el('eb-acct-chips');
+    if (ebChipsEl && typeof ebChipsEl.addEventListener === 'function' && !ebChipsEl._ebDelegated) {
+      ebChipsEl._ebDelegated = true;
+      ebChipsEl.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-eb-acct]');
+        if (!chip) return;
+        ebSetAccount(chip.dataset.ebAcct || '');
+      });
+    }
 
     const v = ebView();
 
@@ -49831,7 +49941,7 @@
   function ecItemsToolbar() {
     const seg = [['sales', 'By sales'], ['units', 'By units']].map(([k, l]) => `<button type="button" data-sort="${k}" aria-pressed="${ecItemsSort === k}" onclick="ecItemsSortBy('${k}')" class="${ecItemsSortClass(ecItemsSort === k)}">${l}</button>`).join('');
     return `<div class="flex flex-wrap items-center gap-2 mb-3">
-      <input id="ec-items-q" type="search" class="invi invi-sm invi-grow" placeholder="Search product or SKU" aria-label="Search product or SKU" autocomplete="off" value="${escapeHtml(ecItemsQ).replace(/"/g, '&quot;')}" oninput="ecItemsSearch(this.value)">
+      <input id="ec-items-q" type="search" class="invi invi-sm invi-grow" placeholder="Search product or SKU" aria-label="Search product or SKU" autocomplete="off" value="${escapeHtml(ecItemsQ)}" oninput="ecItemsSearch(this.value)">
       <div id="ec-items-sort" role="group" aria-label="Sort products" class="inline-flex rounded-[10px] overflow-hidden border border-[rgba(20,16,8,0.16)] dark:border-op-borderHi">${seg}</div>
     </div><div id="ec-items-list"></div>`;
   }
@@ -49872,7 +49982,7 @@
     // none, or a photo that fails to load, keeps the same 40px box so the names stay aligned.
     const BOX = 'w-10 h-10 flex-shrink-0 rounded-[8px] border bg-opl-panelHi dark:bg-op-panelHi';
     const thumb = (x) => x.image
-      ? `<img src="${escapeHtml(x.image).replace(/"/g, '&quot;')}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="ec-thumb ${BOX} object-cover border-[rgba(20,16,8,0.08)] dark:border-op-border" onerror="this.onerror=null;this.removeAttribute('src')">`
+      ? `<img src="${escapeHtml(x.image)}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="ec-thumb ${BOX} object-cover border-[rgba(20,16,8,0.08)] dark:border-op-border" onerror="this.onerror=null;this.removeAttribute('src')">`
       : `<span class="ec-thumb-none ${BOX} border-dashed border-[rgba(20,16,8,0.14)] dark:border-op-borderHi" aria-hidden="true"></span>`;
     const body = rows.map((x, i) => {
       const share = T.sales > 0 ? x.sales / T.sales * 100 : 0;
@@ -54415,7 +54525,7 @@
              border border-accent-green/40 text-accent-green">You</span>`
         : '';
       const deleteBtn = isSuperuser && u.id !== currentUser.id
-        ? `<button onclick="deleteUser('${u.id}','${escapeHtml(u.email)}')" class="text-opl-inkDim dark:text-op-inkDim hover:text-op-bad ml-2 transition-colors" title="Delete"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>`
+        ? `<button type="button" data-user-action="delete" data-user-id="${escapeHtml(u.id)}" data-user-label="${escapeHtml(u.email)}" class="text-opl-inkDim dark:text-op-inkDim hover:text-op-bad ml-2 transition-colors" title="Delete"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>`
         : '';
       return `<tr class="border-b border-[rgba(20,16,8,0.06)] dark:border-op-border last:border-b-0
                          hover:bg-opl-panelHi dark:hover:bg-op-panelHi transition-colors${isMe ? ' bg-accent-green/[0.04]' : ''}">
@@ -54424,12 +54534,24 @@
         <td class="px-4 py-3">${statusBadge}</td>
         <td class="px-4 py-3 text-xs tabular-nums text-opl-inkDim dark:text-op-inkDim whitespace-nowrap">${lastLogin}</td>
         <td class="px-4 py-3 text-right whitespace-nowrap">
-          <button onclick="openEditUserModal('${u.id}')" class="text-opl-inkDim dark:text-op-inkDim hover:text-accent-green transition-colors" title="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-          <button onclick="resendInvite('${escapeHtml(u.email)}')" class="text-opl-inkDim dark:text-op-inkDim hover:text-accent-blue ml-2 transition-colors" title="Resend welcome email"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
+          <button type="button" data-user-action="edit" data-user-id="${escapeHtml(u.id)}" class="text-opl-inkDim dark:text-op-inkDim hover:text-accent-green transition-colors" title="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+          <button type="button" data-user-action="resend" data-user-email="${escapeHtml(u.email)}" class="text-opl-inkDim dark:text-op-inkDim hover:text-accent-blue ml-2 transition-colors" title="Resend welcome email"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
           ${deleteBtn}
         </td>
       </tr>`;
     }).join('');
+    const usersTb = el('users-tbody');
+    if (usersTb && typeof usersTb.addEventListener === 'function' && !usersTb._usersDelegated) {
+      usersTb._usersDelegated = true;
+      usersTb.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-user-action]');
+        if (!btn) return;
+        const action = btn.dataset.userAction;
+        if (action === 'edit') openEditUserModal(btn.dataset.userId || '');
+        else if (action === 'resend') resendInvite(btn.dataset.userEmail || '');
+        else if (action === 'delete') deleteUser(btn.dataset.userId || '', btn.dataset.userLabel || '');
+      });
+    }
   }
 
   async function openInviteModal() {
@@ -54921,7 +55043,7 @@
       // table above uses. An admin suspends instead, which keeps the history that
       // names this person readable.
       const del = (currentUser && currentUser.role === 'superuser')
-        ? `<button onclick="deleteUser('${u.id}','${escapeHtml(u.name || u.email)}')" class="text-opl-inkDim dark:text-op-inkDim hover:text-op-bad ml-2 transition-colors" title="Delete"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>`
+        ? `<button type="button" data-assoc-action="delete" data-user-id="${escapeHtml(u.id)}" data-user-label="${escapeHtml(u.name || u.email)}" class="text-opl-inkDim dark:text-op-inkDim hover:text-op-bad ml-2 transition-colors" title="Delete"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>`
         : '';
       return `<tr class="border-b border-[rgba(20,16,8,0.06)] dark:border-op-border last:border-b-0
                          hover:bg-opl-panelHi dark:hover:bg-op-panelHi transition-colors">
@@ -54934,15 +55056,26 @@
           <!-- Labelled, not an icon like Edit and Delete beside it. This is the
                thing an admin reaches for with somebody waiting at a phone, and a
                key glyph is a guess; the other two are already-known operations. -->
-          <button onclick="openAssocReveal('${u.id}')"
+          <button type="button" data-assoc-action="reveal" data-user-id="${escapeHtml(u.id)}"
             class="align-middle text-[11px] font-semibold px-2.5 py-1 rounded-full mr-1
                    border border-[rgba(20,16,8,0.14)] dark:border-op-borderHi
                    text-opl-ink dark:text-op-ink hover:border-accent-green/60 transition-colors">View code</button>
-          <button onclick="openAssociateModal('${u.id}')" class="align-middle text-opl-inkDim dark:text-op-inkDim hover:text-accent-green transition-colors" title="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+          <button type="button" data-assoc-action="edit" data-user-id="${escapeHtml(u.id)}" class="align-middle text-opl-inkDim dark:text-op-inkDim hover:text-accent-green transition-colors" title="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
           ${del}
         </td>
       </tr>`;
     }).join('');
+    if (typeof tb.addEventListener === 'function' && !tb._assocDelegated) {
+      tb._assocDelegated = true;
+      tb.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-assoc-action]');
+        if (!btn) return;
+        const action = btn.dataset.assocAction;
+        if (action === 'reveal') openAssocReveal(btn.dataset.userId || '');
+        else if (action === 'edit') openAssociateModal(btn.dataset.userId || '');
+        else if (action === 'delete') deleteUser(btn.dataset.userId || '', btn.dataset.userLabel || '');
+      });
+    }
   }
 
   // 🔑 crypto.getRandomValues with REJECTION, not `% 1000000` on one draw.
