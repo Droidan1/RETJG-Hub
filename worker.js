@@ -30791,16 +30791,15 @@ export default {
       if (!token) return Response.redirect(`${appOrigin(env)}/?auth_error=invalid`, 302);
       try {
         const now = new Date().toISOString();
+        // 🛑 CHECK THE LINK AND SPEND IT IN ONE STATEMENT. "Read it, then mark it used" let two copies opened at once
+        // both read it as unused, and each got a session. The emailed code (auth-verify-otp) spends the same row.
         const { results } = await env.DB.prepare(
-          "SELECT email, expires_at, used_at FROM magic_links WHERE token = ?"
-        ).bind(token).all();
-        if (!results || !results.length || results[0].used_at || results[0].expires_at < now) {
+          "UPDATE magic_links SET used_at = ?1 WHERE token = ?2 AND used_at IS NULL AND expires_at >= ?1 RETURNING email"
+        ).bind(now, token).all();
+        if (!results || !results.length) {
           return Response.redirect(`${appOrigin(env)}/?auth_error=expired`, 302);
         }
         const { email } = results[0];
-        // Mark token used
-        await env.DB.prepare("UPDATE magic_links SET used_at = ? WHERE token = ?")
-          .bind(now, token).run();
         // Load user
         const { results: users } = await env.DB.prepare(
           // pin_hash IS NOT NULL = an associate, who signs in by code. Without
@@ -30865,8 +30864,11 @@ export default {
             : { error: "Invalid or expired code" }), { status: 401, headers: corsJson });
         }
         const { token } = hit;
-        // Mark used
-        await env.DB.prepare("UPDATE magic_links SET used_at = ? WHERE token = ?").bind(now, token).run();
+        // Spend it. Another copy of this code, or the link in the same email, may have got here first.
+        const spend = await env.DB.prepare("UPDATE magic_links SET used_at = ? WHERE token = ? AND used_at IS NULL").bind(now, token).run();
+        if (spend.meta.changes !== 1) {
+          return new Response(JSON.stringify({ error: "Invalid or expired code" }), { status: 401, headers: corsJson });
+        }
         // Load user
         const { results: users } = await env.DB.prepare(
           // pin_hash IS NOT NULL = an associate, who signs in by code. Without
