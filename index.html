@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v421';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v422';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -13912,6 +13912,10 @@
     // showLoginPage that hides the splash, so returning any earlier leaves them
     // looking at "Loading…" for good.
     if (!canSeeFinancials(currentUser)) return;
+    // The same banner, for the same reason: without Bargain Lane (a Live Sales or E-Commerce
+    // account) the worker refuses these reads too. An empty list is one that did not resolve.
+    const reach = userBusinesses(currentUser);
+    if (reach.length && !reach.some(b => b.id === 'bl')) return;
     renderSkeletonCards();
     const results = {}, errors = {};
     let loaded = 0;
