@@ -390,7 +390,7 @@ for (const live of [false, true]) {
     // one show each, 150 + 20 items; no auction today. Laid out like the others.
     check(card && /Today's sales \$938\.50 /.test(card) && !/Month to date/.test(card), `Live Sales card shows today's sales ($938.50), not the month (${card})`);
     check(card && /Whatnot \$938\.50 Auction \$0\.00 Avg show \$469\.25 /.test(card), `Live Sales card splits Whatnot / auction / avg show (${card})`);
-    check(card && /Pace · 2 of 4 selling No budget/.test(card) && /Shows 2 Items 170 Lots 0 stores 4/.test(card), `Live Sales card has the pace row and four tiles (${card})`);
+    check(card && /Pace · 2 of 3 selling No budget/.test(card) && /Shows 2 Items 170 Lots 0 stores 3/.test(card), `Live Sales card has the pace row and four tiles (${card})`);
     check(r.tiles[i] === 4 && r.tiles[i] === r.tiles[0], `Live Sales card has the Bargain Lane card's tile row (${r.tiles.join(', ')})`);
     // Any other range is that range: Yesterday = i = 1 only (Whatnot BL1 1001 + BL14 700).
     await page.click('#lp-range .rp-trigger');

@@ -70,7 +70,12 @@ await Promise.all(CASES.map(async (cs) => {
     const real = window.fetch;
     window.fetch = async (u, o) => {
       const s = String(u), J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane', unitNoun: 'store', unitCount: 6, connected: true }] });
+      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane', unitNoun: 'store', unitCount: 6, connected: true },
+        { id: 'live', name: 'Live Sales', unitNoun: 'store', unitCount: 4, connected: true }] });
+      // Live Sales as the worker sends it: South Bend is still one of its four stores. Two stores sold.
+      if (s.includes('action=live-sales')) { const to = new URL(s, location.href).searchParams.get('to');
+        return J({ ok: true, units: ['BL1', 'BL14', 'BL16', 'BL2'].map(code => ({ code, name: code })), shows: [],
+          channels: ['BL1', 'BL14'].map(store => ({ channel: 'whatnot', store, date: to, total: 50, count: 1, meta: {} })) }); }
       const q = s.includes('?') ? new URL(s, location.href).searchParams : null;
       if (s.includes('history_d1=true')) {
         const out = {};
@@ -113,6 +118,19 @@ await Promise.all(CASES.map(async (cs) => {
   }, range);
   eq(await card(null), [`Clover POS · ${cs.landing} stores`, `${cs.landing}/${cs.landing}`], `${L}: landing card's line counts the open stores`);
   eq((await card(['2026-12-01', '2026-12-28']))[0], 'Clover POS · 5 stores', `${L}: landing card over December counts South Bend`);
+  // The Live Sales card, from its own list of stores: three once South Bend has closed. Its line says
+  // no number until that list is in, rather than the closed store's.
+  const liveCard = (range) => page.evaluate(async (range) => {
+    const c = () => [...document.querySelectorAll('#landing-cards > div')].find(d => d.innerText.startsWith('Live Sales'));
+    lpRange = range && resolvePreset('custom', ...range); liveLanding = null; renderLanding();
+    const line = () => c().querySelector('.text-xs').textContent.trim(), before = line();
+    for (let i = 0; i < 100 && !/ selling/.test(c().innerText); i++) await new Promise(r => setTimeout(r, 20));
+    const t = c().innerText.replace(/\s+/g, ' ');
+    return [before, line(), (/\d+ of \d+ selling/.exec(t) || [])[0], (/stores (\d+)/i.exec(t.split('Lots')[1] || '') || [])[1]];
+  }, range);
+  const src = 'Whatnot + online auction', live = (n) => [src, `${src} · ${n} stores`, `2 of ${n} selling`, String(n)];
+  eq(await liveCard(null), live(cs.landing - 1), `${L}: Live Sales card counts the open stores`);
+  eq(await liveCard(['2026-12-01', '2026-12-28']), live(4), `${L}: Live Sales card over December counts South Bend`);
   await page.evaluate(() => { lpRange = null; });
   eq(await page.evaluate(() => { const t = _asWeekTotals(); return `${t.storesReporting} / ${t.storeCount}`; }), cs.week, `${L}: All Stores, this week`);
   if (cs.december) eq(pick(await view('custom', '2026-12-01', '2026-12-31'), cs.december), cs.december, `${L}: looking back at December`);
