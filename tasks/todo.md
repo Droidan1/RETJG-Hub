@@ -1,3 +1,16 @@
+# Four more Stitch security fixes (#568, #569, #570, #571) (2026-12-30)
+
+**Ask (Brian):** "review the new pull Request", then "Push the fix" to #568's branch before merging it.
+
+- [x] #568: many manager approval codes sent at once can't get past the ten-try limit. Fixed before the merge: with `PIN_PEPPER` missing, a right
+      code would have used up one of the manager's tries
+- [x] #569: the same for associate sign-in
+- [x] #570: a furniture photo can only be a photo, never a page or a script, when it is saved and when it is shown
+- [x] #571: the live Whatnot product list is refused to anyone limited to certain stores. Admins and the reporting tools keep it
+- [x] Tested alone, combined and on the final main; each PR's new tests fail on the worker from before it
+- [x] LIVE 2026-12-30: worker 28c50cb8 (from main 393820d; before it edfb4a82). No migration. Three clean passes, the live code is main's exactly
+- [ ] The first manager approval and associate sign-in in a store (not tried live: that needs someone's code)
+
 # Safer text and links on every page (#566) (2026-12-29)
 
 **Ask (Brian):** review #566, then "Push the fixes to #566's branch".
