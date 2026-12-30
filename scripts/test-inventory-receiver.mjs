@@ -444,6 +444,18 @@ function seedTruck(db, { store = 'BL1', bol = '7679', count = 40, closed = null 
   eq(tenthOk.status, 200, 'a valid PIN on the 10th attempt succeeds');
   eq(db3.prepare("SELECT approval_pin_failures AS n FROM users WHERE id='u-mgr1'").get().n, 0,
      '...and resets approval_pin_failures to 0');
+
+  // A worker missing its PIN key cannot check any code, so no try may be spent on it.
+  const { db: db4, env: env4 } = env0();
+  const t4 = seedTruck(db4, { store: 'BL1' });
+  await call('/?action=truck-pallet-log', { user: 'u-mgr1', method: 'POST', body: { truck_id: t4, ...TAG, ...IMG }, env: env4 });
+  delete env4.PIN_PEPPER;
+  const noKey = await sendAttempt(env4, t4, '314159');
+  eq(noKey.status, 500, 'a missing PIN_PEPPER refuses the approval');
+  eq(db4.prepare("SELECT approval_pin_failures AS n FROM users WHERE id='u-mgr1'").get().n, 0,
+     '...and does not spend one of the manager\'s ten tries');
+  env4.PIN_PEPPER = PEPPER;
+  eq((await sendAttempt(env4, t4, '314159')).status, 200, '...so the code still works once the key is back');
 }
 
 // ── 13. The refusal precedes the R2 put ────────────────────────────────────

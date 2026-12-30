@@ -41124,6 +41124,9 @@ export default {
           code: "NEED_APPROVAL",
         }), { status: 403, headers: corsJson }) };
       }
+      // Before an attempt is claimed below: with no key no code can be checked, and a
+      // right one must not count toward the manager's lockout.
+      if (!env.PIN_PEPPER) throw new Error("PIN_NOT_CONFIGURED");
       const generic = () => ({ err: new Response(JSON.stringify({
         error: "That name and code didn't match", code: "BAD_APPROVAL",
       }), { status: 401, headers: corsJson }) });
