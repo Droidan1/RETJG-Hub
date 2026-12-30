@@ -14,7 +14,7 @@
 - [x] One name everywhere: "Face ID or fingerprint" (was also Face Unlock, Biometrics, passkeys). Cache v424
 - [x] Tested: the full suite; new `scripts/browser-passkey.mjs` (the real page and worker with a virtual fingerprint reader in Chrome; five planted
       breaks each caught, an unbroken copy passes); `browser-login.mjs` in all four themes at four sizes
-- [ ] Worker deploy (no migration), then the merge. Either order works
+- [x] LIVE 2026-12-30: worker 3859d4a9, #573 merged, cache v424. No migration. Three clean passes; the live page is main's exactly
 - [ ] A try on a real iPhone, a real Android phone and a store's Windows PC
 
 **Left out:** offering the passkey from the email field's keyboard. The button does the same in one tap, and it needs a request held open on the page.
