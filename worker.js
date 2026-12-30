@@ -5729,8 +5729,11 @@ const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 function appOrigin(env)  { return (env && env.APP_ORIGIN) || "https://www.retjghub.com"; }
 function apiOrigin(env)  { return (env && env.API_ORIGIN) || "https://api.retjghub.com"; }
 // A clientDataJSON origin is acceptable if it's an allowlisted host (covers
-// www + staging) or localhost. Replaces the old single-origin equality check.
-function isAllowedWebauthnOrigin(o) { return ALLOWED_ORIGINS.includes(o) || LOCALHOST_RE.test(o); }
+// www + staging) or — outside production — localhost. Mirrors corsOriginAllowed.
+function isAllowedWebauthnOrigin(origin, env) {
+  const isProd = !(env && env.APP_ORIGIN);
+  return ALLOWED_ORIGINS.includes(origin) || (!isProd && LOCALHOST_RE.test(origin));
+}
 
 // 🛑 LOCALHOST IS A DEV AFFORDANCE, AND PRODUCTION IS NOT DEV.
 // `Access-Control-Allow-Credentials: true` for any `http://localhost:*` origin lets
@@ -5751,10 +5754,6 @@ function isAllowedWebauthnOrigin(o) { return ALLOWED_ORIGINS.includes(o) || LOCA
 // this, but it means "the test passed" can mean "the test never exercised staging".
 // scripts/test-cors-origins.mjs asserts both shapes for that reason.
 //
-// Deliberately NOT changed: isAllowedWebauthnOrigin above also consults
-// LOCALHOST_RE. That path validates an assertion rather than handing back a secret,
-// and a passkey is bound to its RP ID regardless, so it is a separate decision and
-// folding it in here would conflate two of them.
 // Whether an Origin is one of the Hub's own pages: resolveCors's rule, shared with the signed-out Problem Reports door.
 function corsOriginAllowed(origin, env) {
   const isProd = !(env && env.APP_ORIGIN);
@@ -31072,7 +31071,7 @@ export default {
         const clientDataBytes = base64urlToBytes(credResp.clientDataJSON);
         const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
         if (clientData.type !== 'webauthn.create') throw new Error('Wrong type');
-        if (!isAllowedWebauthnOrigin(clientData.origin)) throw new Error(`Bad origin: ${clientData.origin}`);
+        if (!isAllowedWebauthnOrigin(clientData.origin, env)) throw new Error(`Bad origin: ${clientData.origin}`);
         const storedChallenge = await env.SALES_SNAPSHOTS.get(`webauthn:reg:${user.id}`);
         if (!storedChallenge || storedChallenge !== clientData.challenge) throw new Error('Challenge mismatch');
         await env.SALES_SNAPSHOTS.delete(`webauthn:reg:${user.id}`);
@@ -31088,6 +31087,8 @@ export default {
         if (!bytesEqual(rpIdHash, expectedHash)) throw new Error('RP ID hash mismatch');
         // Parse authenticatorData
         const flags = authDataBytes[32];
+        if (!(flags & 0x01)) throw new Error('User presence flag not set');
+        if (!(flags & 0x04)) throw new Error('User verification flag not set');
         const AT = !!(flags & 0x40);
         if (!AT) throw new Error('No attested credential data');
         const signCount = (authDataBytes[33]<<24|authDataBytes[34]<<16|authDataBytes[35]<<8|authDataBytes[36])>>>0;
@@ -31145,7 +31146,7 @@ export default {
         const clientDataBytes = base64urlToBytes(credResp.clientDataJSON);
         const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
         if (clientData.type !== 'webauthn.get') throw new Error('Wrong type');
-        if (!isAllowedWebauthnOrigin(clientData.origin)) throw new Error(`Bad origin: ${clientData.origin}`);
+        if (!isAllowedWebauthnOrigin(clientData.origin, env)) throw new Error(`Bad origin: ${clientData.origin}`);
         const storedChallenge = await env.SALES_SNAPSHOTS.get(`webauthn:auth:${clientData.challenge}`);
         if (!storedChallenge) throw new Error('Challenge expired or not found');
         await env.SALES_SNAPSHOTS.delete(`webauthn:auth:${clientData.challenge}`);
@@ -31163,9 +31164,10 @@ export default {
         const rpIdHash = authDataBytes.slice(0, 32);
         const expectedHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(WEBAUTHN_RP_ID)));
         if (!bytesEqual(rpIdHash, expectedHash)) throw new Error('RP ID hash mismatch');
-        // Verify flags: UP required
+        // Verify flags: UP and UV required
         const flags = authDataBytes[32];
         if (!(flags & 0x01)) throw new Error('User presence flag not set');
+        if (!(flags & 0x04)) throw new Error('User verification flag not set');
         // Verify signature
         const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
         const signedData = new Uint8Array(authDataBytes.length + clientDataHash.length);
@@ -31177,8 +31179,12 @@ export default {
         const p1363Sig = derToP1363(sigBytes);
         const valid = await crypto.subtle.verify({ name:'ECDSA', hash:'SHA-256' }, publicKey, p1363Sig, signedData);
         if (!valid) throw new Error('Signature verification failed');
-        // Update sign count + last_used
+        // Validate and update sign count + last_used
         const signCount = (authDataBytes[33]<<24|authDataBytes[34]<<16|authDataBytes[35]<<8|authDataBytes[36])>>>0;
+        const storedCount = Number(cred.sign_count) || 0;
+        if ((storedCount > 0 || signCount > 0) && signCount <= storedCount) {
+          throw new Error('Signature counter regression detected');
+        }
         const now2 = new Date().toISOString();
         await env.DB.prepare("UPDATE webauthn_credentials SET sign_count=?, last_used=? WHERE id=?")
           .bind(signCount, now2, cred.wcId).run().catch(()=>{});
