@@ -9,7 +9,9 @@
 - [x] #571: the live Whatnot product list is refused to anyone limited to certain stores. Admins and the reporting tools keep it
 - [x] Tested alone, combined and on the final main; each PR's new tests fail on the worker from before it
 - [x] LIVE 2026-12-30: worker 28c50cb8 (from main 393820d; before it edfb4a82). No migration. Three clean passes, the live code is main's exactly
-- [ ] The first manager approval and associate sign-in in a store (not tried live: that needs someone's code)
+- [ ] The first associate sign-in since the deploy (shows as the last login in Admin › People › Associates)
+- [ ] The first manager approval (shows on the truck as a duplicate approved). It is only asked for when a BOL or a pallet barcode was already
+      received, and none was in the 12 months before the deploy, so this one can wait weeks
 
 # Safer text and links on every page (#566) (2026-12-29)
 
