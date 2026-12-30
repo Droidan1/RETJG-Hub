@@ -39147,12 +39147,18 @@ export default {
           store = asked;
         }
 
+        const rawCt = b?.content_type == null ? "" : String(b.content_type).trim().toLowerCase();
+        const ct = rawCt || "image/jpeg";
+        if (!SAFE_IMAGE_TYPE.test(ct)) {
+          return new Response(JSON.stringify({ error: "File must be a photo (JPEG, PNG, WebP, GIF, HEIC or AVIF)" }), { status: 400, headers: corsJson });
+        }
+
         const now = new Date().toISOString();
         const res = await env.DB.prepare(
           `INSERT INTO furniture_pieces (r2_key, content_type, l3, descriptor, item_type, attributes,
              condition, price, store, matched_id, priced_by, priced_at)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-        ).bind(key, String(b?.content_type || "image/jpeg"), l3,
+        ).bind(key, ct, l3,
                b?.descriptor ? String(b.descriptor).slice(0, 200) : null,
                b?.item_type ? String(b.item_type).toLowerCase().slice(0, 40) : null,
                furnitureAttrs(b?.attributes).join("|") || null,
@@ -39174,10 +39180,15 @@ export default {
       if (!Number.isInteger(id)) return new Response("Invalid id", { status: 400, headers: corsHeaders });
       const row = await env.DB.prepare(`SELECT r2_key, content_type FROM furniture_pieces WHERE id = ?`).bind(id).first();
       if (!row) return new Response("Not found", { status: 404, headers: corsHeaders });
+      const rawCt = row.content_type == null ? "" : String(row.content_type).trim().toLowerCase();
+      const ct = rawCt || "image/jpeg";
+      if (!SAFE_IMAGE_TYPE.test(ct)) return new Response("Not found", { status: 404, headers: corsHeaders });
       const obj = await env.MEDIA.get(row.r2_key);
       if (!obj) return new Response("Gone", { status: 404, headers: corsHeaders });
       const h = new Headers(corsHeaders);
-      h.set("Content-Type", row.content_type || "image/jpeg");
+      h.set("Content-Type", ct);
+      h.set("X-Content-Type-Options", "nosniff");
+      h.set("Content-Security-Policy", "default-src 'none'; sandbox");
       // A given id never changes its bytes → cache hard in the browser.
       h.set("Cache-Control", "private, max-age=2592000, immutable");
       return new Response(obj.body, { headers: h });
