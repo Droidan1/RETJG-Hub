@@ -10,7 +10,8 @@
       the Hub. Someone who isn't signed in still gets the message. Cache v425
 - [x] Tested: new section 8 in `test-otp-hardening.mjs`, 5 of its checks fail on main; four planted breaks caught, an unbroken copy passes. New step in
       `browser-passkey.mjs` (48/48), which fails on main's page; `browser-login.mjs` 674/674; all 199 suites
-- [ ] Worker deploy (no migration) and merge, in either order
+- [x] LIVE 2026-12-30: worker de7bcc20 (before it 22fbf680), #575 merged, cache v425. No migration. Three clean passes; the live page is main's exactly
+- [ ] A try with a real sign-in email: open the link, then open it again
 
 # One Face ID answer signs in only once (2026-12-30) — branch `claude/passkey-one-use`
 
