@@ -7108,6 +7108,11 @@
         #page-site-jukebox .jb-sw[aria-checked=true] i{background:rgb(var(--accent-green))}
         #page-site-jukebox .jb-sw[aria-checked=true] i::after{left:19px}
         #page-site-jukebox .jb-rm{text-align:right}
+        #page-site-jukebox .jb-beat{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:28px;margin-top:4px;font-size:13px;color:var(--jb-dim);font-variant-numeric:tabular-nums}
+        #page-site-jukebox .jb-beat .jb-btn{touch-action:manipulation}   /* quick taps along with a song never zoom the page */
+        #page-site-jukebox .jb-dot{flex:none;width:10px;height:10px;margin:0 3px;border-radius:50%;background:var(--jb-dim)}
+        #page-site-jukebox .jb-dot.hit{background:rgb(var(--accent-green));transform:scale(1.6)}
+        #page-site-jukebox .jb-hint{padding:0 18px 14px}
         #page-site-jukebox .jb-ask{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:flex-end;padding:10px 0 4px;font-size:13px}
         #page-site-jukebox .jb-empty{padding:18px;border-top:1px solid var(--jb-hair);font-size:13px;color:var(--jb-dim);margin:0}
         #page-site-jukebox .jb-err{padding:18px;font-size:13px;color:var(--jb-bad);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
@@ -7116,6 +7121,7 @@
           #page-site-jukebox .jb-bar,#page-site-jukebox .jb-home,#page-site-jukebox .jb-note,#page-site-jukebox .jb-empty,#page-site-jukebox .jb-err{padding-left:14px;padding-right:14px}
           #page-site-jukebox .jb-drop{margin:12px 14px 0}
           #page-site-jukebox .jb-msg{margin:10px 14px}
+          #page-site-jukebox .jb-hint{padding:0 14px 14px}
           #page-site-jukebox .jb-dropword,#page-site-jukebox .jb-th{display:none}
           /* A song is a card: listen and title, then its length and the arrows, then on/off and Delete. */
           #page-site-jukebox .jb-row{grid-template-columns:44px minmax(0,1fr) auto;gap:8px 12px;padding:14px}
@@ -7154,6 +7160,7 @@
             <p class="jb-dim">MP3 only, up to 20 MB each. A new song stays off the site until you switch it on.</p>
           </div>
           <p class="jb-msg" id="jb-msg" role="status"></p>
+          <p class="jb-dim jb-hint">On the website, Buddy dances to a song's beat. Press play to check it: the dot should blink with the music. If it doesn't, tap along and it is set again.</p>
           <div id="jb-rows"></div>
         </section>
       </div>
@@ -25473,7 +25480,7 @@
   const JB_MAX = 20 * 1024 * 1024;
   const JB_ICON = { up: 'M8 4l6 8H2z', down: 'M8 12L2 4h12z', play: 'M4 2v12l10-6z', stop: 'M3 3h10v10H3z' };
   const jb = { songs: null, player: null, max: 60, err: null, ask: null, on: null, draft: {}, msg: null, uploading: false,
-    pending: 0, chain: Promise.resolve(), refetch: false, seq: 0, wired: false, audio: null };
+    pending: 0, chain: Promise.resolve(), refetch: false, seq: 0, wired: false, audio: null, finding: new Set(), taps: [], raf: 0 };
   const jbEsc = s => escapeHtml(s == null ? '' : String(s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const jbIcon = k => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${JB_ICON[k]}"/></svg>`;
   const jbTime = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -25483,6 +25490,7 @@
     switch (j && j.code) {
       case 'UNCLASSIFIED_ACTION': return "The Jukebox isn't switched on: the server half of this update is missing.";
       case 'NOT_MIGRATED':        return "The Jukebox isn't set up on the server yet: its database change (migration-124) hasn't run.";
+      case 'NO_BEAT_COLUMN':      return "Beats can't be saved yet: the server's database change for them (migration-125) hasn't run.";
       case 'REVIEWER_ONLY':       return 'Only a Bargain Lane admin can work on the Jukebox.';
       case 'NO_BUSINESS_ACCESS':  return "Your account can't work on Bargain Lane.";
       case 'NO_SESSION':          return 'Your session has expired. Sign in again.';
@@ -25552,7 +25560,7 @@
   async function jbUpload(files) {
     if (jb.uploading || !files.length || !jb.songs) return;
     jb.uploading = true; jb.seq++; jbRender();
-    const bad = [], good = [];
+    const bad = [], good = [], ids = [];
     for (const [i, f] of files.entries()) {
       if (!/\.mp3$/i.test(f.name)) { bad.push(`${f.name} is not an MP3.`); continue; }
       if (f.size > JB_MAX) { bad.push(`${f.name} is over 20 MB.`); continue; }
@@ -25561,19 +25569,20 @@
       fd.append('title', jbTitleOf(f.name)); fd.append('file', f, 'song.mp3');
       const r = await jbApi('site-song-upload', fd);
       if (r.err) { bad.push(`${f.name}: ${r.err}`); continue; }
-      good.push(f.name);
+      good.push(f.name); ids.push(r.j.songId);
       if (jb.pending) jb.refetch = true; else { jbTake(r.j); jbRender(); }
     }
     jb.uploading = false;
     const n = good.length;
     jbSay([n ? `${n} ${n === 1 ? 'song' : 'songs'} added. Switch ${n === 1 ? 'it' : 'them'} on to show on the site.` : '', ...bad].filter(Boolean).join(' '), bad.length ? 'bad' : 'good');
     jbRender();
+    for (const id of ids) if (jbFind(id)?.beat === null) await jbFindBeat(id);   // one at a time: a song is tens of MB once decoded
   }
 
   // Listen: any song, on the site or not. One at a time, and never after the page is left (showOnlyPage).
   function jbStop() {
     if (jb.on === null) return;
-    jb.on = null; jb.audio.pause(); jb.audio.removeAttribute('src'); jbRender();
+    jb.on = null; jb.taps = []; cancelAnimationFrame(jb.raf); jb.audio.pause(); jb.audio.removeAttribute('src'); jbRender();
   }
   window.jbStop = jbStop;
   function jbListen(id) {
@@ -25583,9 +25592,133 @@
       jb.audio.addEventListener('ended', jbStop);
       jb.audio.addEventListener('error', () => { if (jb.on !== null) { jbStop(); jbSay("That song couldn't be played here. Check your connection and try again.", 'bad'); } });
     }
-    jb.on = id; jb.audio.src = `${WORKER_BASE}?action=site-song-file&id=${id}`;
+    jb.on = id; jb.taps = []; jb.audio.src = jbFileUrl(id);
     jb.audio.play().catch(() => {});   // a failed load is the error event's; a stop before it started is not a failure
+    jbRender(); jbBlink();
+  }
+  const jbFileUrl = id => `${WORKER_BASE}?action=site-song-file&id=${id}`;
+
+  // ── A song's beat, for Buddy's dance on the website ──
+  // The time of every 8th beat, in milliseconds; the beats between are evenly spaced. Points and not one tempo: the songs
+  // speed up and slow down by up to 0.4 s as they go. It is found here in the browser, checked by eye while the song plays
+  // (the dot), and a wrong one is put right by tapping along.
+  const jbBeatAt = (m, t) => { let i = 0; while (i < m.length - 2 && t >= m[i + 1]) i++; return (i + (t - m[i]) / (m[i + 1] - m[i])) * 8; };
+  const jbBpm = m => Math.round((m.length - 1) * 48e4 / (m[m.length - 1] - m[0]));
+  // How hard the music hits, every 10 ms: each rise in loudness of the kick (under 150 Hz) and the snap (over 2 kHz), against
+  // the 4 seconds around it, so a quiet part counts as much as a loud one.
+  async function jbHits(bytes) {
+    const rate = 22050, step = rate / 100, song = await new OfflineAudioContext(1, rate, rate).decodeAudioData(bytes);
+    const rises = async (type, hz) => {
+      const o = new OfflineAudioContext(1, Math.ceil(song.duration * rate), rate), src = o.createBufferSource(), f = o.createBiquadFilter();
+      src.buffer = song; f.type = type; f.frequency.value = hz; src.connect(f); f.connect(o.destination); src.start();
+      const x = (await o.startRendering()).getChannelData(0), n = Math.max(0, Math.floor(x.length / step) - 2), loud = new Float32Array(n), up = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let a = Math.floor(i * step), j = a; j < a + 2 * step; j++) sum += x[j] * x[j];
+        loud[i] = Math.log(1e-7 + sum);
+        if (i > 1) up[i] = Math.max(0, loud[i] - loud[i - 2]);
+      }
+      return up;
+    };
+    const lo = await rises('lowpass', 150), hi = await rises('highpass', 2000), n = lo.length, total = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) total[i + 1] = total[i] + lo[i] + hi[i] * .7;
+    return Float32Array.from(lo, (v, i) => { const a = Math.max(0, i - 200), z = Math.min(n, i + 200); return v + hi[i] * .7 - (total[z] - total[a]) / (z - a); });
+  }
+  // The gap between beats, in steps of 10 ms: the one at which the song sounds most like itself 1, 2, 4 and 8 beats later. Many
+  // fit (half as fast, twice as fast), so one near 115 a minute, a step people dance to, is favoured. near: a tapped gap; only
+  // gaps within 6% of it. null when nothing repeats: talking, or silence.
+  function jbGap(hits, near) {
+    const n = hits.length, like = [];
+    const at = l => like[l] ??= l >= n / 2 ? 0 : (() => { let sum = 0; for (let i = 0; i + l < n; i++) sum += hits[i] * hits[i + l]; return sum / (n - l); })();
+    const peak = l => { let m = 0; for (let k = Math.floor(l * .988); k <= Math.ceil(l * 1.012); k++) m = Math.max(m, at(k)); return m; };
+    let best = 0, gap = null;
+    for (let bpm = near ? 6000 / near / 1.06 : 70, end = near ? 6000 / near * 1.06 : 200; bpm < end; bpm += .5) {
+      const l = 6000 / bpm, like4 = (peak(l) + peak(2 * l) + peak(4 * l) + peak(8 * l)) / 4 / (at(0) || 1);
+      const score = like4 * (near ? 1 : Math.exp(-.5 * (Math.log2(bpm / 115) / .9) ** 2));
+      if (like4 > .08 && score > best) { best = score; gap = l; }
+    }
+    return gap || near || null;
+  }
+  // The beats: the run of steps about `gap` apart that lands on the most hits (Ellis's beat tracker). A stretch or a squeeze
+  // costs, so it bends with the song but never jumps to a stray hit.
+  function jbTrack(hits, gap) {
+    const n = hits.length, sd = Math.sqrt(hits.reduce((a, v) => a + v * v, 0) / n) || 1, lo = Math.round(gap * .7), hi = Math.round(gap * 1.4);
+    const sum = new Float32Array(n), from = new Int32Array(n).fill(-1), cost = [], beats = [];
+    for (let l = lo; l <= hi; l++) cost[l] = 800 * Math.log(l / gap) ** 2;
+    for (let i = 0; i < n; i++) {
+      let hit = 0, most = 0;
+      for (let d = -4; d <= 4; d++) hit += (hits[i + d] || 0) * Math.exp(-d * d / 8);
+      for (let l = lo; l <= hi && l <= i; l++) if (sum[i - l] - cost[l] > most) { most = sum[i - l] - cost[l]; from[i] = i - l; }
+      sum[i] = hit / sd / 3 + most;
+    }
+    let end = n - 1;
+    for (let i = Math.max(0, n - hi); i < n; i++) if (sum[i] > sum[end]) end = i;
+    for (; end >= 0; end = from[end]) beats.unshift(end);
+    return beats;
+  }
+  // A song's points, or null. taps: where someone tapped, in milliseconds; they decide how fast, and which side of the beat.
+  function jbMarks(hits, taps) {
+    let near = null;
+    if (taps) { const c = (taps.length - 1) / 2; let xy = 0, xx = 0; taps.forEach((t, i) => { xy += (i - c) * t; xx += (i - c) ** 2; }); near = xy / xx / 10; }
+    const gap = jbGap(hits, near), beats = gap ? jbTrack(hits, gap) : [];
+    if (beats.length < 17) return null;
+    // Each point is read off a straight line through the 17 beats around it: one early drum doesn't move it.
+    const line = k => {
+      const a = Math.max(0, k - 8), z = Math.min(beats.length - 1, k + 8), c = (a + z) / 2;
+      let sum = 0, xy = 0, xx = 0;
+      for (let i = a; i <= z; i++) { sum += beats[i]; xy += (i - c) * beats[i]; xx += (i - c) ** 2; }
+      return sum / (z - a + 1) + xy / xx * (k - c);
+    };
+    let marks = [];
+    for (let k = 0; k < beats.length + 7; k += 8) marks.push(line(k) * 10 + 10);   // a hit is heard 10 ms after its step begins
+    if (taps) {
+      const off = taps.map(t => jbBeatAt(marks, t) * 2 * Math.PI), side = Math.atan2(off.reduce((a, v) => a + Math.sin(v), 0), off.reduce((a, v) => a + Math.cos(v), 0)) / 2 / Math.PI;
+      const move = (Math.round(side * 4) / 4 + 1) % 1;   // to the nearest quarter: a tap is never exact, the music is
+      marks = marks.map((t, i) => { const j = Math.min(i, marks.length - 2); return t + move * (marks[j + 1] - marks[j]) / 8; });
+    }
+    return marks.map(t => Math.max(0, Math.round(t)));
+  }
+  // Finds one song's beat and saves it. say: someone asked for it, so say when it can't be done.
+  async function jbFindBeat(id, { taps = null, say = false } = {}) {
+    if (jb.finding.has(id)) return;
+    jb.finding.add(id); jbRender();
+    let beat = null, why = 'No steady beat was found in that song. Press play and tap along to set one.';
+    try {
+      const r = await fetch(jbFileUrl(id), { credentials: 'include', cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      beat = jbMarks(await jbHits(await r.arrayBuffer()), taps);
+    } catch (e) { why = "That song couldn't be read here. Check your connection and try again."; }
+    jb.finding.delete(id);
+    const s = jbFind(id);
+    if (s && beat) s.beat = beat; else if (s && say) jbSay(why, 'bad');
     jbRender();
+    if (s && beat) jbSend('site-song-save', { id, beat });
+  }
+  // The dot blinks on each beat of the song being played.
+  function jbBlink() {
+    cancelAnimationFrame(jb.raf);
+    if (jb.on === null) return;
+    jb.raf = requestAnimationFrame(jbBlink);
+    const s = jbFind(jb.on), dot = s && s.beat && el('jb-rows').querySelector(`[data-id="${s.id}"] .jb-dot`);
+    if (dot) { const p = jbBeatAt(s.beat, jb.audio.currentTime * 1000); dot.classList.toggle('hit', !jb.audio.paused && p - Math.floor(p) < .3); }
+  }
+  const JB_TAPS = 8;
+  const jbTapWord = () => (jb.taps.length ? `${JB_TAPS - jb.taps.length} more` : 'Tap along to set it');
+  function jbTap(button, id) {
+    const t = jb.audio.currentTime * 1000;
+    if (jb.taps.length && (t < jb.taps[jb.taps.length - 1] || t - jb.taps[jb.taps.length - 1] > 2000)) jb.taps = [];   // stopped tapping: start over
+    jb.taps.push(t);
+    if (jb.taps.length < JB_TAPS) { button.textContent = jbTapWord(); return; }
+    const taps = jb.taps; jb.taps = []; jbSay('');
+    jbFindBeat(id, { taps, say: true });
+  }
+  // The line under a title. No line from a server that doesn't send beats yet.
+  function jbBeatLine(s, t, k) {
+    if (s.beat === undefined) return '';
+    const busy = jb.finding.has(s.id), on = jb.on === s.id;
+    return `<span class="jb-beat">${busy ? 'Finding the beat…' : s.beat ? `<i class="jb-dot"></i>${jbBpm(s.beat)} beats a minute` : 'No beat yet: Buddy stands still'}`
+      + (busy ? '' : on ? `<button type="button" class="jb-btn" data-act="tap" ${k('tap')} aria-label="Tap along with the beat of ${t}">${jbTapWord()}</button>`
+        : s.beat ? '' : `<button type="button" class="jb-btn" data-act="find" ${k('find')} aria-label="Find the beat of ${t}">Find the beat</button>`) + '</span>';
   }
 
   function jbRender() {
@@ -25616,7 +25749,7 @@
             + `<button type="button" class="jb-ic" data-act="down" ${k('down')} aria-label="Move ${t} down"${i < songs.length - 1 ? '' : ' disabled'}>${jbIcon('down')}</button></span>`
             + `<button type="button" class="jb-ic jb-play${on ? ' on' : ''}" data-act="listen" ${k('listen')} aria-label="${on ? 'Stop' : 'Listen to'} ${t}">${jbIcon(on ? 'stop' : 'play')}</button>`
             + `<span class="jb-ttl"><input type="text" class="jb-in" maxlength="80" ${k('title')} aria-label="Title" value="${jbEsc(jb.draft[s.id] ?? s.title)}">`
-            + `${p.show && p.songId === s.id ? '<span class="jb-chip">Home page song</span>' : ''}</span>`
+            + `${p.show && p.songId === s.id ? '<span class="jb-chip">Home page song</span>' : ''}${jbBeatLine(s, t, k)}</span>`
             + `<span class="jb-meta">${jbTime(s.seconds)}<br>${(s.bytes / 1048576).toFixed(1)} MB</span>`
             + `<span class="jb-st"><button type="button" class="jb-sw" role="switch" data-act="live" ${k('live')} aria-checked="${s.onSite}" aria-label="${t} on the site"><i></i>${s.onSite ? 'On the site' : 'Off'}</button></span>`
             + `<span class="jb-rm">${jb.ask === s.id ? '' : `<button type="button" class="jb-btn" data-act="ask" ${k('ask')} aria-label="Delete ${t}">Delete</button>`}</span>`
@@ -25627,7 +25760,7 @@
   }
   // A control that went away or is disabled hands the keyboard to its neighbour in the same row.
   function jbFocus(key, sel) {
-    const [w, id] = key.split('-'), next = { up: 'down', down: 'up', ask: 'keep', keep: 'ask' }[w];
+    const [w, id] = key.split('-'), next = { up: 'down', down: 'up', ask: 'keep', keep: 'ask', find: 'listen', tap: 'listen' }[w];
     const n = [w, next].map(x => x && el('jb-rows').querySelector(`[data-k="${x}-${id}"]:not(:disabled)`)).find(Boolean);
     if (!n) return;
     n.focus({ preventScroll: true });
@@ -25657,7 +25790,9 @@
     if (act === 'show') { jb.player.show = !jb.player.show; jbSay(''); jbRender(); return jbSend('site-song-player', { show: jb.player.show }); }
     const row = b.closest('[data-id]'), s = row && jbFind(Number(row.dataset.id)); if (!s) return;
     if (act === 'listen') return jbListen(s.id);
+    if (act === 'tap') return e.detail ? undefined : jbTap(b, s.id);   // from the keyboard; a finger's or a mouse's is taken as it goes down
     jbSay('');
+    if (act === 'find') return jbFindBeat(s.id, { say: true });
     if (act === 'up' || act === 'down') return jbMove(s.id, act === 'up' ? -1 : 1);
     if (act === 'ask' || act === 'keep') {
       jb.ask = act === 'ask' ? s.id : null; jbRender(); return jbFocus(`${act === 'ask' ? 'keep' : 'ask'}-${s.id}`);
@@ -25676,6 +25811,7 @@
   }
   function jbWire(page) {
     page.addEventListener('click', jbClick);
+    page.addEventListener('pointerdown', e => { const b = e.target.closest('[data-act="tap"]'); if (b && e.button === 0) jbTap(b, Number(b.closest('[data-id]').dataset.id)); });
     el('jb-rows').addEventListener('input', e => { const r = e.target.closest('[data-id]'); if (r) jb.draft[r.dataset.id] = e.target.value; });
     el('jb-rows').addEventListener('change', e => { if (e.target.matches('input')) jbSaveTitle(e.target); });
     el('jb-rows').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });

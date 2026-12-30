@@ -1,3 +1,37 @@
+# A saved beat for each Jukebox song (2026-12-29)
+
+**Ask (Brian):** from a private preview of animations for bargainlane.com: "All of it / Also build Buddy's dance, with a saved beat for each song".
+The animations are the website's (bargainlane-site, branch `claude/site-animations`); this is the Hub's part. Plugin match: none.
+
+**What is saved:** the time, in milliseconds, of every 8th beat. One tempo for a whole song drifts, so it is points, evenly spaced in between.
+A song without a beat still plays and Buddy stands still: a beat is never guessed.
+
+- [x] `migration-125.sql`: `site_songs.beat`. One nullable column, nothing else touched. The worker works before and after it
+- [x] Worker: the beat in the public songs feed and the page's list; `site-song-save` takes one, and refuses times that don't rise or make no sense
+- [x] Website › Jukebox finds the beat in the browser when a song is uploaded, and has "Find the beat" for the songs already there. A dot blinks
+      with it while the song plays; tap along 8 times to correct it. Cache v421
+- [x] Agent tools: only the worker's answer changed, so the MCP needs no deploy
+- [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` cover it; planted breaks each caught
+- [ ] Migration-125 (Brian)
+- [ ] Worker deploy (Brian)
+- [ ] Merge (Brian)
+- [ ] "Find the beat" on the songs already there, checked by the dot (Brian)
+
+**Order:** migration, worker, merge, find the beats, then the website. An older website ignores the beat; a newer one without it only keeps Buddy still.
+
+# Push notification security PR (#561): fix before merge (2026-12-29)
+
+**Ask (Brian):** "add jmt17.google.com and android.googleapis.com to the allowed push services, remove the global_fetch_strictly_public
+setting, and update its tests". Follows a review of the four Stitch PRs (#559 to #562).
+
+- [x] `worker.js`: both Google hosts allowed, by exact name
+- [x] `wrangler.toml`: the setting removed from production and staging. It only changes how a worker calls its own domain; Cloudflare always blocks
+      private addresses. `mcp/wrangler.toml` keeps it: the MCP sign-in needs it there
+- [x] `scripts/test-push-endpoint-security.mjs`: both hosts accepted, two look-alikes refused, the setting's check gone
+- [x] LIVE 2026-12-29: #559, #560, #561 and #562 merged, worker 86118f1d (from main 3da1dda; before it c6545986). No migration. Three clean passes;
+      a minute of live traffic all on the new version, no errors
+- [ ] A try on a real phone: Settings › Send test, a Face ID sign-in, and a duplicate pallet approved with a manager's code
+
 # Bargain Lane Jukebox: the Hub part (2026-12-29)
 
 **Ask (Brian):** a Jukebox on bargainlane.com: he uploads the MP3s made for Bargain Lane, people play them on their own page, and the home page has a

@@ -73,7 +73,7 @@ async function openPush(body) {
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
 globalThis.fetch = async (u, init = {}) => {
   const url = new URL(String(u)), p = url.pathname.replace('/rest/api', '');
-  if (url.host === 'push.example') { pushes.push({ to: url.pathname.slice(1), ...await openPush(init.body) }); return new Response('', { status: 201 }); }
+  if (url.host === 'fcm.googleapis.com') { pushes.push({ to: url.pathname.slice(1), ...await openPush(init.body) }); return new Response('', { status: 201 }); }
   if (url.host !== 'jay.api.sellercloud.us') throw new Error('blocked ' + url.host);
   if (p === '/token') return refuse ? json({ Message: 'no' }, 401) : json({ access_token: 't', expires_in: 1800 });
   calls.push([init.method || 'GET', p, url.searchParams]);
@@ -323,7 +323,7 @@ files[704] = xlsx([HEAD, ...PROC]); jobs = [job(704), job(703)];
 {
   const vapid = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   Object.assign(env, { VAPID_PUBLIC_KEY: b64u(await subtle.exportKey('raw', vapid.publicKey)), VAPID_PRIVATE_KEY: (await subtle.exportKey('jwk', vapid.privateKey)).d, VAPID_SUBJECT: 'mailto:test@example.com' });
-  for (const id of ['u-su', 'u-admin', 'u-exec', 'u-mgr1']) db.prepare('INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth,created_at) VALUES (?,?,?,?,?,?)').run('p-' + id, id, 'https://push.example/' + id, b64u(phonePub), b64u(phoneAuth), 'x');
+  for (const id of ['u-su', 'u-admin', 'u-exec', 'u-mgr1']) db.prepare('INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth,created_at) VALUES (?,?,?,?,?,?)').run('p-' + id, id, 'https://fcm.googleapis.com/' + id, b64u(phonePub), b64u(phoneAuth), 'x');
   const KV = env.SALES_SNAPSHOTS, state = async () => JSON.parse(await KV.get('ats:alert')), ALL = [HEAD, ...PROC, ...RACKS];
   let id = 800;
   const arrives = (when, rows = ALL) => { files[++id] = xlsx(rows); jobs = [job(id, { CompletedOn: when }), ...jobs]; return id; };

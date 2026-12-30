@@ -21,6 +21,7 @@ async function section(name, fn) {
 blockNetwork();
 const worker = await loadWorker(repo);
 const M124 = fs.readFileSync(path.join(repo, 'migration-124.sql'), 'utf8');
+const M125 = fs.readFileSync(path.join(repo, 'migration-125.sql'), 'utf8');
 function setup(migrated) {
   const { db, env } = makeEnv(repo);
   for (const f of ['migration-020.sql', 'migration-093.sql']) db.exec(fs.readFileSync(path.join(repo, f), 'utf8'));
@@ -117,8 +118,8 @@ await section('the feed, and switching songs on', async () => {
   await call('site-song-save', { body: { id: C, onSite: true, title: 'Two-Step' } });
   f = await feed();
   eq(f.body.songs, [
-    { id: A, title: 'Bargain Queen', seconds: 10, audio: `https://api.retjghub.com/public/v1/song/${A}.mp3` },
-    { id: C, title: 'Two-Step', seconds: 8, audio: `https://api.retjghub.com/public/v1/song/${C}.mp3` },
+    { id: A, title: 'Bargain Queen', seconds: 10, audio: `https://api.retjghub.com/public/v1/song/${A}.mp3`, beat: null },
+    { id: C, title: 'Two-Step', seconds: 8, audio: `https://api.retjghub.com/public/v1/song/${C}.mp3`, beat: null },
   ], 'the feed lists exactly the songs that are on, and only these fields');
   eq([f.headers.get('cache-control'), f.headers.get('access-control-allow-origin')], ['public, max-age=60', '*'], 'kept a minute at most');
   eq(f.body.home, null, 'no home song is picked yet');
@@ -130,6 +131,28 @@ await section('the feed, and switching songs on', async () => {
   await call('site-song-player', { body: { show: true } });
   eq((await feed()).body.home?.id, C, 'and comes back with it');
   eq((await pub('/public/v1/songs', {}, 'POST')).status, 405, 'the feed only reads');
+});
+
+await section('a song\'s beat', async () => {
+  // C is 8 seconds long.
+  const beat = [90, 4152, 8209], save = (b, x = {}) => call('site-song-save', { body: { id: C, beat: b, ...x } }), of = async () => (await feed()).body.songs.map(s => s.beat);
+  const r = await save(beat);
+  eq([r.status, r.body.songs.find(s => s.id === C).beat, r.body.songs.find(s => s.id === A).beat], [200, beat, null], 'a beat is saved, for that song only');
+  eq([await of(), (await feed()).body.home?.beat], [[null, beat], beat], 'and the website gets it, on the list and on the home page\'s song');
+  eq((await call('site-songs')).body.songs.find(s => s.id === C).title, 'Two-Step', 'its title is left alone');
+  await call('site-song-save', { body: { id: C, title: 'Two-Step' } });
+  eq(await of(), [null, beat], 'and a title saved later leaves the beat alone');
+  for (const [bad, why] of [[[90], 'one point'], [[4152, 90], 'backwards'], [[90, 90.5], 'not whole'], [['90', '4152'], 'text'], [[-1, 4000], 'before the start'], [[0, 1000], 'too fast'], [[0, 17000], 'too slow'],
+    [[24100, 28200], 'after the song'], [{}, 'not a list'], ['x', 'a word'], [true, 'true'], [Array.from({ length: 1001 }, (_, i) => i * 2000), 'over 1000 points']]) eq((await save(bad)).status, 400, `refused: ${why}`);
+  eq(await of(), [null, beat], 'a refused beat changes nothing');
+  eq((await call('site-song-save', { body: { id: 999, beat } })).body.code, 'NO_SONG', 'a song that is gone');
+  eq((await save(null)).body.songs.find(s => s.id === C).beat, null, 'null takes it off');
+  await save(beat);
+  db.prepare("UPDATE site_songs SET beat = '[5,' WHERE id = ?").run(A);
+  eq(await of(), [null, beat], '🛑 a broken beat in the table reads as none, and the feed still answers');
+  // The page reads the file from another address, to find the beat.
+  const f = await worker.fetch(new Request(`https://api.retjghub.com/?action=site-song-file&id=${B}`, { headers: { Cookie: 'session=sess-u-admin', Origin: 'https://www.retjghub.com' } }), env, ctx);
+  eq([f.status, f.headers.get('content-type'), f.headers.get('access-control-allow-origin'), f.headers.get('access-control-allow-credentials')], [200, 'audio/mpeg', 'https://www.retjghub.com', 'true'], 'the Hub page may read the song file it plays');
 });
 
 await section('the audio, in parts', async () => {
@@ -211,6 +234,20 @@ await section('before migration-124', async () => {
   eq([r.status, r.body.code], [503, 'NOT_MIGRATED'], 'the Hub says why');
   old.db.exec(M124); old.db.exec(M124);
   eq((await call('site-songs', { e: old.env })).status, 200, 'the migration can run twice');
+});
+
+await section('before migration-125', async () => {
+  const { db: d, env: e } = makeEnv(repo);
+  for (const f of ['migration-020.sql', 'migration-093.sql']) d.exec(fs.readFileSync(path.join(repo, f), 'utf8'));
+  d.exec(M124);
+  ok(!d.prepare("SELECT 1 FROM pragma_table_info('site_songs') WHERE name = 'beat'").get(), 'no beat column yet');
+  const id = (await upload(mp3(), 'Old song', { e })).body.songId;
+  await call('site-song-save', { body: { id, onSite: true }, e });
+  eq((await feed(e)).body.songs.map(s => [s.title, s.beat]), [['Old song', null]], '🛑 the worker can go out first: songs still upload and play, with no beat');
+  const r = await call('site-song-save', { body: { id, title: 'New name', beat: [0, 4000] }, e });
+  eq([r.status, r.body.code, (await feed(e)).body.songs[0].title], [503, 'NO_BEAT_COLUMN', 'Old song'], 'saving a beat says why it can\'t, and changes nothing');
+  d.exec(M125);
+  eq((await call('site-song-save', { body: { id, beat: [0, 4000] }, e })).body.songs[0].beat, [0, 4000], 'and works once it has run');
 });
 
 console.log(`${assertions - failures} passed, ${failures} failed`);

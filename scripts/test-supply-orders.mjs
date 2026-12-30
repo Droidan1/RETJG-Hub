@@ -41,7 +41,7 @@ const phone = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, tr
 const phonePub = Buffer.from(await subtle.exportKey('raw', phone.publicKey)), phoneAuth = Buffer.from(webcrypto.getRandomValues(new Uint8Array(16)));
 Object.assign(env, { VAPID_PUBLIC_KEY: b64u(await subtle.exportKey('raw', vapid.publicKey)), VAPID_PRIVATE_KEY: (await subtle.exportKey('jwk', vapid.privateKey)).d,
   VAPID_SUBJECT: 'mailto:test@example.com', RESEND_API_KEY: 're_test', MORNING_BRIEFING_KEY: 'read-key' });
-db.prepare('INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth,created_at) VALUES (?,?,?,?,?,?)').run('p', 'u-su', 'https://push.example/su', b64u(phonePub), b64u(phoneAuth), 'x');
+db.prepare('INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth,created_at) VALUES (?,?,?,?,?,?)').run('p', 'u-su', 'https://fcm.googleapis.com/su', b64u(phonePub), b64u(phoneAuth), 'x');
 db.prepare('INSERT INTO notification_preferences (user_id, push_enabled) VALUES (?, 1)').run('u-su');
 const hkdf = async (key, salt, info, n) => Buffer.from(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await subtle.importKey('raw', key, 'HKDF', false, ['deriveBits']), n * 8));
 async function readPush(body) {
@@ -55,7 +55,7 @@ async function readPush(body) {
 const pushes = [], mails = [], asked = [];
 let claude = () => { throw new Error('nobody asked for Claude'); };
 globalThis.fetch = async (u, o = {}) => {
-  if (String(u).startsWith('https://push.example/')) { pushes.push(await readPush(o.body)); return new Response('', { status: 201 }); }
+  if (String(u).startsWith('https://fcm.googleapis.com/')) { pushes.push(await readPush(o.body)); return new Response('', { status: 201 }); }
   if (String(u) === 'https://api.resend.com/emails') { mails.push(JSON.parse(o.body)); return new Response('{"id":"e"}', { status: 200 }); }
   if (String(u) === 'https://api.anthropic.com/v1/messages') { asked.push({ ...JSON.parse(o.body), beta: o.headers['anthropic-beta'] }); return claude(asked.at(-1)); }
   throw new Error('outbound fetch blocked: ' + u);
