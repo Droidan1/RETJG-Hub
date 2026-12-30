@@ -1,3 +1,24 @@
+# A saved beat for each Jukebox song (2026-12-29)
+
+**Ask (Brian):** from a private preview of animations for bargainlane.com: "All of it / Also build Buddy's dance, with a saved beat for each song".
+The animations are the website's (bargainlane-site, branch `claude/site-animations`); this is the Hub's part. Plugin match: none.
+
+**What is saved:** the time, in milliseconds, of every 8th beat. One tempo for a whole song drifts, so it is points, evenly spaced in between.
+A song without a beat still plays and Buddy stands still: a beat is never guessed.
+
+- [x] `migration-125.sql`: `site_songs.beat`. One nullable column, nothing else touched. The worker works before and after it
+- [x] Worker: the beat in the public songs feed and the page's list; `site-song-save` takes one, and refuses times that don't rise or make no sense
+- [x] Website › Jukebox finds the beat in the browser when a song is uploaded, and has "Find the beat" for the songs already there. A dot blinks
+      with it while the song plays; tap along 8 times to correct it. Cache v421
+- [x] Agent tools: only the worker's answer changed, so the MCP needs no deploy
+- [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` cover it; planted breaks each caught
+- [ ] Migration-125 (Brian)
+- [ ] Worker deploy (Brian)
+- [ ] Merge (Brian)
+- [ ] "Find the beat" on the songs already there, checked by the dot (Brian)
+
+**Order:** migration, worker, merge, find the beats, then the website. An older website ignores the beat; a newer one without it only keeps Buddy still.
+
 # Push notification security PR (#561): fix before merge (2026-12-29)
 
 **Ask (Brian):** "add jmt17.google.com and android.googleapis.com to the allowed push services, remove the global_fetch_strictly_public

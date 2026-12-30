@@ -11028,17 +11028,28 @@ async function siteHasSongs(env) {
 }
 async function siteSongRows(env) {
   const [songs, player] = await env.DB.batch([
-    env.DB.prepare("SELECT id, title, bytes, seconds, on_site, created_at FROM site_songs ORDER BY sort, id"),
+    // Every column, not a list with `beat` in it: before migration-125 there is no such column, and the songs must still play.
+    env.DB.prepare("SELECT * FROM site_songs ORDER BY sort, id"),
     env.DB.prepare("SELECT show, song_id FROM site_player WHERE id = 1"),
   ]);
   const p = (player.results || [])[0];
   return { songs: songs.results || [], show: p ? p.show === 1 : true, songId: p ? p.song_id : null };
 }
+// Where a song's beats are (migration-125): the time of every 8th beat, in milliseconds; the ones between are evenly spaced.
+// Buddy dances to it on the website. Points and not one tempo: the songs speed up and slow down by up to 0.4 s as they go.
+// The gaps are 8 beats at 30 to 240 a minute. null = no beat, and Buddy stands still.
+function siteSongBeat(v, seconds) {
+  if (!Array.isArray(v) || v.length < 2 || v.length > 1000 || !v.every(Number.isInteger)) return null;
+  if (v[0] < 0 || v[v.length - 1] > (seconds + 20) * 1000) return null;
+  return v.every((t, i) => !i || (t - v[i - 1] >= 2000 && t - v[i - 1] <= 16000)) ? v : null;
+}
+const siteSongBeatOf = (r) => { try { return siteSongBeat(JSON.parse(r.beat || "null"), r.seconds); } catch (_) { return null; } };
 // The whole answer of every Hub action, so the page redraws from what the server holds.
 async function siteSongList(env) {
   const { songs, show, songId } = await siteSongRows(env);
   return {
-    songs: songs.map(r => ({ id: r.id, title: r.title, seconds: r.seconds, bytes: r.bytes, onSite: r.on_site === 1, createdAt: r.created_at })),
+    songs: songs.map(r => ({ id: r.id, title: r.title, seconds: r.seconds, bytes: r.bytes, onSite: r.on_site === 1, createdAt: r.created_at,
+      beat: siteSongBeatOf(r) })),
     player: { show, songId }, maxSongs: SITE_SONGS_MAX, maxBytes: SITE_SONG_MAX_BYTES,
   };
 }
@@ -11054,7 +11065,7 @@ async function servePublicSongs(request, env, url, base) {
   }
   // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
   const songs = rows.songs.filter(r => r.on_site === 1).map(r => ({
-    id: r.id, title: r.title, seconds: r.seconds, audio: `${url.origin}/public/v1/song/${r.id}.mp3`,
+    id: r.id, title: r.title, seconds: r.seconds, audio: `${url.origin}/public/v1/song/${r.id}.mp3`, beat: siteSongBeatOf(r),
   }));
   const body = {
     version: 1, generatedAt: new Date(Date.now()).toISOString(), songs,
@@ -12307,7 +12318,7 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson, r
 //   site-songs         GET   every song in order, and the home page's player
 //   site-song-file     GET   ?id: one song's audio, on the site or not, for Listen
 //   site-song-upload   POST  multipart {file, title}: an MP3 up to 20 MB. It starts off the site
-//   site-song-save     POST  {id, title?, onSite?}
+//   site-song-save     POST  {id, title?, onSite?, beat?}: beat as siteSongBeat takes it, or null for none
 //   site-song-order    POST  {ids}: every song, first to last
 //   site-song-player   POST  {show?, songId?}: the home page's player; songId null = no song
 //   site-song-delete   POST  {id}: the song and its file, for good
@@ -12336,6 +12347,7 @@ async function handleSiteSongAction(request, env, url, currentUser, corsJson, re
     const r = await env.DB.prepare("SELECT r2_key FROM site_songs WHERE id = ?").bind(Number(url.searchParams.get("id")) || 0).first();
     if (!r) return gone();
     return serveR2Ranged(request, env, r.r2_key, {
+      ...corsJson,   // the page also reads the file, to find its beat
       "Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
       "Cache-Control": "private, max-age=3600",
     }, gone);
@@ -12383,17 +12395,25 @@ async function handleSiteSongAction(request, env, url, currentUser, corsJson, re
   const isId = (v) => Number.isInteger(v) && v > 0;
 
   if (action === "site-song-save") {
-    const bad = siteOnlyKeys(b, ["id", "title", "onSite"]); if (bad) return send(400, { error: bad });
+    const bad = siteOnlyKeys(b, ["id", "title", "onSite", "beat"]); if (bad) return send(400, { error: bad });
     if (!isId(b.id)) return send(400, { error: "id is a song's id" });
-    if (b.title === undefined && b.onSite === undefined) return send(400, { error: "Send a title, onSite, or both" });
+    if (b.title === undefined && b.onSite === undefined && b.beat === undefined) return send(400, { error: "Send a title, onSite, or a beat" });
     const title = b.title === undefined ? null : siteText(b.title, SITE_SONG_TITLE_MAX);
     if (b.title !== undefined && !title) return send(400, { error: `title: 1 to ${SITE_SONG_TITLE_MAX} characters` });
     if (b.onSite !== undefined && typeof b.onSite !== "boolean") return send(400, { error: "onSite is true or false" });
     const on = b.onSite === undefined ? null : b.onSite ? 1 : 0;
+    if (b.beat !== undefined) {
+      const col = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('site_songs') WHERE name = 'beat'").first();
+      if (!col || !col.n) return send(503, { error: "Beats can't be saved yet: migration-125 has not run.", code: "NO_BEAT_COLUMN" });
+      const row = await env.DB.prepare("SELECT seconds FROM site_songs WHERE id = ?").bind(b.id).first();
+      if (!row) return gone();
+      if (b.beat !== null && !siteSongBeat(b.beat, row.seconds)) return send(400, { error: "beat: the time of every 8th beat in milliseconds, first to last, or null" });
+    }
     const res = await env.DB.batch([
       env.DB.prepare("UPDATE site_songs SET title = COALESCE(?, title), on_site = COALESCE(?, on_site), updated_at = ? WHERE id = ?").bind(title, on, nowIso, b.id),
-      siteAuditStmt(env, "site_song", b.id, "save", currentUser, { ...(title && { title }), ...(on !== null && { onSite: b.onSite }) }),
+      siteAuditStmt(env, "site_song", b.id, "save", currentUser, { ...(title && { title }), ...(on !== null && { onSite: b.onSite }), ...(b.beat !== undefined && { beat: !!b.beat }) }),
       ...(on === 0 ? [unpick(b.id)] : []),
+      ...(b.beat !== undefined ? [env.DB.prepare("UPDATE site_songs SET beat = ? WHERE id = ?").bind(b.beat && JSON.stringify(b.beat), b.id)] : []),
     ]);
     return res[0].meta.changes === 1 ? respond({ songId: b.id }) : gone();
   }

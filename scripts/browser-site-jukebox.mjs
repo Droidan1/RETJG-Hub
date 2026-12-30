@@ -34,8 +34,22 @@ const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}${JS
 // Two seconds of silence, 8 kHz: Listen really plays.
 const WAV = (() => { const n = 16000, b = Buffer.alloc(44 + n, 128); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); return b; })();
 
+// 40 seconds of drum beats at known times, from 112 to 118 a minute, with a quieter tick halfway between: a song that speeds up.
+const HITS = []; for (let t = .6, k = 0; t < 39.8; k++) { HITS.push(t); t += 60 / (112 + 6 * t / 40); }
+const DRUMS = (() => {
+  const rate = 22050, x = new Float32Array(rate * 40), hit = (at, hz, loud, len) => { for (let j = 0, z = Math.round(at * rate); j < len * rate && z + j < x.length; j++) x[z + j] += loud * Math.exp(-j / rate / len * 5) * Math.sin(2 * Math.PI * hz * j / rate); };
+  HITS.forEach((t, i) => { hit(t, 70, .7, .12); hit(t, 4000, .15, .03); if (HITS[i + 1]) hit((t + HITS[i + 1]) / 2, 5000, .1, .02); });
+  const b = Buffer.alloc(44 + x.length * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + x.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(x.length * 2, 40);
+  x.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32000), 44 + i * 2)); return b;
+})();
+// How far the saved points are from the drums, in ms, at worst; half: from the ticks between them.
+const beatOff = (marks, half = false) => Math.max(...HITS.slice(1, -2).map((t, i) => {
+  const want = 1000 * (half ? (t + HITS[i + 2]) / 2 : t); let k = 0; while (k < marks.length - 2 && want >= marks[k + 1]) k++;
+  const gap = (marks[k + 1] - marks[k]) / 8, p = (want - marks[k]) / gap; return Math.abs(p - Math.round(p)) * gap;
+}));
+
 const SONGS = [['Bargain Lane', true], ['Do a Little Spin', true], ['Got <b>Stealz</b> "$1" & more', true], ['Christmas at Bargain Lane', false]]
-  .map(([title, onSite], i) => ({ id: i + 1, title, seconds: 125 + i * 31, bytes: 3000000 + i * 555555, onSite, createdAt: '2026-12-29T15:00:00.000Z' }));
+  .map(([title, onSite], i) => ({ id: i + 1, title, seconds: 125 + i * 31, bytes: 3000000 + i * 555555, onSite, createdAt: '2026-12-29T15:00:00.000Z', beat: i % 2 ? null : [90, 4152, 8209] }));
 const USER = role => ({ authenticated: true, email: 'a@bargainlane.com', name: 'A', role, stores: role === 'manager' ? ['BL4'] : null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
 
 const b = await chromium.launch({ executablePath: CHROME, args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -46,7 +60,7 @@ async function open(role, { dark = false, width = 1440, height = 900, mobile = f
   const page = await ctx.newPage(), errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   // The worker, as far as this page can tell. slow: how long each write takes. fail: the next answer to that action.
-  const api = { songs: structuredClone(songs), player: { ...player }, next: 50, calls: [], uploads: [], heard: [], slow: 0, fail: {} };
+  const api = { songs: structuredClone(songs), player: { ...player }, next: 50, calls: [], uploads: [], heard: [], slow: 0, fail: {}, sound: {} };
   const cors = { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type' };
   await page.route(u => !u.href.startsWith(ORIGIN), async r => {
     const rq = r.request(), url = new URL(rq.url()), action = url.searchParams.get('action');
@@ -54,25 +68,26 @@ async function open(role, { dark = false, width = 1440, height = 900, mobile = f
     const J = (body, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: cors });
     if (rq.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
     if (action === 'auth-me') return J(USER(role));
-    if (action === 'site-song-file') { api.heard.push(Number(url.searchParams.get('id'))); return r.fulfill({ status: 200, contentType: 'audio/wav', body: WAV, headers: cors }); }
+    if (action === 'site-song-file') { api.heard.push(Number(url.searchParams.get('id'))); return r.fulfill({ status: 200, contentType: 'audio/wav', body: api.sound[url.searchParams.get('id')] || WAV, headers: cors }); }
     if (!String(action).startsWith('site-song')) return J({ error: 'Forbidden' }, 403);
     const post = rq.method() === 'POST', multi = /multipart/.test(rq.headers()['content-type'] || '');
     const body = post && !multi ? JSON.parse(rq.postData()) : null;
     api.calls.push(body ? [action, body] : [action]);
     if (post && api.slow) await new Promise(x => setTimeout(x, api.slow));
     if (api.fail[action]) { const [status, x] = api.fail[action]; delete api.fail[action]; return J(x, status); }
-    const s = body && api.songs.find(x => x.id === body.id);
+    const s = body && api.songs.find(x => x.id === body.id); let songId;
     if (action === 'site-song-upload') {
       const fd = await new Response(rq.postDataBuffer(), { headers: { 'content-type': rq.headers()['content-type'] } }).formData();
       api.uploads.push([fd.get('title'), fd.get('file').size]);
-      api.songs.push({ id: api.next++, title: fd.get('title'), seconds: 60, bytes: 1000000, onSite: false, createdAt: '2026-12-29T16:00:00.000Z' });
+      songId = api.next++; api.songs.push({ id: songId, title: fd.get('title'), seconds: 60, bytes: 1000000, onSite: false, createdAt: '2026-12-29T16:00:00.000Z', beat: null });
     } else if (action === 'site-song-save') {
       if (body.title) s.title = body.title;
+      if (body.beat !== undefined) s.beat = body.beat;
       if (body.onSite !== undefined) { s.onSite = body.onSite; if (!s.onSite && api.player.songId === s.id) api.player.songId = null; }
     } else if (action === 'site-song-order') api.songs = body.ids.map(id => api.songs.find(x => x.id === id));
     else if (action === 'site-song-player') Object.assign(api.player, body);
     else if (action === 'site-song-delete') { api.songs = api.songs.filter(x => x.id !== body.id); if (api.player.songId === body.id) api.player.songId = null; }
-    return J({ ok: true, songs: api.songs, player: api.player, maxSongs: 60, maxBytes: 20971520 });
+    return J({ ok: true, songId, songs: api.songs, player: api.player, maxSongs: 60, maxBytes: 20971520 });
   });
   await page.addInitScript(d => { try { localStorage.setItem('darkMode', String(d)); localStorage.setItem('bioPromptDismissed', '1'); localStorage.setItem('coachTipsDisabled', '1'); } catch (e) {} }, dark);
   const me = page.waitForResponse(x => x.url().includes('action=auth-me'), { timeout: 15000 });
@@ -113,7 +128,8 @@ const look = async (dark, [label, o]) => {
   eq(await page.evaluate(() => [document.getElementById('jb-pick').value, document.getElementById('jb-pick').options.length, document.getElementById('jb-show').getAttribute('aria-checked')]), ['1', 4, 'true'], `[${t}] the player: the picked song, and only songs that are on to pick from`);
   eq(await page.evaluate(() => [...document.querySelectorAll('.jb-chip')].map(c => c.closest('[data-id]').dataset.id)), ['1'], `[${t}] the home page song is marked`);
   // The note and a delete question too, so their colours are measured.
-  await page.selectOption('#jb-pick', ''); await page.click(row(4, 'ask')); await idle(page);
+  await page.selectOption('#jb-pick', ''); await page.click(row(4, 'ask')); await page.click(row(3, 'listen')); await idle(page);
+  eq([await text(page, '#jb-rows [data-id="1"] .jb-beat'), await text(page, '#jb-rows [data-id="2"] .jb-beat'), await text(page, '#jb-rows [data-id="3"] .jb-beat')], ['118 beats a minute', 'No beat yet: Buddy stands stillFind the beat', '118 beats a minuteTap along to set it'], `[${t}] each song's beat, and what can be done about it`);
   check(/No song is picked/.test(await text(page, '#jb-note')), `[${t}] no song picked: it says what the home page shows`);
   const c = await page.evaluate(CONTRAST), low = c.filter(x => x.r < 4.5);
   check(c.length > 15 && !low.length, `[${t}] ${c.length} pieces of text, all at least 4.5:1 (lowest ${Math.min(...c.map(x => x.r))})${low.map(x => ` ${x.r} "${x.t}"`).join('')}`);
@@ -213,6 +229,63 @@ await section('listen', async () => {
   await page.waitForFunction(() => !document.querySelector('.jb-play.on'), null, { timeout: 6000 });
   eq(await text(page, '#jb-msg'), '', 'and it stops by itself at the end');
   eq(errs, [], 'no page errors');
+});
+
+const beatText = (page, id) => text(page, `#jb-rows [data-id="${id}"] .jb-beat`);
+const saved = (page, id) => page.waitForFunction(i => /beats a minute/.test(document.querySelector(`#jb-rows [data-id="${i}"] .jb-beat`)?.textContent || ''), id, { timeout: 8000 });
+await section('beat: finding it', async () => {
+  const { page, api, errs } = await open('admin'); api.sound = { 2: DRUMS, 50: DRUMS }; await go(page);
+  await page.click(row(2, 'find')); await saved(page, 2); await idle(page);
+  const w = writes(api);
+  eq([w.length, w[0]?.[0], w[0]?.[1].id, Object.keys(w[0]?.[1] || {})], [1, 'site-song-save', 2, ['id', 'beat']], 'Find the beat saves the beat, and nothing else about the song');
+  const off = beatOff(w[0][1].beat);
+  check(off < 20, `every beat of a song that speeds up is within 20 ms of its drum (worst ${off.toFixed(1)} ms)`);
+  check(/^11[45] beats/.test(await beatText(page, 2)), `and the line says how fast it is (${await beatText(page, 2)})`);
+  api.calls = [];
+  await page.setInputFiles('#jb-file', [{ name: 'Drums.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(900, 1) }]); await saved(page, 50); await idle(page);
+  eq([writes(api).map(c => c[0]), beatOff(api.songs.find(s => s.id === 50).beat) < 20, await text(page, '#jb-msg')], [['site-song-save'], true, '1 song added. Switch it on to show on the site.'], 'a new song\'s beat is found by itself after the upload');
+  // Silence has no beat: say so, save nothing.
+  api.calls = [];
+  await page.click(row(4, 'find')); await page.waitForFunction(() => /No steady beat/.test(document.getElementById('jb-msg').textContent), null, { timeout: 8000 });
+  eq([writes(api).length, await beatText(page, 4)], [0, 'No beat yet: Buddy stands stillFind the beat'], '🛑 a song with no beat gets none: never a guess');
+  api.fail['site-song-save'] = [503, { error: 'x', code: 'NO_BEAT_COLUMN' }]; api.songs.find(s => s.id === 2).beat = null; await page.evaluate(() => window.initJukebox()); await idle(page);
+  await page.click(row(2, 'find')); await page.waitForFunction(() => /migration-125/.test(document.getElementById('jb-msg').textContent), null, { timeout: 8000 }); await idle(page);
+  check(/^No beat yet/.test(await beatText(page, 2)), 'before its database change: it says so, and the line goes back');
+  eq(errs, [], 'no page errors');
+});
+await section('beat: checking and tapping', async () => {
+  const { page, api, errs } = await open('admin'); api.sound = { 2: DRUMS }; await go(page);
+  await page.click(row(2, 'find')); await saved(page, 2); await idle(page);
+  const found = api.songs.find(s => s.id === 2).beat; api.calls = [];
+  // The page's own sound isn't in the document: catch it as it starts.
+  await page.evaluate(() => { const p = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__a = this; return p.call(this); }; });
+  await page.click(row(2, 'listen')); await page.waitForFunction(() => window.__a?.currentTime > .3);
+  const lit = await page.evaluate(() => new Promise(done => { const out = []; let was = false; const end = performance.now() + 5000; const f = () => { const on = !!document.querySelector('#jb-rows [data-id="2"] .jb-dot.hit'); if (on && !was) out.push(window.__a.currentTime); was = on; performance.now() < end ? requestAnimationFrame(f) : done(out); }; f(); }));
+  const late = lit.slice(1).map(t => Math.min(...HITS.map(h => Math.abs(h - t))) * 1000);
+  check(lit.length >= 8 && lit.length <= 11 && Math.max(...late) < 60, `the dot blinks once a beat, on the beat (${lit.length} in 5 s, at worst ${Math.max(...late).toFixed(0)} ms off)`);
+  // Taps halfway between the drums, as someone who hears the ticks as the beat.
+  const tapAt = (times) => page.evaluate(ts => new Promise(done => { const f = () => { if (ts.length && window.__a.currentTime >= ts[0]) { ts.shift(); document.querySelector('#jb-rows [data-id="2"] [data-act="tap"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); } ts.length ? setTimeout(f, 4) : done(); }; f(); }), times);
+  let now = await page.evaluate(() => window.__a.currentTime); const halves = HITS.slice(0, -1).map((t, i) => (t + HITS[i + 1]) / 2).filter(t => t > now + .3);
+  await tapAt(halves.slice(0, 3));
+  eq(await text(page, row(2, 'tap')), '5 more', 'tapping counts down');
+  await tapAt(halves.slice(9, 10));
+  eq([await text(page, row(2, 'tap')), writes(api).length], ['7 more', 0], 'after a stop, it starts over');
+  await tapAt(halves.slice(10, 17)); await page.waitForTimeout(1500);
+  const w = writes(api);
+  eq([w.length, w[0]?.[0], w[0]?.[1].id], [1, 'site-song-save', 2], 'eight taps set it, once');
+  check(beatOff(w[0][1].beat, true) < 25 && beatOff(found) < 20, `🔑 it moves to where the taps were, all through the song (${beatOff(w[0][1].beat, true).toFixed(1)} ms off at worst)`);
+  eq([await text(page, row(2, 'tap')), await page.getAttribute(row(2, 'listen'), 'aria-label')], ['Tap along to set it', 'Stop Do a Little Spin'], 'and the song plays on, to check it');
+  await page.focus(row(2, 'tap')); await page.keyboard.press('Enter');
+  eq(await text(page, row(2, 'tap')), '7 more', 'the keyboard taps too');
+  await page.click(row(2, 'tap'));
+  eq(await text(page, row(2, 'tap')), '6 more', 'a click is one tap, not two');
+  await page.click(row(2, 'listen')); await idle(page);
+  eq(await page.evaluate(() => document.querySelectorAll('#jb-rows [data-act="tap"], .jb-dot.hit').length), 0, 'stopped: no tapping, no blinking');
+  eq(errs, [], 'no page errors');
+});
+await section('beat: a server without it', async () => {
+  const { page } = await open('admin', { songs: SONGS.map(({ beat, ...s }) => s) }); await go(page);
+  eq(await page.evaluate(() => document.querySelectorAll('.jb-beat').length), 0, 'a server from before beats: no line about them');
 });
 
 await section('empty, refused, and who', async () => {
