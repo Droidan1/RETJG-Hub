@@ -12,10 +12,10 @@ A song without a beat still plays and Buddy stands still: a beat is never guesse
       with it while the song plays; tap along 8 times to correct it. Cache v421
 - [x] Agent tools: only the worker's answer changed, so the MCP needs no deploy
 - [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` cover it; planted breaks each caught
-- [ ] Migration-125 (Brian)
-- [ ] Worker deploy (Brian)
-- [ ] Merge (Brian)
-- [ ] "Find the beat" on the songs already there, checked by the dot (Brian)
+- [x] LIVE 2026-12-29: migration-125 run, worker 371b460e, #567 merged, cache v421. The songs feed answered right 6 times in a row
+- [x] Brian found the beat of both songs and checked them by the dot; both are in the public feed
+- [x] The website is LIVE (bargainlane-site #70, version f1cef28c): Buddy dances there on both pages, checked in Chrome
+- [ ] A try on a real phone
 
 **Order:** migration, worker, merge, find the beats, then the website. An older website ignores the beat; a newer one without it only keeps Buddy still.
 
