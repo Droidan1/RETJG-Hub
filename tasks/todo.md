@@ -1,3 +1,17 @@
+# One sign-in email signs in only once (2026-12-30) — branch `claude/email-sign-in-one-use`
+
+**Ask (Brian):** "fix the same double sign-in flaw in auth-verify and auth-verify-otp", then "Fix link message first".
+
+- [x] Proved first: the same code sent twice at once made two sessions, the same link opened three times at once made three, and a link plus the code
+      from the same email could make two
+- [x] Link: one database write now checks it and spends it. Code: the write that spends it must win, or the answer is "Invalid or expired code".
+      The two share a row, so one email is one sign-in. No migration
+- [x] Link opened twice: the page now checks who is signed in before it says "expired or already been used", so the second opening goes straight into
+      the Hub. Someone who isn't signed in still gets the message. Cache v425
+- [x] Tested: new section 8 in `test-otp-hardening.mjs`, 5 of its checks fail on main; four planted breaks caught, an unbroken copy passes. New step in
+      `browser-passkey.mjs` (48/48), which fails on main's page; `browser-login.mjs` 674/674; all 199 suites
+- [ ] Worker deploy (no migration) and merge, in either order
+
 # One Face ID answer signs in only once (2026-12-30) — branch `claude/passkey-one-use`
 
 **Ask (Brian):** "Fix the issue you found in worker.js where the same Face ID sign-in answer sent twice at once could be accepted twice".
@@ -12,7 +26,7 @@
 
 **Trade-off:** one passkey shared by two devices (iCloud, Google), signing in on both within the same few seconds: the first to finish wins, the other
 is told to try again.
-**Found, not fixed:** the emailed sign-in link (`auth-verify`) and emailed code (`auth-verify-otp`) can each be used twice if sent twice at once.
+**Found:** the emailed sign-in link (`auth-verify`) and emailed code (`auth-verify-otp`) had the same flaw. Fixed in the entry above.
 
 # Face ID and fingerprint sign-in, improved (2026-12-30) — branch `claude/passkey-improve`
 

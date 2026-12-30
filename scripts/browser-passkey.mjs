@@ -2,6 +2,7 @@
 //
 // 🛑 NOT PART OF `scripts/test.sh` — it needs playwright-core and a Chromium. Run by hand, as browser-login.mjs says.
 //   SHOTS=<folder> also saves a picture of each screen.
+// One step is about the emailed link instead, opened twice: it needs the same real page and real worker.
 //
 // A passkey belongs to retjghub.com, so the page has to be there: every request to www. and api. is answered in this
 // process (dist/, and worker.fetch over an in-memory database), and the host names lead nowhere if one slips past.
@@ -175,6 +176,32 @@ await step('a passkey that was turned off', async () => {
   eq(await phone.order(), ['email first', 'login-btn', true], 'email is first again');
   eq((await phone.keys()).length, 0, 'and the phone forgot the passkey, so it stops offering it');
   await phone.close('phone');
+});
+await step('an emailed link opened twice', async () => {
+  const { db, env } = hub(); db.exec('ALTER TABLE magic_links ADD COLUMN used_at TEXT');
+  db.prepare("INSERT INTO magic_links (token, email, expires_at) SELECT 'made-up-link', email, ? FROM users WHERE id = 'u-exec'").run(new Date(Date.now() + 600000).toISOString());
+  const d = await device('', { env, local: { bioPromptDismissed: '1' } }), { page } = d;
+  const open = async (at) => {
+    await page.goto(at, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => ['app', 'login-page'].some(id => !document.getElementById(id).classList.contains('hidden')));
+    return page.evaluate(() => [document.getElementById('login-page').classList.contains('hidden') ? 'in the Hub' : document.getElementById('login-error').textContent, location.pathname + location.search]);
+  };
+  // Playwright can't answer the page a redirect leads to, so ask the worker for the link, then open the address it sends back.
+  const tapLink = async () => {
+    const res = await worker.fetch(new Request('https://api.retjghub.com/?action=auth-verify&token=made-up-link', { headers: { cookie: `session=${d.session}` } }), env, {});
+    const set = /session=([^;]*)/.exec(res.headers.get('set-cookie') || ''); if (set) d.session = set[1];
+    return open(res.headers.get('location'));
+  };
+  const USED = 'That link has expired or already been used. Request a new one.', FAILED = 'Sign-in failed. Please try again.', www = 'https://www.retjghub.com/?auth_error=';
+  eq(await tapLink(), ['in the Hub', '/'], 'the link signs them in');
+  const mine = d.session; check(/^[0-9a-f]{64}$/.test(mine), 'with a new session');
+  eq(await tapLink(), ['in the Hub', '/'], 'opened again, it lets them straight in');
+  eq(d.session, mine, 'on the session they already had');
+  d.net = { 'auth-me': 'offline' }; eq(await open(www + 'expired'), [USED, '/'], 'if the Hub cannot say who they are, the message shows');
+  d.net = {}; d.session = '';
+  eq(await tapLink(), [USED, '/'], 'someone who is not signed in is told the link was used');
+  eq(await open(www + 'server'), [FAILED, '/'], 'any other failure still says so');
+  await d.close('link');
 });
 await who;
 await browser.close();
