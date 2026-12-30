@@ -5729,8 +5729,11 @@ const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 function appOrigin(env)  { return (env && env.APP_ORIGIN) || "https://www.retjghub.com"; }
 function apiOrigin(env)  { return (env && env.API_ORIGIN) || "https://api.retjghub.com"; }
 // A clientDataJSON origin is acceptable if it's an allowlisted host (covers
-// www + staging) or localhost. Replaces the old single-origin equality check.
-function isAllowedWebauthnOrigin(o) { return ALLOWED_ORIGINS.includes(o) || LOCALHOST_RE.test(o); }
+// www + staging) or — outside production — localhost. Mirrors corsOriginAllowed.
+function isAllowedWebauthnOrigin(origin, env) {
+  const isProd = !(env && env.APP_ORIGIN);
+  return ALLOWED_ORIGINS.includes(origin) || (!isProd && LOCALHOST_RE.test(origin));
+}
 
 // 🛑 LOCALHOST IS A DEV AFFORDANCE, AND PRODUCTION IS NOT DEV.
 // `Access-Control-Allow-Credentials: true` for any `http://localhost:*` origin lets
@@ -5751,10 +5754,6 @@ function isAllowedWebauthnOrigin(o) { return ALLOWED_ORIGINS.includes(o) || LOCA
 // this, but it means "the test passed" can mean "the test never exercised staging".
 // scripts/test-cors-origins.mjs asserts both shapes for that reason.
 //
-// Deliberately NOT changed: isAllowedWebauthnOrigin above also consults
-// LOCALHOST_RE. That path validates an assertion rather than handing back a secret,
-// and a passkey is bound to its RP ID regardless, so it is a separate decision and
-// folding it in here would conflate two of them.
 // Whether an Origin is one of the Hub's own pages: resolveCors's rule, shared with the signed-out Problem Reports door.
 function corsOriginAllowed(origin, env) {
   const isProd = !(env && env.APP_ORIGIN);
@@ -7478,7 +7477,7 @@ function _vsColor(sales, ref) {
   if (sales == null || ref == null || ref === 0) return '#888';
   return sales >= ref ? '#2d8a2d' : '#c0392b';
 }
-function _esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function _esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function _fmtInt(v) { return (Math.round(Number(v) || 0)).toLocaleString('en-US'); }
 // ─── Executive Summary (the daily email since 2026-10) ──────────────────────
 // Replaced the Daily Sales Summary at the owner's request: WTD / Yesterday /
@@ -19963,18 +19962,18 @@ function buildSupplyRequestEmailHtml({ requesterEmail, store, priority, notes, i
 
   const itemRows = items.map(it => `
     <tr>
-      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#e2e8f0;">${it.category}</td>
-      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#e2e8f0;">${it.item_name}</td>
-      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#e2e8f0;text-align:center;">${it.quantity} ${it.unit}</td>
-      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#94a3b8;">${it.notes || '—'}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#e2e8f0;">${_esc(it.category)}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#e2e8f0;">${_esc(it.item_name)}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#e2e8f0;text-align:center;">${_esc(it.quantity)} ${_esc(it.unit)}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #1e293b;color:#94a3b8;">${it.notes ? _esc(it.notes) : '—'}</td>
     </tr>`).join('');
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
 <div style="max-width:600px;margin:0 auto;padding:24px 16px;">
   <div style="background:#1e3a5f;border-radius:12px 12px 0 0;padding:24px 28px;">
     <div style="font-size:13px;font-weight:700;color:#94a3b8;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px;">New Supply Request</div>
-    <div style="font-size:26px;font-weight:800;color:#ffffff;margin-bottom:4px;">${storeLabel}</div>
-    <div style="font-size:14px;color:#93c5fd;">Requested by ${requesterEmail}</div>
+    <div style="font-size:26px;font-weight:800;color:#ffffff;margin-bottom:4px;">${_esc(storeLabel)}</div>
+    <div style="font-size:14px;color:#93c5fd;">Requested by ${_esc(requesterEmail)}</div>
   </div>
   <div style="background:#1e293b;padding:20px 28px;">
     <div style="display:flex;gap:12px;margin-bottom:20px;align-items:center;">
@@ -19991,7 +19990,7 @@ function buildSupplyRequestEmailHtml({ requesterEmail, store, priority, notes, i
       </thead>
       <tbody>${itemRows}</tbody>
     </table>
-    ${notes ? `<div style="background:#0f172a;border-radius:8px;padding:14px 16px;margin-bottom:16px;"><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Request Notes</div><div style="font-size:14px;color:#e2e8f0;">${notes}</div></div>` : ''}
+    ${notes ? `<div style="background:#0f172a;border-radius:8px;padding:14px 16px;margin-bottom:16px;"><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Request Notes</div><div style="font-size:14px;color:#e2e8f0;">${_esc(notes)}</div></div>` : ''}
   </div>
   <div style="background:#0f172a;border-radius:0 0 12px 12px;padding:16px 28px;text-align:center;">
     <div style="font-size:12px;color:#475569;">RETJG HUB · Supply Requests</div>
@@ -20011,19 +20010,19 @@ function buildStatusUpdateEmailHtml({ store, oldStatus, newStatus, note, request
 <div style="max-width:600px;margin:0 auto;padding:24px 16px;">
   <div style="background:#1e3a5f;border-radius:12px 12px 0 0;padding:24px 28px;">
     <div style="font-size:13px;font-weight:700;color:#94a3b8;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px;">Supply Request Update</div>
-    <div style="font-size:26px;font-weight:800;color:#ffffff;margin-bottom:4px;">${storeLabel}</div>
+    <div style="font-size:26px;font-weight:800;color:#ffffff;margin-bottom:4px;">${_esc(storeLabel)}</div>
   </div>
   <div style="background:#1e293b;padding:24px 28px;">
     <div style="font-size:15px;color:#e2e8f0;margin-bottom:20px;">Your supply request status has been updated.</div>
     <div style="display:flex;gap:24px;margin-bottom:20px;">
       <div>
         <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Previous Status</div>
-        <div style="font-size:14px;color:#94a3b8;">${statusLabels[oldStatus] || oldStatus}</div>
+        <div style="font-size:14px;color:#94a3b8;">${_esc(statusLabels[oldStatus] || oldStatus)}</div>
       </div>
       <div style="font-size:20px;color:#475569;align-self:flex-end;margin-bottom:2px;">→</div>
       <div>
         <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">New Status</div>
-        <div style="font-size:16px;font-weight:700;color:${color};">${label}</div>
+        <div style="font-size:16px;font-weight:700;color:${color};">${_esc(label)}</div>
       </div>
     </div>
     ${note ? `<div style="background:#0f172a;border-radius:8px;padding:14px 16px;"><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Note from Admin</div><div style="font-size:14px;color:#e2e8f0;">${_esc(note)}</div></div>` : ''}
@@ -31072,7 +31071,7 @@ export default {
         const clientDataBytes = base64urlToBytes(credResp.clientDataJSON);
         const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
         if (clientData.type !== 'webauthn.create') throw new Error('Wrong type');
-        if (!isAllowedWebauthnOrigin(clientData.origin)) throw new Error(`Bad origin: ${clientData.origin}`);
+        if (!isAllowedWebauthnOrigin(clientData.origin, env)) throw new Error(`Bad origin: ${clientData.origin}`);
         const storedChallenge = await env.SALES_SNAPSHOTS.get(`webauthn:reg:${user.id}`);
         if (!storedChallenge || storedChallenge !== clientData.challenge) throw new Error('Challenge mismatch');
         await env.SALES_SNAPSHOTS.delete(`webauthn:reg:${user.id}`);
@@ -31088,6 +31087,8 @@ export default {
         if (!bytesEqual(rpIdHash, expectedHash)) throw new Error('RP ID hash mismatch');
         // Parse authenticatorData
         const flags = authDataBytes[32];
+        if (!(flags & 0x01)) throw new Error('User presence flag not set');
+        if (!(flags & 0x04)) throw new Error('User verification flag not set');
         const AT = !!(flags & 0x40);
         if (!AT) throw new Error('No attested credential data');
         const signCount = (authDataBytes[33]<<24|authDataBytes[34]<<16|authDataBytes[35]<<8|authDataBytes[36])>>>0;
@@ -31145,7 +31146,7 @@ export default {
         const clientDataBytes = base64urlToBytes(credResp.clientDataJSON);
         const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
         if (clientData.type !== 'webauthn.get') throw new Error('Wrong type');
-        if (!isAllowedWebauthnOrigin(clientData.origin)) throw new Error(`Bad origin: ${clientData.origin}`);
+        if (!isAllowedWebauthnOrigin(clientData.origin, env)) throw new Error(`Bad origin: ${clientData.origin}`);
         const storedChallenge = await env.SALES_SNAPSHOTS.get(`webauthn:auth:${clientData.challenge}`);
         if (!storedChallenge) throw new Error('Challenge expired or not found');
         await env.SALES_SNAPSHOTS.delete(`webauthn:auth:${clientData.challenge}`);
@@ -31163,9 +31164,10 @@ export default {
         const rpIdHash = authDataBytes.slice(0, 32);
         const expectedHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(WEBAUTHN_RP_ID)));
         if (!bytesEqual(rpIdHash, expectedHash)) throw new Error('RP ID hash mismatch');
-        // Verify flags: UP required
+        // Verify flags: UP and UV required
         const flags = authDataBytes[32];
         if (!(flags & 0x01)) throw new Error('User presence flag not set');
+        if (!(flags & 0x04)) throw new Error('User verification flag not set');
         // Verify signature
         const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
         const signedData = new Uint8Array(authDataBytes.length + clientDataHash.length);
@@ -31177,8 +31179,12 @@ export default {
         const p1363Sig = derToP1363(sigBytes);
         const valid = await crypto.subtle.verify({ name:'ECDSA', hash:'SHA-256' }, publicKey, p1363Sig, signedData);
         if (!valid) throw new Error('Signature verification failed');
-        // Update sign count + last_used
+        // Validate and update sign count + last_used
         const signCount = (authDataBytes[33]<<24|authDataBytes[34]<<16|authDataBytes[35]<<8|authDataBytes[36])>>>0;
+        const storedCount = Number(cred.sign_count) || 0;
+        if ((storedCount > 0 || signCount > 0) && signCount <= storedCount) {
+          throw new Error('Signature counter regression detected');
+        }
         const now2 = new Date().toISOString();
         await env.DB.prepare("UPDATE webauthn_credentials SET sign_count=?, last_used=? WHERE id=?")
           .bind(signCount, now2, cred.wcId).run().catch(()=>{});
@@ -31640,11 +31646,19 @@ export default {
     }
 
     // ── Business access gate ──────────────────────────────────────
-    // Fail-closed: an action in neither list is refused. isAdminSecret bypasses
-    // for machine callers, same as the financial gate above.
+    // Fail-closed: an action in neither list is refused. Action-less routes
+    // (?history=true, ?history_d1=true, ?store=) are Bargain Lane sales routes
+    // and require a Bargain Lane grant. isAdminSecret bypasses for machine
+    // callers, same as the financial gate above.
     if (!isAdminSecret && currentUser) {
       const act = url.searchParams.get("action") || "";
-      if (act && !BUSINESS_AGNOSTIC_ACTIONS.has(act)) {
+      if (!act) {
+        if (!canAccessBusiness(currentUser, "bl")) {
+          return new Response(JSON.stringify({
+            error: "Forbidden", code: "NO_BUSINESS_ACCESS", business: "bl",
+          }), { status: 403, headers: corsJson });
+        }
+      } else if (!BUSINESS_AGNOSTIC_ACTIONS.has(act)) {
         const biz = ACTION_BUSINESS.get(act);
         if (!biz) {
           console.log(JSON.stringify({ business_gate: "unclassified-action", action: act }));

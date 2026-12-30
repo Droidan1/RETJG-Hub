@@ -1,3 +1,15 @@
+# Three more Stitch security fixes (#563, #564, #565) (2026-12-29)
+
+**Ask (Brian):** "Review all three", then "Push the fix" to #565's branch before merging it.
+
+- [x] #563: text typed into a supply request is escaped in the emails it goes out in
+- [x] #564: passkey sign-in requires the face or fingerprint check itself, and refuses a passkey whose counter went backwards
+- [x] #565: an account without Bargain Lane is refused the stores' sales on the addresses that carry no `action`. Fixed before the merge: the app
+      asked for those sales at every sign-in, so a Live Sales or E-Commerce admin would have seen "Failed to load" each time. Cache v422
+- [x] Tested alone, combined and on the final main; #564 also in real Chrome with a simulated fingerprint reader
+- [x] LIVE 2026-12-29: worker edfb4a82 (from main f4e2b74; before it 371b460e). No migration. Three clean passes, no errors in live traffic
+- [ ] A Face ID sign-in on a real phone (Brian)
+
 # A saved beat for each Jukebox song (2026-12-29)
 
 **Ask (Brian):** from a private preview of animations for bargainlane.com: "All of it / Also build Buddy's dance, with a saved beat for each song".
@@ -12,10 +24,10 @@ A song without a beat still plays and Buddy stands still: a beat is never guesse
       with it while the song plays; tap along 8 times to correct it. Cache v421
 - [x] Agent tools: only the worker's answer changed, so the MCP needs no deploy
 - [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` cover it; planted breaks each caught
-- [ ] Migration-125 (Brian)
-- [ ] Worker deploy (Brian)
-- [ ] Merge (Brian)
-- [ ] "Find the beat" on the songs already there, checked by the dot (Brian)
+- [x] LIVE 2026-12-29: migration-125 run, worker 371b460e, #567 merged, cache v421. The songs feed answered right 6 times in a row
+- [x] Brian found the beat of both songs and checked them by the dot; both are in the public feed
+- [x] The website is LIVE (bargainlane-site #70, version f1cef28c): Buddy dances there on both pages, checked in Chrome
+- [ ] A try on a real phone
 
 **Order:** migration, worker, merge, find the beats, then the website. An older website ignores the beat; a newer one without it only keeps Buddy still.
 

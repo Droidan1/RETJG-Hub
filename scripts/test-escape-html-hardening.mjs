@@ -280,5 +280,31 @@ for (const [label, re] of forbiddenPatterns) {
   ok(!re.test(html), `no ${label} remains in index.html`);
 }
 
+// ── 5. Pop-ups show their message as plain text, so escaping it first shows the codes ──
+// _uiDialog writes the message with textContent: an escaped one reads "Couldn&#39;t save".
+const popups = html.match(/\bui(?:Alert|Confirm|Prompt|Choose)\([^\n]*/g) || [];
+ok(popups.length > 50, `found the pop-up calls (${popups.length})`);
+const escapedPopups = popups.filter(c => /\b(?:escapeHtml|\w+Esc|srAttr)\(/.test(c));
+ok(escapedPopups.length === 0, `no pop-up message is HTML-escaped (${JSON.stringify(escapedPopups)})`);
+
+// ── 6. Problem Reports still name a tap on a control that lost its inline onclick ──
+// A step is labelled by a data-* name, an id, or the function in the onclick; a row is noticed by its onclick. Without
+// one of those a report says "button in #users-tbody", and a tap on a row is not recorded at all. The page's real code runs.
+const recAt = html.indexOf('var CONTROL = '), recEnd = html.indexOf("document.addEventListener('click'", recAt);
+ok(recAt > 0 && recEnd > recAt, 'found the tap recorder');
+const { tapLabel, ROW } = new Function('maskDigits', 'document', `${html.slice(recAt, recEnd)}\nreturn { tapLabel, ROW };`)(
+  s => String(s).replace(/\d/g, '#'), { documentElement: null });
+const label = (attrs) => tapLabel({ id: '', tagName: 'BUTTON', parentElement: null, getAttribute: k => (k in attrs ? attrs[k] : null) });
+const named = [...new Set([...html.matchAll(/\b(data-(?:user|assoc|fbc|ob|sched)-action)="([a-z-]+)"/g)].map(m => `${m[1]}=${m[2]}`))];
+ok(named.length >= 16, `found the converted buttons (${named.length})`);
+for (const n of [...named, 'data-t13-kind=units', 'data-wrs-toggle-l2=1']) {
+  const [k, v] = n.split('=');
+  eq(label({ [k]: v }), n, `a tap on ${n} is named in a report`);
+}
+eq(label({ 'data-user-label': "Dee O'Neil", 'data-user-email': 'dee@example.test' }), 'button in page', 'a name or an email is never the label');
+for (const row of ['data-ob-open', 'data-ob-toggle', 'data-eb-acct']) {
+  ok(html.includes(`${row}="`) && ROW.includes(`[${row}]`), `a tap on a [${row}] row is recorded`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

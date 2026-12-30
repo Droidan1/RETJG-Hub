@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v421';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v423';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -329,8 +329,9 @@
     // buttons here carry people's names (Backroom reminder chips) and aria-labels are built from data. A slug
     // (lower case, no spaces) can't hold a name, an amount or an email. A row or card records only where it was.
     var CONTROL = 'button, a[href], [role="button"], [role="tab"], [role="menuitem"], .nav-item, .menu-row, .ad-item, summary, input[type="checkbox"], input[type="radio"]';
-    var ROW = 'tr[data-id], [role="row"], [onclick]';
-    var DATA_KEYS = ['act', 'action', 'tool', 'page', 'step', 'tab', 'print', 'pdf', 'range', 'v', 'go'];
+    var ROW = 'tr[data-id], [role="row"], [onclick], [data-ob-open], [data-ob-toggle], [data-eb-acct]';
+    var DATA_KEYS = ['act', 'action', 'tool', 'page', 'step', 'tab', 'print', 'pdf', 'range', 'v', 'go',
+      'user-action', 'assoc-action', 'fbc-action', 'ob-action', 'sched-action', 't13-kind', 'wrs-toggle-l2'];
     var SLUG = /^[a-z][a-z0-9-]{0,30}$/;
     // A data-* value may also be a number of one or two digits (Sign Studio's steps 1–3): never long enough for a figure.
     var VALUE = /^(?:[a-z][a-z0-9-]{0,30}|\d{1,2})$/;
@@ -13926,6 +13927,10 @@
     // showLoginPage that hides the splash, so returning any earlier leaves them
     // looking at "Loading…" for good.
     if (!canSeeFinancials(currentUser)) return;
+    // The same banner, for the same reason: without Bargain Lane (a Live Sales or E-Commerce
+    // account) the worker refuses these reads too. An empty list is one that did not resolve.
+    const reach = userBusinesses(currentUser);
+    if (reach.length && !reach.some(b => b.id === 'bl')) return;
     renderSkeletonCards();
     const results = {}, errors = {};
     let loaded = 0;
@@ -18449,7 +18454,7 @@
         if (data2.ok) { srDetailCache[reqId] = data2.request; srRenderDetail(reqId, data2.request); }
       } catch(e) {
         inp.value = note;
-        uiAlert(`Failed: ${escapeHtml(e.message)}`);
+        uiAlert(`Failed: ${e.message}`);
       } finally { if(inp) inp.disabled = false; }
     }
     window.srAddComment = srAddComment;

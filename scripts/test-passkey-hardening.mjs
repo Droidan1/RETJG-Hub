@@ -71,7 +71,7 @@ async function makeCoseP256PublicKey() {
 
 async function buildRegistrationPayload(challenge, credIdBytes, coseKeyBytes) {
   const rpIdHash = crypto.createHash('sha256').update('retjghub.com').digest();
-  const flags = Buffer.from([0x41]); // UP (0x01) | AT (0x40)
+  const flags = Buffer.from([0x45]); // UP (0x01) | UV (0x04) | AT (0x40)
   const signCount = Buffer.alloc(4);
   const aaguid = Buffer.alloc(16);
   const credIdLen = Buffer.from([(credIdBytes.length >> 8) & 0xff, credIdBytes.length & 0xff]);
