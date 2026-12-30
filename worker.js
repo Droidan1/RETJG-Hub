@@ -25275,14 +25275,25 @@ function derToP1363(der) {
   return out;
 }
 
-/** Import a CBOR COSE ES256 public key for Web Crypto verify */
+/** Import a CBOR COSE public key for Web Crypto verify: ES256 (phones, Macs), or RS256, which many Windows Hello PCs need */
 async function importCOSEPublicKey(coseBuf) {
   const coseKey = decodeCBOR(coseBuf instanceof Uint8Array ? coseBuf : new Uint8Array(coseBuf));
   const kty = coseKey[1], alg = coseKey[3], crv = coseKey[-1];
+  if (kty === 3 && alg === -257) {
+    const rsa = { kty:'RSA', alg:'RS256', n:bufToBase64url(coseKey[-1]), e:bufToBase64url(coseKey[-2]) };
+    return crypto.subtle.importKey('jwk', rsa, { name:'RSASSA-PKCS1-v1_5', hash:'SHA-256' }, false, ['verify']);
+  }
   const xBuf = coseKey[-2], yBuf = coseKey[-3];
   if (kty !== 2 || alg !== -7 || crv !== 1) throw new Error(`Unsupported COSE key kty=${kty} alg=${alg} crv=${crv}`);
   const jwk = { kty:'EC', crv:'P-256', x:bufToBase64url(xBuf), y:bufToBase64url(yBuf) };
   return crypto.subtle.importKey('jwk', jwk, { name:'ECDSA', namedCurve:'P-256' }, false, ['verify']);
+}
+
+/** Does this passkey signature match? Only an ECDSA one arrives DER-wrapped. */
+function verifyPasskeySignature(key, sig, data) {
+  return key.algorithm.name === 'ECDSA'
+    ? crypto.subtle.verify({ name:'ECDSA', hash:'SHA-256' }, key, derToP1363(sig), data)
+    : crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, data);
 }
 
 const WEBAUTHN_RP_ID  = 'retjghub.com';
@@ -31042,19 +31053,22 @@ export default {
         }
         const challenge = crypto.getRandomValues(new Uint8Array(32));
         const challengeB64 = bufToBase64url(challenge);
-        await env.SALES_SNAPSHOTS.put(`webauthn:reg:${user.id}`, challengeB64, { expirationTtl: 300 });
         const { results: existing } = await env.DB.prepare(
           "SELECT credential_id FROM webauthn_credentials WHERE user_id = ?"
         ).bind(user.id).all();
         const body2 = await request.json().catch(() => ({}));
-        const deviceName = body2.deviceName || 'This device';
-        await env.SALES_SNAPSHOTS.put(`webauthn:devname:${user.id}`, deviceName, { expirationTtl: 300 });
+        const deviceName = String(body2.deviceName || 'This device').slice(0, 60);
+        // 🔑 One key per try, not one per person: KV can serve the last try's value for up to a minute, so a second
+        // try (or a second device) under the same key could be checked against the wrong challenge.
+        await env.SALES_SNAPSHOTS.put(`webauthn:reg:${challengeB64}`, JSON.stringify({ userId: user.id, deviceName }), { expirationTtl: 300 });
         return new Response(JSON.stringify({
           challenge: challengeB64,
           rp: { name: "RETJG Hub", id: WEBAUTHN_RP_ID },
           user: { id: bufToBase64url(new TextEncoder().encode(user.id)), name: user.email, displayName: user.email },
-          pubKeyCredParams: [{ type:"public-key", alg:-7 }],
-          authenticatorSelection: { authenticatorAttachment:"platform", userVerification:"required", residentKey:"preferred" },
+          pubKeyCredParams: [{ type:"public-key", alg:-7 }, { type:"public-key", alg:-257 }],
+          // 🔑 residentKey "required": passkey-auth-begin names no credentials, so the device must be able to find the
+          // passkey by itself. With "preferred" it may save one that sign-in can never offer.
+          authenticatorSelection: { authenticatorAttachment:"platform", userVerification:"required", residentKey:"required", requireResidentKey:true },
           timeout: 60000,
           excludeCredentials: existing.map(c => ({ type:"public-key", id: c.credential_id })),
           attestation: "none",
@@ -31084,11 +31098,10 @@ export default {
         const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
         if (clientData.type !== 'webauthn.create') throw new Error('Wrong type');
         if (!isAllowedWebauthnOrigin(clientData.origin, env)) throw new Error(`Bad origin: ${clientData.origin}`);
-        const storedChallenge = await env.SALES_SNAPSHOTS.get(`webauthn:reg:${user.id}`);
-        if (!storedChallenge || storedChallenge !== clientData.challenge) throw new Error('Challenge mismatch');
-        await env.SALES_SNAPSHOTS.delete(`webauthn:reg:${user.id}`);
-        const deviceName = (await env.SALES_SNAPSHOTS.get(`webauthn:devname:${user.id}`)) || 'This device';
-        await env.SALES_SNAPSHOTS.delete(`webauthn:devname:${user.id}`);
+        const started = await env.SALES_SNAPSHOTS.get(`webauthn:reg:${clientData.challenge}`, 'json');
+        if (!started || started.userId !== user.id) throw new Error('Challenge mismatch');
+        await env.SALES_SNAPSHOTS.delete(`webauthn:reg:${clientData.challenge}`);
+        const deviceName = started.deviceName;
         // Parse attestationObject
         const attObjBytes = base64urlToBytes(credResp.attestationObject);
         const attObj = decodeCBOR(attObjBytes);
@@ -31167,10 +31180,14 @@ export default {
           `SELECT wc.id as wcId, wc.user_id, wc.credential_id, wc.public_key_cose, wc.sign_count,
                   u.email, u.role, u.stores, u.status
            FROM webauthn_credentials wc JOIN users u ON wc.user_id = u.id
-           WHERE wc.credential_id = ? AND u.status = 'active'`
+           WHERE wc.credential_id = ?`
         ).bind(credId).all();
-        if (!creds.length) return new Response(JSON.stringify({error:'Credential not found'}), {status:401,headers:corsJson});
         const cred = creds[0];
+        // UNKNOWN_PASSKEY makes the page tell the phone to forget this passkey. A suspended account doesn't get the
+        // code: its passkey works again when the account does.
+        if (!cred || cred.status !== 'active') {
+          return new Response(JSON.stringify({ error: 'Credential not found', ...(cred ? {} : { code: 'UNKNOWN_PASSKEY' }) }), { status: 401, headers: corsJson });
+        }
         // Verify RP ID hash
         const authDataBytes = base64urlToBytes(credResp.authenticatorData);
         const rpIdHash = authDataBytes.slice(0, 32);
@@ -31188,8 +31205,7 @@ export default {
         const coseKeyBytes = base64urlToBytes(cred.public_key_cose);
         const publicKey = await importCOSEPublicKey(coseKeyBytes);
         const sigBytes = base64urlToBytes(credResp.signature);
-        const p1363Sig = derToP1363(sigBytes);
-        const valid = await crypto.subtle.verify({ name:'ECDSA', hash:'SHA-256' }, publicKey, p1363Sig, signedData);
+        const valid = await verifyPasskeySignature(publicKey, sigBytes, signedData);
         if (!valid) throw new Error('Signature verification failed');
         // Validate and update sign count + last_used
         const signCount = (authDataBytes[33]<<24|authDataBytes[34]<<16|authDataBytes[35]<<8|authDataBytes[36])>>>0;

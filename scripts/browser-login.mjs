@@ -157,9 +157,10 @@ const FLOWS = {
     await answer(page, 'passkey-auth-begin', { challenge: 'AAAA' });
     const face = () => page.evaluate(() => [document.getElementById('passkey-login-label').textContent, document.getElementById('passkey-login-btn').disabled, document.querySelectorAll('#passkey-login-btn svg').length]);
     await page.click('#passkey-login-btn'); eq(await face(), ['Waiting for your device…', true, 1], 'it says it is waiting, and keeps its icon');
-    await page.waitForTimeout(350); eq([await face(), await shown(page, 'passkey-login-error')], [['Face ID or fingerprint', false, 1], false], 'cancelling is not an error');
-    await page.click('#passkey-login-btn'); await page.waitForSelector('#passkey-login-error:not(.hidden)');
-    eq([await page.textContent('#passkey-login-error'), await face()], ['The key was not recognised', ['Face ID or fingerprint', false, 1]], 'a real failure is shown');
+    await page.waitForTimeout(350); eq([await face(), await page.textContent('#passkey-login-error'), await page.evaluate(() => document.getElementById('passkey-login-error').classList.contains('text-opl-bad'))],
+      [['Face ID or fingerprint', false, 1], "Not signed in. If this isn't set up on this device yet, sign in with email, then turn it on in Settings.", false], 'cancelling says what to do next, and not in red');
+    await page.click('#passkey-login-btn'); await page.waitForFunction(() => !document.getElementById('passkey-login-btn').disabled);
+    eq([await page.textContent('#passkey-login-error'), await face()], ["That didn't work. Try again, or sign in with email.", ['Face ID or fingerprint', false, 1]], "a real failure is shown, in words that aren't the browser's");
     await page.click('#login-tab-associate'); check(!(await shown(page, 'passkey-login-btn')), 'it belongs to the email tab');
     await page.click('#login-tab-email'); check(await shown(page, 'passkey-login-btn'), 'and comes back with it');
     await close('passkey');
@@ -211,6 +212,8 @@ async function look(theme, size) {
   await answer(page, 'auth-login', { ok: true }); await answer(page, 'associate-login', { error: "That name and code didn't match" }, 401);
   const steps = {
     email: async () => { await page.click('#login-btn'); },
+    // A device where it is already on (browser-passkey.mjs gets there for real): the same card with the two swapped.
+    face: async () => { await page.evaluate(() => { faceFirst(true); passkeySay('passkey-login-error', passkeyProblem({ name: 'NotAllowedError' }, true), false); }); },
     associate: async () => { await page.click('#login-tab-associate'); await page.keyboard.type('123456'); await page.keyboard.press('Enter'); await page.waitForSelector('#assoc-error:not(.hidden)'); await page.keyboard.type('48'); },
     reset: async () => { await page.click('text=Forgot your code?'); await answer(page, 'associate-reset-request', { ok: true }); await page.click('#assoc-reset-btn'); await page.waitForSelector('#assoc-reset-done:not(.hidden)'); },
     sent: async () => { await page.click('text=Back to sign in'); await page.click('#login-tab-email'); await page.fill('#login-email', 'a.very.long.made-up.address.for.wrapping@example.com'); await page.click('#login-btn'); await page.waitForSelector('#login-sent:not(.hidden)'); await page.click('#login-otp-btn'); },
@@ -225,7 +228,7 @@ async function look(theme, size) {
     const end = await reachable(page, SIZES[size]); check(r.start && end, `${at} the whole card can be reached by scrolling (${r.start}, ${end})`);
     eq(r.bg, r.splash, `${at} the loading screen has the same ground`);
   }
-  eq(tops.associate, tops.email, `[${t}] switching tabs does not move the card`);
+  eq([tops.associate, tops.face], [tops.email, tops.email], `[${t}] switching tabs does not move the card, and nor does Face ID first`);
   await close(t);
 }
 const jobs = [...Object.entries(FLOWS), ...['light', 'dark', 'oled', 'halloween'].flatMap(t => Object.keys(SIZES).map(s => [`${t} ${s}`, () => look(t, s)]))];

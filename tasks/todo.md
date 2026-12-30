@@ -1,3 +1,24 @@
+# Face ID and fingerprint sign-in, improved (2026-12-30) — branch `claude/passkey-improve`
+
+**Ask (Brian):** "I want to improve the sign in with face ID and or finger print. Review the code and help me improve it in anyways". Plugin match: none.
+
+- [x] Windows PCs: the Hub accepts the kind of key (RS256) many Windows Hello PCs make. It only took the phones' kind before
+- [x] A device is told to save a passkey it can find by itself. "Preferred" let it save one that sign-in could never offer
+- [x] Turning it on twice in a row, or on two devices at once, no longer mixes the two tries up
+- [x] The offer after signing in: everyone who can use it gets it, not only people who land on the dashboard, and on each device, not only the first.
+      Never over a page they have moved on to; "Not now" is kept
+- [x] Sign-in page: where it is already on, Face ID or fingerprint comes first and is the green button. Everywhere else, unchanged
+- [x] Every failure says what to do next. A cancel used to say nothing; other failures showed the browser's own text
+- [x] A device removed in Settings stops offering its old passkey, where the browser can do that. Settings marks the device in hand, names computers
+      ("Mac", "Windows PC") and says when a removal failed
+- [x] One name everywhere: "Face ID or fingerprint" (was also Face Unlock, Biometrics, passkeys). Cache v424
+- [x] Tested: the full suite; new `scripts/browser-passkey.mjs` (the real page and worker with a virtual fingerprint reader in Chrome; five planted
+      breaks each caught, an unbroken copy passes); `browser-login.mjs` in all four themes at four sizes
+- [ ] Worker deploy (no migration), then the merge. Either order works
+- [ ] A try on a real iPhone, a real Android phone and a store's Windows PC
+
+**Left out:** offering the passkey from the email field's keyboard. The button does the same in one tap, and it needs a request held open on the page.
+
 # Four more Stitch security fixes (#568, #569, #570, #571) (2026-12-30)
 
 **Ask (Brian):** "review the new pull Request", then "Push the fix" to #568's branch before merging it.
