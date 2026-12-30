@@ -1,3 +1,15 @@
+# Landing page: the Live Sales card counts the open stores too (2026-12-30) — BUILT (cache v427)
+
+**Ask (Brian):** stop the Live Sales card counting South Bend in "4 stores" and "of 4 selling". Built on #576, so merge that one first.
+
+- [x] The page leaves out live stores closed before the range began, so the card says 3. A range that holds December still says 4.
+- [x] The line under the card's name says no number until the card's figures are in; it used to show the closed store's count first.
+- [x] `scripts/browser-south-bend-closed.mjs` reads the card for Dec 28, Dec 29, Jan 5 and a December range. Six of its checks fail without the fix.
+- [x] All 199 suites; browser checks for South Bend, Live Sales, E-Commerce, landing range and landing retry.
+- [ ] Merge, after #576. Page only: no worker deploy, no migration.
+
+**Left alone:** the worker still lists South Bend as a live store, so the Live Sales pages keep its December shows.
+
 # Landing page: the Bargain Lane card counts the open stores (2026-12-30) — BUILT (cache v426)
 
 **Ask (Brian):** the card said "6 stores" beside a correct "4 of 4 reporting".
@@ -9,8 +21,7 @@
 - [x] All 199 suites; browser checks for South Bend, landing range, landing retry, Live Sales and E-Commerce.
 - [ ] Merge. Page only: no worker deploy, no migration.
 
-**Left alone:** the Live Sales card still counts South Bend ("4 stores", "of 4 selling"). Its list comes from the worker (`liveScope`), which the
-Live Sales pages share, so it goes with the 2027 store removal.
+**Next:** the Live Sales card had the same fault; see the entry above.
 
 # One sign-in email signs in only once (2026-12-30) — branch `claude/email-sign-in-one-use`
 

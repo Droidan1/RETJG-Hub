@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v426';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v427';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -50651,7 +50651,9 @@
     const rows = d.channels || [];
     const k = lvWk(rows.filter(r => r.channel === 'whatnot')), a = lvAk(rows.filter(r => r.channel === 'auction'));
     return { total: k.sales + a.sales, whatnot: k.sales, auction: a.sales, shows: k.shows, items: k.items, lots: a.lots,
-             selling: new Set(rows.filter(r => Number(r.total) > 0).map(r => r.store)).size, unitCount: (d.units || []).length };
+             selling: new Set(rows.filter(r => Number(r.total) > 0).map(r => r.store)).size,
+             // Every live store the account can see, less the ones closed before the range began.
+             unitCount: (d.units || []).filter(u => !storeClosedBy(u.code, range.from)).length };
   }
   // Like-for-like only: a change is shown when the Hub holds both channels for the whole
   // comparison window, otherwise it says which data starts too late.
@@ -53644,11 +53646,12 @@
             : 'border-dashed border-[rgba(20,16,8,0.16)] dark:border-[rgba(255,255,255,0.13)]');
 
       const dimName = isLive ? '' : ' text-opl-inkDim dark:text-op-inkDim';
-      // Bargain Lane's count is the open stores, as on the card's Stores tile. b.unitCount is every
-      // store unit the account can see, closed ones included.
-      const units = b.id === 'bl' ? f.storeCount : b.unitCount;
+      // The two store businesses count their open stores, as on the card's Stores tile. b.unitCount is
+      // every store unit the account can see, closed ones included. Live Sales says none until loaded.
+      const lf = INSIDE[b.id] ? liveFigures(LR) : null;
+      const units = b.id === 'bl' ? f.storeCount : INSIDE[b.id] ? lf && lf.unitCount : b.unitCount;
       const sub = b.id === 'ecom' ? (f ? ` · ${f.unitCount} companies` : '')
-        : b.connected ? ` · ${units} ${b.unitNoun}${units === 1 ? '' : 's'}` : ' · sites pending';
+        : b.connected ? (units == null ? '' : ` · ${units} ${b.unitNoun}${units === 1 ? '' : 's'}`) : ' · sites pending';
       card.innerHTML =
         `<div class="flex items-start justify-between gap-3">
            <div class="min-w-0">
@@ -53704,7 +53707,6 @@
       // yet, so the pace row says so over an empty track rather than inventing one.
       if (INSIDE[b.id]) {
         const parent = biz.find(x => x.id === INSIDE[b.id]);
-        const lf = liveFigures(LR);
         const eyebrow = `<div class="lp-eyebrow mt-5">${lpToday ? "Today's sales" : escapeHtml(LR.label) + ' sales'}</div>`;
         const enter = `<div class="mt-auto pt-5 text-right"><button type="button" class="lp-enter text-sm font-semibold text-accent-green hover:opacity-80 transition-opacity">Enter ${b.name} →</button></div>`;
         const ink = (v) => v > 0 ? 'text-opl-ink dark:text-op-ink' : 'text-opl-inkDim dark:text-op-inkDim';
