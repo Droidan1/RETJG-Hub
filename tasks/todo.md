@@ -1,3 +1,15 @@
+# Three more Stitch security fixes (#563, #564, #565) (2026-12-29)
+
+**Ask (Brian):** "Review all three", then "Push the fix" to #565's branch before merging it.
+
+- [x] #563: text typed into a supply request is escaped in the emails it goes out in
+- [x] #564: passkey sign-in requires the face or fingerprint check itself, and refuses a passkey whose counter went backwards
+- [x] #565: an account without Bargain Lane is refused the stores' sales on the addresses that carry no `action`. Fixed before the merge: the app
+      asked for those sales at every sign-in, so a Live Sales or E-Commerce admin would have seen "Failed to load" each time. Cache v422
+- [x] Tested alone, combined and on the final main; #564 also in real Chrome with a simulated fingerprint reader
+- [x] LIVE 2026-12-29: worker edfb4a82 (from main f4e2b74; before it 371b460e). No migration. Three clean passes, no errors in live traffic
+- [ ] A Face ID sign-in on a real phone (Brian)
+
 # A saved beat for each Jukebox song (2026-12-29)
 
 **Ask (Brian):** from a private preview of animations for bargainlane.com: "All of it / Also build Buddy's dance, with a saved beat for each song".
