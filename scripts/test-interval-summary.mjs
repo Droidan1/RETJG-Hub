@@ -60,7 +60,8 @@ async function run(people) {
     CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, role TEXT, stores TEXT, status TEXT);
     CREATE TABLE notification_preferences (user_id TEXT PRIMARY KEY, push_enabled INTEGER, interval_summary TEXT);
     CREATE TABLE user_grants (user_id TEXT, business_id TEXT, role TEXT, units TEXT, PRIMARY KEY(user_id,business_id));
-    CREATE TABLE daily_sales (id INTEGER PRIMARY KEY AUTOINCREMENT, store TEXT, date TEXT, total REAL, order_count INTEGER, budget REAL);
+    CREATE TABLE daily_sales (id INTEGER PRIMARY KEY AUTOINCREMENT, store TEXT, date TEXT, total REAL, order_count INTEGER, budget REAL,
+      snapshot_time TEXT, is_manual_override INTEGER DEFAULT 0);
     CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT, endpoint TEXT, p256dh TEXT, auth TEXT);
   `);
   STORES.forEach((s, i) => db.prepare('INSERT INTO daily_sales (store,date,total,order_count,budget) VALUES (?,?,?,?,?)')

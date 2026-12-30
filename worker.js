@@ -18958,7 +18958,7 @@ async function dispatchIntervalSummary(env) {
 
   // Fetch today's running totals + budget from D1 for all stores
   const { results: rows } = await env.DB.prepare(
-    `SELECT store, total, order_count, budget FROM daily_sales WHERE date = ? ORDER BY store`
+    `SELECT store, total, order_count, budget, snapshot_time, is_manual_override FROM daily_sales WHERE date = ? ORDER BY store`
   ).bind(todayET).all();
   const snapshotMap = {};
   for (const r of (rows || [])) snapshotMap[r.store] = r;
@@ -19016,31 +19016,46 @@ async function dispatchIntervalSummary(env) {
     // Headline uses the same full-dollar (with cents) format as the store lines.
     const fmtK = v => fmtMoney(Number(v) || 0);
 
-    let chainSales = 0, chainBudget = 0;
+    // 🛑 Today's figure only reaches daily_sales when someone opens that store's dashboard
+    // (snapshot-on-fetch), but the nightly Sheet import has already written today's row with
+    // its budget. So a store nobody opened read "$0.00 / $budget -100%" and dragged the
+    // headline down. Such a store now reads "—" and stays out of the headline; a figure older
+    // than the last push says when it is from. The line shows the TILL total, so only till
+    // evidence counts: live sales synced into `auction` during the day do not (blanked below).
+    // A closed store (Holland) still classifies 'closed' and keeps its −100% ON PURPOSE.
+    const fmtTime = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' });
+    const nowMs = Date.now();
+    let chainSales = 0, chainBudget = 0, counted = 0;
     const storeLines = userStores.map(s => {
       const snap = snapshotMap[s];
       const label = STORE_LABELS[s] || s;
-      if (!snap) return `${label} —`;
+      if (!snap || classifyReportingStatus({ ...snap, auction: null }, s, todayET) === 'no_data') return `${label} —`;
+      counted++;
       const sales  = Number(snap.total)  || 0;
       const budget = Number(snap.budget) || 0;
+      const asOf = snap.snapshot_time && nowMs - Date.parse(snap.snapshot_time) > 60 * 60 * 1000
+        ? ` · as of ${fmtTime(snap.snapshot_time)}` : '';
       chainSales += sales;
       if (budget > 0) chainBudget += budget;
       if (budget > 0) {
         const diffPct = Math.round(((sales - budget) / budget) * 100);
         const sign = diffPct >= 0 ? '+' : '';
-        return `${label} ${fmtMoney(sales)} / ${fmtMoney(budget)} ${sign}${diffPct}%`;
+        return `${label} ${fmtMoney(sales)} / ${fmtMoney(budget)} ${sign}${diffPct}%${asOf}`;
       }
-      return `${label} ${fmtMoney(sales)}`;
+      return `${label} ${fmtMoney(sales)}${asOf}`;
     });
 
-    // "All Stores" headline = sum across this user's permitted stores.
+    // "All Stores" headline = sum across this user's permitted stores that have figures.
+    const partial = counted < userStores.length ? ` · ${counted} of ${userStores.length} stores` : '';
     let headline;
-    if (chainBudget > 0) {
+    if (!counted) {
+      headline = 'All Stores —';
+    } else if (chainBudget > 0) {
       const cPct = Math.round(((chainSales - chainBudget) / chainBudget) * 100);
       const cSign = cPct >= 0 ? '+' : '';
-      headline = `All Stores ${fmtK(chainSales)} / ${fmtK(chainBudget)} ${cSign}${cPct}%`;
+      headline = `All Stores ${fmtK(chainSales)} / ${fmtK(chainBudget)} ${cSign}${cPct}%${partial}`;
     } else {
-      headline = `All Stores ${fmtK(chainSales)}`;
+      headline = `All Stores ${fmtK(chainSales)}${partial}`;
     }
     const lines = [headline, ...storeLines];
 
