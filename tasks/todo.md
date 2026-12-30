@@ -1,3 +1,16 @@
+# Eight browser checks brought up to date (2026-12-29)
+
+**Ask (Brian):** "Open the PR": fix the eight outdated checks found while testing #566. No app changes.
+
+They failed on `main` with nothing wrong in the app, so they had stopped proving anything:
+
+- [x] Six described the signed-in admin's businesses as `['bl']`. The worker sends `[{ id: 'bl', … }]`, and since #565 the app reads the `id`
+      before it loads store sales, so those pages waited for sales that were never asked for
+- [x] Holland budget, Live Sales label, no pace bell: they ran on the real date and need five open stores, and South Bend closed on Dec 28.
+      Now on a fixed day (2026-12-16), so a later closing can't break them. `browser-south-bend-closed.mjs` covers the closing
+- [x] Sticky app bar: it measured the box after each page's bar, and Jukebox keeps a hidden error line there. Now the first box that is drawn
+- [x] Each check passes, and each still fails on a planted fault (an unbroken copy as the control)
+
 # Three more Stitch security fixes (#563, #564, #565) (2026-12-29)
 
 **Ask (Brian):** "Review all three", then "Push the fix" to #565's branch before merging it.

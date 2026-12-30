@@ -127,7 +127,7 @@ async function boot({ zone, iso, scheme = 'light' }) {
       const s = String(u);
       const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
       if (s.includes('auth-me')) {
-        return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: ['bl'] });
+        return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
       }
       const q = s.includes('?') ? new URL(s).searchParams : null;
       if (q && q.get('history_d1')) return J(DATA[q.get('store')] || {});

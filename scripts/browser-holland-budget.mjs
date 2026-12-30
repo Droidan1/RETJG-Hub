@@ -52,13 +52,15 @@ const CLOSED = ['BL8'];                                  // counted only
 const UNIT = 1000;
 
 const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
-const TODAY = ymd(new Date());
+// A fixed day, not the real one: South Bend closed on 2026-12-29, and this needs all five stores open
+// (scripts/browser-south-bend-closed.mjs covers the closing).
+const TODAY = '2026-12-16', NOW = new Date(TODAY + 'T20:00:00Z');   // 3 pm Eastern
 // Walk UTC noon so a day step can never land on a DST seam.
 const noon = (s) => new Date(s + 'T12:00:00Z');
 const shift = (s, n) => ymd(new Date(noon(s).getTime() + n * 86400000));
 
-// 90 days back, 30 forward — enough that the whole calendar month is covered whatever
-// today is, so the Monthly card has a full month to sum.
+// 90 days back, 30 forward — enough that the whole calendar month is covered, so the
+// Monthly card has a full month to sum.
 const DATES = [];
 for (let i = -90; i <= 30; i++) DATES.push(shift(TODAY, i));
 
@@ -105,6 +107,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 const ctx = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 1200 } });
 const liveHits = await blockLiveApi(ctx);
 const page = await ctx.newPage();
+await page.clock.setFixedTime(NOW);
 const errs = [];
 page.on('pageerror', e => errs.push(e.message));
 
@@ -118,7 +121,7 @@ await page.addInitScript(({ DATA, OPEN }) => {
     const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
     if (s.includes('auth-me')) {
       return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin',
-                 stores: null, pages: {}, businesses: ['bl'] });
+                 stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
     }
     if (s.includes('history_d1=true')) {
       const st = new URL(s).searchParams.get('store');
@@ -216,6 +219,7 @@ for (const scheme of ['dark', 'light']) {
                                   colorScheme: scheme });
   const liveHits2 = await blockLiveApi(c2);
   const p2 = await c2.newPage();
+  await p2.clock.setFixedTime(NOW);
   const e2 = [];
   p2.on('pageerror', e => e2.push(e.message));
   await p2.addInitScript((sc) => { try { localStorage.setItem('darkMode', String(sc === 'dark')); } catch (e) {} }, scheme);
@@ -224,7 +228,7 @@ for (const scheme of ['dark', 'light']) {
     window.fetch = async (u, o) => {
       const s = String(u);
       const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: ['bl'] });
+      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
       if (s.includes('history_d1=true')) return J(DATA[new URL(s).searchParams.get('store')] || {});
       const q = s.includes('?') ? new URL(s).searchParams : null;
       if (q && q.get('since') && q.get('store')) {

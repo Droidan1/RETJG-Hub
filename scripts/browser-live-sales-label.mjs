@@ -47,7 +47,9 @@ const TZ = 'America/New_York';
 const OPEN = ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'];
 const LIVE = { BL1: 1200, BL14: 800 };
 const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
-const TODAY = ymd(new Date());
+// A fixed day, not the real one: South Bend closed on 2026-12-29, and this needs all five stores open
+// (scripts/browser-south-bend-closed.mjs covers the closing).
+const TODAY = '2026-12-16', NOW = new Date(TODAY + 'T20:00:00Z');   // 3 pm Eastern
 const noon = (s) => new Date(s + 'T12:00:00Z');
 const shift = (s, n) => ymd(new Date(noon(s).getTime() + n * 86400000));
 const DATES = [];
@@ -80,6 +82,7 @@ for (const scheme of ['light', 'dark']) {
     const ctx = await b.newContext({ timezoneId: TZ, viewport, colorScheme: scheme });
     const liveHits = await blockLiveApi(ctx);
     const page = await ctx.newPage();
+    await page.clock.setFixedTime(NOW);
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
     await page.addInitScript((sc) => { try { localStorage.setItem('darkMode', String(sc === 'dark')); } catch (e) {} }, scheme);
@@ -88,7 +91,7 @@ for (const scheme of ['light', 'dark']) {
       window.fetch = async (u, o) => {
         const s = String(u);
         const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-        if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: ['bl'] });
+        if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
         if (s.includes('history_d1=true')) return J(DATA[new URL(s).searchParams.get('store')] || {});
         const q = s.includes('?') ? new URL(s).searchParams : null;
         if (q && q.get('since') && q.get('store')) {
