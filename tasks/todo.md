@@ -8,7 +8,7 @@
 - [x] A sign-in started by the old worker mid-deploy still finishes on the new one
 - [x] Tested: 14 new assertions in `test-passkey-auth.mjs`, 7 of which fail on main; five planted breaks caught, an unbroken copy passes; the full
       suite; `browser-passkey.mjs` 40/40
-- [ ] Worker deploy (no migration) and merge, in either order
+- [x] LIVE 2026-12-30: worker 22fbf680 (before it 3859d4a9), #574 merged. No migration, no page change. Three clean passes
 
 **Trade-off:** one passkey shared by two devices (iCloud, Google), signing in on both within the same few seconds: the first to finish wins, the other
 is told to try again.
