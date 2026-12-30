@@ -7,7 +7,9 @@ setting, and update its tests". Follows a review of the four Stitch PRs (#559 to
 - [x] `wrangler.toml`: the setting removed from production and staging. It only changes how a worker calls its own domain; Cloudflare always blocks
       private addresses. `mcp/wrangler.toml` keeps it: the MCP sign-in needs it there
 - [x] `scripts/test-push-endpoint-security.mjs`: both hosts accepted, two look-alikes refused, the setting's check gone
-- [ ] Merge, then a worker deploy with #559, #560 and #562
+- [x] LIVE 2026-12-29: #559, #560, #561 and #562 merged, worker 86118f1d (from main 3da1dda; before it c6545986). No migration. Three clean passes;
+      a minute of live traffic all on the new version, no errors
+- [ ] A try on a real phone: Settings › Send test, a Face ID sign-in, and a duplicate pallet approved with a manager's code
 
 # Bargain Lane Jukebox: the Hub part (2026-12-29)
 
