@@ -45410,6 +45410,9 @@ export default {
       }), { headers: corsJson });
     }
     if (url.searchParams.get("action") === "whatnot-products" && request.method === "GET") {
+      if (!isAdminSecret && !reportingReadThrough && allowedStores(currentUser) !== null) {
+        return new Response(JSON.stringify({ error: "Forbidden", code: "CHAIN_WIDE_REQUIRED" }), { status: 403, headers: corsJson });
+      }
       if (!env.WHATNOT_API_TOKEN) {
         return new Response(JSON.stringify({ error: "Whatnot is not connected (WHATNOT_API_TOKEN is not set)" }), { status: 503, headers: corsJson });
       }

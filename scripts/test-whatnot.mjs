@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadWorker, makeEnv, ctx, blockNetwork, stubWorkersRuntime, applyMigrationAlters, req } from './lib/worker-harness.mjs';
+import { loadWorker, makeEnv, ctx, blockNetwork, stubWorkersRuntime, applyMigrationAlters, req, SESSION_EXPIRES } from './lib/worker-harness.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0;
@@ -480,6 +480,36 @@ SHOWS.splice(SHOWS.findIndex(x => x.id === 'n3'), 2);
   eq([b.nextCursor, calls.length], ['2', 3], 'with the next cursor; one list call plus one variants call per product');
   eq((await worker.fetch(req('/?action=whatnot-products&limit=99', { user: 'u-su' }), env, ctx)).status, 400, 'limit above 50 is refused');
   eq((await worker.fetch(req('/?action=whatnot-products', { user: 'u-staff' }), env, ctx)).status, 403, 'staff is refused');
+
+  // Store-scoped managers are refused before any upstream Whatnot API call.
+  calls = [];
+  const rMgr1 = await worker.fetch(req('/?action=whatnot-products&limit=1', { user: 'u-mgr1' }), env, ctx);
+  const bMgr1 = await rMgr1.json();
+  eq([rMgr1.status, bMgr1.code, calls.length], [403, 'CHAIN_WIDE_REQUIRED', 0], 'a BL1-only manager is refused with 403 CHAIN_WIDE_REQUIRED and 0 upstream calls');
+
+  db.prepare('INSERT INTO users (id,email,role,stores,status,created_at) VALUES (?,?,?,?,?,?)')
+    .run('u-mgr-bl2', 'mgr-bl2@bargainlane.com', 'manager', '["BL2"]', 'active', '2026-01-01');
+  db.prepare('INSERT INTO user_grants (user_id,business_id,role,units) VALUES (?,?,?,?)')
+    .run('u-mgr-bl2', 'bl', 'manager', '["BL2"]');
+  db.prepare('INSERT INTO sessions (id,user_id,expires_at,created_at) VALUES (?,?,?,?)')
+    .run('sess-u-mgr-bl2', 'u-mgr-bl2', SESSION_EXPIRES, SESSION_EXPIRES);
+  calls = [];
+  const rMgrBl2 = await worker.fetch(req('/?action=whatnot-products&limit=1', { user: 'u-mgr-bl2' }), env, ctx);
+  const bMgrBl2 = await rMgrBl2.json();
+  eq([rMgrBl2.status, bMgrBl2.code, calls.length], [403, 'CHAIN_WIDE_REQUIRED', 0], 'a BL2-only manager (outside WHATNOT_STORES) is refused with 403 CHAIN_WIDE_REQUIRED and 0 upstream calls');
+
+  // Auth gate runs before WHATNOT_API_TOKEN check so store-scoped managers cannot probe integration config.
+  const noTokEnv = { ...env, WHATNOT_API_TOKEN: '' };
+  const rMgrNoTok = await worker.fetch(req('/?action=whatnot-products&limit=1', { user: 'u-mgr1' }), noTokEnv, ctx);
+  eq([rMgrNoTok.status, (await rMgrNoTok.json()).code], [403, 'CHAIN_WIDE_REQUIRED'], 'store-scoped manager gets 403 (not 503) even when WHATNOT_API_TOKEN is unset');
+
+  // Chain-wide admin and admin-secret callers continue to succeed.
+  calls = [];
+  const rAdmin = await worker.fetch(req('/?action=whatnot-products&limit=1', { user: 'u-admin' }), env, ctx);
+  eq([rAdmin.status, calls.length], [200, 2], 'a chain-wide admin can read whatnot-products');
+  calls = [];
+  const rSecret = await worker.fetch(req('/?action=whatnot-products&limit=1', { secret: env.SNAPSHOT_SECRET }), env, ctx);
+  eq([rSecret.status, calls.length], [200, 2], 'an admin-secret caller can read whatnot-products');
 }
 
 // ── 7. The MCP tools ───────────────────────────────────────────────────────
