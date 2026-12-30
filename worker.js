@@ -31586,11 +31586,19 @@ export default {
     }
 
     // ── Business access gate ──────────────────────────────────────
-    // Fail-closed: an action in neither list is refused. isAdminSecret bypasses
-    // for machine callers, same as the financial gate above.
+    // Fail-closed: an action in neither list is refused. Action-less routes
+    // (?history=true, ?history_d1=true, ?store=) are Bargain Lane sales routes
+    // and require a Bargain Lane grant. isAdminSecret bypasses for machine
+    // callers, same as the financial gate above.
     if (!isAdminSecret && currentUser) {
       const act = url.searchParams.get("action") || "";
-      if (act && !BUSINESS_AGNOSTIC_ACTIONS.has(act)) {
+      if (!act) {
+        if (!canAccessBusiness(currentUser, "bl")) {
+          return new Response(JSON.stringify({
+            error: "Forbidden", code: "NO_BUSINESS_ACCESS", business: "bl",
+          }), { status: 403, headers: corsJson });
+        }
+      } else if (!BUSINESS_AGNOSTIC_ACTIONS.has(act)) {
         const biz = ACTION_BUSINESS.get(act);
         if (!biz) {
           console.log(JSON.stringify({ business_gate: "unclassified-action", action: act }));

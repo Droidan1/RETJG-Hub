@@ -81,6 +81,49 @@ const get = async (a, user) => (await worker.fetch(req(`/?action=${a}`, { user }
   ok(await get('weekly-summary', 'u-su') !== 403, 'superuser passes the business gate on the flag alone');
 }
 
+// ── action-less Bargain Lane sales routes enforce the bl business gate ─────
+// ?history_d1=true, ?history=true, and ?store= carry no ?action= parameter.
+// An admin granted only 'ecom' or 'live' (no 'bl' grant) must be refused with
+// 403 NO_BUSINESS_ACCESS before any handler runs, while a bl admin, superuser,
+// and X-Snapshot-Secret machine callers keep working.
+{
+  db.prepare("INSERT OR IGNORE INTO businesses (id, name, unit_noun, source, active) VALUES ('live', 'Live Sales', 'channel', 'whatnot', 1)").run();
+  db.prepare("INSERT INTO users (id, email, role, stores, status, created_at) VALUES ('u-ecom-admin', 'ecom-admin@example.test', 'admin', NULL, 'active', '2026-01-01')").run();
+  db.prepare("INSERT INTO user_grants (user_id, business_id, role, units) VALUES ('u-ecom-admin', 'ecom', 'admin', NULL)").run();
+  db.prepare("INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('sess-u-ecom-admin', 'u-ecom-admin', '2099-01-01T00:00:00.000Z', '2026-01-01')").run();
+
+  db.prepare("INSERT INTO users (id, email, role, stores, status, created_at) VALUES ('u-live-admin', 'live-admin@example.test', 'admin', NULL, 'active', '2026-01-01')").run();
+  db.prepare("INSERT INTO user_grants (user_id, business_id, role, units) VALUES ('u-live-admin', 'live', 'admin', NULL)").run();
+  db.prepare("INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('sess-u-live-admin', 'u-live-admin', '2099-01-01T00:00:00.000Z', '2026-01-01')").run();
+
+  const probes = [
+    ['history_d1', '/?history_d1=true&store=BL1&from=2026-01-01&to=2026-01-02'],
+    ['history',    '/?history=true&store=BL1&from=2026-01-01&to=2026-01-02'],
+    ['store',      '/?store=BL1'],
+  ];
+
+  for (const user of ['u-ecom-admin', 'u-live-admin']) {
+    for (const [label, urlPath] of probes) {
+      const r = await worker.fetch(req(urlPath, { user }), env, ctx);
+      const b = JSON.parse(await r.text());
+      ok(r.status === 403 && b.code === 'NO_BUSINESS_ACCESS' && b.business === 'bl',
+         `${user} refused on action-less ${label} route, got ${r.status} ${b.code} ${b.business}`);
+    }
+  }
+
+  for (const user of ['u-admin', 'u-su']) {
+    const rD1 = await worker.fetch(req('/?history_d1=true&store=BL1&from=2026-01-01&to=2026-01-02', { user }), env, ctx);
+    ok(rD1.status === 200, `${user} reaches ?history_d1=true (got ${rD1.status})`);
+    const rKv = await worker.fetch(req('/?history=true&store=BL1&from=2026-01-01&to=2026-01-02', { user }), env, ctx);
+    ok(rKv.status === 200, `${user} reaches ?history=true (got ${rKv.status})`);
+    const rLive = await worker.fetch(req('/?store=BL1', { user }), env, ctx);
+    ok(rLive.status !== 403, `${user} passes business gate on ?store=BL1 (got ${rLive.status})`);
+  }
+
+  const rSecret = await worker.fetch(req('/?history_d1=true&store=BL1&from=2026-01-01&to=2026-01-02', { secret: env.SNAPSHOT_SECRET }), env, ctx);
+  ok(rSecret.status === 200, `X-Snapshot-Secret bypasses business gate on action-less route (got ${rSecret.status})`);
+}
+
 // ── allowedUnits is business-parameterised and fails CLOSED ────────────────
 // The point of splitting allowedStores: a non-bl business must NOT inherit
 // Bargain Lane's store list through the legacy users.stores fallback.
