@@ -8690,7 +8690,7 @@ async function dispatchScopedDailySummaries(env, date, prefMapAll, livePdf = nul
             const res = await sendWebPush(env, sub, pushPayload);
             if (res.expired) {
               summary.push.expired++;
-              await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+              await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, user.id).run().catch(() => {});
             } else summary.push.sent++;
           } catch (e) {
             summary.push.failed++;
@@ -8781,7 +8781,7 @@ async function dispatchDailySummary(env, date) {
           const res = await sendWebPush(env, sub, pushPayload);
           if (res.expired) {
             summary.push.expired++;
-            await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+            await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, user.id).run().catch(() => {});
           } else {
             summary.push.sent++;
           }
@@ -8967,7 +8967,7 @@ async function dispatchWeeklyDigest(env, startDate, endDate) {
           const res = await sendWebPush(env, sub, pushPayload);
           if (res.expired) {
             summary.push.expired++;
-            await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+            await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, user.id).run().catch(() => {});
           } else { summary.push.sent++; }
         } catch (e) { summary.push.failed++; console.error(`Weekly digest push failed ${user.email}:`, e.message); }
       }
@@ -9014,7 +9014,7 @@ async function pushSuperusers(env, { title, body, tag, url = '/' }) {
       try {
         const res = await sendWebPush(env, sub, payload);
         if (res.expired) {
-          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, user.id).run().catch(() => {});
         } else sent++;
       } catch (e) { console.error('Superuser push error:', e.message); }
     }
@@ -11028,17 +11028,28 @@ async function siteHasSongs(env) {
 }
 async function siteSongRows(env) {
   const [songs, player] = await env.DB.batch([
-    env.DB.prepare("SELECT id, title, bytes, seconds, on_site, created_at FROM site_songs ORDER BY sort, id"),
+    // Every column, not a list with `beat` in it: before migration-125 there is no such column, and the songs must still play.
+    env.DB.prepare("SELECT * FROM site_songs ORDER BY sort, id"),
     env.DB.prepare("SELECT show, song_id FROM site_player WHERE id = 1"),
   ]);
   const p = (player.results || [])[0];
   return { songs: songs.results || [], show: p ? p.show === 1 : true, songId: p ? p.song_id : null };
 }
+// Where a song's beats are (migration-125): the time of every 8th beat, in milliseconds; the ones between are evenly spaced.
+// Buddy dances to it on the website. Points and not one tempo: the songs speed up and slow down by up to 0.4 s as they go.
+// The gaps are 8 beats at 30 to 240 a minute. null = no beat, and Buddy stands still.
+function siteSongBeat(v, seconds) {
+  if (!Array.isArray(v) || v.length < 2 || v.length > 1000 || !v.every(Number.isInteger)) return null;
+  if (v[0] < 0 || v[v.length - 1] > (seconds + 20) * 1000) return null;
+  return v.every((t, i) => !i || (t - v[i - 1] >= 2000 && t - v[i - 1] <= 16000)) ? v : null;
+}
+const siteSongBeatOf = (r) => { try { return siteSongBeat(JSON.parse(r.beat || "null"), r.seconds); } catch (_) { return null; } };
 // The whole answer of every Hub action, so the page redraws from what the server holds.
 async function siteSongList(env) {
   const { songs, show, songId } = await siteSongRows(env);
   return {
-    songs: songs.map(r => ({ id: r.id, title: r.title, seconds: r.seconds, bytes: r.bytes, onSite: r.on_site === 1, createdAt: r.created_at })),
+    songs: songs.map(r => ({ id: r.id, title: r.title, seconds: r.seconds, bytes: r.bytes, onSite: r.on_site === 1, createdAt: r.created_at,
+      beat: siteSongBeatOf(r) })),
     player: { show, songId }, maxSongs: SITE_SONGS_MAX, maxBytes: SITE_SONG_MAX_BYTES,
   };
 }
@@ -11054,7 +11065,7 @@ async function servePublicSongs(request, env, url, base) {
   }
   // 🔑 Built field by field. Nothing from a row reaches the body unless it is named here.
   const songs = rows.songs.filter(r => r.on_site === 1).map(r => ({
-    id: r.id, title: r.title, seconds: r.seconds, audio: `${url.origin}/public/v1/song/${r.id}.mp3`,
+    id: r.id, title: r.title, seconds: r.seconds, audio: `${url.origin}/public/v1/song/${r.id}.mp3`, beat: siteSongBeatOf(r),
   }));
   const body = {
     version: 1, generatedAt: new Date(Date.now()).toISOString(), songs,
@@ -12307,7 +12318,7 @@ async function handleSiteSlideAction(request, env, url, currentUser, corsJson, r
 //   site-songs         GET   every song in order, and the home page's player
 //   site-song-file     GET   ?id: one song's audio, on the site or not, for Listen
 //   site-song-upload   POST  multipart {file, title}: an MP3 up to 20 MB. It starts off the site
-//   site-song-save     POST  {id, title?, onSite?}
+//   site-song-save     POST  {id, title?, onSite?, beat?}: beat as siteSongBeat takes it, or null for none
 //   site-song-order    POST  {ids}: every song, first to last
 //   site-song-player   POST  {show?, songId?}: the home page's player; songId null = no song
 //   site-song-delete   POST  {id}: the song and its file, for good
@@ -12336,6 +12347,7 @@ async function handleSiteSongAction(request, env, url, currentUser, corsJson, re
     const r = await env.DB.prepare("SELECT r2_key FROM site_songs WHERE id = ?").bind(Number(url.searchParams.get("id")) || 0).first();
     if (!r) return gone();
     return serveR2Ranged(request, env, r.r2_key, {
+      ...corsJson,   // the page also reads the file, to find its beat
       "Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
       "Cache-Control": "private, max-age=3600",
     }, gone);
@@ -12383,17 +12395,25 @@ async function handleSiteSongAction(request, env, url, currentUser, corsJson, re
   const isId = (v) => Number.isInteger(v) && v > 0;
 
   if (action === "site-song-save") {
-    const bad = siteOnlyKeys(b, ["id", "title", "onSite"]); if (bad) return send(400, { error: bad });
+    const bad = siteOnlyKeys(b, ["id", "title", "onSite", "beat"]); if (bad) return send(400, { error: bad });
     if (!isId(b.id)) return send(400, { error: "id is a song's id" });
-    if (b.title === undefined && b.onSite === undefined) return send(400, { error: "Send a title, onSite, or both" });
+    if (b.title === undefined && b.onSite === undefined && b.beat === undefined) return send(400, { error: "Send a title, onSite, or a beat" });
     const title = b.title === undefined ? null : siteText(b.title, SITE_SONG_TITLE_MAX);
     if (b.title !== undefined && !title) return send(400, { error: `title: 1 to ${SITE_SONG_TITLE_MAX} characters` });
     if (b.onSite !== undefined && typeof b.onSite !== "boolean") return send(400, { error: "onSite is true or false" });
     const on = b.onSite === undefined ? null : b.onSite ? 1 : 0;
+    if (b.beat !== undefined) {
+      const col = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('site_songs') WHERE name = 'beat'").first();
+      if (!col || !col.n) return send(503, { error: "Beats can't be saved yet: migration-125 has not run.", code: "NO_BEAT_COLUMN" });
+      const row = await env.DB.prepare("SELECT seconds FROM site_songs WHERE id = ?").bind(b.id).first();
+      if (!row) return gone();
+      if (b.beat !== null && !siteSongBeat(b.beat, row.seconds)) return send(400, { error: "beat: the time of every 8th beat in milliseconds, first to last, or null" });
+    }
     const res = await env.DB.batch([
       env.DB.prepare("UPDATE site_songs SET title = COALESCE(?, title), on_site = COALESCE(?, on_site), updated_at = ? WHERE id = ?").bind(title, on, nowIso, b.id),
-      siteAuditStmt(env, "site_song", b.id, "save", currentUser, { ...(title && { title }), ...(on !== null && { onSite: b.onSite }) }),
+      siteAuditStmt(env, "site_song", b.id, "save", currentUser, { ...(title && { title }), ...(on !== null && { onSite: b.onSite }), ...(b.beat !== undefined && { beat: !!b.beat }) }),
       ...(on === 0 ? [unpick(b.id)] : []),
+      ...(b.beat !== undefined ? [env.DB.prepare("UPDATE site_songs SET beat = ? WHERE id = ?").bind(b.beat && JSON.stringify(b.beat), b.id)] : []),
     ]);
     return res[0].meta.changes === 1 ? respond({ songId: b.id }) : gone();
   }
@@ -17078,7 +17098,7 @@ async function backroomRemindLocation(env, { store, due, slot, s, people, reach,
           if (r.ok) delivered++;
           else if (r.expired) {
             reach.gone.add(sub.endpoint);
-            await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run().catch(() => {});
+            await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").bind(sub.endpoint, p.id).run().catch(() => {});
           }
         } catch (e) { pushErr++; console.error("backroom reminder push:", (e && e.message) || e); }
       }
@@ -17820,7 +17840,7 @@ async function handleBackroom(request, url, env, currentUser, isAdminSecret, cor
       try {
         const r = await sendWebPush(env, d, payload);
         if (r.ok) pushed++;
-        else if (r.expired) await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(d.endpoint).run().catch(() => {});
+        else if (r.expired) await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").bind(d.endpoint, currentUser.id).run().catch(() => {});
       } catch (e) { console.error("backroom reminder test push:", (e && e.message) || e); }
     }
     return out({ ok: pushed > 0, pushed, devices: devs.length, ...(pushed ? {} : { code: "NOT_SENT", error: "No device took the test" }) }, pushed ? 200 : 502);
@@ -19042,7 +19062,7 @@ async function dispatchIntervalSummary(env) {
       try {
         const res = await sendWebPush(env, sub, payload);
         if (res.expired) {
-          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, user.id).run().catch(() => {});
         }
       } catch (e) { console.error('Interval summary push error:', e.message); }
     }
@@ -20067,8 +20087,8 @@ async function sendEbayAlert(env, { tag, title, body }) {
     try {
       const res = await sendWebPush(env, sub, payload);
       if (res && res.expired) {
-        await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?")
-          .bind(sub.endpoint).run().catch(() => {});
+        await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?")
+          .bind(sub.endpoint, sub.user_id).run().catch(() => {});
       } else { sent++; }
       await env.DB.prepare(
         `INSERT INTO notification_log (id, user_id, type, event_type, status)
@@ -20230,7 +20250,7 @@ async function notifySupplyRequestNew(env, { requestId, requesterId, requesterEm
     const userIds = superusers.map(u => u.id);
     const placeholders = userIds.map(() => '?').join(',');
     const { results: subs } = await env.DB.prepare(
-      `SELECT ps.endpoint, ps.p256dh, ps.auth
+      `SELECT ps.user_id, ps.endpoint, ps.p256dh, ps.auth
        FROM push_subscriptions ps
        JOIN notification_preferences np ON np.user_id = ps.user_id
        WHERE ps.user_id IN (${placeholders}) AND np.push_enabled = 1 AND np.supply_notifications != 0`
@@ -20239,7 +20259,7 @@ async function notifySupplyRequestNew(env, { requestId, requesterId, requesterEm
       try {
         const res = await sendWebPush(env, sub, suPushPayload);
         if (res.expired) {
-          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, sub.user_id).run().catch(() => {});
         }
       } catch (e) { console.error('Supply new push error:', e.message); }
     }
@@ -20289,7 +20309,7 @@ async function notifySupplyRequestNew(env, { requestId, requesterId, requesterEm
       try {
         const res = await sendWebPush(env, sub, confirmPayload);
         if (res.expired) {
-          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, requesterId).run().catch(() => {});
         }
       } catch (e) { console.error('Supply confirm push error:', e.message); }
     }
@@ -20325,7 +20345,7 @@ async function notifyPhotoUpload(env, { store, count, photoType, uploaderEmail }
   const ids = admins.map(u => u.id);
   const placeholders = ids.map(() => '?').join(',');
   const { results: subs } = await env.DB.prepare(
-    `SELECT ps.endpoint, ps.p256dh, ps.auth
+    `SELECT ps.user_id, ps.endpoint, ps.p256dh, ps.auth
      FROM push_subscriptions ps
      JOIN notification_preferences np ON np.user_id = ps.user_id
      WHERE ps.user_id IN (${placeholders}) AND np.push_enabled = 1 AND np.upload_alerts != 0`
@@ -20334,7 +20354,7 @@ async function notifyPhotoUpload(env, { store, count, photoType, uploaderEmail }
     try {
       const res = await sendWebPush(env, sub, payload);
       if (res.expired) {
-        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, sub.user_id).run().catch(() => {});
       }
     } catch (e) { console.error('Photo upload push error:', e.message); }
   }
@@ -20365,7 +20385,7 @@ async function notifySupplyStatusChange(env, { requestId, requesterId, requester
     try {
       const res = await sendWebPush(env, sub, pushPayload);
       if (res.expired) {
-        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, requesterId).run().catch(() => {});
       }
     } catch (e) { console.error('Supply status push error:', e.message); }
   }
@@ -20426,7 +20446,7 @@ async function notifySupplyBudget80(env, { store, year, month, budget, spent }) 
   const userIds = superusers.map(u => u.id);
   const placeholders = userIds.map(() => '?').join(',');
   const { results: subs } = await env.DB.prepare(
-    `SELECT ps.endpoint, ps.p256dh, ps.auth
+    `SELECT ps.user_id, ps.endpoint, ps.p256dh, ps.auth
      FROM push_subscriptions ps
      JOIN notification_preferences np ON np.user_id = ps.user_id
      WHERE ps.user_id IN (${placeholders}) AND np.push_enabled = 1 AND np.supply_notifications != 0`
@@ -20436,7 +20456,7 @@ async function notifySupplyBudget80(env, { store, year, month, budget, spent }) 
     try {
       const res = await sendWebPush(env, sub, pushPayload);
       if (res.expired) {
-        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, sub.user_id).run().catch(() => {});
       }
     } catch (e) { console.error('Supply budget push error:', e.message); }
   }
@@ -20469,7 +20489,7 @@ async function notifySupplyComment(env, { requestId, store, commenterId, comment
       try {
         const res = await sendWebPush(env, sub, pushPayload);
         if (res.expired) {
-          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, requesterId).run().catch(() => {});
         }
       } catch (e) { console.error('Supply comment push error:', e.message); }
     }
@@ -20488,7 +20508,7 @@ async function notifySupplyComment(env, { requestId, store, commenterId, comment
     const userIds = superusers.map(u => u.id);
     const placeholders = userIds.map(() => '?').join(',');
     const { results: subs } = await env.DB.prepare(
-      `SELECT ps.endpoint, ps.p256dh, ps.auth
+      `SELECT ps.user_id, ps.endpoint, ps.p256dh, ps.auth
        FROM push_subscriptions ps
        JOIN notification_preferences np ON np.user_id = ps.user_id
        WHERE ps.user_id IN (${placeholders}) AND np.push_enabled = 1 AND np.supply_notifications != 0`
@@ -20497,7 +20517,7 @@ async function notifySupplyComment(env, { requestId, store, commenterId, comment
       try {
         const res = await sendWebPush(env, sub, pushPayload);
         if (res.expired) {
-          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, sub.user_id).run().catch(() => {});
         }
       } catch (e) { console.error('Supply comment push error:', e.message); }
     }
@@ -20609,9 +20629,43 @@ async function encryptPushPayload(plaintext, p256dhB64, authB64) {
   return out;
 }
 
+// Allowlisted Web Push service hosts (Chrome/Edge FCM, Google's two other hosts, Firefox/Mozilla, Safari/Apple,
+// Windows WNS, Samsung). A host missing here is refused and gets no alerts: github.com/pushpad/known-push-services.
+// Keep easy to extend if a browser vendor introduces a new Web Push domain.
+const PUSH_ENDPOINT_EXACT_HOSTS = new Set([
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'jmt17.google.com',
+  'updates.push.services.mozilla.com',
+]);
+const PUSH_ENDPOINT_SUFFIX_HOSTS = [
+  '.push.services.mozilla.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+  '.push.samsungosp.com',
+];
+
+function isAllowedPushEndpoint(endpoint) {
+  if (typeof endpoint !== 'string' || !endpoint || endpoint.trim() !== endpoint) return false;
+  let u;
+  try { u = new URL(endpoint); } catch (_) { return false; }
+  if (u.protocol !== 'https:') return false;
+  if (u.username || u.password) return false;
+  if (u.port !== '') return false;
+  const host = u.hostname.toLowerCase();
+  if (!host) return false;
+  if (PUSH_ENDPOINT_EXACT_HOSTS.has(host)) return true;
+  return PUSH_ENDPOINT_SUFFIX_HOSTS.some(
+    suffix => host.length > suffix.length && host.endsWith(suffix)
+  );
+}
+
 // Send a Web Push message to a single subscription.
 // subscription = { endpoint, p256dh, auth }; payload = JSON string or null
 async function sendWebPush(env, subscription, payload) {
+  if (!isAllowedPushEndpoint(subscription && subscription.endpoint)) {
+    throw new Error('Invalid push subscription endpoint');
+  }
   const origin = new URL(subscription.endpoint).origin;
   const jwt    = await buildVapidJwt(env, origin);
   const authHeader = `vapid t=${jwt},k=${env.VAPID_PUBLIC_KEY}`;
@@ -29904,7 +29958,7 @@ async function dispatchScheduleFailureAlert(env, draftId, reason) {
     for (const sub of (subs || [])) {
       try {
         const res = await sendWebPush(env, sub, payload);
-        if (res.expired) await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+        if (res.expired) await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(sub.endpoint, user.id).run().catch(() => {});
       } catch (e) { console.error('Schedule failure push error:', e.message); }
     }
   }
@@ -37099,29 +37153,39 @@ export default {
         if (!endpoint || !p256dh || !auth) {
           return new Response(JSON.stringify({ error: "Missing endpoint/p256dh/auth" }), { status: 400, headers: corsJson });
         }
+        if (!isAllowedPushEndpoint(endpoint)) {
+          return new Response(JSON.stringify({ error: "Invalid push subscription endpoint" }), { status: 400, headers: corsJson });
+        }
         const DEVICE_CAP = 5;
         const { results: existing } = await env.DB.prepare(
           "SELECT id FROM push_subscriptions WHERE user_id = ?"
         ).bind(currentUser.id).all();
-        // If this exact endpoint already exists for this user, it's a re-subscribe — just update
+        // If this exact endpoint already exists for this user, it's a re-subscribe — just update.
+        // Refuse cross-user reassignment rather than silently taking over another user's row.
         const { results: sameEndpoint } = await env.DB.prepare(
-          "SELECT id FROM push_subscriptions WHERE endpoint = ?"
+          "SELECT id, user_id FROM push_subscriptions WHERE endpoint = ?"
         ).bind(endpoint).all();
+        if (sameEndpoint?.length && sameEndpoint[0].user_id !== currentUser.id) {
+          return new Response(JSON.stringify({ error: "Push subscription endpoint is already registered to another user" }), { status: 409, headers: corsJson });
+        }
         if (!sameEndpoint?.length && (existing?.length || 0) >= DEVICE_CAP) {
           return new Response(JSON.stringify({ error: `Device cap reached (max ${DEVICE_CAP})` }), { status: 409, headers: corsJson });
         }
         const id = randomHex(16);
         const now = new Date().toISOString();
-        await env.DB.prepare(`
+        const upsertRes = await env.DB.prepare(`
           INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(endpoint) DO UPDATE SET
-            user_id    = excluded.user_id,
             p256dh     = excluded.p256dh,
             auth       = excluded.auth,
             user_agent = excluded.user_agent,
             created_at = excluded.created_at
+          WHERE push_subscriptions.user_id = excluded.user_id
         `).bind(id, currentUser.id, endpoint, p256dh, auth, userAgent || null, now).run();
+        if (upsertRes?.meta && upsertRes.meta.changes === 0) {
+          return new Response(JSON.stringify({ error: "Push subscription endpoint is already registered to another user" }), { status: 409, headers: corsJson });
+        }
         // Ensure a notification_preferences row exists
         await env.DB.prepare(`
           INSERT INTO notification_preferences (user_id, push_enabled, daily_summary, updated_at)
@@ -37208,7 +37272,7 @@ export default {
             const result = await sendWebPush(env, sub, payload);
             if (result.expired) {
               expired++;
-              await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+              await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").bind(sub.endpoint, currentUser.id).run();
             } else {
               sent++;
             }

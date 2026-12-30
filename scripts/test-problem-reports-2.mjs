@@ -21,7 +21,7 @@ const pushes = [], mails = [];
 let resendStatus = 200;   // what the fake Resend answers; 422 is a refusal it never retries
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
-  if (u.startsWith('https://push.example/')) { pushes.push({ sub: u.slice(21), encrypted: !!opts.body }); return new Response('', { status: 201 }); }
+  if (u.startsWith('https://fcm.googleapis.com/')) { pushes.push({ sub: u.slice('https://fcm.googleapis.com/'.length), encrypted: !!opts.body }); return new Response('', { status: 201 }); }
   if (u === 'https://api.resend.com/emails') {
     mails.push({ ...JSON.parse(opts.body), key: (opts.headers || {})['Idempotency-Key'] });
     return resendStatus === 200 ? new Response(JSON.stringify({ id: 'em_' + mails.length }), { status: 200 }) : new Response('refused', { status: resendStatus });
@@ -69,7 +69,7 @@ function env0({ push = 'on', keys = true, m104 = true, m105 = true, m106 = true 
   if (push) env.PROBLEM_PUSH = push;
   db.prepare("UPDATE sessions SET expires_at = '2099-01-01T00:00:00.000Z'").run();
   db.prepare("UPDATE users SET pin_hash = 'pin' WHERE id = 'u-staff'").run();
-  db.prepare("INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES ('sub-su','u-su','https://push.example/sub-su',?,?,'2026-01-01')").run(P256DH, AUTH);
+  db.prepare("INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES ('sub-su','u-su','https://fcm.googleapis.com/sub-su',?,?,'2026-01-01')").run(P256DH, AUTH);
   // An expired session: a person whose sign-in ran out counts as signed out.
   db.prepare("INSERT INTO sessions (id,user_id,expires_at,created_at) VALUES ('sess-old','u-mgr1','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z')").run();
   return { db, env };

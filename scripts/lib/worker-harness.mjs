@@ -129,8 +129,8 @@ CREATE TABLE daily_sales (id INTEGER PRIMARY KEY AUTOINCREMENT, store TEXT NOT N
   total REAL, retail REAL, bin REAL, order_count INTEGER, avg_cart REAL, avg_items REAL, avg_txn_sec INTEGER,
   snapshot_time TEXT, UNIQUE(store, date));
 CREATE TABLE last_year_sales (store TEXT NOT NULL, date TEXT NOT NULL, retail REAL NOT NULL DEFAULT 0, bin REAL NOT NULL DEFAULT 0, PRIMARY KEY (store,date));
-CREATE TABLE notification_preferences (user_id TEXT PRIMARY KEY, push_enabled INTEGER DEFAULT 1, daily_summary INTEGER DEFAULT 1, weekly_digest INTEGER DEFAULT 1, interval_summary TEXT DEFAULT 'off', upload_alerts INTEGER DEFAULT 1);
-CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT, p256dh TEXT, auth TEXT, created_at TEXT);
+CREATE TABLE notification_preferences (user_id TEXT PRIMARY KEY, push_enabled INTEGER DEFAULT 1, daily_summary INTEGER DEFAULT 1, weekly_digest INTEGER DEFAULT 1, interval_summary TEXT DEFAULT 'off', upload_alerts INTEGER DEFAULT 1, updated_at TEXT);
+CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, user_agent TEXT, created_at TEXT);
 CREATE TABLE supply_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_email TEXT NOT NULL, store TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', priority TEXT NOT NULL DEFAULT 'normal', invoice_number TEXT, cost REAL, notes TEXT,
   submitted_at TEXT, updated_at TEXT);
