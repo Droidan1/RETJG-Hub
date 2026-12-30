@@ -1,4 +1,4 @@
-# Landing page: the Live Sales card counts the open stores too (2026-12-30) — BUILT (cache v427)
+# Landing page: the Live Sales card counts the open stores too (2026-12-30) — LIVE (#577, cache v427)
 
 **Ask (Brian):** stop the Live Sales card counting South Bend in "4 stores" and "of 4 selling". Built on #576, so merge that one first.
 
@@ -6,11 +6,11 @@
 - [x] The line under the card's name says no number until the card's figures are in; it used to show the closed store's count first.
 - [x] `scripts/browser-south-bend-closed.mjs` reads the card for Dec 28, Dec 29, Jan 5 and a December range. Six of its checks fail without the fix.
 - [x] All 199 suites; browser checks for South Bend, Live Sales, E-Commerce, landing range and landing retry.
-- [ ] Merge, after #576. Page only: no worker deploy, no migration.
+- [x] Merged after #576. Page only. Live page matches main; the card says 3 stores.
 
 **Left alone:** the worker still lists South Bend as a live store, so the Live Sales pages keep its December shows.
 
-# Landing page: the Bargain Lane card counts the open stores (2026-12-30) — BUILT (cache v426)
+# Landing page: the Bargain Lane card counts the open stores (2026-12-30) — LIVE (#576, cache v426)
 
 **Ask (Brian):** the card said "6 stores" beside a correct "4 of 4 reporting".
 
@@ -19,7 +19,7 @@
 - [x] The line uses the same open-store count as the card's Stores tile, so a range that holds December still counts South Bend.
 - [x] `scripts/browser-south-bend-closed.mjs` reads the line for Dec 28, Dec 29, Jan 5 and a December range. Six of its checks fail on main.
 - [x] All 199 suites; browser checks for South Bend, landing range, landing retry, Live Sales and E-Commerce.
-- [ ] Merge. Page only: no worker deploy, no migration.
+- [x] Merged. Page only. The live card says 4 stores.
 
 **Next:** the Live Sales card had the same fault; see the entry above.
 
