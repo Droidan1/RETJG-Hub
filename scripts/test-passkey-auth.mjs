@@ -7,6 +7,7 @@
 //      permitted in staging (APP_ORIGIN set) on both register and auth finish.
 //   4. What a device is asked for (2026-12-30): a passkey it can find by itself, in either signature kind (Windows
 //      Hello often has only RS256); two tries open at once each finish; a removed passkey is told apart.
+//   5. One answer signs in once (2026-12-30), sent twice at the same instant or again before KV has caught up.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -109,7 +110,10 @@ function seedCredential(db, { userId = 'u-su', credId, coseKey, signCount = 5 })
   ).run('wc-1', userId, credId, b64url(coseKey), signCount, new Date().toISOString(), 'Test Key');
 }
 
-async function runAssertion({ db, env, credId, privateKey, flags = 0x05, signCount = 6, origin = 'https://www.retjghub.com' }) {
+// What a device sends back after passkey-auth-begin: a signed answer, ready to post.
+async function signAnswer({ env, credId, privateKey, flags = 0x05, signCount = 6, origin = 'https://www.retjghub.com' }) {
+  // Two sign-ins in one millisecond look like one answer used twice. A person can't do that; this script can.
+  await new Promise(r => setTimeout(r, 3));
   const beginRes = await worker.fetch(req('/?action=passkey-auth-begin', {
     method: 'POST',
     body: {},
@@ -136,18 +140,19 @@ async function runAssertion({ db, env, credId, privateKey, flags = 0x05, signCou
   ));
   const derSig = rsa ? rawSig : p1363ToDer(rawSig);
 
-  const res = await worker.fetch(req('/?action=passkey-auth-finish', {
-    method: 'POST',
-    body: {
-      id: credId,
-      response: {
-        clientDataJSON: b64url(clientDataJSON),
-        authenticatorData: b64url(authData),
-        signature: b64url(derSig),
-      },
+  return {
+    id: credId,
+    response: {
+      clientDataJSON: b64url(clientDataJSON),
+      authenticatorData: b64url(authData),
+      signature: b64url(derSig),
     },
-  }), env, ctx);
+  };
+}
+const sendAnswer = (env, body) => worker.fetch(req('/?action=passkey-auth-finish', { method: 'POST', body }), env, ctx);
 
+async function runAssertion({ db, env, credId, ...how }) {
+  const res = await sendAnswer(env, await signAnswer({ env, credId, ...how }));
   const row = db.prepare('SELECT sign_count FROM webauthn_credentials WHERE credential_id = ?').get(credId);
   return {
     status: res.status,
@@ -354,6 +359,45 @@ const begin = async (env, user = 'u-su', deviceName = 'Test Device') => (await w
   const off = await runAssertion({ db, env, credId, privateKey: keyPair.privateKey });
   eq(`${off.status} ${off.body.code}`, '401 undefined', "a suspended account is refused, and its passkey is kept");
   ok(!off.setCookie, 'a suspended account gets no session');
+}
+
+// ── 13. One answer signs in once ─────────────────────────────────────────────
+// Counter 0 throughout: a synced passkey (iCloud, Google) never counts up, so the counter check can't catch a repeat.
+{
+  const fresh = () => {
+    const t = makeTestEnv();
+    seedCredential(t.db, { credId, coseKey: keyPair.coseKey, signCount: 0 });
+    t.sign = () => signAnswer({ env: t.env, credId, privateKey: keyPair.privateKey, signCount: 0 });
+    t.sessions = () => Number(t.db.prepare("SELECT COUNT(*) n FROM sessions WHERE id NOT LIKE 'sess-%'").get().n);
+    return t;
+  };
+  const statuses = async (sent) => (await Promise.all(sent)).map(r => r.status).sort().join();
+
+  const together = fresh(), twice = await together.sign();
+  eq(await statuses([sendAnswer(together.env, twice), sendAnswer(together.env, twice)]), '200,400', 'the same answer twice at once is accepted once');
+  eq(together.sessions(), 1, 'and makes one session');
+
+  // KV can go on returning a deleted key for about a minute, so a later copy may still find the challenge there.
+  const late = fresh(), again = await late.sign();
+  late.env.SALES_SNAPSHOTS.delete = async () => {};
+  eq((await sendAnswer(late.env, again)).status, 200, 'an answer is accepted');
+  const copy = await sendAnswer(late.env, again);
+  eq(copy.status, 400, 'a later copy is refused even while KV still has the challenge');
+  ok(!copy.headers.get('Set-Cookie'), 'and gets no session');
+  eq((await sendAnswer(late.env, await late.sign())).status, 200, 'the next real sign-in works');
+
+  // If the write that spends the answer fails, nobody can say it was not used before.
+  const broken = fresh(), unspent = await broken.sign();
+  broken.db.exec("CREATE TRIGGER no_spend BEFORE UPDATE ON webauthn_credentials BEGIN SELECT RAISE(FAIL, 'database down'); END");
+  eq((await sendAnswer(broken.env, unspent)).status, 400, 'an answer that cannot be marked used is refused');
+  eq(broken.sessions(), 0, 'and makes no session');
+
+  // During a deploy the old worker may start a sign-in that the new one finishes. Its challenge says only '1'.
+  const deploy = fresh(), started = await deploy.sign();
+  const { challenge } = JSON.parse(Buffer.from(started.response.clientDataJSON, 'base64url'));
+  await deploy.env.SALES_SNAPSHOTS.put(`webauthn:auth:${challenge}`, '1');
+  deploy.db.prepare('UPDATE webauthn_credentials SET last_used = ?').run(new Date(Date.now() - 3600000).toISOString());
+  eq(await statuses([sendAnswer(deploy.env, started), sendAnswer(deploy.env, started)]), '200,400', "a sign-in the old worker started finishes, once");
 }
 
 console.log(`${pass} passed, ${fail} failed`);

@@ -31148,7 +31148,8 @@ export default {
       try {
         const challenge = crypto.getRandomValues(new Uint8Array(32));
         const challengeB64 = bufToBase64url(challenge);
-        await env.SALES_SNAPSHOTS.put(`webauthn:auth:${challengeB64}`, '1', { expirationTtl: 300 });
+        // The value is when this sign-in started; passkey-auth-finish needs it to accept the answer only once.
+        await env.SALES_SNAPSHOTS.put(`webauthn:auth:${challengeB64}`, String(Date.now()), { expirationTtl: 300 });
         return new Response(JSON.stringify({
           challenge: challengeB64,
           rpId: WEBAUTHN_RP_ID,
@@ -31207,15 +31208,22 @@ export default {
         const sigBytes = base64urlToBytes(credResp.signature);
         const valid = await verifyPasskeySignature(publicKey, sigBytes, signedData);
         if (!valid) throw new Error('Signature verification failed');
-        // Validate and update sign count + last_used
+        // Validate the sign count
         const signCount = (authDataBytes[33]<<24|authDataBytes[34]<<16|authDataBytes[35]<<8|authDataBytes[36])>>>0;
         const storedCount = Number(cred.sign_count) || 0;
         if ((storedCount > 0 || signCount > 0) && signCount <= storedCount) {
           throw new Error('Signature counter regression detected');
         }
-        const now2 = new Date().toISOString();
-        await env.DB.prepare("UPDATE webauthn_credentials SET sign_count=?, last_used=? WHERE id=?")
-          .bind(signCount, now2, cred.wcId).run().catch(()=>{});
+        // 🛑 ONE ANSWER, ONE SIGN-IN, and this write is what decides it. Deleting the challenge from KV can't: two copies
+        // sent at once both read it first, and KV can return a deleted key for about a minute. So an answer counts only
+        // if its passkey has not been used since that sign-in started. Must come before the session, and must not be
+        // best-effort. A challenge saying '1' was started by the worker before this one, mid-deploy: at most 5 min old.
+        const begun = Number(storedChallenge) > 1 ? Number(storedChallenge) : Date.now() - 300000;
+        const now2 = new Date(Math.max(Date.now(), begun + 1)).toISOString();
+        const spent = await env.DB.prepare(
+          "UPDATE webauthn_credentials SET sign_count=?, last_used=? WHERE id=? AND (last_used IS NULL OR last_used <= ?)"
+        ).bind(signCount, now2, cred.wcId, new Date(begun).toISOString()).run();
+        if (spent.meta.changes !== 1) throw new Error('This sign-in was already used');
         await env.DB.prepare("UPDATE users SET last_login=? WHERE id=?").bind(now2, cred.user_id).run().catch(()=>{});
         // Create session
         const sessionId = randomHex(32);
