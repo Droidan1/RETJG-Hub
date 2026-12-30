@@ -5,6 +5,8 @@
 //      while preserving 0 -> 0 synced passkeys (iCloud Keychain / Google PM).
 //   3. Localhost WebAuthn origins rejected in production (APP_ORIGIN unset) and
 //      permitted in staging (APP_ORIGIN set) on both register and auth finish.
+//   4. What a device is asked for (2026-12-30): a passkey it can find by itself, in either signature kind (Windows
+//      Hello often has only RS256); two tries open at once each finish; a removed passkey is told apart.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -77,6 +79,20 @@ async function generatePasskeyPair() {
   return { privateKey: kp.privateKey, coseKey };
 }
 
+// The Windows Hello kind: an RSA key, and a signature that is not DER-wrapped.
+async function generateRsaPair() {
+  const kp = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: Uint8Array.from([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
+  const coseKey = cborMap([
+    [cborInt(1), cborInt(3)],
+    [cborInt(3), cborInt(-257)],
+    [cborInt(-1), cborBytes(Buffer.from(jwk.n, 'base64url'))],
+    [cborInt(-2), cborBytes(Buffer.from(jwk.e, 'base64url'))],
+  ]);
+  return { privateKey: kp.privateKey, coseKey };
+}
+
 function makeTestEnv({ staging = false } = {}) {
   const { db, env } = makeEnv(repo);
   db.exec(fs.readFileSync(path.join(repo, 'schema.sql'), 'utf8'));
@@ -112,12 +128,13 @@ async function runAssertion({ db, env, credId, privateKey, flags = 0x05, signCou
   const authData = Buffer.concat([rpIdHash, Buffer.from([flags]), scBuf]);
   const clientDataHash = crypto.createHash('sha256').update(clientDataJSON).digest();
   const signedData = Buffer.concat([authData, clientDataHash]);
+  const rsa = privateKey.algorithm.name !== 'ECDSA';
   const rawSig = Buffer.from(await crypto.subtle.sign(
-    { name: 'ECDSA', hash: 'SHA-256' },
+    rsa ? 'RSASSA-PKCS1-v1_5' : { name: 'ECDSA', hash: 'SHA-256' },
     privateKey,
     signedData
   ));
-  const derSig = p1363ToDer(rawSig);
+  const derSig = rsa ? rawSig : p1363ToDer(rawSig);
 
   const res = await worker.fetch(req('/?action=passkey-auth-finish', {
     method: 'POST',
@@ -140,16 +157,19 @@ async function runAssertion({ db, env, credId, privateKey, flags = 0x05, signCou
   };
 }
 
-async function runRegistration({ env, user = 'u-su', credIdBytes, coseKey, flags = 0x45, origin = 'https://www.retjghub.com' }) {
+async function runRegistration({ env, user = 'u-su', credIdBytes, coseKey, flags = 0x45, origin = 'https://www.retjghub.com', challenge: given }) {
   const cookieName = (env.API_ORIGIN && env.API_ORIGIN.includes('staging')) ? 'session_staging' : 'session';
   const authedReq = (pathUrl, body) => new Request('https://api.retjghub.com' + pathUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: `${cookieName}=sess-${user}` },
     body: JSON.stringify(body),
   });
-  const beginRes = await worker.fetch(authedReq('/?action=passkey-register-begin', { deviceName: 'Test Device' }), env, ctx);
-  eq(beginRes.status, 200, 'passkey-register-begin → 200');
-  const { challenge } = await beginRes.json();
+  let challenge = given;
+  if (!challenge) {
+    const beginRes = await worker.fetch(authedReq('/?action=passkey-register-begin', { deviceName: 'Test Device' }), env, ctx);
+    eq(beginRes.status, 200, 'passkey-register-begin → 200');
+    ({ challenge } = await beginRes.json());
+  }
 
   const rpIdHash = crypto.createHash('sha256').update('retjghub.com').digest();
   const signCount = Buffer.alloc(4);
@@ -282,6 +302,58 @@ const credId = b64url(Buffer.from('test-passkey-auth-cred-01'));
   const stg = makeTestEnv({ staging: true });
   const rStgLocal = await runRegistration({ env: stg.env, credIdBytes: Buffer.from('reg-stg-local'), coseKey: keyPair.coseKey, flags: 0x45, origin: 'http://localhost:8080' });
   eq(rStgLocal.status, 200, 'register-finish accepts localhost origin in staging');
+}
+
+// ── 9. What a device is asked to make ────────────────────────────────────────
+const begin = async (env, user = 'u-su', deviceName = 'Test Device') => (await worker.fetch(
+  req('/?action=passkey-register-begin', { method: 'POST', user, body: { deviceName } }), env, ctx)).json();
+{
+  const { env } = makeTestEnv();
+  const opts = await begin(env);
+  eq(JSON.stringify(opts.pubKeyCredParams.map(p => p.alg)), '[-7,-257]', 'ES256 first, then RS256 for Windows Hello');
+  // passkey-auth-begin names no credentials, so one the device cannot find by itself could never sign anyone in.
+  eq(opts.authenticatorSelection.residentKey, 'required', 'the passkey must be one the device can find by itself');
+  eq(opts.authenticatorSelection.requireResidentKey, true, 'the same, for a browser that only reads the older name');
+}
+
+// ── 10. A Windows Hello (RS256) passkey registers and signs in ───────────────
+{
+  const { db, env } = makeTestEnv();
+  const rsa = await generateRsaPair(), credIdBytes = Buffer.from('windows-hello-cred');
+  eq((await runRegistration({ env, credIdBytes, coseKey: rsa.coseKey })).status, 200, 'an RS256 passkey registers');
+  const good = await runAssertion({ db, env, credId: b64url(credIdBytes), privateKey: rsa.privateKey, signCount: 1 });
+  eq(good.status, 200, 'and signs in');
+  ok(good.setCookie && good.setCookie.includes('session='), 'with a session');
+  const other = await generateRsaPair();
+  const bad = await runAssertion({ db, env, credId: b64url(credIdBytes), privateKey: other.privateKey, signCount: 2 });
+  eq(bad.status, 400, "another RSA key's signature is refused");
+  ok(!bad.setCookie, 'and gets no session');
+}
+
+// ── 11. Two tries at once each finish; a challenge is one person's and works once ──
+{
+  const { db, env } = makeTestEnv();
+  const first = await begin(env, 'u-su', 'x'.repeat(200)), second = await begin(env, 'u-su', { not: 'text' });
+  const reg = (name, challenge, user) => runRegistration({ env, user, credIdBytes: Buffer.from(name), coseKey: keyPair.coseKey, challenge });
+  eq((await reg('someone-else', first.challenge, 'u-staff')).status, 400, "another person's challenge is refused");
+  eq((await reg('try-one', first.challenge)).status, 200, 'the first try still finishes after a second one started');
+  eq((await reg('try-two', second.challenge)).status, 200, 'and so does the second');
+  eq((await reg('try-three', first.challenge)).status, 400, 'a challenge works once');
+  const names = db.prepare('SELECT device_name n FROM webauthn_credentials ORDER BY rowid').all().map(r => r.n);
+  eq(names[0].length, 60, 'a very long device name is cut');
+  eq(typeof names[1], 'string', 'a device name that is not text is still saved as text');
+}
+
+// ── 12. A removed passkey is told apart from a suspended account ─────────────
+{
+  const { db, env } = makeTestEnv();
+  const gone = await runAssertion({ db, env, credId, privateKey: keyPair.privateKey });
+  eq(`${gone.status} ${gone.body.code}`, '401 UNKNOWN_PASSKEY', 'a passkey the Hub does not know gets the code that makes the phone forget it');
+  seedCredential(db, { credId, coseKey: keyPair.coseKey });
+  db.prepare("UPDATE users SET status = 'suspended' WHERE id = 'u-su'").run();
+  const off = await runAssertion({ db, env, credId, privateKey: keyPair.privateKey });
+  eq(`${off.status} ${off.body.code}`, '401 undefined', "a suspended account is refused, and its passkey is kept");
+  ok(!off.setCookie, 'a suspended account gets no session');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

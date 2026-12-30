@@ -418,6 +418,13 @@ One card (Brian, 2026-12-29, chosen from three previews). `#login-page` in
   the only choice on the page; there is no landing screen in front of it.
   `showLoginStep()` shows one of four screens (email, associate, sent,
   reset) and the tabs only on the first two.
+- **Face ID first where it is already on (2026-12-30).** On a device that has
+  signed in with Face ID or a fingerprint, or turned it on, `faceFirst()` puts
+  that button above the email form and makes it the green one. One green
+  button either way. Everywhere else the button stays under the "or".
+- **Say what to do, not what the browser said.** `passkeyProblem()` has the
+  words. A cancel is dim, not red: the browser gives the same answer for
+  "cancelled" and "nothing saved on this device".
 - **Card:** 432px, `op-panel` / `opl-panel` on the page ground, 1px hairline,
   `rounded-card`, no shadow. Under 640px it is the whole screen, with
   "Trouble signing in?" at the foot. It hangs from the top (10vh), not
@@ -434,7 +441,9 @@ One card (Brian, 2026-12-29, chosen from three previews). `#login-page` in
   with no account, so the page says "If … has an account".
 
 `scripts/browser-login.mjs` walks every way in, then measures all four
-screens in all four themes at four sizes.
+screens, and the Face ID first one, in all four themes at four sizes.
+`scripts/browser-passkey.mjs` turns Face ID on, signs in, and turns it off
+against the real worker with a virtual fingerprint reader.
 
 ---
 

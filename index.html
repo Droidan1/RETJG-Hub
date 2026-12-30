@@ -39,7 +39,7 @@
   (function () {
     'use strict';
     var API = 'https://api.retjghub.com/';      // build.sh rewrites this host for preview builds, as it does WORKER_BASE
-    var HUB_VERSION = 'dashboard-cache-v423';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
+    var HUB_VERSION = 'dashboard-cache-v424';  // = sw.js CACHE_NAME (test-problem-reports.mjs): bump the two together
     var rawFetch = window.fetch.bind(window);
     var HOUR = 3600e3, MAX_STEPS = 80, MAX_AUTO = 10, TAP_MS = 3000;   // 80 steps since Phase 2 (taps)
     // Phase 3: stuck-screen reports have their own cap, so a misfiring heuristic can't crowd out real crash reports.
@@ -1652,9 +1652,10 @@
           <p id="login-error" role="alert" class="hidden text-sm text-opl-bad dark:text-[#f87171]"></p>
           <button id="login-btn" type="submit" class="w-full h-[50px] rounded-[10px] bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-base transition-colors disabled:opacity-60">Email me a sign-in link</button>
         </form>
-        <!-- Shown by initPasskeyLoginButton when this device has Face ID, Touch ID or the like -->
+        <!-- Shown by initPasskeyLoginButton when this device has Face ID, Touch ID or the like. On a device where it is
+             already turned on, faceFirst() puts it above the email form, as the green button. -->
         <div id="passkey-login-wrap" class="hidden">
-          <div class="flex items-center gap-3 my-4 text-[13px] text-opl-inkDim dark:text-op-inkDim before:content-[''] before:flex-1 before:h-px before:bg-[rgba(20,16,8,0.12)] dark:before:bg-op-borderHi after:content-[''] after:flex-1 after:h-px after:bg-[rgba(20,16,8,0.12)] dark:after:bg-op-borderHi">or</div>
+          <div id="passkey-or" class="flex items-center gap-3 my-4 text-[13px] text-opl-inkDim dark:text-op-inkDim before:content-[''] before:flex-1 before:h-px before:bg-[rgba(20,16,8,0.12)] dark:before:bg-op-borderHi after:content-[''] after:flex-1 after:h-px after:bg-[rgba(20,16,8,0.12)] dark:after:bg-op-borderHi">or</div>
           <button id="passkey-login-btn" type="button" onclick="passkeyLogin()"
             class="w-full h-[50px] flex items-center justify-center gap-2.5 rounded-[10px] border border-[color:var(--si-edge)] hover:bg-opl-bg dark:hover:bg-op-bg font-semibold text-base transition-colors disabled:opacity-60">
             <svg class="w-[22px] h-[22px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
@@ -10183,7 +10184,7 @@
               </div>
               <ul class="text-sm text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
                 <li>Sign in with Face ID, Touch ID, or Android biometrics — no code required</li>
-                <li>Register any device from Settings → Face Unlock / Biometrics</li>
+                <li>Register any device from Settings → Face ID or fingerprint</li>
                 <li>Each device registers separately; remove passkeys any time from Settings</li>
                 <li>Falls back to email sign-in if biometrics are unavailable</li>
               </ul>
@@ -10508,33 +10509,33 @@
           </div>
         </div>
 
-        <!-- Face Unlock / Passkey card -->
+        <!-- Face ID or fingerprint (passkeys) card -->
         <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
           <button onclick="togglePasskeySettings()" class="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
             <span class="flex-shrink-0 w-8 h-8 rounded-lg bg-[#3BB54A]/10 flex items-center justify-center">
               <svg class="w-4 h-4 text-accent-green" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M3 20c0-4 4-7 9-7s9 3 9 7"/><path d="M15 13l1.5 1.5L19 12" stroke-width="2.5"/></svg>
             </span>
             <div class="flex-1 min-w-0">
-              <p class="text-sm font-semibold text-gray-900 dark:text-white">Face Unlock / Biometrics</p>
+              <p class="text-sm font-semibold text-gray-900 dark:text-white">Face ID or fingerprint</p>
               <p class="text-xs text-gray-500 dark:text-gray-400" id="passkey-settings-subtitle">Sign in without a code</p>
             </div>
             <svg id="passkey-settings-chevron" class="w-4 h-4 text-opl-inkDim dark:text-op-inkDim transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div id="passkey-settings-content" class="hidden border-t border-gray-100 dark:border-gray-700 px-5 py-5 space-y-4">
-            <p class="text-sm text-gray-600 dark:text-gray-300">Use Face ID, Touch ID, or your device's biometrics to sign in without a code. Each device registers separately.</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">Sign in with Face ID, Touch ID or your fingerprint instead of an email code. Turn it on once on each device you use.</p>
             <!-- Registered passkeys list -->
             <div id="passkey-list" class="space-y-2"></div>
             <!-- Register new -->
             <div class="pt-2">
-              <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Device nickname (optional)</label>
-              <input id="passkey-device-name" type="text" placeholder="e.g. iPhone 16 Pro"
-                class="w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3BB54A] mb-3" />
+              <label for="passkey-device-name" class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Device nickname (optional)</label>
+              <input id="passkey-device-name" type="text" maxlength="60" placeholder="e.g. iPhone 16 Pro"
+                class="w-full min-h-[44px] rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#3BB54A] mb-3" />
               <button id="passkey-register-btn" onclick="registerPasskey()"
-                class="w-full bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-sm py-2.5 rounded-lg transition-colors">
-                Enable Face Unlock on this device
+                class="w-full min-h-[44px] bg-[#3BB54A] hover:bg-[#32a040] text-[#06210f] font-semibold text-sm py-2.5 rounded-lg transition-colors disabled:opacity-60">
+                Turn on for this device
               </button>
-              <div id="passkey-register-error" class="hidden text-xs text-opl-bad dark:text-[#f87171] mt-2"></div>
-              <div id="passkey-register-success" class="hidden text-xs text-op-good dark:text-op-good mt-2 font-medium"></div>
+              <div id="passkey-register-error" role="alert" class="hidden text-sm text-opl-bad dark:text-[#f87171] mt-2"></div>
+              <div id="passkey-register-success" role="status" class="hidden text-sm text-op-good mt-2 font-medium"></div>
             </div>
           </div>
         </div>
@@ -12091,7 +12092,7 @@
     </div>
   </div>
 
-  <!-- ─────────── Biometric / Face Unlock enroll prompt (post-login) ─────────── -->
+  <!-- ─────────── Face ID or fingerprint: the offer after signing in ─────────── -->
   <div id="biometric-prompt-modal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4">
     <div class="absolute inset-0 bg-black/60" onclick="closeBiometricPrompt(false)"></div>
     <div class="relative bg-white dark:bg-op-panel dark:border dark:border-op-border rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center">
@@ -12100,7 +12101,7 @@
       </div>
       <h3 class="text-lg font-semibold text-gray-900 dark:text-op-ink">Enable faster sign-in</h3>
       <p class="mt-1.5 text-sm text-opl-inkDim dark:text-op-inkDim">Use Face ID, Touch ID, or your fingerprint to sign in next time — no email code needed.</p>
-      <div id="bio-prompt-error" class="hidden mt-3 text-xs text-opl-bad dark:text-[#f87171]"></div>
+      <div id="bio-prompt-error" role="alert" class="hidden mt-3 text-sm text-opl-bad dark:text-[#f87171]"></div>
       <div class="mt-5 flex flex-col gap-2">
         <button id="bio-prompt-enable" onclick="bioEnroll(this)" class="w-full py-2.5 rounded-xl bg-accent-green hover:bg-[#1ea34e] text-[#06210f] font-semibold text-sm transition-colors">Enable</button>
         <button onclick="closeBiometricPrompt(true)" class="w-full py-2 rounded-xl text-opl-inkDim dark:text-op-inkDim hover:text-gray-700 dark:hover:text-op-ink text-sm font-semibold transition-colors">Not now</button>
@@ -31355,66 +31356,43 @@
   window.maybeShowWhatsNew = maybeShowWhatsNew;
   window.closeWhatsNew = closeWhatsNew;
 
-  // ── Biometric / Face Unlock enroll prompt (post-login) ───────────
+  // ── Face ID or fingerprint: the offer after signing in ───────────
   const BIO_PROMPT_KEY = 'bioPromptDismissed';
-  async function maybeShowBiometricPrompt() {
+  const bioPromptDone = () => { try { localStorage.setItem(BIO_PROMPT_KEY, '1'); } catch (_) {} };
+  async function maybeShowBiometricPrompt(landedOn) {
     try { if (localStorage.getItem(BIO_PROMPT_KEY) === '1') return; } catch (_) {}
-    if (!window.PublicKeyCredential) return;            // unsupported browser
+    if (isAssociate(currentUser)) return;                // they sign in with their code; the worker refuses them one
     const wn = el('whatsnew-modal');                    // don't stack on What's New
     if (wn && !wn.classList.contains('hidden')) return;
-    let available = false;
-    try { available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (_) {}
-    if (!available) return;                              // no Face/Touch/fingerprint hardware
+    if (!await canUsePasskey()) return;                  // no Face/Touch/fingerprint hardware
     try {
       const resp = await fetch(`${WORKER_BASE}?action=passkey-list`, { credentials: 'include' });
       const data = await resp.json();
-      if (data && data.passkeys && data.passkeys.length) return; // already enrolled
+      if (!resp.ok) return;
+      // 🔑 On THIS device, not on any: someone with Face ID on their phone is still asked on their PC.
+      if ((data.passkeys || []).some(p => p.credential_id === passkeyHere())) return bioPromptDone();
     } catch (_) { return; }
-    const m = el('biometric-prompt-modal');
-    if (m) m.classList.remove('hidden');
+    // They have moved on and are doing something: ask next time, not over a half-filled form.
+    if (currentPage !== landedOn) return;
+    el('biometric-prompt-modal').classList.remove('hidden');
   }
   // persist=true (Not now) → don't prompt again; enrolling also persists.
   function closeBiometricPrompt(persist) {
     const m = el('biometric-prompt-modal');
     if (m) m.classList.add('hidden');
-    if (persist) { try { localStorage.setItem(BIO_PROMPT_KEY, '1'); } catch (_) {} }
+    if (persist) bioPromptDone();
   }
-  // Self-contained enrollment (doesn't depend on the Settings panel DOM).
   async function bioEnroll(btn) {
-    const errEl = el('bio-prompt-error');
-    if (errEl) errEl.classList.add('hidden');
-    if (!window.PublicKeyCredential) { if (errEl) { errEl.textContent = 'This device does not support biometric sign-in.'; errEl.classList.remove('hidden'); } return; }
-    const ua = navigator.userAgent;
-    const deviceName = ua.includes('iPhone') ? 'iPhone' : ua.includes('iPad') ? 'iPad' : ua.includes('Android') ? 'Android device' : 'This device';
-    if (btn) { btn.disabled = true; btn.textContent = 'Waiting for biometrics…'; }
+    passkeySay('bio-prompt-error', '');
+    btn.disabled = true; btn.textContent = 'Waiting for your device…';
     try {
-      const beginResp = await fetch(`${WORKER_BASE}?action=passkey-register-begin`, {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceName }),
-      });
-      const opts = await beginResp.json();
-      if (opts.error) throw new Error(opts.error);
-      opts.challenge = base64urlToBuffer(opts.challenge);
-      opts.user.id = base64urlToBuffer(opts.user.id);
-      if (opts.excludeCredentials) opts.excludeCredentials = opts.excludeCredentials.map(c => ({ ...c, id: base64urlToBuffer(c.id) }));
-      const credential = await navigator.credentials.create({ publicKey: opts });
-      if (!credential) throw new Error('Registration cancelled');
-      const finishResp = await fetch(`${WORKER_BASE}?action=passkey-register-finish`, {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: credential.id, rawId: bufToBase64url(credential.rawId), type: credential.type,
-          response: { clientDataJSON: bufToBase64url(credential.response.clientDataJSON), attestationObject: bufToBase64url(credential.response.attestationObject) },
-        }),
-      });
-      const result = await finishResp.json();
-      if (!result.ok) throw new Error(result.error || 'Registration failed');
-      try { localStorage.setItem(BIO_PROMPT_KEY, '1'); } catch (_) {}
-      closeBiometricPrompt(false);
-      if (typeof loadPasskeyList === 'function') { try { loadPasskeyList(); } catch (_) {} }
+      await createPasskey();
+      closeBiometricPrompt(true);
+      loadPasskeyList();
     } catch (e) {
-      if (e.name !== 'NotAllowedError' && errEl) { errEl.textContent = e.message; errEl.classList.remove('hidden'); }
+      passkeySay('bio-prompt-error', passkeyProblem(e, false), e.name !== 'NotAllowedError');
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Enable'; }
+      btn.disabled = false; btn.textContent = 'Enable';
     }
   }
   window.maybeShowBiometricPrompt = maybeShowBiometricPrompt;
@@ -54241,178 +54219,197 @@
   //  PASSKEY / FACE ID
   // ═══════════════════════════════════════════════════════════════
 
-  /** Check if platform authenticator is available and show the login button */
-  async function initPasskeyLoginButton() {
-    if (!window.PublicKeyCredential) return;
+  // Does this device have a face, fingerprint or PIN check to sign in with?
+  async function canUsePasskey() {
+    try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (_) { return false; }
+  }
+
+  // The passkey this device last made or signed in with (its credential id, which is no secret), or 'on' when all we
+  // know is that it has one. It puts Face ID first on the sign-in page, and tells this device's row from the others.
+  const PASSKEY_HERE = 'passkeyHere';
+  function passkeyHere() { try { return localStorage.getItem(PASSKEY_HERE) || ''; } catch (_) { return ''; } }
+  function rememberPasskey(id) {
+    try { if (id) localStorage.setItem(PASSKEY_HERE, id); else localStorage.removeItem(PASSKEY_HERE); } catch (_) {}
+  }
+  // A passkey the Hub no longer accepts: ask this device's password manager to stop offering it. Not every browser can.
+  function forgetPasskey(id) {
+    if (passkeyHere() === id) rememberPasskey('');
+    try { PublicKeyCredential.signalUnknownCredential({ rpId: 'retjghub.com', credentialId: id }).catch(() => {}); } catch (_) {}
+  }
+
+  async function passkeyCall(action, body) {
+    let resp;
     try {
-      const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-      if (available) {
-        el('passkey-login-wrap')?.classList.remove('hidden');
-      }
-    } catch(e) { /* ignore */ }
+      resp = await fetch(`${WORKER_BASE}?action=${action}`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+    } catch (_) { throw Object.assign(new Error('offline'), { hub: 'OFFLINE' }); }
+    const data = await resp.json().catch(() => ({ error: 'not JSON' }));
+    if (!resp.ok || data.error) throw Object.assign(new Error(data.error || `HTTP ${resp.status}`), { hub: data.code || 'REFUSED' });
+    return data;
+  }
+
+  // What to say when it didn't work, in words someone can act on. A browser gives one name, NotAllowedError, to
+  // "cancelled", "ran out of time" and "nothing saved on this device", so that one says what to do next.
+  function passkeyProblem(e, signingIn) {
+    if (window.hubLog) window.hubLog.step(`passkey ${signingIn ? 'sign-in' : 'set-up'}: ${e.hub || e.name}`);
+    if (e.name === 'NotAllowedError') return signingIn
+      ? "Not signed in. If this isn't set up on this device yet, sign in with email, then turn it on in Settings."
+      : 'Not turned on. Try again when you are ready.';
+    if (e.hub === 'OFFLINE') return "Couldn't reach the Hub. Check your connection and try again.";
+    if (e.hub === 'UNKNOWN_PASSKEY') return 'This was turned off for your account. Sign in with email, then turn it on again in Settings.';
+    if (e.hub === 'NO_READER') return "This device has no Face ID or fingerprint set up. Turn it on in the device's own settings first.";
+    if (e.name === 'NotSupportedError') return "This device can't save a Face ID or fingerprint sign-in. Keep using email.";
+    return signingIn ? "That didn't work. Try again, or sign in with email." : "That didn't work. Try again in a minute.";
+  }
+  // Under a button: red for a real failure, dim for a cancel. No text hides it.
+  function passkeySay(id, text, bad = true) {
+    const p = el(id);
+    p.textContent = text;
+    p.classList.toggle('hidden', !text);
+    for (const c of ['text-opl-bad', 'dark:text-[#f87171]']) p.classList.toggle(c, bad);
+    for (const c of ['text-opl-inkDim', 'dark:text-op-inkDim']) p.classList.toggle(c, !bad);
+  }
+
+  async function initPasskeyLoginButton() {
+    if (!await canUsePasskey()) return;
+    faceFirst(!!passkeyHere());
+    el('passkey-login-wrap').classList.remove('hidden');
+  }
+  // Where it is already turned on, Face ID or fingerprint is the first, green button and email sits under the "or".
+  function faceFirst(on) {
+    const wrap = el('passkey-login-wrap');
+    el('login-form-wrap')[on ? 'prepend' : 'append'](wrap);
+    wrap[on ? 'append' : 'prepend'](el('passkey-or'));
+    for (const [id, green] of [['passkey-login-btn', on], ['login-btn', !on]]) {
+      for (const c of ['bg-[#3BB54A]', 'hover:bg-[#32a040]', 'text-[#06210f]']) el(id).classList.toggle(c, green);
+      for (const c of ['border', 'border-[color:var(--si-edge)]', 'hover:bg-opl-bg', 'dark:hover:bg-op-bg']) el(id).classList.toggle(c, !green);
+    }
   }
 
   async function passkeyLogin() {
-    const btn = el('passkey-login-btn');
-    const errEl = el('passkey-login-error');
-    errEl.classList.add('hidden');
+    const btn = el('passkey-login-btn'), label = el('passkey-login-label');
+    passkeySay('passkey-login-error', '');
     btn.disabled = true;
-    el('passkey-login-label').textContent = 'Waiting for your device…';
+    label.textContent = 'Waiting for your device…';
+    let used = '';
     try {
-      // Get challenge from server (no email = discoverable credential)
-      const beginResp = await fetch(`${WORKER_BASE}?action=passkey-auth-begin`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({}),
-      });
-      const opts = await beginResp.json();
-      if (opts.error) throw new Error(opts.error);
-
-      // Convert base64url strings to ArrayBuffers for the API
+      const opts = await passkeyCall('passkey-auth-begin', {});
       opts.challenge = base64urlToBuffer(opts.challenge);
-      if (opts.allowCredentials) {
-        opts.allowCredentials = opts.allowCredentials.map(c => ({ ...c, id: base64urlToBuffer(c.id) }));
-      }
-
       const credential = await navigator.credentials.get({ publicKey: opts });
-      if (!credential) throw new Error('Authentication cancelled');
-
-      // Send assertion to server
-      const finishResp = await fetch(`${WORKER_BASE}?action=passkey-auth-finish`, {
-        method: 'POST', credentials: 'include',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          id: credential.id,
-          rawId: bufToBase64url(credential.rawId),
-          type: credential.type,
-          response: {
-            clientDataJSON: bufToBase64url(credential.response.clientDataJSON),
-            authenticatorData: bufToBase64url(credential.response.authenticatorData),
-            signature: bufToBase64url(credential.response.signature),
-            userHandle: credential.response.userHandle ? bufToBase64url(credential.response.userHandle) : null,
-          },
-        }),
+      used = credential.id;
+      label.textContent = 'Signing in…';
+      await passkeyCall('passkey-auth-finish', {
+        id: used,
+        response: {
+          clientDataJSON: bufToBase64url(credential.response.clientDataJSON),
+          authenticatorData: bufToBase64url(credential.response.authenticatorData),
+          signature: bufToBase64url(credential.response.signature),
+        },
       });
-      const result = await finishResp.json();
-      if (result.ok) {
-        hubReload();
-      } else {
-        throw new Error(result.error || 'Authentication failed');
-      }
-    } catch(e) {
-      if (e.name !== 'NotAllowedError') {
-        errEl.textContent = e.message;
-        errEl.classList.remove('hidden');
-      }
+      rememberPasskey(used);
+      hubReload();
+    } catch (e) {
+      if (e.hub === 'UNKNOWN_PASSKEY') { forgetPasskey(used); rememberPasskey(''); faceFirst(false); }
+      passkeySay('passkey-login-error', passkeyProblem(e, true), e.name !== 'NotAllowedError');
     } finally {
       btn.disabled = false;
-      el('passkey-login-label').textContent = 'Face ID or fingerprint';
+      label.textContent = 'Face ID or fingerprint';
     }
+  }
+
+  // Makes a passkey on this device and saves it to the account: Settings and the offer after signing in both use it.
+  // Resolves false if this device already had one.
+  async function createPasskey(deviceName) {
+    if (!await canUsePasskey()) throw Object.assign(new Error('no reader'), { hub: 'NO_READER' });
+    const ua = navigator.userAgent;
+    // An iPad says it is a Mac; only the iPad has a touch screen.
+    const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad'
+      : /Android/.test(ua) ? 'Android device' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'Computer';
+    const opts = await passkeyCall('passkey-register-begin', { deviceName: deviceName || device });
+    opts.challenge = base64urlToBuffer(opts.challenge);
+    opts.user.id = base64urlToBuffer(opts.user.id);
+    opts.excludeCredentials = opts.excludeCredentials.map(c => ({ ...c, id: base64urlToBuffer(c.id) }));
+    let credential;
+    try { credential = await navigator.credentials.create({ publicKey: opts }); } catch (e) {
+      if (e.name !== 'InvalidStateError') throw e;       // the browser's word for "one of excludeCredentials is on this device"
+      if (!passkeyHere()) rememberPasskey('on');
+      return false;
+    }
+    try {
+      await passkeyCall('passkey-register-finish', {
+        id: credential.id,
+        response: {
+          clientDataJSON: bufToBase64url(credential.response.clientDataJSON),
+          attestationObject: bufToBase64url(credential.response.attestationObject),
+        },
+      });
+    } catch (e) {
+      // The device kept a passkey the Hub refused. Offline is different: the Hub may have saved it before the line dropped.
+      if (e.hub !== 'OFFLINE') forgetPasskey(credential.id);
+      throw e;
+    }
+    rememberPasskey(credential.id);
+    return true;
   }
 
   async function registerPasskey() {
-    const btn = el('passkey-register-btn');
-    const errEl = el('passkey-register-error');
-    const successEl = el('passkey-register-success');
-    errEl.classList.add('hidden');
-    successEl.classList.add('hidden');
-    if (!window.PublicKeyCredential) {
-      errEl.textContent = 'Your browser does not support passkeys.';
-      errEl.classList.remove('hidden');
-      return;
-    }
-    const rawName = el('passkey-device-name').value.trim();
-    const deviceName = rawName || (navigator.userAgent.includes('iPhone') ? 'iPhone' : navigator.userAgent.includes('iPad') ? 'iPad' : navigator.userAgent.includes('Android') ? 'Android device' : 'This device');
+    const btn = el('passkey-register-btn'), good = el('passkey-register-success');
+    passkeySay('passkey-register-error', '');
+    good.classList.add('hidden');
     btn.disabled = true;
-    btn.textContent = 'Waiting for biometrics…';
+    btn.textContent = 'Waiting for your device…';
     try {
-      // Get creation options
-      const beginResp = await fetch(`${WORKER_BASE}?action=passkey-register-begin`, {
-        method: 'POST', credentials: 'include',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ deviceName }),
-      });
-      const opts = await beginResp.json();
-      if (opts.error) throw new Error(opts.error);
-
-      // Convert base64url to ArrayBuffer for WebAuthn API
-      opts.challenge = base64urlToBuffer(opts.challenge);
-      opts.user.id = base64urlToBuffer(opts.user.id);
-      if (opts.excludeCredentials) {
-        opts.excludeCredentials = opts.excludeCredentials.map(c => ({ ...c, id: base64urlToBuffer(c.id) }));
-      }
-
-      const credential = await navigator.credentials.create({ publicKey: opts });
-      if (!credential) throw new Error('Registration cancelled');
-
-      // Send to server
-      const finishResp = await fetch(`${WORKER_BASE}?action=passkey-register-finish`, {
-        method: 'POST', credentials: 'include',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          id: credential.id,
-          rawId: bufToBase64url(credential.rawId),
-          type: credential.type,
-          response: {
-            clientDataJSON: bufToBase64url(credential.response.clientDataJSON),
-            attestationObject: bufToBase64url(credential.response.attestationObject),
-          },
-        }),
-      });
-      const result = await finishResp.json();
-      if (result.ok) {
-        successEl.textContent = '✓ Face Unlock enabled on this device!';
-        successEl.classList.remove('hidden');
-        el('passkey-device-name').value = '';
-        loadPasskeyList();
-      } else {
-        throw new Error(result.error || 'Registration failed');
-      }
-    } catch(e) {
-      if (e.name !== 'NotAllowedError') {
-        errEl.textContent = e.message;
-        errEl.classList.remove('hidden');
-      }
+      const made = await createPasskey(el('passkey-device-name').value.trim());
+      good.textContent = made ? '✓ On. Next time, sign in with Face ID or fingerprint.' : '✓ It is already on for this device.';
+      good.classList.remove('hidden');
+      el('passkey-device-name').value = '';
+      loadPasskeyList();
+    } catch (e) {
+      passkeySay('passkey-register-error', passkeyProblem(e, false), e.name !== 'NotAllowedError');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Enable Face Unlock on this device';
+      btn.textContent = 'Turn on for this device';
     }
   }
 
+  let _passkeys = [];
   async function loadPasskeyList() {
     const listEl = el('passkey-list');
     if (!listEl) return;
     try {
       const resp = await fetch(`${WORKER_BASE}?action=passkey-list`, { credentials: 'include' });
       const data = await resp.json();
-      if (!data.passkeys || !data.passkeys.length) {
-        listEl.innerHTML = '<p class="text-xs text-opl-inkDim dark:text-op-inkDim">No passkeys registered yet.</p>';
+      if (!resp.ok) throw new Error(data.error);
+      _passkeys = data.passkeys || [];
+      if (!_passkeys.length) {
+        listEl.innerHTML = '<p class="text-xs text-opl-inkDim dark:text-op-inkDim">Not turned on anywhere yet.</p>';
         return;
       }
-      listEl.innerHTML = data.passkeys.map(pk => `
-        <div class="flex items-center justify-between bg-gray-50 dark:bg-gray-700/50 rounded-lg px-4 py-3">
+      listEl.innerHTML = _passkeys.map(pk => `
+        <div class="flex items-center justify-between bg-gray-50 dark:bg-op-bg rounded-lg px-4 py-3">
           <div>
             <p class="text-sm font-medium text-gray-900 dark:text-white">${escHtml(pk.device_name || 'Device')}</p>
-            <p class="text-xs text-opl-inkDim dark:text-op-inkDim">Added ${pk.created_at ? new Date(pk.created_at).toLocaleDateString() : '—'}${pk.last_used ? ' · Last used ' + new Date(pk.last_used).toLocaleDateString() : ''}</p>
+            <p class="text-xs text-opl-inkDim dark:text-op-inkDim">${pk.credential_id === passkeyHere() ? '<b>On this device</b> · ' : ''}Added ${pk.created_at ? new Date(pk.created_at).toLocaleDateString() : '—'}${pk.last_used ? ' · Last used ' + new Date(pk.last_used).toLocaleDateString() : ''}</p>
           </div>
-          <button onclick="deletePasskey('${pk.id}')" class="text-xs text-opl-bad dark:text-[#f87171] hover:text-red-700 font-medium ml-4 whitespace-nowrap">Remove</button>
+          <button onclick="deletePasskey('${pk.id}')" class="text-xs text-opl-bad dark:text-[#f87171] hover:text-red-700 font-medium ml-4 min-h-[44px] whitespace-nowrap">Remove</button>
         </div>
       `).join('');
     } catch(e) {
-      listEl.innerHTML = '<p class="text-xs text-opl-bad dark:text-[#f87171]">Failed to load passkeys.</p>';
+      listEl.innerHTML = '<p class="text-xs text-opl-bad dark:text-[#f87171]">Couldn\'t load your devices. Try again in a minute.</p>';
     }
   }
 
   async function deletePasskey(pkId) {
-    if (!await uiConfirm('Remove this passkey? You will need to use email login instead.')) return;
+    const pk = _passkeys.find(p => p.id === pkId);
+    if (!pk || !await uiConfirm(`Turn off Face ID or fingerprint sign-in for “${pk.device_name || 'Device'}”? Email sign-in still works.`, { okText: 'Turn off' })) return;
     try {
-      const resp = await fetch(`${WORKER_BASE}?action=passkey-delete`, {
-        method: 'POST', credentials: 'include',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ id: pkId }),
-      });
-      const data = await resp.json();
-      if (data.ok) loadPasskeyList();
-    } catch(e) { /* ignore */ }
+      await passkeyCall('passkey-delete', { id: pkId });
+      forgetPasskey(pk.credential_id);
+    } catch (e) {
+      uiAlert(passkeyProblem(e, false), { title: 'Not removed' });
+    }
+    loadPasskeyList();
   }
 
   let _passkeySettingsOpen = false;
@@ -55643,9 +55640,6 @@
         setTimeout(maybeShowWhatsNew, 700);
         // First-time pull-to-refresh hint (mobile, unobtrusive top chip).
         setTimeout(maybePtrHint, 1000);
-        // Biometric enroll prompt — slightly later, and it self-skips if the
-        // What's New popup is showing (so they don't stack).
-        setTimeout(maybeShowBiometricPrompt, 1400);
         // First-time dashboard coach-marks (queued; defer behind any popup).
         setTimeout(() => {
           firstHint('dash-more', '#hero-more-toggle', "Tap <b>More</b> for channel mix &amp; today's metrics.", { step: 1, total: 3 });
@@ -55654,6 +55648,10 @@
           firstHint('dash-channel', '#cm-retail-col', "New — tap <b>Retail</b> or <b>BIN</b> to filter the metrics below to just that channel.");
         }, 1800);
       });
+      // The Face ID or fingerprint offer, wherever this person lands: someone with more than one business lands on the
+      // picker, and was never asked. After What's New (700 ms), which it gives way to. Not over a page the phone just
+      // brought back.
+      if (!dlDeep && !back && landing !== 'no-access') Promise.resolve(loaded).finally(() => setTimeout(maybeShowBiometricPrompt, 1400, landing));
       // Cold-start deep link: SW opened a fresh window (e.g. /?view=hourly or
       // /?cf_store=…#content). Route after initial data loads, then strip the
       // params so a manual refresh doesn't re-trigger it.

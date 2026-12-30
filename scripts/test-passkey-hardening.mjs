@@ -211,7 +211,7 @@ const originalVictimRow = db.prepare('SELECT id, user_id, credential_id, public_
 {
   const { db: db2, env: env2 } = makeEnv(repo);
   // Deliberately omit webauthn_credentials table so INSERT fails with a non-UNIQUE error.
-  await env2.SALES_SNAPSHOTS.put('webauthn:reg:u-staff', 'test-challenge-non-unique');
+  await env2.SALES_SNAPSHOTS.put('webauthn:reg:test-challenge-non-unique', JSON.stringify({ userId: 'u-staff', deviceName: 'Test' }));
   const payload = await buildRegistrationPayload('test-challenge-non-unique', Buffer.from('fresh-cred-id-999'), attackerCoseKey);
   const errRes = await worker.fetch(req('/?action=passkey-register-finish', {
     method: 'POST',
@@ -220,6 +220,7 @@ const originalVictimRow = db.prepare('SELECT id, user_id, credential_id, public_
   }), env2, ctx);
   ok(errRes.status !== 409, `non-unique DB error does not return 409 (got ${errRes.status})`);
   eq(errRes.status, 400, 'non-unique DB error falls through to existing 400 handler');
+  ok(/webauthn_credentials/.test((await errRes.json()).error), 'and it is the database error, not an earlier refusal');
   void db2;
 }
 
