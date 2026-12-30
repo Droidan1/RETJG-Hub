@@ -1,3 +1,17 @@
+# Landing page: the Bargain Lane card counts the open stores (2026-12-30) — BUILT (cache v426)
+
+**Ask (Brian):** the card said "6 stores" beside a correct "4 of 4 reporting".
+
+**Cause:** the line printed `b.unitCount`, every store unit in the database. South Bend and Holland are closed but still units there.
+
+- [x] The line uses the same open-store count as the card's Stores tile, so a range that holds December still counts South Bend.
+- [x] `scripts/browser-south-bend-closed.mjs` reads the line for Dec 28, Dec 29, Jan 5 and a December range. Six of its checks fail on main.
+- [x] All 199 suites; browser checks for South Bend, landing range, landing retry, Live Sales and E-Commerce.
+- [ ] Merge. Page only: no worker deploy, no migration.
+
+**Left alone:** the Live Sales card still counts South Bend ("4 stores", "of 4 selling"). Its list comes from the worker (`liveScope`), which the
+Live Sales pages share, so it goes with the 2027 store removal.
+
 # One sign-in email signs in only once (2026-12-30) — branch `claude/email-sign-in-one-use`
 
 **Ask (Brian):** "fix the same double sign-in flaw in auth-verify and auth-verify-otp", then "Fix link message first".

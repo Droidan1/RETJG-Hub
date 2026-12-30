@@ -70,7 +70,7 @@ await Promise.all(CASES.map(async (cs) => {
     const real = window.fetch;
     window.fetch = async (u, o) => {
       const s = String(u), J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
+      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane', unitNoun: 'store', unitCount: 6, connected: true }] });
       const q = s.includes('?') ? new URL(s, location.href).searchParams : null;
       if (s.includes('history_d1=true')) {
         const out = {};
@@ -104,6 +104,16 @@ await Promise.all(CASES.map(async (cs) => {
   const printed = await page.evaluate(() => { setDateRange('today'); return Object.keys(dashCardPrint).length; });
   eq(printed, cs.today_.cards.length, `${L}: the print holds only the stores drawn`);
   eq(await page.evaluate(() => { const f = bargainLaneFigures(); return [f.reporting, f.storeCount]; }), [cs.landing, cs.landing], `${L}: landing counts`);
+  // The card's own line. auth-me counts six store units, the two closed ones included (as in prod), so
+  // the line must come from the open stores, like the Stores tile and "N of N reporting" under it.
+  const card = (range) => page.evaluate((range) => {
+    lpRange = range && resolvePreset('custom', ...range); renderLanding();
+    const c = document.querySelector('#landing-cards > div'), t = c.innerText.replace(/\s+/g, ' ');
+    return [c.querySelector('.text-xs').textContent.trim(), (/(\d+) of (\d+) reporting/.exec(t) || []).slice(1).join('/')];
+  }, range);
+  eq(await card(null), [`Clover POS · ${cs.landing} stores`, `${cs.landing}/${cs.landing}`], `${L}: landing card's line counts the open stores`);
+  eq((await card(['2026-12-01', '2026-12-28']))[0], 'Clover POS · 5 stores', `${L}: landing card over December counts South Bend`);
+  await page.evaluate(() => { lpRange = null; });
   eq(await page.evaluate(() => { const t = _asWeekTotals(); return `${t.storesReporting} / ${t.storeCount}`; }), cs.week, `${L}: All Stores, this week`);
   if (cs.december) eq(pick(await view('custom', '2026-12-01', '2026-12-31'), cs.december), cs.december, `${L}: looking back at December`);
   eq(await page.evaluate(() => { const d = document.createElement('select'); d.innerHTML = adStoreOptions(false, { openOnly: true });
