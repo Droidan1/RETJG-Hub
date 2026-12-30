@@ -1,3 +1,14 @@
+# Safer text and links on every page (#566) (2026-12-29)
+
+**Ask (Brian):** review #566, then "Push the fixes to #566's branch".
+
+- [x] Text from people (names, notes, POs) is escaped fully wherever the page writes it, and a link only opens a web address. Buttons no longer
+      carry names inside their code, so a name with a quote in it no longer breaks its button
+- [x] Fixed before the merge: a supply comment that failed to post showed codes (`&#39;`) in its pop-up; Problem Reports lost button names and
+      taps on Opportunity Buys rows and eBay chips. They read `data-user-action=delete` now, where it was `deleteUser()`
+- [x] Tested: the full suite, all 73 browser checks, a scan for raw codes on every page they open, and row taps in iPhone Safari (simulator)
+- [x] LIVE 2026-12-29: cache v423. Frontend only, no worker deploy or migration. Three clean passes, the live page is main's exactly
+
 # Eight browser checks brought up to date (2026-12-29)
 
 **Ask (Brian):** "Open the PR": fix the eight outdated checks found while testing #566. No app changes.
@@ -10,6 +21,7 @@ They failed on `main` with nothing wrong in the app, so they had stopped proving
       Now on a fixed day (2026-12-16), so a later closing can't break them. `browser-south-bend-closed.mjs` covers the closing
 - [x] Sticky app bar: it measured the box after each page's bar, and Jukebox keeps a hidden error line there. Now the first box that is drawn
 - [x] Each check passes, and each still fails on a planted fault (an unbroken copy as the control)
+- [x] #572 merged 2026-12-29
 
 # Three more Stitch security fixes (#563, #564, #565) (2026-12-29)
 
