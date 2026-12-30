@@ -167,5 +167,44 @@ const get = async (a, user) => (await worker.fetch(req(`/?action=${a}`, { user }
   ok(JSON.stringify(m.allowedUnits(lv1, 'live')) === '["BL14"]', 'live units resolve from the live grant (JSON text)');
 }
 
+// ── ...and the app does not ask for what it would be refused ───────────────
+// loadAll() runs at every sign-in and refresh, and ends by painting "Failed to load: Coliseum, … Data may be
+// incomplete." over whichever page is open. Once the gate above refuses an account without Bargain Lane, asking
+// anyway shows that error to someone with nothing wrong. The real loadAll from index.html is run here:
+// renderSkeletonCards is the first thing it does once it has decided to load, so reaching it means "it loads".
+{
+  const html = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
+  const fn = (head) => {
+    const at = html.indexOf(head), end = html.indexOf('\n  }\n', at);
+    if (at < 0 || end < 0) throw new Error(`index.html: ${head} not found`);
+    return html.slice(at, end + 4);
+  };
+  const roles = (html.match(/const FINANCIAL_ROLES = \[[^\]]*\];/) || [])[0];
+  const src = [roles, fn('function canSeeFinancials(user) {'), fn('function userBusinesses(user) {'), fn('async function loadAll(force = false) {')].join('\n');
+  const run = async (currentUser) => {
+    const hidden = { splash: false, app: true, 'error-banner': true };
+    const el = (id) => ({ classList: { add: () => { hidden[id] = true; }, remove: () => { hidden[id] = false; } } });
+    const LOADS = new Error('loads');
+    const loadAll = new Function('currentUser', 'el', 'renderSkeletonCards', `${src}\nreturn loadAll;`)(currentUser, el, () => { throw LOADS; });
+    const loads = await loadAll().then(() => false, (e) => { if (e !== LOADS) throw e; return true; });
+    return { loads, shell: hidden.splash && !hidden.app };
+  };
+  const who = (role, ...ids) => ({ role, businesses: ids.map(id => ({ id })) });
+  for (const [label, user, want] of [
+    ['a Live Sales admin',                  who('admin', 'live'),                       false],
+    ['an E-Commerce manager',               who('manager', 'ecom'),                     false],
+    ['an E-Commerce and Live Sales admin',  who('admin', 'ecom', 'live'),               false],
+    ['a Bargain Lane manager',              who('manager', 'bl'),                       true],
+    ['a Bargain Lane and Live Sales admin', who('admin', 'bl', 'live'),                 true],
+    ['a superuser',                         who('superuser', 'bl', 'ecom', 'live'),     true],
+    // Empty means the list could not be worked out, not "none": landingPageFor sends them to the dashboard.
+    ['an account whose businesses did not resolve', who('admin'),                       true],
+  ]) {
+    const r = await run(user);
+    ok(r.loads === want, `${label} ${want ? 'loads' : 'does not ask for'} the stores' sales`);
+    ok(r.shell, `${label} still gets past the splash screen`);
+  }
+}
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 if (fail || pass === 0) process.exit(1);
