@@ -1,0 +1,8 @@
+{
+  "name": "ats-export-bot",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Runs SkuStack's all-bins export for the Hub's ATS page, from a signed-in Chrome window on a Mac.",
+  "dependencies": { "playwright-core": "1.66.1" }
+}

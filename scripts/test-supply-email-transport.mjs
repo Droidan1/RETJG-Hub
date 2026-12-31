@@ -202,5 +202,58 @@ console.log('\na status that cycles back still notifies (a stable key would swal
      JSON.stringify(underReview.map(s => s.keys[0])));
 }
 
+// ── HTML escaping ─────────────────────────────────────────────────────────
+console.log('\nsupply request emails escape HTML tags and quotes in dynamic fields:');
+{
+  const r = rig();
+  responder = () => new Response(JSON.stringify({ id: 'msg_escape' }), { status: 200 });
+  const markers = {
+    item_name: '<b>marker-item</b> "3\\" x 5\\" & O\'Brien\'s"',
+    item_notes: '<u>marker-item-note</u>',
+    req_notes: '<em>marker-req-note</em> & "urgent"',
+  };
+  const res = await worker.fetch(req('/?action=supply-request-create', {
+    user: 'u-mgr1', method: 'POST',
+    body: {
+      store: 'BL1',
+      priority: 'normal',
+      notes: markers.req_notes,
+      items: [
+        { category: 'Cleaning', item_name: markers.item_name, quantity: 2, unit: 'boxes', notes: markers.item_notes },
+        { category: 'Office', item_name: 'Plain Tape', quantity: 1, unit: 'rolls', notes: '' },
+      ],
+    },
+  }), r.env, r.ctx);
+  await Promise.all(r.waits);
+
+  ok('endpoint succeeded', res.status === 200, String(res.status));
+  ok('an email reached the transport', sends.length >= 1, `${sends.length} sends`);
+  const html = sends[0]?.html || '';
+  ok('item_name raw HTML tag is not injected', !html.includes('<b>marker-item</b>'));
+  ok('item_name HTML and quotes are escaped without double-escaping',
+     html.includes('&lt;b&gt;marker-item&lt;/b&gt; &quot;3\\&quot; x 5\\&quot; &amp; O&#39;Brien&#39;s&quot;'));
+  ok('item notes raw HTML tag is not injected', !html.includes(markers.item_notes));
+  ok('item notes HTML is escaped', html.includes('&lt;u&gt;marker-item-note&lt;/u&gt;'));
+  ok('request notes raw HTML tag is not injected', !html.includes('<em>marker-req-note</em>'));
+  ok('request notes HTML and quotes are escaped',
+     html.includes('&lt;em&gt;marker-req-note&lt;/em&gt; &amp; &quot;urgent&quot;'));
+  ok('empty item notes still render as em-dash', html.includes('>—</td>'));
+
+  const id = JSON.parse(await res.text()).id;
+  sends = [];
+  const waits = [];
+  const statusNote = '<img src="x" onerror=\'alert(1)\'> & "delay"';
+  const statusRes = await worker.fetch(req(`/?action=supply-request-status&id=${id}`, {
+    user: 'u-su', method: 'PATCH', body: { id, status: 'on_hold', note: statusNote },
+  }), r.env, { waitUntil: p => waits.push(Promise.resolve(p).catch(() => {})), passThroughOnException: () => {} });
+  await Promise.all(waits);
+
+  const statusHtml = sends[0]?.html || '';
+  ok('status update endpoint succeeded', statusRes.status === 200, String(statusRes.status));
+  ok('status update note raw HTML is not injected', !statusHtml.includes('<img '));
+  ok('status update note escapes tags and both quote types',
+     statusHtml.includes('&lt;img src=&quot;x&quot; onerror=&#39;alert(1)&#39;&gt; &amp; &quot;delay&quot;'));
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\nall assertions passed');
 process.exit(fail ? 1 : 0);

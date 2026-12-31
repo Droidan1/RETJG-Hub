@@ -224,7 +224,9 @@ for (const theme of ['light', 'dark', 'oled']) {
     let chooser = false;
     page.on('filechooser', () => { chooser = true; });
     await page.click('#mos-ptag-btn'); await page.waitForTimeout(300);
-    check(chooser, `[${theme}] Scan pallet tag opens the camera / file picker`);
+    const cam = await page.evaluate(() => document.getElementById('hub-cam').open);
+    check(chooser !== cam, `[${theme}] Scan pallet tag opens the camera / file picker`);
+    if (cam) await page.click('#hc-cancel');
     await page.setInputFiles('#mos-ptag', PHOTO);
     await page.waitForFunction(() => !document.getElementById('mos-ptag-read').hidden, null, { timeout: 5000 });
     const scans = await calls(page, 'mos-pallet-scan');
@@ -276,7 +278,7 @@ await section('4. All stores, and a store change', async () => {
   let chooser = false;
   page.on('filechooser', () => { chooser = true; });
   await page.click('#mos-ptag-btn'); await page.waitForTimeout(400);
-  check(!chooser, '🛑 Scan pallet tag refuses on All stores too — no camera opens');
+  check(!chooser && !(await page.evaluate(() => document.getElementById('hub-cam').open)), '🛑 Scan pallet tag refuses on All stores too — no camera opens');
   // FW2: pick, then the button names the warehouse, and the POST says FW2.
   await page.selectOption('#mos-store', 'FW2'); await settle(page);
   await page.selectOption('#mos-pallet', '2'); await settle(page);

@@ -127,7 +127,12 @@ The repo is public either way. That's fine for site code, which has no secrets.
   - today's hours with any override applied;
   - **the bin price in effect right now**, resolved in the store's local time;
   - the week's schedule;
-  - the active preview: only `approved` and `starts_at ≤ now < ends_at`.
+  - the active preview: only `approved` and `starts_at ≤ now < ends_at`;
+  - (SEO plan, Brian 2026-12-18; additive, still `version: 1`) `hours`: the usual week, `sun`…`sat` each `{open, close}`
+    or null (closed that weekday), no override in it; `specialHours`: from today through today + 59, oldest first, only
+    the dates whose override changes the hours (`{date, closed, open, close}`; a price-only or same-hours override is not
+    listed). `week` applies overrides, so it cannot tell a holiday from a usual day; the site's schema.org Store block
+    needs the two apart.
 - **It never returns** drafts, names, emails, R2 keys or internal notes. Fields come from an explicit allowlist.
 - `GET /public/v1/img/<previewId>/<photoId>.<ext>` checks again that the preview is active, so a pull or expiry stops the images too. 🛑 It never carries the photo's R2 UUID: that UUID is the permanent `/p/` link.
 - Headers: `Cache-Control: public, max-age=60` and `Access-Control-Allow-Origin: *` without credentials.

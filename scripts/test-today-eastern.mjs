@@ -63,6 +63,7 @@ const rosterSrc = ['STORES', 'BUDGET_ONLY_STORES'].map((n) => {
 }).join('\n');
 const pageSrc = [
   rosterSrc,
+  ...['CLOSED_STORES', 'storeClosedBy', 'storesOpenSince'].map((n) => (html.match(new RegExp(`^  const ${n} = .*;$`, 'm')) || [''])[0]),
   lineFn('etTodayStr'), lineFn('etDayOf'), lineFn('etStartOfDay'), lineFn('rowDayKey'),
   blockFn('  function budgetOnlyRows(keep) {'), blockFn('  function budgetOnlyTotal(keep) {'),
   blockFn('  function rowAuction(r) {'),

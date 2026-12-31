@@ -12,6 +12,7 @@
 // Getting those confused is the same defect §4.1 exists to fix, one endpoint
 // further on. Only the platform is stubbed — Clover's HTTP responses, per
 // merchant, so each store can fail differently in the same request.
+import './lib/south-bend-open.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, ctx } from './lib/worker-harness.mjs';

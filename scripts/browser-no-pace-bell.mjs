@@ -22,6 +22,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\ndist/ is not built. Run: bash scripts/build.sh\n'); process.exit(2);
@@ -38,7 +39,9 @@ await new Promise(r => srv.listen(8098, r));
 const TZ = 'America/New_York';
 const OPEN = ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'];
 const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
-const TODAY = ymd(new Date());
+// A fixed day, not the real one: South Bend closed on 2026-12-29, and this needs all five stores open
+// (scripts/browser-south-bend-closed.mjs covers the closing).
+const TODAY = '2026-12-16', NOW = new Date(TODAY + 'T20:00:00Z');   // 3 pm Eastern
 const noon = (s) => new Date(s + 'T12:00:00Z');
 const shift = (s, n) => ymd(new Date(noon(s).getTime() + n * 86400000));
 const DATES = [];
@@ -58,7 +61,9 @@ const b = await chromium.launch({ executablePath: CHROME });
 const shots = [];
 for (const scheme of ['light', 'dark']) {
   const ctx = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 900 }, colorScheme: scheme });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage();
+  await page.clock.setFixedTime(NOW);
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
   await page.addInitScript(({ DATA, OPEN, dark }) => {
@@ -77,7 +82,7 @@ for (const scheme of ['light', 'dark']) {
         if (!OPEN.includes(st)) return J({});
         return J({ aggregate: { total: 2000, retail: 2000, bin: 0, avgCart: 20, avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
       }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { DATA, OPEN, dark: scheme === 'dark' });
 
@@ -101,6 +106,7 @@ for (const scheme of ['light', 'dark']) {
   const out = path.join(process.env.SHOT_DIR || '/tmp', `no-pace-bell-${scheme}.png`);
   await page.screenshot({ path: out, clip: { x: 0, y: 0, width: 1400, height: 420 } });
   shots.push(out);
+  ok(liveHits.length === 0, `${scheme}: 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 await b.close();

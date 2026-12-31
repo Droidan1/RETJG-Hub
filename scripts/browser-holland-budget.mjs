@@ -30,6 +30,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\ndist/ is not built. Run: bash scripts/build.sh\n'); process.exit(2);
@@ -51,13 +52,15 @@ const CLOSED = ['BL8'];                                  // counted only
 const UNIT = 1000;
 
 const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
-const TODAY = ymd(new Date());
+// A fixed day, not the real one: South Bend closed on 2026-12-29, and this needs all five stores open
+// (scripts/browser-south-bend-closed.mjs covers the closing).
+const TODAY = '2026-12-16', NOW = new Date(TODAY + 'T20:00:00Z');   // 3 pm Eastern
 // Walk UTC noon so a day step can never land on a DST seam.
 const noon = (s) => new Date(s + 'T12:00:00Z');
 const shift = (s, n) => ymd(new Date(noon(s).getTime() + n * 86400000));
 
-// 90 days back, 30 forward — enough that the whole calendar month is covered whatever
-// today is, so the Monthly card has a full month to sum.
+// 90 days back, 30 forward — enough that the whole calendar month is covered, so the
+// Monthly card has a full month to sum.
 const DATES = [];
 for (let i = -90; i <= 30; i++) DATES.push(shift(TODAY, i));
 
@@ -102,7 +105,9 @@ const b = await chromium.launch({ executablePath: CHROME });
 // the browser's zone (it is the Eastern date everywhere; scripts/browser-today-eastern.mjs
 // checks Tokyo and Los Angeles), and these budgets are the same every day in any case.
 const ctx = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 1200 } });
+const liveHits = await blockLiveApi(ctx);
 const page = await ctx.newPage();
+await page.clock.setFixedTime(NOW);
 const errs = [];
 page.on('pageerror', e => errs.push(e.message));
 
@@ -116,7 +121,7 @@ await page.addInitScript(({ DATA, OPEN }) => {
     const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
     if (s.includes('auth-me')) {
       return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin',
-                 stores: null, pages: {}, businesses: ['bl'] });
+                 stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
     }
     if (s.includes('history_d1=true')) {
       const st = new URL(s).searchParams.get('store');
@@ -132,7 +137,7 @@ await page.addInitScript(({ DATA, OPEN }) => {
       return J({ aggregate: { total: row.total, retail: row.total, bin: 0, avgCart: 20,
                               avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
     }
-    return real(u, o);
+    if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
   };
 }, { DATA, OPEN });
 
@@ -197,7 +202,8 @@ const rowSum = asBudgets.filter(Boolean).reduce((n, v) => n + Number(v.replace(/
 ok(Math.abs(rowSum - expect.week.all) < 0.01,
   `🔑 the rows ADD UP to the hero — rows ${money(rowSum)} vs hero ${money(expect.week.all)}`);
 ok(/5 \/ 5/.test(asHero), 'and Stores Reporting still reads 5 / 5 — a closed store reports nothing');
-ok(/All Stores Total/.test(asFooter) && asFooter.includes(money(expect.week.all)),
+// Sentence case since 1c59e35 (2026-11-05, "All stores total"); the budget is what this checks.
+ok(/All stores total/i.test(asFooter) && asFooter.includes(money(expect.week.all)),
   `the list's own total footer carries Holland too (${asFooter})`);
 
 ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
@@ -211,7 +217,9 @@ ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
 for (const scheme of ['dark', 'light']) {
   const c2 = await b.newContext({ timezoneId: TZ, viewport: { width: 1400, height: 1200 },
                                   colorScheme: scheme });
+  const liveHits2 = await blockLiveApi(c2);
   const p2 = await c2.newPage();
+  await p2.clock.setFixedTime(NOW);
   const e2 = [];
   p2.on('pageerror', e => e2.push(e.message));
   await p2.addInitScript((sc) => { try { localStorage.setItem('darkMode', String(sc === 'dark')); } catch (e) {} }, scheme);
@@ -220,7 +228,7 @@ for (const scheme of ['dark', 'light']) {
     window.fetch = async (u, o) => {
       const s = String(u);
       const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: ['bl'] });
+      if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
       if (s.includes('history_d1=true')) return J(DATA[new URL(s).searchParams.get('store')] || {});
       const q = s.includes('?') ? new URL(s).searchParams : null;
       if (q && q.get('since') && q.get('store')) {
@@ -229,7 +237,7 @@ for (const scheme of ['dark', 'light']) {
         const row = DATA[st][Object.keys(DATA[st])[0]];
         return J({ aggregate: { total: row.total, retail: row.total, bin: 0, avgCart: 20, avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
       }
-      return real(u, o);
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
     };
   }, { DATA, OPEN });
   await p2.goto('http://localhost:8097/', { waitUntil: 'domcontentloaded' });
@@ -273,9 +281,11 @@ for (const scheme of ['dark', 'light']) {
   ok(ratio >= 4.5, `${scheme}: badge contrast ${ratio.toFixed(2)}:1 >= 4.5:1 (${m.fg} on ${m.bg})`);
   ok(e2.length === 0, `${scheme}: no page errors: ` + e2.join(' | '));
   console.log(`   ${scheme}: contrast ${ratio.toFixed(2)}:1  ${m.fg} on ${m.bg}`);
+  ok(liveHits2.length === 0, `${scheme}: 🛑 nothing reached the live API` + (liveHits2.length ? ': ' + liveHits2.slice(0, 3).join(' ~ ') : ''));
   await c2.close();
 }
 
+ok(liveHits.length === 0, `main page: 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
 await b.close(); srv.close();
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

@@ -1,3 +1,38 @@
+## A `node_modules` link in a worktree reached main, and merging main deletes a real node_modules (2026-12-18)
+
+For the store-feed change I made a worktree and symlinked the Desktop checkout's `node_modules` into it, as the deploy
+notes suggest. `.gitignore` said `node_modules/`, and a pattern with a trailing slash matches only directories, so
+`git add -A` committed the symlink (18dd10d, merged as #502). I found it only when `git worktree remove` refused. In a
+scratch repo, merging a commit that tracks `node_modules` into a checkout with a real, ignored `node_modules/` folder
+deleted the folder silently and left the link (here a link to the Desktop folder: in the Desktop checkout, a link to
+itself).
+
+### The rule
+1. `.gitignore` says `node_modules`, no slash, so a symlink is ignored as well as a folder.
+2. Before committing in a worktree, read `git status --short` (or `git diff --cached --stat`): a `node_modules` line
+   there is the link, never something to commit. Prefer `git add <paths>` over `git add -A` in a worktree with links in it.
+3. A checkout that merged main between 18dd10d and the fix has a `node_modules` link instead of its folder: after
+   merging the fix, run `npm install` there.
+
+## Browser checks that passed while their mocks sent calls to production (2026-12-17)
+
+A sweep found ten `scripts/browser-*.mjs` reaching api.retjghub.com, 4 to 388 connections a run, and two more that
+could. Most ended their fetch mock with `return real(u, o)`, so every worker call they did not model (the dashboard's
+boot reads) went to production. Only one was ever noticed, because CORS refusals happened to fail its "no page errors"
+check (#498); the rest passed every check. Two blocked every outside request and still leaked: a scratch context that
+loaded the app with no mock at all, and an email preview in an `<iframe sandbox="">`, which Chrome runs in its own
+process where no Playwright route (page or context) sees its requests.
+
+### The rule
+1. A browser check answers every worker call in the page. End a fetch mock with
+   `if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s);`, never with the real fetch, and call
+   `blockLiveApi(ctx)` from `scripts/lib/no-live-api.mjs` on every context, checking its hits before `close()`.
+2. A check passing says nothing about whether it reached production, and neither does a route that "aborts
+   everything": `scripts/find-live-api-leaks.sh` does. It runs the checks with the host resolved to a local listener
+   and counts connections. Run it after adding or changing a browser check.
+3. A check that renders a sandboxed iframe launches with `--disable-features=IsolateSandboxedIframes`, or its frame's
+   requests bypass every route.
+
 ## A real figure went into a PR description on a public repo (2026-12-10, #476)
 
 The rule "no live figures in todo or commits" was in memory, and I kept it there: the todo and the commit used

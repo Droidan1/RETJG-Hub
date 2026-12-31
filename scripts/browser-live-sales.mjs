@@ -120,7 +120,11 @@ async function open({ theme = 'dark', width = 1400, height = 900, live = true, w
   if (clock) await page.clock.setFixedTime(clock);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) errs.push('console: ' + m.text()); });
+  // 🔑 Not ours: page.clock injects its fake clock into EVERY frame, and Website › Deals Emails' preview (#dle-pvf, static
+  // markup since #490, 2026-12-16) is an <iframe sandbox="">, so Chrome blocks the injection and logs this. A bare load
+  // logs nothing (measured 2026-12-18); only the clocked sections did.
+  const harness = /^Blocked script execution in 'about:blank' because the document's frame is sandboxed/;
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text()) && !harness.test(m.text())) errs.push('console: ' + m.text()); });
   await page.addInitScript(({ theme, biz }) => {
     try {
       localStorage.setItem('darkMode', String(theme !== 'light'));
@@ -296,14 +300,18 @@ for (const theme of ['light', 'dark']) {
     open: !document.querySelector('#page-live-overview .lv-chip-panel').classList.contains('hidden'),
     labels: [...document.querySelectorAll('#page-live-overview .lv-range-list button span')].map(n => n.textContent),
     want: RANGE_PRESETS.map(p => p.label),
-    checked: document.querySelector('#page-live-overview .lv-range-list button.font-bold span')?.textContent,
+    // Ticked = the button carrying the check mark (it was font-bold until the polish pass, 1c59e35, 2026-11-05).
+    checked: document.querySelector('#page-live-overview .lv-range-list button:has(svg) span')?.textContent,
   }));
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/picker-open.png` });   // eyeballing aid
   check(r.open, 'clicking the chip opens the panel');
   check(JSON.stringify(r.labels) === JSON.stringify(r.want), `the panel lists the dashboard's presets in its order (${r.labels.join(', ')})`);
-  check(r.checked === 'This Month', `This Month is ticked on open (${r.checked})`);
+  // The Overview opens on Today (Brian, 2026-12-21); it was This Month.
+  check(r.checked === 'Today', `Today is ticked on open (${r.checked})`);
   await page.keyboard.press('Escape');
   check(await page.evaluate(() => document.querySelector('#page-live-overview .lv-chip-panel').classList.contains('hidden')), 'Escape closes it');
+  const onOpen = await page.evaluate(() => ({ label: document.querySelector('#page-live-overview .lv-chip-label').textContent, big: document.querySelector('#lv-overview-body .lv-big')?.textContent }));
+  check(onOpen.label === 'Today' && onOpen.big === '$938.50', `the Overview opens on today's sales so far (${JSON.stringify(onOpen)})`);
 
   // A long range is fetched in ≤ 92-day pieces (the read's cap) and drawn by month.
   await page.evaluate(() => { window.__lvCalls = []; lvPickPreset('last12mo'); });
@@ -382,7 +390,7 @@ for (const live of [false, true]) {
     // one show each, 150 + 20 items; no auction today. Laid out like the others.
     check(card && /Today's sales \$938\.50 /.test(card) && !/Month to date/.test(card), `Live Sales card shows today's sales ($938.50), not the month (${card})`);
     check(card && /Whatnot \$938\.50 Auction \$0\.00 Avg show \$469\.25 /.test(card), `Live Sales card splits Whatnot / auction / avg show (${card})`);
-    check(card && /Pace · 2 of 4 selling No budget/.test(card) && /Shows 2 Items 170 Lots 0 stores 4/.test(card), `Live Sales card has the pace row and four tiles (${card})`);
+    check(card && /Pace · 2 of 3 selling No budget/.test(card) && /Shows 2 Items 170 Lots 0 stores 3/.test(card), `Live Sales card has the pace row and four tiles (${card})`);
     check(r.tiles[i] === 4 && r.tiles[i] === r.tiles[0], `Live Sales card has the Bargain Lane card's tile row (${r.tiles.join(', ')})`);
     // Any other range is that range: Yesterday = i = 1 only (Whatnot BL1 1001 + BL14 700).
     await page.click('#lp-range .rp-trigger');
@@ -479,7 +487,8 @@ for (const theme of ['light', 'dark', 'oled']) {
       check(rows.join(',') === '8:30 AM,11:00 AM,2:00 PM,5:00 PM', `${tag}: today's list (${rows})`);
       await page.evaluate(() => lcPickDay('2026-11-04'));
       const rows4 = await page.evaluate(() => [...document.querySelectorAll('#lv-calendar-body .lc-row')].map(e => e.querySelector('.am').innerText));
-      check(rows4.join(',') === 'SCHEDULED,CANCELLED,SCHEDULED', `${tag}: tapping the 4th lists its shows (${rows4})`);
+      // Sentence case since the polish pass (1c59e35, 2026-11-05): the chip lost its text-transform: uppercase.
+      check(rows4.join(',') === 'Scheduled,Cancelled,Scheduled', `${tag}: tapping the 4th lists its shows (${rows4})`);
       await page.click('#lv-calendar-body .lc-day.today .lc-hit');
     }
     // A finished show.

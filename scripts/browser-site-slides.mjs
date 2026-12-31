@@ -234,7 +234,8 @@ for (const dark of [true, false]) {
     const { page, errs } = await open(ADMIN, { dark });
     check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
     check(await page.evaluate(() => { const e = document.getElementById('nav-home-slides'); return !!e && !e.classList.contains('hidden'); }), `[${t}] an admin has Website › Home Slides in the sidebar`);
-    check(await page.evaluate(() => document.getElementById('nav-home-slides').previousElementSibling.id === 'nav-bin-preview'), `[${t}] next to Bin Preview`);
+    // Store Settings sits between them since 2026-12-07 (aea29b0: Bin Preview → Store Preview, settings on their own page).
+    check(await page.evaluate(() => document.getElementById('nav-home-slides').previousElementSibling.id === 'nav-store-settings'), `[${t}] next to Store Settings`);
     await openSL(page);
     check(await shown(page, '#page-home-slides'), `[${t}] the page opens`);
     check(JSON.stringify(await rowIds(page)) === '[71,72,73,74]', `[${t}] "Open" lists the slides in play, in the site's order (${JSON.stringify(await rowIds(page))})`);

@@ -62,12 +62,17 @@ function answer(range, extra = {}) {
       { name: 'Instagram', visits: 1 }, { name: 'Other', visits: 2, more: ['reddit.com', 'duckduckgo.com'] }],
     pages: [{ path: '/', name: 'Home', views: Math.round(views * 0.47), visits: Math.round(visits * 0.84) }, { path: '/stores', name: 'Find your store', views: 97, visits: 12 },
       { path: '/bargain-bins', name: 'Bargain Bins', views: 70, visits: 10 }, { path: '/stores/coliseum', name: 'Coliseum store page', views: 61, visits: 9 },
-      { path: '/rewards', name: 'Rewards', views: 18, visits: 2 }, { path: '/privacy', name: 'Privacy', views: 1, visits: 1 }],
+      { path: '/deals', name: 'Deals page', views: 1240, visits: 310 }, { path: '/rewards', name: 'Rewards', views: 18, visits: 2 }, { path: '/privacy', name: 'Privacy', views: 1, visits: 1 }],
     otherViews: 6,
     devices: { phone: Math.round(views * 0.8), computer: views - Math.round(views * 0.8) - 2, tablet: 2 },
     os: [{ name: 'iPhone / iPad', views: Math.round(views * 0.54) }, { name: 'Android', views: Math.round(views * 0.26) }, { name: 'Windows', views: Math.round(views * 0.09) },
       { name: 'Mac', views: Math.round(views * 0.07) }, { name: 'Other', views: views - Math.round(views * 0.54) - Math.round(views * 0.26) - Math.round(views * 0.09) - Math.round(views * 0.07) }],
     vitals: { samples: views - 20, lcpMs: 940, inpMs: 64, cls: 0 },
+    // Deals email signups (2026-12-15): the first-visit box against the /deals page.
+    signups: { box: { asked: 1400, confirmed: 9, welcomed: 7 }, page: { asked: 5, confirmed: 3, welcomed: 2 }, askedPartial: range === '90d' },
+    // The Jobs page (2026-12-22): views, and taps by job and button.
+    jobs: { views: 64, visits: 21, taps: { total: 30, list: 9, notify: 2, jobs: [{ id: '9001', title: 'Retail Associate, Part Time (Evenings & Weekends)', store: 'Coliseum', taps: 12 },
+      { id: '9002', title: 'Retail Lead', store: 'Dupont', taps: 6 }, { id: '9003', title: '<b>Host</b>', store: 'Indy East', taps: 1 }] } },
     ...extra,
   };
 }
@@ -162,7 +167,7 @@ for (const dark of [true, false]) {
       const { page, errs } = await open(ADMIN, { dark, width: w, height: h, mobile });
       check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the .dark class matches the theme under test`);
       if (!mobile) check(await page.evaluate(() => { const n = document.getElementById('nav-site-analytics');
-        return !!n && !n.classList.contains('hidden') && n.previousElementSibling.id === 'nav-home-slides' && n.closest('#nav-website-sub') && n.textContent.trim() === 'Analytics'; }),
+        return !!n && !n.classList.contains('hidden') && n.previousElementSibling.id === 'nav-site-jukebox' && n.closest('#nav-website-sub') && n.textContent.trim() === 'Analytics'; }),
         `[${t}] Website › Analytics, after Home Slides`);
       await openWA(page);
       eq(await shownPages(page), ['page-site-analytics'], `[${t}] the page opens`);
@@ -182,6 +187,19 @@ for (const dark of [true, false]) {
       const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
         return { head: [...p.querySelectorAll('th')].map(x => x.textContent), taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
       eq([sp.head.slice(-1)[0], sp.taps, sp.note], ['Directions', ['7', '3', '0', '2'], '12 Directions taps · 97 views of Find your store'], `[${t}] Directions taps per store, and their total`);
+      // Deals email signups (2026-12-15): right under the visits, the box first, its three numbers each.
+      const su = await page.evaluate(() => { const ps = [...document.querySelectorAll('#wa-root .wa-panel')], p = ps.find(x => x.querySelector('h2').textContent === 'Deals email signups');
+        return p && { at: ps.indexOf(p), head: [...p.querySelectorAll('th')].map(x => x.textContent), rows: [...p.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent)), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
+      eq(su, { at: 1, head: ['Where', 'Asked', 'Confirmed', 'New on the list'], rows: [['Pop-up box', '1,400', '9', '7'], ['Deals page1,240 page views · 310 landed here', '5', '3', '2']], note: 'Where people signed up' },
+        `[${t}] deals email signups: under Visits by day, the pop-up box against the Deals page and its views`);
+      // The Jobs page (2026-12-22): under the signups; three numbers, then each job and button by name.
+      const jp = await page.evaluate(() => { const ps = [...document.querySelectorAll('#wa-root .wa-panel')], p = ps.find(x => x.querySelector('h2').textContent === 'Jobs page');
+        return p && { at: ps.indexOf(p), nums: [...p.querySelectorAll('.wa-trio > div')].map(d => [d.querySelector('.wa-kpi-l').textContent, d.querySelector('.wa-vital-v').textContent]),
+          rows: [...p.querySelectorAll('tbody tr')].map(r => [r.cells[0].firstChild.textContent, r.cells[0].querySelector('small')?.textContent, r.cells[2].textContent]),
+          oneRow: new Set([...p.querySelectorAll('.wa-trio > div')].map(d => Math.round(d.getBoundingClientRect().top))).size === 1 }; });
+      eq(jp, { at: 2, nums: [['Page views', '64'], ['Landed here', '21'], ['Taps', '30']], rows: [['Retail Associate, Part Time (Evenings & Weekends)', 'Coliseum', '12'],
+        ['Retail Lead', 'Dupont', '6'], ['<b>Host</b>', 'Indy East', '1'], ['See open jobs button', 'The full list on Paylocity', '9'], ['Hear about new jobs button', "Paylocity's sign-up form", '2']], oneRow: true },
+        `[${t}] the Jobs page: views, arrivals and taps side by side, then every job and button (a title is text, never HTML)`);
       eq(tables['How people found the site'].slice(-1), ['Other (2 sites)'], `[${t}] sources, the small ones as Other`);
       eq(tables['Top pages'].slice(-1), ['Other addresses and bots'], `[${t}] top pages, then other addresses`);
       eq(await page.evaluate(() => [...document.querySelectorAll('#wa-root .wa-chip')].map(c => c.textContent.trim())), ['Good', 'Good', 'Good'], `[${t}] site speed: three Good chips, each with a word`);
@@ -253,6 +271,31 @@ await section('3 states', async () => {
   const sp = await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Store pages');
     return { taps: [...p.querySelectorAll('tbody tr')].map(r => r.lastElementChild.textContent), note: p.querySelector('.wa-bar .wa-dim').textContent }; });
   eq([sp.taps, sp.note], [['—', '—', '—', '—'], '97 views of Find your store'], 'taps that could not be read: a dash, never 0, and no total');
+  // The deals page's views (2026-12-22): from when they are counted, said only while the range starts before that; none
+  // without the page in the answer (an older worker, or nobody opened it).
+  const dealsText = async (r, change) => { await page.evaluate(([r, c]) => { const a = window.__answers[r]; window.__answers[r] = { ...a, ...(c.pages ? { pages: a.pages.filter(p => p.path !== '/deals').concat(c.pages) } : {}), ...(c.days ? { days: c.days } : {}) }; }, [r, change]);
+    // Away and back: a range seen before shows its old answer at once, then the new one.
+    for (const k of ['today', r]) { await page.click(`#wa-root button[data-wa-range="${k}"]`); await settle(page); await page.waitForTimeout(200); }
+    return page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Deals email signups');
+      return [p.querySelectorAll('tbody tr')[1].firstElementChild.innerText.replace(/\s+/g, ' '), /views are counted from Dec 22\./.test(p.querySelector('.wa-note').textContent)]; }); };
+  eq(await dealsText('30d', {}), ['Deals page 1,240 page views · 310 landed here', true], 'the deals page: its views, and since when, in a range that starts before');
+  eq(await dealsText('30d', { days: dayList(30, '2027-01-20').map(day => ({ day, visits: 1, views: 1 })), pages: [{ path: '/deals', name: 'Deals page', views: 1, visits: 0 }] }), ['Deals page 1 page view · 0 landed here', false], 'a range that starts on the first counted day: no "counted from"');
+  eq(await dealsText('30d', { pages: [] }), ['Deals page', false], 'no deals page in the answer: its signups only');
+  // Signups past 30 days: the note says "Asked" is partial. Signups that could not be read: no panel, never zeros.
+  await page.click('#wa-root button[data-wa-range="90d"]'); await settle(page);
+  check(/deleted after 30 days/.test(await page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Deals email signups'); return p ? p.querySelector('.wa-bar .wa-dim').textContent : ''; })),
+    '90 days: the signups note says never-confirmed requests are deleted after 30 days');
+  await page.evaluate(() => { window.__answers['today'] = { ...window.__answers['today'], signups: null }; });
+  await page.click('#wa-root button[data-wa-range="today"]'); await settle(page);
+  check(await page.evaluate(() => ![...document.querySelectorAll('#wa-root .wa-panel h2')].some(h => h.textContent === 'Deals email signups')), 'signups that could not be read: no panel, never zeros');
+  // The Jobs page: taps that couldn't be read are a dash, none is said in words, and an older worker has no panel.
+  const jobsText = async (r, jobs) => { await page.evaluate(([r, jobs]) => { window.__answers[r] = { ...window.__answers[r], jobs }; }, [r, jobs]);
+    await page.click(`#wa-root button[data-wa-range="${r}"]`); await settle(page);
+    return page.evaluate(() => { const p = [...document.querySelectorAll('#wa-root .wa-panel')].find(x => x.querySelector('h2').textContent === 'Jobs page');
+      return p ? [p.querySelector('.wa-trio > div:last-child .wa-vital-v').textContent, p.querySelector('.wa-body > .wa-dim')?.textContent, p.querySelectorAll('table').length] : null; }); };
+  eq(await jobsText('7d', undefined), null, 'a worker without them yet: no Jobs page panel');
+  eq(await jobsText('30d', { views: 5, visits: 1, taps: null }), ['—', "The taps couldn't be read just now. Try again in a minute.", 0], 'job taps that could not be read: a dash and why, never 0');
+  eq(await jobsText('90d', { views: 5, visits: 1, taps: { total: 0, list: 0, notify: 0, jobs: [] } }), ['0', 'No taps in this range.', 0], 'no job taps: says so');
   // A store with taps but no views yet (just after midnight, its page opened before): the card never names it (review).
   await page.evaluate(() => { window.__answers['7d'] = { ...window.__answers['7d'], stores: [{ slug: 'dupont', name: 'Dupont', views: 0, visits: 0, directions: 2 }],
     directions: { total: 2, stores: { dupont: 2 } } }; });

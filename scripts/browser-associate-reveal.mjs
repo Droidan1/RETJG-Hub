@@ -35,6 +35,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\nNo dist/index.html. Run `bash scripts/build.sh` first.\n');
@@ -90,6 +91,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 
 for (const scheme of ['dark','light']) {
   const ctx = await b.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 900 } });
+  const liveHits = await blockLiveApi(ctx);
   const page = await ctx.newPage(); const errs=[];
   page.on('pageerror', e => errs.push(e.message));
 
@@ -111,7 +113,7 @@ for (const scheme of ['dark','light']) {
         return J(id==='usr_aaa'
           ?{ok:true,recoverable:true,pin:'618240',name:'Maria Santos',set_at:'2026-09-20T10:00:00.000Z'}
           :{ok:true,recoverable:false,code:'NOT_RECOVERABLE',name:'Dave Ruiz',set_at:'2026-09-09T10:00:00.000Z'});}
-      return real(u,o);};
+      if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u,o);};
   },{USERS});
 
   await page.goto('http://127.0.0.1:8096/',{waitUntil:'domcontentloaded'});
@@ -184,6 +186,7 @@ for (const scheme of ['dark','light']) {
   ok(JSON.stringify(await page.evaluate(()=>window.__reveals))==='["usr_aaa","usr_bbb"]',
      `[${t}] each click asked the worker for exactly that row`);
   ok(errs.length===0, `[${t}] no JS errors (${errs.slice(0,2).join('; ')})`);
+  ok(liveHits.length === 0, `[${scheme}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
   await ctx.close();
 }
 

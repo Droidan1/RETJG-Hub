@@ -1,11 +1,12 @@
 // retjg-mcp — an MCP server over the RETJG HUB reporting API. Read-only, except the
-// write tools in mcp/writes.mjs (update_supply_request; create/update/delete_clover_item)
-// and mcp/website.mjs (the website's previews, store pages and home slides), offered only
-// to Claude's static-key connector, which acts for MCP_KEY_USER.
+// write tools in mcp/writes.mjs (update_supply_request; create/update/delete_clover_item) and mcp/supply.mjs,
+// offered only to Claude's static-key connector, which acts for MCP_KEY_USER, and mcp/website.mjs (every page of
+// the Hub's Website menu), offered to that connector and to an owner or admin who allowed website changes when they
+// signed in (scope website:write, 2026-12-24), who acts as themselves.
 //
 // Two ways in (phase 2a, 2026-10-13):
 //   - Claude's custom connector sends a fixed `Authorization: Bearer <MCP_KEY>` (phase 1).
-//   - ChatGPT (which accepts only OAuth) and optionally Claude sign in with OAuth 2.1:
+//   - ChatGPT and Gemini (which accept only OAuth) and optionally Claude sign in with OAuth 2.1:
 //     an owner or admin signs in with RETJG HUB at /authorize (mcp/authorize.mjs) and the
 //     assistant gets a token. @cloudflare/workers-oauth-provider runs discovery, codes,
 //     tokens, refresh and revocation, storing everything hashed in OAUTH_KV.
@@ -19,12 +20,13 @@
 // 🔑 Keys stay apart. Claude's MCP_KEY and the OAuth tokens open this worker; only
 // REPORTING_API_KEY goes upstream, and it never leaves Cloudflare.
 import { OAuthProvider, OAuthError, GrantType, insufficientScope } from '@cloudflare/workers-oauth-provider';
-import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, ALLOWED_CLIENTS } from './authorize.mjs';
+import { authorize, agentIdentity, admitted, AGENT_ROLES, SCOPES, WEBSITE_SCOPE, knownClientId, registerOnlyGemini } from './authorize.mjs';
 // The tools come from QUERIES in cli/reporting.mjs, the table the retjg CLI's
 // commands come from too, so the two surfaces cannot drift.
 import { QUERIES, READING_RULES, UsageError, QueryError, checkArgs, inputSchema, runQuery } from '../cli/reporting.mjs';
 import { WRITE_TOOLS, runWrite } from './writes.mjs';
-import { WEBSITE_TOOLS, WEBSITE_RUNNERS, WEBSITE_WRITE_ACTIONS } from './website.mjs';
+import { SUPPLY_TOOLS, SUPPLY_RUNNERS, SUPPLY_METHODS } from './supply.mjs';
+import { WEBSITE_TOOLS, websiteToolsFor, WEBSITE_RUNNERS, WEBSITE_WRITE_ACTIONS, WEBSITE_DOOR_READS } from './website.mjs';
 
 // Two eras of MCP. 2025 clients open with `initialize` and agree one of these
 // (newest first: an unknown requested version is answered with the newest)…
@@ -35,19 +37,22 @@ const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 // to `initialize` (the spec's example does; the Python SDK falls back only then).
 const MODERN_VERSIONS = ['2026-07-28'];
 const P = 'io.modelcontextprotocol/';
-const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory and website', version: '1.10.0' };
+const SERVER_INFO = { name: 'retjg-hub', title: 'RETJG HUB sales, labor, inventory, supplies and website', version: '1.16.0' };
 const CAPABILITIES = { tools: { listChanged: false } };
 // How long a 2026 client may reuse server/discover and tools/list. Short, because a
 // deploy that changes QUERIES should reach clients within minutes. 'private': this caller
 // only, never a shared cache.
 const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
-const INSTRUCTIONS = 'Sales, Retail Summary, labor and inventory data for the Bargain Lane stores in RETJG HUB, and what the Hub '
-  + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides). '
-  + 'Every tool only reads, except update_supply_request, create/update/delete_clover_item and the website writes '
+const INSTRUCTIONS = 'Sales, Retail Summary, labor, inventory and store supply data for the Bargain Lane stores in RETJG HUB, and what the Hub '
+  + 'publishes to the Bargain Lane website (get_website_*: store pages, photo previews, home slides, visitors, bin tickets and check-in, and for an owner the deals emails). '
+  + 'Every tool only reads, except update_supply_request, the other supply writes (create_/comment_on_/delete_supply_request, '
+  + 'clear_supply_requests, confirm_/reject_supply_match, add_/change_/remove_supply_order, set_supply_budget), create/update/delete_clover_item and the website writes '
   + '(save_/change_website_preview, update_website_store, set_website_store_day, save_/change_/order_website_slide(s), '
-  + 'upload_website_photo, create_website_photo_upload_link) where they are offered; '
-  + 'the clover and website ones only preview unless called with confirm true, which needs the user\'s yes first '
+  + 'upload_website_photo, create_website_photo_upload_link, update_website_ticket_settings, change_website_ticket_day, '
+  + 'change_website_checkin, save_/change_website_email) where they are offered; '
+  + 'all but update_supply_request only preview unless called with confirm true, which needs the user\'s yes first '
   + '(the photo upload link needs no yes: it adds nothing until the user uploads with it). '
+  + 'change_website_email op send and op schedule email customers and can\'t be taken back: only when the user plainly asked for that. '
   + 'Call list_stores for store ids. Dates are YYYY-MM-DD, Eastern time; yesterday is the latest complete day. '
   + 'Before drawing conclusions from the numbers:\n'
   + READING_RULES.map(r => '- ' + r).join('\n');
@@ -67,8 +72,8 @@ class RpcError extends Error { constructor(code, message) { super(message); this
 // model can read it and correct itself, rather than as a protocol error.
 class ToolError extends Error {}
 
-// The token endpoint is /oauth/token; there is no registration endpoint, so the only
-// clients are the two Client ID Metadata Documents /authorize allowlists.
+// The token endpoint is /oauth/token. /oauth/register is for Gemini alone, which reads no client document and will not
+// connect without it; ChatGPT and Claude go on using theirs, which both prefer when a server offers the two.
 // Exported for the tests, which mint a grant through the same options.
 export const PROVIDER_OPTIONS = {
   apiRoute: '/mcp',
@@ -76,6 +81,8 @@ export const PROVIDER_OPTIONS = {
   defaultHandler: { fetch: (request, env, ctx) => authorize(request, env, ctx) },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/oauth/token',
+  clientRegistrationEndpoint: '/oauth/register',
+  clientRegistrationCallback: registerOnlyGemini,
   scopesSupported: SCOPES,
   resourceMetadata: {
     resource: 'https://mcp.retjghub.com/mcp',
@@ -84,6 +91,10 @@ export const PROVIDER_OPTIONS = {
   },
   clientIdMetadataDocumentEnabled: true,
   tokenExchangeCallback: recheckOnRefresh,
+  // 🛑 The library's own logger prints its description raw, and that can quote what a stranger sent: one line, cut short.
+  onError: ({ status, code, description }) => {
+    console.warn(JSON.stringify({ event: 'mcp_oauth_error', status, code, description: String(description).slice(0, 200) }));
+  },
   // Defaults: access tokens 1 hour, grants 30 days (then sign in again).
 };
 const provider = new OAuthProvider(PROVIDER_OPTIONS);
@@ -97,7 +108,7 @@ export default {
     // Claude's fixed key, compared before anything else. 🛑 `env.MCP_KEY &&` is
     // load-bearing: sameKey('', '') is true, so an unset key would open this to anyone.
     if (url.pathname === '/mcp' && env.MCP_KEY && await sameKey(presentedKey(request), env.MCP_KEY)) {
-      return serveMcp(request, env, { writeAs: env.MCP_KEY_USER || null });
+      return serveMcp(request, env, { writeAs: env.MCP_KEY_USER || null, writes: WRITERS, role: 'superuser' });
     }
 
     // Without the OAuth store this is exactly phase 1.
@@ -108,7 +119,7 @@ export default {
     }
     // The allowlist holds at the token endpoint too: otherwise any https client_id
     // makes the library fetch that URL, and logs it raw (a forged log line).
-    if (url.pathname === '/oauth/token' && request.method === 'POST' && !ALLOWED_CLIENTS.has(await tokenClient(request.clone()))) {
+    if (url.pathname === '/oauth/token' && request.method === 'POST' && !knownClientId(await tokenClient(request.clone()))) {
       return json({ error: 'invalid_client', error_description: 'Unknown client' }, 401);
     }
     const res = await provider.fetch(request, env, ctx);
@@ -128,9 +139,10 @@ async function oauthMcp(request, env, ctx) {
     return insufficientScope(ctx.auth, ['mcp:read']);
   }
   console.log(JSON.stringify({ event: 'mcp_oauth_call', user: p.userId, client: ctx.auth && ctx.auth.clientId }));
-  // 🛑 Never writes: the consent screen promises "read-only access" and the scope is
-  // mcp:read. A write over OAuth needs its own scope and a new consent first.
-  return serveMcp(request, env, { writeAs: null });
+  // 🛑 The website only, and only with the box ticked at sign-in (website:write); a connection made before 2026-12-24, or
+  // without the tick, reads. As themselves: the main worker checks on every write that they may still change the website.
+  const website = ctx.auth.scope.includes(WEBSITE_SCOPE);
+  return serveMcp(request, env, { writeAs: website ? p.userId : null, writes: websiteToolsFor(p.role), role: p.role });
 }
 
 // Every refresh re-asks the main worker who this is (≤ 1 hour after a demotion or a
@@ -153,7 +165,8 @@ async function recheckOnRefresh({ grantType, props, env }) {
 }
 
 // The MCP protocol itself, after whichever authentication let the request in.
-// caller.writeAs: the RETJG HUB user id the write tools act for, or null (read-only).
+// caller.writeAs: the RETJG HUB user id the write tools act for, or null (read-only). caller.writes: the write tools
+// this caller may use. caller.role: a query marked superuser is offered and answered to a superuser only.
 async function serveMcp(request, env, caller) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405, { Allow: 'POST' });
 
@@ -245,7 +258,8 @@ async function answer(msg, run) {
 async function tokenClient(request) {
   try {
     const form = await request.formData();
-    const id = form.get('client_id');
+    // The first that isn't empty, as the library reads it; two of them it refuses.
+    const id = form.getAll('client_id').find(Boolean);
     if (id) return String(id);
     const jwt = String(form.get('client_assertion') || '').split('.')[1];
     return jwt ? String(JSON.parse(atob(jwt.replace(/-/g, '+').replace(/_/g, '/'))).iss || '') : '';
@@ -254,6 +268,8 @@ async function tokenClient(request) {
 
 const hasCredential = (request) => !!(request.headers.get('Authorization') || request.headers.get('X-API-Key'));
 
+const WRITERS = [...WRITE_TOOLS, ...SUPPLY_TOOLS, ...WEBSITE_TOOLS];
+const RUNNERS = { ...SUPPLY_RUNNERS, ...WEBSITE_RUNNERS };   // update_supply_request and the clover items: runWrite
 // Both halves are needed: who to act for, and the key the main worker's agent door wants.
 const canWrite = (env, caller) => !!(caller && caller.writeAs && env.AGENT_WRITE_KEY);
 
@@ -268,11 +284,15 @@ async function handle(method, params, env, caller) {
     };
   }
   if (method === 'ping') return {};
-  if (method === 'tools/list') return { tools: canWrite(env, caller) ? [...TOOLS, ...WRITE_TOOLS, ...WEBSITE_TOOLS] : TOOLS };
+  const mayRead = (q) => !q.superuser || caller?.role === 'superuser';
+  if (method === 'tools/list') {
+    const reads = TOOLS.filter((t, i) => mayRead(QUERIES[i]));
+    return { tools: canWrite(env, caller) ? [...reads, ...caller.writes] : reads };
+  }
   if (method === 'tools/call') {
-    const query = QUERIES.find(q => q.name === params.name);
+    const query = QUERIES.find(q => q.name === params.name && mayRead(q));
     // A write tool this caller is not offered is unknown to it, as in tools/list.
-    const writeTool = !query && canWrite(env, caller) && [...WRITE_TOOLS, ...WEBSITE_TOOLS].find(t => t.name === params.name);
+    const writeTool = !query && canWrite(env, caller) && caller.writes.find(t => t.name === params.name);
     if (!query && !writeTool) throw new RpcError(-32602, `Unknown tool: ${params.name}`);
     try {
       const io = {
@@ -280,7 +300,7 @@ async function handle(method, params, env, caller) {
         write: (action, body) => agentWrite(env, caller.writeAs, action, body),
       };
       const out = writeTool
-        ? await (WEBSITE_RUNNERS[writeTool.name] ? WEBSITE_RUNNERS[writeTool.name](params.arguments ?? {}, io) : runWrite(writeTool.name, params.arguments ?? {}, io))
+        ? await (RUNNERS[writeTool.name] ? RUNNERS[writeTool.name](params.arguments ?? {}, io) : runWrite(writeTool.name, params.arguments ?? {}, io))
         : await runQuery(query, checkArgs(query, params.arguments ?? {}), (p) => report(env, p));
       const text = JSON.stringify(out);
       if (text.length > MAX_RESULT_CHARS) {
@@ -319,23 +339,26 @@ async function report(env, params) {
 // (worker.js AGENT_WRITE_ACTIONS holds the same pairs).
 const AGENT_METHODS = {
   'supply-request-status': 'PATCH', 'supply-request-fulfillment': 'PATCH',
+  ...SUPPLY_METHODS,
   'create-clover-item': 'POST', 'update-clover-item': 'POST', 'delete-clover-item': 'POST',
   ...Object.fromEntries(WEBSITE_WRITE_ACTIONS.map(a => [a, 'POST'])),
+  ...Object.fromEntries(WEBSITE_DOOR_READS.map(a => [a, 'GET'])),
 };
 
 // One change through the main worker's agent door (worker.js AGENT_WRITE_ACTIONS),
-// as user `userId`; the main worker re-checks that they are an active superuser.
+// as user `userId`; the main worker re-checks that they are an active superuser (or, for the website, an admin).
 // AGENT_WRITE_KEY goes upstream only, like REPORTING_API_KEY. A FormData body (a photo for
-// photo-upload) goes as multipart, the way the Hub's page sends it; anything else as JSON.
+// photo-upload) goes as multipart, the way the Hub's page sends it; a GET's (the Check in list) as parameters;
+// anything else as JSON.
 async function agentWrite(env, userId, action, body) {
   if (!AGENT_METHODS[action]) throw new ToolError(`No agent write is called ${action}.`);
-  const form = body instanceof FormData;
+  const form = body instanceof FormData, get = AGENT_METHODS[action] === 'GET';
   let res;
   try {
-    res = await env.API.fetch(new Request(`https://api.retjghub.com/?action=${encodeURIComponent(action)}`, {
+    res = await env.API.fetch(new Request(`https://api.retjghub.com/?${new URLSearchParams({ action, ...(get && body) })}`, {
       method: AGENT_METHODS[action],
-      headers: { ...(!form && { 'Content-Type': 'application/json' }), 'X-Agent-Write-Key': env.AGENT_WRITE_KEY, 'X-Agent-User': userId },
-      body: form ? body : JSON.stringify(body),
+      headers: { ...(!form && !get && { 'Content-Type': 'application/json' }), 'X-Agent-Write-Key': env.AGENT_WRITE_KEY, 'X-Agent-User': userId },
+      ...(!get && { body: form ? body : JSON.stringify(body) }),
     }));
   } catch (e) {
     throw new ToolError(`RETJG HUB could not be reached: ${e.message}`);
@@ -345,7 +368,7 @@ async function agentWrite(env, userId, action, body) {
   // The Clover create and delete handlers answer 200 with per-store `results` (each with its
   // own ok), which the tool reads; every other handler answers ok: true.
   if (!res.ok || !out || (out.ok !== true && !Array.isArray(out.results))) {
-    throw new ToolError(`RETJG HUB refused the change (${res.status}): ${String(out?.error || 'no detail').slice(0, 300)}`);
+    throw new ToolError(`RETJG HUB refused ${get ? 'this' : 'the change'} (${res.status}): ${String(out?.error || 'no detail').slice(0, 300)}`);
   }
   return out;
 }

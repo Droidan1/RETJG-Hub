@@ -136,7 +136,10 @@ async function measure(page, name) {
     pad.appendChild(target);
     target.style.marginTop = '1500px';
     window.scrollTo(0, 0); await frame();
-    const next = bar.nextElementSibling, t0 = next ? next.getBoundingClientRect().top : 0;
+    // The first box after the bar that is drawn: a page may keep a hidden one there (Jukebox's error line).
+    let next = bar.nextElementSibling;
+    while (next && !next.getClientRects().length) next = next.nextElementSibling;
+    const t0 = next ? next.getBoundingClientRect().top : 0;
     window.scrollTo(0, 600); await frame();
     const rb = bar.getBoundingClientRect();
     out.scrollY = Math.round(window.scrollY);

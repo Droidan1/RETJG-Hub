@@ -191,9 +191,9 @@ const since = (n) => upstream.slice(n).map(u => new URL(u.url).searchParams);
 // ── get_trucks and get_truck ───────────────────────────────────────────────
 {
   const r = await tool('get_trucks');
-  eq(r.totals?.byStore?.BL2, { trucks: 2, onDock: 1, palletsReceived: 4, units: 93, bolDuplicatesApproved: 1, palletDuplicatesApproved: 1 },
+  eq(r.totals?.byStore?.BL2, { trucks: 2, onDock: 1, palletsReceived: 4, units: 93, unitsUnverified: 0, palletsUnverified: 0, bolDuplicatesApproved: 1, palletDuplicatesApproved: 1 },
     'BL2: two trucks, one on the dock, 4 pallets, 93 units, one repeated BOL and one repeated pallet let through');
-  eq(r.totals?.byStore?.BL1, { trucks: 1, onDock: 0, palletsReceived: 2, units: 85, bolDuplicatesApproved: 0, palletDuplicatesApproved: 0 }, 'BL1: one truck received, 85 units');
+  eq(r.totals?.byStore?.BL1, { trucks: 1, onDock: 0, palletsReceived: 2, units: 85, unitsUnverified: 0, palletsUnverified: 0, bolDuplicatesApproved: 0, palletDuplicatesApproved: 0 }, 'BL1: one truck received, 85 units');
   const one = await tool('get_trucks', { limit: 1 });
   eq([one.rows?.length, one.totals?.byStore?.BL2?.trucks, one.totals?.byStore?.BL1?.trucks], [1, 2, 1], 'limit 1 lists one truck, and the totals still count all three');
   ok(one.rows?.every(x => !('ship_from_addr' in x) && !('edited_at' in x)), 'list rows leave the address and edit stamps to get_truck');

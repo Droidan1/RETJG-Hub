@@ -22,7 +22,7 @@ _Scoped to the agent-access workstream. Other workstreams were not re-verified t
     - `get_item_mapping`: the app's own per-item record, showing each item's Clover category, the L2/L3 it
       was filed under, and how it was matched. It lives in D1 `item_day_lines` (migration-078), recorded
       nightly from 2026-10-16.
-- **How agents connect:** Claude uses a static key. ChatGPT (Pro, developer mode) and Codex use OAuth,
+- **How agents connect:** Claude uses a static key. ChatGPT (Pro, developer mode), Codex and Gemini use OAuth,
   signing in with RETJG HUB, owners and admins only.
 - **Protocol:** MCP 2026-07-28 natively; the 2025 versions still work.
 - **Sign-in hardening** (#332, #334) and the **catch-all route fix** (#335) are live.
@@ -183,3 +183,10 @@ Also established: `Sku Book Items` is a POS convenience page, not a category; th
 - **AI cover generation** — Slice 1 on staging, needs `OPENAI_API_KEY` in prod.
 - **Marketing / Meta ads** — Phase 1 on staging; live API + cron pending.
 - **FB post reach** — dashboard-published posts get ~0 organic reach; cause is the multi-photo `attached_media` method, not privacy.
+- **Installed app: update on resume** — 🅿️ parked by Brian 2026-12-14 ("keep this in the future"); don't build until he asks.
+  A deploy reaches installed apps only when the browser re-checks `sw.js`: on a page load, or a push event after 24 h.
+  The Hub never changes URL, so an app resumed from the background runs the old build until it is fully closed.
+  Plan: on `visibilitychange` → visible, `registration.update()` (at most every ~15 min), plus a timer while open; the
+  existing `controllerchange` auto-reload (`index.html`, held back only for a dirty Content post or Sign Studio sign)
+  does the rest. First add the same hold to other pages with forms (Inventory Receiver, supply requests). Only for an
+  urgent fix: a worker-sent minimum version that makes older apps reload.

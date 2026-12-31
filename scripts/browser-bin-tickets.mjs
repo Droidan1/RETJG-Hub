@@ -127,8 +127,9 @@ function mocks({ who, dark, STORES, DEFAULTS, mode }) {
       }
       case 'ticket-settings-save': {
         if (!admin) return J({ error: 'Forbidden', code: 'REVIEWER_ONLY' }, 403);
-        const bad = only(body, ['store', 'enabled', 'capacity', 'maxPerOrder', 'opensDaysBefore', 'opensAt', 'closesAt', 'lineBy', 'couponText', 'couponCode', 'expectedRevision']);
+        const bad = only(body, ['store', 'enabled', 'capacity', 'maxPerOrder', 'opensDaysBefore', 'opensAt', 'closesAt', 'lineBy', 'checkInCloses', 'couponText', 'couponCode', 'expectedRevision']);
         if (bad) return J({ error: `Unknown field: ${bad}` }, 400);
+        if (body.checkInCloses !== undefined && !HM.test(body.checkInCloses || '')) return J({ error: 'checkInCloses is HH:MM' }, 400);
         if (typeof body.enabled !== 'boolean' || !isInt(body.capacity, 0, 2000) || !isInt(body.maxPerOrder, 1, 20) || !isInt(body.opensDaysBefore, 0, 6)
           || !['opensAt', 'closesAt', 'lineBy'].every(k => HM.test(body[k] || '')) || !isInt(body.expectedRevision, 0, 1e9)
           || !['couponText', 'couponCode'].every(k => body[k] === null || (typeof body[k] === 'string' && body[k] === body[k].trim() && body[k] !== ''))) {
@@ -152,15 +153,26 @@ function mocks({ who, dark, STORES, DEFAULTS, mode }) {
         return J({ ok: true, store, settings, canEditSettings: true });
       }
       case 'ticket-event-save': {
-        const bad = only(body, ['store', 'date', 'capacity', 'maxPerOrder', 'status', 'expectedRevision']);
+        const bad = only(body, ['store', 'date', 'newDate', 'capacity', 'maxPerOrder', 'status', 'expectedRevision']);
         if (bad) return J({ error: `Unknown field: ${bad}` }, 400);
         if (!sees(body.store)) return J({ error: 'Forbidden', code: 'EDIT' }, 403);
         if (!isInt(body.expectedRevision, 0, 1e9)) return J({ error: 'expectedRevision is required' }, 400);
         if (body.capacity !== undefined && !isInt(body.capacity, 0, 2000)) return J({ error: 'capacity is a whole number from 0 to 2000' }, 400);
         if (body.status !== undefined && !['on_sale', 'paused'].includes(body.status)) return J({ error: 'status is on_sale or paused' }, 400);
-        if (body.capacity === undefined && body.status === undefined && body.maxPerOrder === undefined) return J({ error: 'Nothing to change' }, 400);
+        if (body.newDate === undefined && body.capacity === undefined && body.status === undefined && body.maxPerOrder === undefined) return J({ error: 'Nothing to change' }, 400);
         const s = find(body.store), f = s && s.fridays.find(x => x.date === body.date);
         if (!f) return J({ error: 'date must be a Friday' }, 400);
+        // A move (Change day): on its own, only to a day the worker offered, its sales window along with it.
+        if (body.newDate !== undefined) {
+          if (body.capacity !== undefined || body.status !== undefined || body.maxPerOrder !== undefined) return J({ error: 'Change the day on its own' }, 400);
+          if (body.expectedRevision !== f.revision) return J({ error: 'This day changed since you opened it. Reload and try again.', code: 'STALE' }, 409);
+          if (!(f.moveTo || []).includes(body.newDate)) return J({ error: 'newDate must be another day of the same week' }, 400);
+          const shift = Date.parse(body.newDate) - Date.parse(f.date), on = iso => new Date(Date.parse(iso) + shift).toISOString();
+          const fri = f.movedFrom || f.date;
+          f.moveTo = [...f.moveTo.filter(d => d !== body.newDate), f.date].sort();
+          Object.assign(f, { date: body.newDate, movedFrom: body.newDate === fri ? null : fri, salesOpenAt: on(f.salesOpenAt), salesCloseAt: on(f.salesCloseAt), state: 'upcoming', revision: f.revision + 1 });
+          return J({ ok: true, store: body.store, friday: f });
+        }
         if (['ended', 'closed', 'cancelled'].includes(f.state)) return J({ error: "This Friday's ticket sales have closed.", code: 'ENDED' }, 409);
         if (f.revision === 0 && !s.settings.enabled) return J({ error: 'Tickets are off for this store. Turn them on in its ticket settings first.', code: 'TICKETS_OFF' }, 409);
         if (body.expectedRevision !== f.revision) return J({ error: 'This Friday changed since you opened it. Reload and try again.', code: 'STALE' }, 409);
@@ -310,9 +322,10 @@ for (const dark of [true, false]) {
       check(await page.evaluate(() => !document.getElementById('nav-bin-tickets').classList.contains('hidden')
         && document.getElementById('nav-bin-tickets').closest('#nav-website-sub') !== null), `[${tw}] an admin has Bin Tickets in the Website group`);
       eq(await visiblePages(page), ['page-bin-tickets'], `[${tw}] the page opens`);
-      check(/doesn't take reservations yet/.test(await text(page, '#page-bin-tickets h1 + p')), `[${tw}] the line under the title says the website doesn't take reservations yet`);
+      const sub = await text(page, '#page-bin-tickets h1 + p');
+      check(/customers reserve on bargainlane\.com/i.test(sub) && !/yet/.test(sub), `[${tw}] the line under the title says customers reserve on the website — ${sub}`);
       eq(await page.$$eval('#tk-fridays section.tk-panel', s => s.map(x => x.dataset.store)), ['BL1', 'BL4', 'BL16'], `[${tw}] one panel per store, in the worker's order`);
-      check(/Fridays · Coliseum\s*Tickets on/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-bar')), `[${tw}] a store's bar names it, with "Tickets on"`);
+      check(/Sale days · Coliseum\s*Tickets on/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-bar')), `[${tw}] a store's bar names it, with "Tickets on"`);
       check(/Tickets off/.test(await text(page, '#tk-fridays section[data-store="BL4"] .tk-bar')), `[${tw}] and "Tickets off" for a store with them off`);
       const r1 = await rowText(page, 'BL1', '2026-12-04');
       check(/Fri Dec 4/.test(r1) && /Thu 12:00\sAM → Fri 8:30\sAM/.test(r1), `[${tw}] a Friday reads "Fri Dec 4", sales "Thu 12:00 AM → Fri 8:30 AM" in the store's clock (${r1.slice(0, 80)})`);
@@ -444,7 +457,7 @@ await section('2 friday writes', async () => {
   // A 403 (a manager whose store was taken away) is said in place, in words.
   await page.evaluate(() => { window.__fail['ticket-event-save'] = { status: 403, code: 'EDIT', error: 'Forbidden' }; });
   await page.click(`${row('BL1', '2026-12-04')} [data-act="pause"]`); await settle(page);
-  check(/can't change this store's Fridays/.test(await msgUnder(page, 'BL1', '2026-12-04')), '403 EDIT says the account can\'t change this store');
+  check(/can't change this store's sale days/.test(await msgUnder(page, 'BL1', '2026-12-04')), '403 EDIT says the account can\'t change this store');
   await readable(page, '#tk-fridays', 'after refusals', 'dark');
   check(errs.length === 0, `writes: no page errors ${JSON.stringify(errs.slice(0, 2))}`);
 });
@@ -464,7 +477,7 @@ await section('3 settings', async () => {
     '🛑 Save sends every field, typed as the worker wants, with the revision shown');
   check(/Saved/.test(await text(page, '#tk-settings .tk-setmsg')), 'it says Saved');
   check((await calls(page, 'ticket-events')).length === ev + 1, 'and the Fridays are fetched again');
-  check(/^80 spots each Friday/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-status')), 'which show the new spots');
+  check(/^80 spots each sale day/.test(await text(page, '#tk-fridays section[data-store="BL1"] .tk-status')), 'which show the new spots');
   check(!(await page.$('#tk-settings .tk-dirty')), 'nothing is marked changed after saving (second render)');
   await page.click('#tk-settings [data-act="save-settings"]'); await settle(page);
   check(/Nothing has changed/.test(await text(page, '#tk-settings .tk-setmsg')) && (await posts(page, 'ticket-settings-save')).length === 1, 'saving again unchanged sends nothing');
@@ -549,7 +562,7 @@ await section('4 failed load', async () => {
   const { page } = await open(ADMIN, { dark: true, go: false });
   await page.evaluate(() => { window.__fail['ticket-events'] = { status: 500, error: 'D1 is having a moment' }; });
   await openTK(page);
-  check(/Couldn't load the Fridays\. D1 is having a moment/.test(await text(page, '#tk-fridays .tk-err')), "another failure shows the server's words, with Retry");
+  check(/Couldn't load the sale days\. D1 is having a moment/.test(await text(page, '#tk-fridays .tk-err')), "another failure shows the server's words, with Retry");
   await page.click('#tk-fridays [data-act="retry"]'); await settle(page);
   check(await page.$$eval('#tk-fridays section.tk-panel', s => s.length) === 3, 'and Retry loads the Fridays');
 });
@@ -565,7 +578,7 @@ await section('4 who', async () => {
   await page.click('#bn-menu'); await settle(page);
   const web = await page.evaluate(() => [...document.querySelectorAll('#menu-list [data-menu-sec]')].filter(s => !s.hidden && s.querySelector('h2').textContent === 'Website')
     .map(s => [...s.querySelectorAll('.menu-row[data-page]')].map(r => r.dataset.page))[0] || null);
-  eq(web, ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'], "the phone's Menu lists it under Website, before Check in");
+  eq(web, ['bin-preview', 'store-settings', 'home-slides', 'site-jukebox', 'site-analytics', 'bin-tickets', 'bin-checkin'], "the phone's Menu lists it under Website, before Check in");
   await page.click('#menu-list .menu-row[data-page="bin-tickets"]'); await page.waitForTimeout(700);
   eq(await visiblePages(page), ['page-bin-tickets'], 'and its row opens the page');
   check(await page.evaluate(() => window.navBusinessAudit().length === 0), 'every nav id, Bin Tickets included, is classified for the business switch');
@@ -610,6 +623,99 @@ await section('6 scoped style', async () => {
   const leak = await page.evaluate(() => { const d = document.createElement('div'); d.className = 'tk-panel tk-chip tk-btn hidden'; document.body.appendChild(d);
     const cs = getComputedStyle(d); const out = [cs.borderRadius, cs.paddingLeft]; d.remove(); return out; });
   eq(leak, ['0px', '0px'], "a tk-* class outside the page gets none of the page's rules");
+});
+
+// ── 7. Check-in closes (migration-115; Brian, 2026-12-17: 9:00 AM by default, per store) ──
+await section('7 check-in closes', async () => {
+  const withClose = STORES.map(x => x.store === 'BL1' ? { ...x, settings: SET({ checkInCloses: '09:00' }) } : x);
+  const { page, errs } = await open(ADMIN, { dark: false, width: 390, height: 900, mobile: true, stores: withClose });
+  await page.waitForSelector('#tk-settings [data-k="checkInCloses"]', { timeout: 8000 });
+  eq(await page.inputValue('#tk-settings [data-k="checkInCloses"]'), '09:00', 'the store\'s check-in close time is shown (9:00 AM)');
+  check(/After this, nobody can check a ticket in, managers included\./.test(await text(page, '#tk-settings')), 'with what it does');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the new line fits a 390 px phone');
+  await page.fill('#tk-settings [data-k="checkInCloses"]', '08:40');
+  await page.click('#tk-settings [data-act="save-settings"]'); await settle(page);
+  check(/Check-in must close after the line forms\./.test(await text(page, '#tk-settings .tk-setmsg')) && !(await posts(page, 'ticket-settings-save')).length,
+    '🛑 at or before the line-by time is refused on the page, nothing sent');
+  await page.fill('#tk-settings [data-k="checkInCloses"]', '09:30');
+  await page.click('#tk-settings [data-act="save-settings"]'); await settle(page);
+  eq((await posts(page, 'ticket-settings-save'))[0]?.checkInCloses, '09:30', 'Save sends the new time');
+  check(/Saved/.test(await text(page, '#tk-settings .tk-setmsg')), 'it says Saved');
+  eq(errs, [], 'no page errors');
+  // A worker from before migration-115 sends no such field: none is shown, and none is sent.
+  const { page: old } = await open(ADMIN, { dark: false, width: 390, height: 900, mobile: true });
+  await old.waitForSelector('#tk-settings [data-k="capacity"]', { timeout: 8000 });
+  check(!(await old.$('#tk-settings [data-k="checkInCloses"]')), 'an older worker: no check-in field');
+});
+
+// ── 8. Change day (Brian, 2026-12-24: "if we have to change the day from Friday to Saturday") ──
+// Christmas: the closed Friday can be moved; a Friday with reservations can't; next week's is untouched.
+const XMAS = [{ store: 'BL1', tz: 'America/New_York', today: '2026-12-22', public: true, settings: SET({ opensAt: '16:00' }), fridays: [
+  F('2026-12-25', 'closed', { salesOpenAt: '2026-12-24T21:00:00.000Z', movedFrom: null, moveTo: ['2026-12-23', '2026-12-24', '2026-12-26', '2026-12-27', '2026-12-28'] }),
+  F('2027-01-01', 'upcoming', { movedFrom: null, moveTo: ['2026-12-31', '2027-01-02'] }),
+  F('2027-01-08', 'on_sale', { id: 9, revision: 1, confirmed: 4, movedFrom: null, moveTo: [] }),
+  F('2027-01-16', 'upcoming', { id: 10, revision: 2, movedFrom: '2027-01-15', moveTo: ['2027-01-15'] }),
+] }];
+const DAY = '#tk-day';
+const clickAct = (page, store, date, act) => page.click(`${row(store, date)} [data-act="${act}"]`);
+for (const dark of [true, false]) {
+  for (const [w, h, mobile, label] of [[1440, 900, false, 'desktop'], [390, 844, true, 'phone']]) {
+    const t = `${label} ${dark ? 'dark' : 'light'}`;
+    await section(`8 change day ${t}`, async () => {
+      const { page, errs } = await open(MANAGER, { dark, width: w, height: h, mobile, stores: XMAS });
+      check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === dark, `[${t}] the theme under test`);
+      eq(await acts(page, 'BL1', '2026-12-25'), ['Change day'], `[${t}] a closed Friday offers Change day, and nothing else`);
+      eq(await acts(page, 'BL1', '2027-01-01'), ['Pause', 'Change spots', 'Change day'], `[${t}] a coming Friday offers it too`);
+      eq(await acts(page, 'BL1', '2027-01-08'), ['Pause', 'Change spots'], `[${t}] 🛑 one with reservations doesn't`);
+      check(/Sat Jan 16\s*Moved from Fri Jan 15/.test(await rowText(page, 'BL1', '2027-01-16')), `[${t}] a moved sale says which Friday it was`);
+      await clickAct(page, 'BL1', '2026-12-25', 'day'); await settle(page);
+      eq(await page.$$eval(`${DAY} option`, o => o.map(x => x.textContent)), ['Pick a day', 'Wed Dec 23', 'Thu Dec 24', 'Sat Dec 26', 'Sun Dec 27', 'Mon Dec 28'], `[${t}] the days are the worker's`);
+      eq(await page.evaluate(() => document.activeElement && document.activeElement.id), 'tk-day', `[${t}] the picker has the focus`);
+      for (const sel of [DAY, '#tk-fridays [data-act="day-save"]', '#tk-fridays [data-act="edit-cancel"]']) eq(await pressable(page, sel), 'ok', `[${t}] ${sel} can be pressed`);
+      await noSideways(page, `${t}, picker open`);
+      await readable(page, '#tk-fridays', `${t}, picker open`, dark ? 'dark' : 'light');
+      await shot(page, `day-open-${label}-${dark ? 'dark' : 'light'}`);
+      await clickAct(page, 'BL1', '2026-12-25', 'day-save'); await settle(page);
+      check(/Pick the new day first\./.test(await msgUnder(page, 'BL1', '2026-12-25')) && !(await posts(page, 'ticket-event-save')).length, `[${t}] Save with no day picked says so and sends nothing`);
+      await page.selectOption(DAY, '2026-12-26');
+      await clickAct(page, 'BL1', '2026-12-25', 'day-save'); await settle(page);
+      eq(await posts(page, 'ticket-event-save'), [{ store: 'BL1', date: '2026-12-25', expectedRevision: 0, newDate: '2026-12-26' }], `[${t}] Save sends the new day and the revision shown, and nothing else`);
+      check(!(await page.$(row('BL1', '2026-12-25'))), `[${t}] the Friday is gone from the list`);
+      const r = await rowText(page, 'BL1', '2026-12-26');
+      check(/Sat Dec 26\s*Moved from Fri Dec 25/.test(r) && /Upcoming/.test(r), `[${t}] the Saturday is there, "Moved from Fri Dec 25" (${r.slice(0, 60)})`);
+      check(/^Moved from Fri Dec 25 to Sat Dec 26\. Sales open Fri 4:00\sPM and close Sat 8:30\sAM\.$/.test(await msgUnder(page, 'BL1', '2026-12-26')), `[${t}] and the answer says when sales open and close now`);
+      eq(await acts(page, 'BL1', '2026-12-26'), ['Pause', 'Change spots', 'Change day'], `[${t}] it changes like any other day`);
+      await noSideways(page, `${t}, moved`);
+      await readable(page, '#tk-fridays', `${t}, moved`, dark ? 'dark' : 'light');
+      await shot(page, `day-moved-${label}-${dark ? 'dark' : 'light'}`);
+      eq(errs, [], `[${t}] no page errors`);
+    });
+  }
+}
+await section('8 change day, refused', async () => {
+  const { page } = await open(MANAGER, { dark: false, stores: XMAS });
+  // Someone reserved while the picker was open: the row comes back as the server has it, with the reason.
+  await clickAct(page, 'BL1', '2027-01-01', 'day'); await page.selectOption(DAY, '2027-01-02');
+  await page.evaluate(() => { window.__fail['ticket-event-save'] = { status: 409, code: 'HAS_RESERVATIONS', taken: 2, error: "2 spots are already reserved for Friday, January 1, so its day can't change." };
+    Object.assign(window.__st.stores[0].fridays[1], { confirmed: 2, taken: 2, left: 58, moveTo: [], revision: 1 }); });
+  await clickAct(page, 'BL1', '2027-01-01', 'day-save'); await settle(page);
+  check(/2 spots are already reserved for Friday, January 1, so its day can't change\./.test(await msgUnder(page, 'BL1', '2027-01-01')), '🛑 a reservation that landed first: the reason, under its row');
+  eq(await acts(page, 'BL1', '2027-01-01'), ['Pause', 'Change spots'], 'and Change day is gone');
+  // Someone else moved it first: the reason shows under the row it is on now, not nowhere.
+  await clickAct(page, 'BL1', '2026-12-25', 'day'); await page.selectOption(DAY, '2026-12-26');
+  await page.evaluate(() => { window.__fail['ticket-event-save'] = { status: 409, code: 'STALE', error: "That week's sale is on Sunday, December 27." };
+    Object.assign(window.__st.stores[0].fridays[0], { date: '2026-12-27', movedFrom: '2026-12-25', state: 'upcoming', revision: 1 }); });
+  await clickAct(page, 'BL1', '2026-12-25', 'day-save'); await settle(page);
+  check(/That week's sale is on Sunday, December 27\. The latest is shown now\./.test(await msgUnder(page, 'BL1', '2026-12-27')), '🛑 moved by someone else meanwhile: said under the day it is on now');
+  // Escape and Cancel close it, sending nothing more.
+  const sent = (await posts(page, 'ticket-event-save')).length;
+  await clickAct(page, 'BL1', '2027-01-16', 'day'); await page.press(DAY, 'Escape'); await settle(page);
+  check(!(await page.$(DAY)), 'Escape closes the picker');
+  await clickAct(page, 'BL1', '2027-01-16', 'day'); await clickAct(page, 'BL1', '2027-01-16', 'edit-cancel'); await settle(page);
+  check(!(await page.$(DAY)) && (await posts(page, 'ticket-event-save')).length === sent, 'so does Cancel, and neither sends anything');
+  // A worker from before this change sends no moveTo.
+  const { page: old } = await open(MANAGER, { dark: false });
+  check(!(await old.$('#tk-fridays [data-act="day"]')), 'an older worker: no Change day anywhere');
 });
 
 await b.close(); srv.close();

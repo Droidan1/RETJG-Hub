@@ -28,6 +28,7 @@ try {
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'dist');
 if (!fs.existsSync(path.join(root, 'index.html'))) {
   console.error('\ndist/ is not built. Run: bash scripts/build.sh\n'); process.exit(2);
@@ -46,7 +47,9 @@ const TZ = 'America/New_York';
 const OPEN = ['BL1', 'BL2', 'BL4', 'BL14', 'BL16'];
 const LIVE = { BL1: 1200, BL14: 800 };
 const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
-const TODAY = ymd(new Date());
+// A fixed day, not the real one: South Bend closed on 2026-12-29, and this needs all five stores open
+// (scripts/browser-south-bend-closed.mjs covers the closing).
+const TODAY = '2026-12-16', NOW = new Date(TODAY + 'T20:00:00Z');   // 3 pm Eastern
 const noon = (s) => new Date(s + 'T12:00:00Z');
 const shift = (s, n) => ymd(new Date(noon(s).getTime() + n * 86400000));
 const DATES = [];
@@ -77,7 +80,9 @@ for (const scheme of ['light', 'dark']) {
   for (const [wName, viewport] of [['phone', { width: 375, height: 812 }], ['desktop', { width: 1400, height: 1200 }]]) {
     const tag = `[${scheme} ${wName}]`;
     const ctx = await b.newContext({ timezoneId: TZ, viewport, colorScheme: scheme });
+    const liveHits = await blockLiveApi(ctx);
     const page = await ctx.newPage();
+    await page.clock.setFixedTime(NOW);
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
     await page.addInitScript((sc) => { try { localStorage.setItem('darkMode', String(sc === 'dark')); } catch (e) {} }, scheme);
@@ -86,7 +91,7 @@ for (const scheme of ['light', 'dark']) {
       window.fetch = async (u, o) => {
         const s = String(u);
         const J = (x) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
-        if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: ['bl'] });
+        if (s.includes('auth-me')) return J({ authenticated: true, email: 'a@b.com', name: 'Admin', role: 'admin', stores: null, pages: {}, businesses: [{ id: 'bl', name: 'Bargain Lane' }] });
         if (s.includes('history_d1=true')) return J(DATA[new URL(s).searchParams.get('store')] || {});
         const q = s.includes('?') ? new URL(s).searchParams : null;
         if (q && q.get('since') && q.get('store')) {
@@ -94,7 +99,7 @@ for (const scheme of ['light', 'dark']) {
           if (!OPEN.includes(st)) return J({});
           return J({ aggregate: { total: 6000, retail: 4000, bin: 2000, avgCart: 20, avgItems: 2, orderCount: 5, avgTxnSec: 60, avgASP: 10 } });
         }
-        return real(u, o);
+        if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
       };
     }, { DATA, OPEN });
     await page.goto('http://localhost:8098/', { waitUntil: 'domcontentloaded' });
@@ -138,6 +143,7 @@ for (const scheme of ['light', 'dark']) {
     ok(!sd.auctionWord, `${tag} nothing visible on a store's page says "Auction"`);
     ok(sd.liveSales >= 1, `${tag} the store page labels live sales "Live Sales" (${sd.liveSales})`);
     ok(errs.length === 0, `${tag} no page errors: ${errs.join(' | ')}`);
+    ok(liveHits.length === 0, `[${scheme}/${wName}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 }

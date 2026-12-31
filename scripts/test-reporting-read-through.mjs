@@ -103,6 +103,9 @@ db.prepare(`INSERT INTO supply_request_items (id, request_id, category, item_nam
 db.prepare(`INSERT INTO supply_request_history (id, request_id, type, changed_by_id, changed_by_email, old_status, new_status, note, changed_at)
   VALUES ('h1', ?, 'comment', 'u-su', 'bhoward@bargainlane.com', null, null, 'Ordered from Uline', '2026-10-06T14:00:00Z')`).run(SUPPLY_ID);
 db.prepare(`INSERT INTO supply_budgets (store, year, month, budget) VALUES ('BL1', 2026, 10, 250), ('BL2', 2026, 10, 300)`).run();
+db.exec(fs.readFileSync(path.join(repo, 'migration-119.sql'), 'utf8'));   // copies BL1's typed cost into an order
+db.exec(fs.readFileSync(path.join(repo, 'migration-124.sql'), 'utf8'));   // the Jukebox: one song, on the site
+db.prepare("INSERT INTO site_songs (id, title, r2_key, bytes, seconds, on_site, sort, created_by, created_at, updated_at) VALUES (41,'Turn It Up','songs/x.mp3',9000,61,1,1,'b@x','2026-12-29T15:00:00Z','2026-12-29T15:00:00Z')").run();
 // The receipt archive: one paid BL1 order and one voided one.
 db.prepare(`INSERT INTO payment_archive (id, store, date, kind, order_id, amount, banked_at) VALUES
   ('P1','BL1','2026-10-01','payment','O1',4.5,'x'), ('V2','BL1','2026-10-01','void','O2',9,'x')`).run();
@@ -185,6 +188,7 @@ const ACTIONS = {
   'supply-requests':     '?action=supply-requests&limit=200&offset=0',
   'supply-request':      `?action=supply-request&id=${SUPPLY_ID}`,
   'supply-budgets':      '?action=supply-budgets&year=2026&month=10',
+  'supply-orders':       '?action=supply-orders&from=2026-10-01&to=2026-10-31&limit=200&offset=0',
   // Item sales from the receipt archive (2026-10-16)
   'item-sales':          '?action=item-sales&from=2026-10-01&to=2026-10-03',
   'item-lines':          '?action=item-lines&from=2026-10-01&to=2026-10-03',
@@ -203,6 +207,7 @@ const ACTIONS = {
   'store-settings':      '?action=store-settings&store=BL1',
   'site-slides':         '?action=site-slides',
   'site-slide-photos':   '?action=site-slide-photos&store=BL1&type=bins',
+  'site-songs':          '?action=site-songs',
 };
 
 const fetchW = (r) => worker.fetch(r, env, ctx);
@@ -257,6 +262,7 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   const sl = await bodyOf(await fetchW(withKey(ACTIONS['site-slides'])));
   eq(JSON.stringify(sl?.slides?.map(x => [x.id, x.status, x.photoStore])), '[[55,"approved","BL1"]]', 'site-slides through the key: the seeded slide');
   eq(JSON.stringify((await bodyOf(await fetchW(withKey(ACTIONS['site-slide-photos']))))?.photos?.map(x => x.id)), '[901]', 'site-slide-photos through the key: BL1\'s bin photo only');
+  eq(JSON.stringify((await bodyOf(await fetchW(withKey(ACTIONS['site-songs']))))?.songs?.map(x => [x.id, x.title, x.onSite])), '[[41,"Turn It Up",true]]', 'site-songs through the key: the seeded song');
   const ws = await bodyOf(await fetchW(withKey(ACTIONS['weekly-summary'])));
   eq(ws?.stores?.BL2?.totals?.netSales, bl2Week, 'weekly-summary carries BL2\'s seeded week through the key');
   ok(STORES.every(s => ws?.stores?.[s]), 'weekly-summary through the key covers every store, not a scoped subset');
@@ -287,6 +293,8 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   eq(JSON.stringify([one?.request?.items?.[0]?.item_name, one?.request?.history?.[0]?.note]), '["Mop head","Ordered from Uline"]', 'supply-request through the key: its items and comments');
   const sb = await bodyOf(await fetchW(withKey(ACTIONS['supply-budgets'])));
   eq(JSON.stringify(sb?.budgets?.filter(b => b.store === 'BL1').map(b => [b.budget, b.spent, b.remaining])), '[[250,84.5,165.5]]', 'supply-budgets through the key: BL1\'s October budget, spend and remainder');
+  const so = await bodyOf(await fetchW(withKey(ACTIONS['supply-orders'])));
+  eq(JSON.stringify([so?.total, so?.orders?.map(o => [o.line, o.counted, o.requests?.[0]?.id === SUPPLY_ID])]), '[1,[["BL1",84.5,true]]]', 'supply-orders through the key: BL1\'s order and the request it fills');
   const is = await bodyOf(await fetchW(withKey(ACTIONS['item-sales'])));
   eq(JSON.stringify(is?.items?.map(i => [i.store, i.code, i.units, i.sales])), '[["BL1","BL-50038-1_5",3,4.5]]', 'item-sales through the key: the paid order\'s units, not the voided one\'s');
   const ts = await bodyOf(await fetchW(withKey(ACTIONS['ticket-sizes'])));
@@ -414,7 +422,9 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   // Clover live and writes its live-items: cache, so it cannot sit in ACTIONS' "writes nothing".
   // bin-split likewise (test-bin-split.mjs): its live days go through that same cache.
   // site-analytics likewise (test-site-analytics.mjs): it reads Cloudflare live (a GraphQL POST) and writes its own cache.
-  const opened = new Set([...Object.keys(ACTIONS), 'live-items', 'bin-split', 'site-analytics', 'morning-briefing', 'store-history', 'afternoon-briefing', 'agent-identity']);
+  // ticket-events likewise (test-mcp-website-tickets.mjs): its tables come with the ticket migrations, not loaded here.
+  // supply-matches likewise (test-agent-supply-orders.mjs): it asks Claude and writes the answer to its own cache.
+  const opened = new Set([...Object.keys(ACTIONS), 'live-items', 'bin-split', 'site-analytics', 'ticket-events', 'supply-matches', 'morning-briefing', 'store-history', 'afternoon-briefing', 'agent-identity']);
   let same = 0;
   for (const action of known.filter(a => !opened.has(a))) {
     const before = d1Changes();
@@ -459,6 +469,7 @@ for (const [action, q] of Object.entries(ACTIONS)) {
   eq((msr?.requests || []).map(r => r.store).join(), 'BL1', 'a BL1 manager\'s supply requests are still BL1 only');
   eq((await fetchW(req('/?action=supply-request&id=' + 'b'.repeat(32), { user: 'u-mgr1' }))).status, 403, 'and they still cannot open BL2\'s request');
   eq((await fetchW(req('/' + ACTIONS['supply-requests'], { user: 'u-staff' }))).status, 403, 'staff still cannot see supply requests');
+  eq((await fetchW(req('/' + ACTIONS['supply-orders'], { user: 'u-mgr1' }))).status, 403, 'and a manager cannot see what was bought for the chain');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

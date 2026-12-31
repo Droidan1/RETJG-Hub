@@ -166,6 +166,87 @@ const inView = (m) => m.bottom.filter(x => x.top < 0 || x.bottom > m.vh + 0.5).m
   await ctx.close();
 }
 
+// ── 5. No menu on screen, so nothing may dim the page for one ───────────────
+// The side menu is hidden below 1024px, where the bottom bar replaced it. The dimming layer of the old slide-out menu
+// stayed behind: it covered the page at exactly 768px, and on any device opened wide and then turned upright, until a tap
+// (found 2026-12-29). `from` is the size the Hub is opened at, before the turn.
+for (const [name, size, from] of [['767px wide', [767, 1024]], ['768px wide, an older iPad upright', [768, 1024]], ['769px wide', [769, 1024]], ['1023px wide', [1023, 768]],
+  ['a phone opened sideways, then turned upright', [390, 844], [844, 390]], ['an iPad mini opened sideways, then turned upright', [744, 1133], [1133, 744]]]) {
+  const at = ([width, height]) => ({ width, height });
+  const { ctx, page, errs, click } = await open(at(from || size));
+  if (from) { await page.setViewportSize(at(size)); await page.waitForTimeout(400); }
+  const m = await page.evaluate(() => {
+    const cover = [];
+    for (const y of [.25, .5, .75]) for (let e = document.elementFromPoint(innerWidth / 2, innerHeight * y); e; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      if (getComputedStyle(e).position === 'fixed' && r.width >= innerWidth && r.height >= innerHeight) cover.push(e.id || e.className);
+    }
+    return { cover, side: getComputedStyle(document.getElementById('sidebar')).display };
+  });
+  check(m.side === 'none', `${name}: the bottom bar is the menu, not the side menu`);
+  check(!m.cover.length, `🛑 ${name}: nothing covers the page${m.cover.length ? ` (${m.cover[0]} does)` : ''}`);
+  const opening = [...errs];   // up to here: the Retail page then loads with this file's empty answers, which have no stores
+  await click('#bn-retail');
+  check(await page.$eval('#page-weekly-summary', e => !e.classList.contains('hidden')).catch(() => false), `${name}: the first tap on the bottom bar opens the page it is for`);
+  check(opening.length === 0, `${name}: no JS errors${opening.length ? ': ' + opening.join(' | ') : ''}`);
+  await ctx.close();
+}
+
+// ── 6. Turning a small tablet upright and back leaves the sidebar as it was ──
+// Below 768px every page change used to shut the slide-out menu, which is gone (2026-12-29). All it still did was bring the
+// sidebar back as the narrow rail when an iPad mini was turned upright, used, and turned back. Opening the Hub that narrow did
+// the same, by a line in initSidebar.
+{
+  const { ctx, page, click } = await open({ width: 1133, height: 744 });
+  const side = () => page.$eval('#sidebar', e => [getComputedStyle(e).display, Math.round(e.getBoundingClientRect().width)]);
+  check(String(await side()) === 'flex,256', 'an iPad mini held sideways has the full sidebar');
+  await page.setViewportSize({ width: 744, height: 1133 }); await page.waitForTimeout(400);
+  check(String(await side()) === 'none,0', '…upright, none');
+  await click('#bn-retail');
+  await page.setViewportSize({ width: 1133, height: 744 }); await page.waitForTimeout(400);
+  check(String(await side()) === 'flex,256', `🔑 …and sideways again after changing page, the full sidebar (${await side()})`);
+  await click('#sidebar-toggle'); await page.waitForTimeout(400);
+  await page.evaluate(() => navigateToPage('settings')); await page.waitForTimeout(200);
+  check(String(await side()) === 'flex,64', '…while one the person collapsed stays collapsed');
+  await ctx.close();
+
+  const up = await open({ width: 744, height: 1133 });
+  await up.page.setViewportSize({ width: 1133, height: 744 }); await up.page.waitForTimeout(400);
+  const w = await up.page.$eval('#sidebar', e => Math.round(e.getBoundingClientRect().width));
+  check(w === 256, `🔑 an iPad mini opened upright, then turned sideways, has the full sidebar (${w}px)`);
+  await up.ctx.close();
+}
+
+// ── 7. The sidebar opens the way the person left it ─────────────────────────
+// The toggle always saved its state, and nothing read it until 2026-12-29, so every reload opened the sidebar in full.
+{
+  const { ctx, page, errs, click } = await open({ width: 1280, height: 800 });
+  // Its width on every frame from the first one it is on screen: a sidebar that opens in full and then slides shut is a
+  // flicker on every reload, and reads as collapsed to anything that looks once at the end.
+  await page.addInitScript(() => {
+    window.__w = [];
+    const look = () => { const e = document.getElementById('sidebar'), w = e ? Math.round(e.getBoundingClientRect().width) : 0; if (w) window.__w.push(w); if (window.__w.length < 40) requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  const reload = async () => {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__w.length >= 40, { timeout: 8000 }).catch(() => {});
+    return page.evaluate(() => [...new Set(window.__w)].join());
+  };
+  let w = await reload();
+  check(w === '256', `with nothing saved the sidebar opens in full (${w}px)`);
+  await click('#sidebar-toggle'); w = await reload();
+  check(w === '64', `🔑 collapsed, then reloaded: still collapsed, from the first frame (${w}px)`);
+  await page.setViewportSize({ width: 744, height: 1133 }); await reload();
+  await page.setViewportSize({ width: 1133, height: 744 }); await page.waitForTimeout(400);
+  w = await page.$eval('#sidebar', e => Math.round(e.getBoundingClientRect().width));
+  check(w === 64, `…and still collapsed when reloaded upright, where it is not shown, then turned sideways (${w}px)`);
+  await click('#sidebar-toggle'); w = await reload();
+  check(w === '256', `🔑 opened again, then reloaded: in full, from the first frame (${w}px)`);
+  check(errs.length === 0, `no JS errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+  await ctx.close();
+}
+
 await b.close();
 srv.close();
 const failed = results.filter(([ok]) => !ok);

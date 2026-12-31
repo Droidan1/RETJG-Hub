@@ -13,8 +13,16 @@
 //   - images=1 (2026-11-18) checks whether this login sees product photos: the catalog's ImageUrl
 //     and cost visibility, Sellercloud's image list, and whether a photo opens with NO login — and
 //     it never sends the bearer token to a photo host, nor reads the day's orders.
+//   - inventory=1 (2026-12-21, the ATS page) reads the RM1 warehouse's stock with GETs only: the
+//     warehouses, the saved views (finding the ATS one), that view's products page by page, the
+//     RM1/AD1 inventory lists, and per-SKU stock in every warehouse — and no orders.
+//   - jobs=1 (2026-12-21) proves the login can list queued export jobs and download one's file
+//     (the per-bin "Export Product Warehouse Bins" xlsx) with GETs only, and reports the file's
+//     shape — header, row count, rows and quantity per warehouse — never its rows, names or bins,
+//     nor who submitted a job.
 // A stubbed Sellercloud stands in for jay.api.sellercloud.us; everything else is the real worker.
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, ctx, blockNetwork, req } from './lib/worker-harness.mjs';
@@ -56,6 +64,50 @@ const COMPANIES = [163, 164, 165, 166, 167, 168, 169].map(id => ({ ID: id, Compa
 let calls = [], tokenCalls = 0, issued = 0;
 const fail401 = { n: 0 }, throttle = { n: 0 };
 let ignoreCompanyFilter = false, plRefused = false, plBodies = [], catalogRefused = false, imgFetches = [];
+let invViewsRefused = false, methods = [], outputRefused = false;
+// A minimal xlsx (a zip): sharedStrings STORED, the sheet DEFLATED, so both methods are read.
+function zipOf(files) {
+  const locals = [], centrals = []; let offset = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name), raw = Buffer.from(f.data), comp = f.deflate ? zlib.deflateRawSync(raw) : raw, method = f.deflate ? 8 : 0;
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(method, 8);
+    lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(name.length, 26);
+    locals.push(lh, name, comp);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(method, 10);
+    ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(offset, 42);
+    centrals.push(ch, name);
+    offset += 30 + name.length + comp.length;
+  }
+  const cd = Buffer.concat(centrals), eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10); eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, eocd]);
+}
+const HEAD = ['WarehouseName', 'RegionName', 'BinName', 'LastUpdatedOn', 'ProductID', 'QtyAvailable', 'ProductName', 'IsPrimary', 'UnitCapacity', 'LastUpdatedBy', 'LocationType'];
+const SST = [...HEAD, 'RM1-Wholesale', 'AD1', 'Room 2', '50353'];
+const sstXml = `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="x" count="${SST.length + 1}">${SST.map(t => `<si><t xml:space="preserve">${t}</t></si>`).join('')}<si><r><t>FG SECRET </t></r><r><t>NAME &amp; CO</t></r></si></sst>`;
+const c = (ref, v, t) => t === 'inline' ? `<c r="${ref}" t="inlineStr"><is><t>${v}</t></is></c>` : `<c r="${ref}"${t ? ` t="${t}"` : ''}><v>${v}</v></c>`;
+const dataRow = (n, wh, qty, emptyId = false) => `<row r="${n}">${c('A' + n, wh, 's')}${c('B' + n, 13, 's')}${c('C' + n, '1A2' + n, 'inline')}${c('D' + n, 46372.67)}`
+  + (emptyId ? `<c r="E${n}" s="2"/>` : c('E' + n, 14, 's')) + `${c('F' + n, qty)}${c('G' + n, SST.length, 's')}</row>`;
+const sheetXml = `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="x"><sheetData><row r="1" spans="1:11">${HEAD.map((h, i) => c(String.fromCharCode(65 + i) + '1', i, 's')).join('')}</row>`
+  + dataRow(2, 11, 10) + dataRow(3, 11, 20) + dataRow(4, 11, 30) + dataRow(5, 12, 5, true) + `</sheetData></worksheet>`;
+const XLSX = zipOf([{ name: '[Content_Types].xml', data: '<Types/>' }, { name: 'xl/sharedStrings.xml', data: sstXml },
+  { name: 'xl/worksheets/sheet1.xml', data: sheetXml, deflate: true }]);
+const JOBS = [
+  { ID: 941472, QueuedJobType: 77, QueuedJobStatus: 3, SubmittedOn: '2026-12-21T07:14:00', CompletedOn: '2026-12-21T07:15:00', OutputFile: '941472.xlsx', SubmittedBy: 'secret-submitter@example.com', UserID: 80245, CompanyID: '168', RelatedTaskID: 0 },
+  { ID: 941469, QueuedJobType: 77, QueuedJobStatus: 3, SubmittedOn: '2026-12-21T06:54:00', CompletedOn: '2026-12-21T06:54:00', OutputFile: '941469.xlsx', SubmittedBy: 'secret-submitter@example.com', UserID: 80245, CompanyID: '168', RelatedTaskID: 0 },
+  { ID: 941533, QueuedJobType: 12, QueuedJobStatus: 3, SubmittedOn: '2026-12-21T12:42:00', CompletedOn: '2026-12-21T12:43:00', OutputFile: '', SubmittedBy: 'other-secret@example.com', UserID: 1, CompanyID: '168', RelatedTaskID: 0 },
+];
+
+// The RM1 side (inventory=1): four warehouses, the ATS view among the CATALOG views, 120 products in it.
+const WAREHOUSES = [{ ID: 1, Name: 'Default', IsDefault: true, IsSellAble: true, WarehouseType: 0, EnforceBins: false },
+  { ID: 7, Name: 'RM1-Wholesale', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 5, Name: 'RM1-eCommerce', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 6, Name: 'RM1-NotPickedOrders', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: false },
+  { ID: 9, Name: 'AD1', IsDefault: false, IsSellAble: true, WarehouseType: 1, EnforceBins: true },
+  { ID: 12, Name: 'FW2', IsDefault: false, IsSellAble: false, WarehouseType: 1, EnforceBins: false }];
+const ATS = Array.from({ length: 120 }, (_, i) => ({ ID: String(50000 + i), ProductName: 'FG ITEM ' + i, CompanyID: 168, CompanyName: 'The Jay Group (Wholesale)',
+  PhysicalQty: 100 + i, InventoryAvailableQty: 90 + i, AggregateQty: 90 + i, ProductUnitOfMeasure: i % 4 ? 'Each' : 'Pallet', SiteCost: 9.99, CustomColumns: [{ ColumnName: 'secret-col' }] }));
+
 // The catalog and image list for SKU-1..SKU-12. SKU-3 has no photo; SKU-2's default is the second image.
 const CATALOG = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ['SKU-' + (i + 1), { ID: 'SKU-' + (i + 1), ProductName: 'Item ' + (i + 1), CompanyID: 163,
   ImageUrl: i === 2 ? '' : `https://img.sc-cdn.example/p/${i + 1}.jpg`, SiteCost: 0, SiteCostVisible: false, LastCost: 0, LastCostVisible: false, AverageCost: 0 }]));
@@ -98,6 +150,53 @@ globalThis.fetch = async (u, init = {}) => {
     return json(JSON.parse(init.body).ProductsIDs.map(id => ({ ProductID: id, Images: id === 'SKU-3' ? [] : id === 'SKU-2'
       ? [{ ImageID: 1, Url: 'https://private.sc.example/2a.jpg', IsDefault: false }, { ImageID: 2, Url: 'https://private.sc.example/2b.jpg', IsDefault: true }]
       : [{ ImageID: 3, Url: CATALOG[id] ? CATALOG[id].ImageUrl : null, IsDefault: true }] })));
+  }
+  methods.push(init.method || 'GET');
+  if (url.pathname === '/rest/api/Warehouses') return json({ Items: WAREHOUSES, TotalResults: WAREHOUSES.length });
+  if (url.pathname === '/rest/api/QueuedJobs') {
+    const types = url.searchParams.getAll('jobType').map(Number), cos = url.searchParams.getAll('companyIDList');
+    const rows = JOBS.filter(j => (!types.length || types.includes(j.QueuedJobType)) && (!cos.length || cos.includes(j.CompanyID)));
+    return json({ Items: rows, TotalResults: rows.length });
+  }
+  if (url.pathname === '/rest/api/QueuedJobs/OutputFile') {
+    if (outputRefused) return json({ Message: 'Authorization has been denied for this request.' }, 403);
+    const id = url.searchParams.get('id');
+    // 941469 answers a JSON string; 941472 answers the bare base64 text — both shapes are read.
+    if (id === '941469') return json(XLSX.toString('base64'));
+    if (id === '941472') return new Response(XLSX.toString('base64'), { status: 200, headers: { 'Content-Type': 'text/plain' } });
+    return json({ Message: 'not found' }, 404);
+  }
+  const jm = url.pathname.match(/^\/rest\/api\/QueuedJobs\/(\d+)$/);
+  if (jm) {
+    const j = JOBS.find(x => String(x.ID) === jm[1]);
+    if (!j) return json({ Message: 'not found' }, 404);
+    return json({ Basic: { ID: j.ID, CompanyID: 168, CompanyName: 'The Jay Group (Wholesale)', JobType: j.QueuedJobType, Status: j.QueuedJobStatus,
+      SubmittedOn: j.SubmittedOn, CompletedOn: j.CompletedOn, SubmittedBy: j.UserID, SubmittedByEmail: j.SubmittedBy, ScheduleTaskID: 0, ScheduleTaskName: '',
+      ItemIDsList: ['secret-item-1'], ItemIDsListString: 'secret-item-1' }, OutputFile: j.OutputFile, TotalRecords: 4, TotalProcessed: 4, TotalSucceeded: 4, TotalFailure: 0, Parameters: [] });
+  }
+  if (url.pathname === '/rest/api/Inventory/Views') return invViewsRefused ? json({ Message: 'Authorization has been denied for this request.' }, 403) : json([{ ID: 3, Name: 'Low stock' }]);
+  if (url.pathname === '/rest/api/Catalog/Views') return json([{ ID: 41, Name: 'Jessicas ATS Report' }, { ID: 42, Name: 'All products' }]);
+  if (url.pathname === '/rest/api/Catalog/GetAllByView' || url.pathname === '/rest/api/Inventory/GetAllByView') {
+    const size = Number(url.searchParams.get('pageSize')), page = Number(url.searchParams.get('pageNumber'));
+    const rows = url.searchParams.get('viewID') === '41' ? ATS : url.searchParams.get('viewID') === '3' ? ATS.slice(0, 2) : [];
+    return json({ Items: rows.slice((page - 1) * size, page * size), TotalResults: rows.length });
+  }
+  if (url.pathname === '/rest/api/Inventory') {
+    const wh = url.searchParams.getAll('warehouse').map(Number);
+    if (wh.length && !(url.searchParams.has('physicalQtyFrom') && url.searchParams.has('physicalQtyTo'))) return json({ Message: 'When selecting warehouse, you need to specify quantity range as well.' }, 500);
+    const size = Number(url.searchParams.get('pageSize')), page = Number(url.searchParams.get('pageNumber'));
+    const rows = wh.includes(7) ? ATS.slice(0, 70).map(r => ({ ...r, WarehouseName: 'RM1-Wholesale', WarehousePhysicalQty: r.PhysicalQty - 5 })) : wh.includes(9) ? ATS.slice(0, 2) : [];
+    return json({ Items: rows.slice((page - 1) * size, page * size), TotalResults: rows.length });
+  }
+  if (url.pathname === '/rest/api/Inventory/Warehouses') {
+    const id = url.searchParams.get('productID');
+    return json([{ ProductID: id, WarehouseID: 7, AvailableQty: 40, PhysicalQty: 50 }, { ProductID: id, WarehouseID: 9, AvailableQty: 0, PhysicalQty: 0 },
+      { ProductID: id, WarehouseID: 12, AvailableQty: 3, PhysicalQty: 3 }]);
+  }
+  if (url.pathname === '/rest/api/Inventory/Details') {
+    return json({ General: { ProductName: 'FG ITEM', CompanyID: 168 }, Inventory: { AggregateQty: '90', PhysicalInventory: '100', NonSellableQty: '0',
+      ReservedQtyTotal: 7, UnshippedQty: 4, PendingReservedQty: 1, OnOrderQty: 0, QtyPerCase: 0, QtyPerPallet: 40 }, Metrics: { UniOfMeasure: 'Each' },
+      Pricing: { WholesalePrice: 1.5 }, CustomColumns: [{ ColumnName: 'secret-col' }] });
   }
   if (url.pathname === '/rest/api/Orders') {
     const ids = url.searchParams.getAll('companyID').map(Number);
@@ -293,6 +392,105 @@ let main;
   eq((await probe('&images=1&skus=' + Array.from({ length: 11 }, (_, i) => 'S' + i).join(','))).status, 400, 'more than 10 skus → 400');
   eq((await probe('&images=1&skus=SKU-1,bad%20sku')).status, 400, 'a SKU with other characters → 400');
   eq((await probe('&images=1&skus=SKU-1', { user: 'u-admin' })).status, 403, 'an E-Commerce admin who is not a superuser is refused');
+  eq(calls.length, 0, '…and none of those called Sellercloud');
+}
+
+// ── 9d. RM1 warehouse inventory for the ATS page (inventory=1, 2026-12-21) ────
+{
+  calls = []; methods = [];
+  const r = await probe('&inventory=1');
+  const iv = r.body && r.body.inventory;
+  ok(r.status === 200 && iv, `inventory=1 answers, got ${r.status} ${r.text.slice(0, 160)}`);
+  eq(calls.filter(u => u.pathname === '/rest/api/Orders').length, 0, 'and reads no orders');
+  ok(methods.every(m => m === 'GET'), `every Sellercloud call is a GET, got ${[...new Set(methods)]}`);
+  eq(iv.warehouses.map(w => [w.id, w.name, w.enforceBins]), [[1, 'Default', false], [7, 'RM1-Wholesale', true], [5, 'RM1-eCommerce', true], [6, 'RM1-NotPickedOrders', false], [9, 'AD1', true], [12, 'FW2', false]], 'lists every warehouse this login sees');
+  eq(iv.rm1Warehouses, [7, 9], 'picks RM1-Wholesale and AD1 by exact name, not RM1-eCommerce or RM1-NotPickedOrders');
+  eq([iv.inventoryViews, iv.catalogViews], [[{ id: 3, name: 'Low stock' }], [{ id: 41, name: 'Jessicas ATS Report' }, { id: 42, name: 'All products' }]], 'lists both kinds of saved view');
+  eq(iv.atsView && [iv.atsView.source, iv.atsView.id, iv.atsView.name], ['catalog', 41, 'Jessicas ATS Report'], 'finds the ATS view by name');
+  const vp = calls.filter(u => u.pathname === '/rest/api/Catalog/GetAllByView');
+  eq(vp.map(u => [u.searchParams.get('viewID'), u.searchParams.get('pageSize'), u.searchParams.get('pageNumber')]), [['41', '50', '1'], ['41', '50', '2'], ['41', '50', '3']], 'reads the view 50 a page until it is done');
+  eq([iv.atsView.totalResults, iv.atsView.rows.length, iv.atsView.complete], [120, 120, true], 'every product in the view');
+  eq(iv.atsView.rows[1], { id: '50001', name: 'FG ITEM 1', company: 168, PhysicalQty: 101, InventoryAvailableQty: 91, AggregateQty: 91, ProductUnitOfMeasure: 'Each' }, 'a compact row: id, name, company and the quantity fields that came back');
+  ok(iv.atsView.fields.includes('PhysicalQty') && iv.atsView.fields.includes('CustomColumns'), 'names the fields the view returns');
+  eq(iv.warehouseInventory.map(w => [w.id, w.totalResults, w.rows.length, w.complete]), [[7, 70, 70, true], [9, 2, 2, true]], 'each RM1 warehouse\'s inventory list, paged');
+  eq(calls.filter(u => u.pathname === '/rest/api/Inventory').map(u => [u.searchParams.getAll('warehouse').join(), u.searchParams.get('physicalQtyFrom'), u.searchParams.get('physicalQtyTo')]),
+    [['7', '1', '1000000000'], ['7', '1', '1000000000'], ['9', '1', '1000000000']], 'filtered by that warehouse, with the quantity range Sellercloud requires (in stock only)');
+  ok(iv.warehouseInventory.every(w => !w.error), 'no warehouse list is refused');
+  eq(iv.warehouseInventory[0].rows[0].WarehousePhysicalQty, 95, 'with the warehouse\'s own quantity');
+  eq(iv.skus, ATS.slice(0, 10).map(x => x.ID), 'with no skus it checks the first 10 products of the ATS view');
+  const pw = calls.filter(u => u.pathname === '/rest/api/Inventory/Warehouses');
+  eq([pw.length, pw.every(u => !u.searchParams.has('warehouseID'))], [10, true], 'one per-warehouse stock read per SKU, all warehouses at once');
+  eq(iv.perSku[0], { sku: '50000', warehouses: [{ id: 7, name: 'RM1-Wholesale', available: 40, physical: 50 }, { id: 9, name: 'AD1', available: 0, physical: 0 }, { id: 12, name: 'FW2', available: 3, physical: 3 }] },
+    'each SKU\'s stock in every warehouse, named');
+  eq(iv.details.length, 3, 'inventory details for the first three SKUs');
+  eq(iv.details[0], { sku: '50000', uom: 'Each', aggregateQty: '90', physicalInventory: '100', nonSellableQty: '0', reservedQtyTotal: 7, unshippedQty: 4, pendingReservedQty: 1, onOrderQty: 0, qtyPerCase: 0, qtyPerPallet: 40 },
+    'reserved and unshipped quantities, for the Committed question');
+  ok(!r.text.includes('secret-col') && !r.text.includes('9.99') && !r.text.includes('WholesalePrice'), 'no custom columns, costs or prices in the answer');
+  ok(!r.text.includes('tok-secret') && !r.text.includes(PASSWORD), 'nor the token or password');
+  ok(r.body.calls <= 40, `stays well inside the call budget, used ${r.body.calls}`);
+
+  calls = [];
+  const two = await probe('&inventory=1&skus=50005,50006&view=3');
+  eq([two.body.inventory.atsView.source, two.body.inventory.atsView.id, two.body.inventory.atsView.rows.length], ['inventory', 3, 2], 'view= picks a view by id, from either list');
+  eq(calls.filter(u => u.pathname === '/rest/api/Inventory/GetAllByView').length, 1, '…read with the inventory endpoint');
+  eq(two.body.inventory.skus, ['50005', '50006'], 'skus= are checked instead of the view\'s first ten');
+  const noView = await probe('&inventory=1&view=77');
+  eq(noView.body.inventory.skus, ATS.slice(0, 10).map(x => x.ID), 'with no ATS view the SKUs come from RM1-Wholesale\'s list');
+  const missing = noView;
+  ok(missing.status === 200 && /not found/.test(missing.body.inventory.atsView.error), 'a view id in neither list is reported, not guessed');
+
+  invViewsRefused = true;
+  const refused = await probe('&inventory=1');
+  ok(refused.status === 200 && refused.body.inventory.inventoryViews.status === 403 && refused.body.inventory.atsView.id === 41,
+    'a refused step is reported and the rest still runs');
+  invViewsRefused = false;
+
+  calls = [];
+  eq((await probe('&inventory=1&view=abc')).status, 400, 'a non-numeric view → 400');
+  eq((await probe('&inventory=1&skus=' + Array.from({ length: 11 }, (_, i) => 'S' + i).join(','))).status, 400, 'more than 10 skus → 400');
+  eq((await probe('&inventory=1', { user: 'u-admin' })).status, 403, 'an E-Commerce admin who is not a superuser is refused');
+  eq(calls.length, 0, '…and none of those called Sellercloud');
+}
+
+// ── 9e. queued export jobs and their files (jobs=1, 2026-12-21) ──────────────
+{
+  calls = []; methods = [];
+  const r = await probe('&jobs=1&job=941469');
+  const jb = r.body && r.body.jobs;
+  ok(r.status === 200 && jb, `jobs=1 answers, got ${r.status} ${r.text.slice(0, 160)}`);
+  ok(methods.every(m => m === 'GET'), `every Sellercloud call is a GET, got ${[...new Set(methods)]}`);
+  eq(calls.filter(u => /Orders|Inventory|Catalog/.test(u.pathname)).length, 0, 'and reads no orders, inventory or catalog');
+  eq(jb && jb.job, { id: 941469, type: 77, status: 3, company: 168, submittedOn: '2026-12-21T06:54:00', completedOn: '2026-12-21T06:54:00',
+    outputFile: '941469.xlsx', totalRecords: 4, scheduleTaskId: 0 }, 'the job: its type code, status, times, output file and record count');
+  eq(jb && jb.file && [jb.file.name, jb.file.format, jb.file.kind, jb.file.bytes], ['941469.xlsx', 'base64-json', 'xlsx', XLSX.length], 'downloads and decodes the file');
+  eq(jb && jb.file && jb.file.header, HEAD, 'reads the header row (shared strings)');
+  eq(jb && jb.file && jb.file.dataRows, 4, 'and counts the data rows');
+  eq(jb && jb.file && jb.file.byWarehouse, { 'RM1-Wholesale': { rows: 3, qty: 60 }, AD1: { rows: 1, qty: 5 } },
+    'rows and quantity per warehouse — AD1\'s row has an empty self-closing cell before its quantity, which must not swallow it');
+  ok(!/secret|SECRET|1A2\d|50353|Room 2/.test(r.text), 'no submitter, item list, product, bin or region in the answer');
+  ok(!r.text.includes('tok-secret') && !r.text.includes(PASSWORD), 'nor the token or password');
+
+  calls = [];
+  const t = await probe('&jobs=1&type=77');
+  eq(calls.filter(u => u.pathname === '/rest/api/QueuedJobs').map(u => [u.searchParams.getAll('jobType').join(), u.searchParams.getAll('companyIDList').join(), u.searchParams.get('pageSize')]),
+    [['77', '168', '50']], 'type= lists that job type for company 168');
+  eq(t.body.jobs.list.recent.map(j => [j.id, j.type, j.outputFile]), [[941472, 77, '941472.xlsx'], [941469, 77, '941469.xlsx']], 'newest first');
+  eq(t.body.jobs.list.byType, { 77: 2 }, 'counted by type');
+  eq([t.body.jobs.file.name, t.body.jobs.file.format, t.body.jobs.file.dataRows], ['941472.xlsx', 'base64-text', 4], 'with no job= it reads the newest finished job that has a file, bare base64 too');
+  ok(!/secret/.test(t.text), 'no submitter in the list either');
+
+  const all = await probe('&jobs=1');
+  eq([all.body.jobs.list.totalResults, all.body.jobs.list.byType], [3, { 12: 1, 77: 2 }], 'with neither, it lists company 168\'s recent jobs by type');
+
+  outputRefused = true;
+  const refused = await probe('&jobs=1&job=941469');
+  ok(refused.status === 200 && refused.body.jobs.job.id === 941469 && refused.body.jobs.file.status === 403, 'a refused download is reported, with the job still described');
+  outputRefused = false;
+
+  calls = [];
+  eq((await probe('&jobs=1&job=abc')).status, 400, 'a non-numeric job → 400');
+  eq((await probe('&jobs=1&type=7x')).status, 400, 'a non-numeric type → 400');
+  eq((await probe('&jobs=1', { user: 'u-admin' })).status, 403, 'an E-Commerce admin who is not a superuser is refused');
   eq(calls.length, 0, '…and none of those called Sellercloud');
 }
 

@@ -60,21 +60,22 @@ const MARKETING = ['marketing', 'flow-calendar', 'comments', 'content', 'submit-
 // + Analytics (2026-12-07): bargainlane.com's visitors, the same people as Home Slides.
 // + Bin Tickets (T1): admins', superusers' and the managers of a ticket store.
 // + Check in (T3): the same people, and staff or associates given the page.
-const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-analytics', 'bin-tickets', 'bin-checkin'];
+const WEBSITE = ['bin-preview', 'store-settings', 'home-slides', 'site-jukebox', 'site-analytics', 'deals-emails', 'bin-tickets', 'bin-checkin'];
 // Coverage, Velocity, Manifests, Buy Criteria and Shelf Count were removed 2026-11-24.
 const MERCH = ['merch-scan', 'merch-signs', 'merch-products'];
-// Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver.
-const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys'];
+// Backroom Inventory joined the floor tools on 2026-12-03, after Inventory Receiver; Pallet Processing, between them, on 2026-12-29.
+// ATS (2026-12-22): Warehouse, in every business, for admins and superusers.
+const INVENTORY = ['inventory-add', 'inventory-viewer', 'inventory-sale', 'bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys'];
 // Each role's phone, written down. '@switch' / '@report' / '@signout' are the action rows (Report a problem, 2026-12-07).
 const EXPECT = {
   superuser: { role: 'superuser', businesses: [BL, ECOM], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Content', 'Flow', 'Menu'],
-    menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY],
+    menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY], ['Warehouse', ['ats']],
            // Admin and Users are reached from Landing's header button only (2026-11-19), never a business sidebar.
            ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   admin: { role: 'admin', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Content', 'Flow', 'Menu'],
-    menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE], ['Merchandising', MERCH], ['Inventory', INVENTORY],
+    menu: [['Store', STORE], ['Marketing', MARKETING], ['Website', WEBSITE.filter(p => p !== 'deals-emails')], ['Merchandising', MERCH], ['Inventory', INVENTORY], ['Warehouse', ['ats']],
            // An admin reaches Landing (and its Users button) from Hub since 2026-11-19, even with one business.
            ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   // Price Scan left this bar for the Menu (Brian, 2026-09-22). Comments is NOT here: it is
@@ -82,18 +83,18 @@ const EXPECT = {
   manager: { role: 'manager', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan', 'merch-signs']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // A manager of the Bin Preview pilot store (Dupont, BL4): Bin Preview, under Website, and nothing else there.
   pilotManager: { role: 'manager', stores: ['BL4'], businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Supply', 'Menu'],
     menu: [['Store', STORE], ['Marketing', ['submit-photos']], ['Website', ['bin-preview', 'bin-tickets', 'bin-checkin']], ['Merchandising', ['merch-scan', 'merch-signs']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // The router admits an executive to Price Scan but not Sign Studio; the
   // Merchandising header used to hide both from them. No Supply, so four tabs, not five.
   executive: { role: 'executive', businesses: [BL], biz: 'bl',
     bar: ['Dashboard', 'Retail', 'Submit', 'Menu'],
     menu: [['Store', ['dashboard', 'weekly-summary', 'discounts', 'labor']], ['Marketing', ['submit-photos']], ['Merchandising', ['merch-scan']],
-           ['Inventory', ['bin-dump', 'inventory-receiver', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
+           ['Inventory', ['bin-dump', 'inventory-receiver', 'pallet-processing', 'backroom', 'mos', 'opportunity-buys']], ['Account', ['settings', '@report', '@signout']]] },
   // Receiver is granted but has no bar tab of its own, so it lives on the Menu.
   // Submit Photos is open to every associate with no grant (2026-10-13) — on the Menu under
   // Marketing, never on the bar (Brian, 2026-11-24: the bar is granted pages + Menu).
@@ -113,13 +114,13 @@ const EXPECT = {
   // E-Commerce (2026-11-18): Overview is the front door and eBay Cases its own page.
   ecom: { role: 'superuser', businesses: [BL, ECOM], biz: 'ecom',
     bar: ['Overview', 'eBay Cases', 'Menu'],
-    menu: [['E-Commerce', ['ecom-overview', 'ebay-cases']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
+    menu: [['E-Commerce', ['ecom-overview', 'ebay-cases']], ['Warehouse', ['ats']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
   // Live Sales (migration-085): four tabs + Menu. The Show Calendar took Auction's tab (2026-11-03) and the
   // Show Planner took Money's (2026-12-10), so Online Auction, Promotion and Money back are reached from the Menu. Backroom Inventory joined the group on
   // 2026-12-08 (#457): the Live Sales team counts its own backroom location, opened on Live Sales.
   live: { role: 'superuser', businesses: [BL, ECOM, LIVE], biz: 'live',
     bar: ['Overview', 'Shows', 'Calendar', 'Planner', 'Menu'],
-    menu: [['Live Sales', ['live-overview', 'live-shows', 'live-calendar', 'live-planner', 'live-auction', 'live-promotion', 'live-money', 'backroom']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
+    menu: [['Live Sales', ['live-overview', 'live-shows', 'live-calendar', 'live-planner', 'live-auction', 'live-promotion', 'live-money', 'backroom']], ['Warehouse', ['ats']], ['Account', ['@switch', 'settings', '@report', '@signout']]] },
 };
 
 const results = [];
@@ -308,8 +309,8 @@ for (const key of Object.keys(EXPECT)) {
   eq(await visiblePages(page), ['page-merch-products'], 'Enter opens the first page left');
   await page.evaluate(() => navigateToPage('menu'));
   eq(await page.$eval('#menu-search', e => e.value), '', 'coming back to the Menu starts with an empty search');
-  // Six since 2026-12-02: Store, Marketing, Website, Merchandising, Inventory, Account (Admin left for Landing 2026-11-19).
-  eq((await menuState(page)).length, 6, '...and every section showing');
+  // Seven since 2026-12-22: Store, Marketing, Website, Merchandising, Inventory, Warehouse (ATS), Account (Admin left for Landing 2026-11-19).
+  eq((await menuState(page)).length, 7, '...and every section showing');
   await page.fill('#menu-search', 'website');
   eq(await menuState(page), [['Website', WEBSITE]], 'search "website" finds the Website section whole');
   await page.fill('#menu-search', '');

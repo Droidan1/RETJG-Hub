@@ -23,6 +23,7 @@ try { ({ chromium } = await import('playwright-core')); }
 catch { console.error('\nNeeds playwright-core: npm install --no-save playwright-core\n'); process.exit(2); }
 const CHROME = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 import http from 'node:http';
+import { blockLiveApi } from './lib/no-live-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -103,6 +104,7 @@ const b = await chromium.launch({ executablePath: CHROME });
 for (const view of [{ name: 'phone', width: 390, height: 844 }, { name: 'desktop', width: 1180, height: 1000 }]) {
   for (const scheme of ['dark', 'light']) {
     const ctx = await b.newContext({ colorScheme: scheme, viewport: { width: view.width, height: view.height } });
+    const liveHits = await blockLiveApi(ctx);
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(String(e)));
@@ -136,7 +138,7 @@ for (const view of [{ name: 'phone', width: 390, height: 844 }, { name: 'desktop
         // on the CORS error. Anything this harness does not answer is refused here instead.
         if (s.includes('?action=')) return new Response(JSON.stringify({ ok: false, error: 'not in this harness' }),
           { status: 404, headers: { 'content-type': 'application/json' } });
-        return real(u, o);
+        if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
       };
     }, { BUY, LINES });
     // 🔑 BOTH STATES GET RENDERED, not just the interesting one. A buy with no sheet is the
@@ -381,6 +383,7 @@ for (const view of [{ name: 'phone', width: 390, height: 844 }, { name: 'desktop
     const shot2 = `/tmp/claude-0/-home-user-labor-dashboard/50e6f723-4395-5d11-8524-2f90bfbfab23/scratchpad/ob-detail-${view.name}-${scheme}.png`;
     await page.screenshot({ path: shot2, fullPage: view.name === 'phone' });
     console.log(`  shot: ${shot2}`);
+    check(liveHits.length === 0, `[${view.name}/${scheme}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 }
@@ -422,6 +425,7 @@ const ratio4 = (fg, bgs) => {   // fg over the stack of backgrounds, innermost f
 for (const view of [{ name: 'phone', width: 390, height: 844 }, { name: 'desktop', width: 1180, height: 1000 }]) {
   for (const scheme of ['dark', 'light']) {
     const ctx = await b.newContext({ viewport: { width: view.width, height: view.height } });
+    const liveHits = await blockLiveApi(ctx);
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(String(e)));
@@ -447,7 +451,7 @@ for (const view of [{ name: 'phone', width: 390, height: 844 }, { name: 'desktop
         }
         if (s.includes('ob-buy-list')) return J({ ok: true, can_edit: true, buys: [] });
         if (s.includes('?action=')) return J({ ok: false, error: 'not in this harness' }, 404);   // never the network
-        return real(u, o);
+        if (s.startsWith('https://api.retjghub.com/')) return window.__apiRest(s); return real(u, o);
       };
     }, { REP: REPORT, REP_ALL: REPORT_ALL });
     await page.goto('http://127.0.0.1:8098/', { waitUntil: 'domcontentloaded' });
@@ -641,6 +645,7 @@ for (const view of [{ name: 'phone', width: 390, height: 844 }, { name: 'desktop
     check(c2.name === `opportunity-buys-all-${today}.csv` && r12[8] === '' && r12[9] === '' && r12[10] === '' && r12[12] === '' && r12[15] === '' && r12[13] === '120',
           `${tag}: 🛑 with nothing tracked, sold, refunded and sell-through are blank — units stay (${r12.slice(6, 16).join('|')})`);
     check(errs.length === 0, `${tag}: no page errors${errs.length ? ' — ' + errs.slice(0, 2).join(' | ') : ''}`);
+    check(liveHits.length === 0, `[${view.name}/${scheme}] 🛑 nothing reached the live API` + (liveHits.length ? ': ' + liveHits.slice(0, 3).join(' ~ ') : ''));
     await ctx.close();
   }
 }

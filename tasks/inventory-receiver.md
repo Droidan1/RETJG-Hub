@@ -571,3 +571,20 @@ themes; contrast computed against what the browser really paints — new text ru
       louder next time": **deploy the worker before opening the PR**, since a new action
       nothing calls yet is inert against the old page, so there is no window where going
       early costs anything.
+
+## A quantity the tag does not support (2026-12-22)
+
+`truckQtyCheck` in worker.js judges every pallet on every read; nothing about the verdict is stored.
+
+| Verdict | When | In the units total |
+|---|---|---|
+| none | under 1,000 units | yes |
+| `look` | 1,000 or more, with its own PO / WO that is a different number | yes, and named in the email |
+| `hold` | 1,000 or more, and it equals this tag's PO, item # or truck #, or the PO on another pallet of the truck; or the PO is missing, 1 to 3 digits, or a price; or 10,000 or more | only once a person confirms it |
+| `blank` | no quantity | no; counted as "no quantity" |
+
+- `truckPallets` is the only place a truck's units are added up, and `truckHeldByTruck` is the same rule for the Trucks list. A
+  test holds the two to the same answer.
+- A confirmation is an event in `truck_pallet_events` and covers one number: change the quantity and it ends.
+- Edits and removals are written in the same transaction as their event. Without the table they are refused; receiving is not.
+- Who may correct what is unchanged: anyone with the page while the truck is on the dock, a manager once it is down.

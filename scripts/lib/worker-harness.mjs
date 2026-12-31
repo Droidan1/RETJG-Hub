@@ -51,6 +51,8 @@ function d1(db) {
       // The same, synchronously, so batch() can hold a transaction with no await inside it.
       st.inBatchSync = () => {
         if (/^\s*(WITH|SELECT)\b/i.test(sql)) return { results: db.prepare(sql).all(...params), success: true };
+        // A write with RETURNING answers its rows as well as its meta, as D1's batch does.
+        if (/\bRETURNING\b/i.test(sql)) { const rows = db.prepare(sql).all(...params); return { results: rows, success: true, meta: { changes: rows.length } }; }
         const r = db.prepare(sql).run(...params);
         return { success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
       };
@@ -127,8 +129,8 @@ CREATE TABLE daily_sales (id INTEGER PRIMARY KEY AUTOINCREMENT, store TEXT NOT N
   total REAL, retail REAL, bin REAL, order_count INTEGER, avg_cart REAL, avg_items REAL, avg_txn_sec INTEGER,
   snapshot_time TEXT, UNIQUE(store, date));
 CREATE TABLE last_year_sales (store TEXT NOT NULL, date TEXT NOT NULL, retail REAL NOT NULL DEFAULT 0, bin REAL NOT NULL DEFAULT 0, PRIMARY KEY (store,date));
-CREATE TABLE notification_preferences (user_id TEXT PRIMARY KEY, push_enabled INTEGER DEFAULT 1, daily_summary INTEGER DEFAULT 1, weekly_digest INTEGER DEFAULT 1, interval_summary TEXT DEFAULT 'off', upload_alerts INTEGER DEFAULT 1);
-CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT, p256dh TEXT, auth TEXT, created_at TEXT);
+CREATE TABLE notification_preferences (user_id TEXT PRIMARY KEY, push_enabled INTEGER DEFAULT 1, daily_summary INTEGER DEFAULT 1, weekly_digest INTEGER DEFAULT 1, interval_summary TEXT DEFAULT 'off', upload_alerts INTEGER DEFAULT 1, updated_at TEXT);
+CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, user_agent TEXT, created_at TEXT);
 CREATE TABLE supply_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_email TEXT NOT NULL, store TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', priority TEXT NOT NULL DEFAULT 'normal', invoice_number TEXT, cost REAL, notes TEXT,
   submitted_at TEXT, updated_at TEXT);
@@ -239,7 +241,14 @@ export function makeEnv(repo = '.') {
         }));
         return {
           _store: store,
-          get: async (k) => (store.has(k) ? obj(store.get(k)) : null),
+          // With { range: { offset, length } }: those bytes only, as R2 answers. `size` stays the whole object's.
+          get: async (k, { range } = {}) => {
+            if (!store.has(k)) return null;
+            const v = store.get(k);
+            if (!range) return obj(v);
+            const at = range.offset || 0;
+            return Object.defineProperty(obj({ ...v, bytes: v.bytes.subarray(at, range.length == null ? undefined : at + range.length) }), 'size', { value: v.bytes.length });
+          },
           head: async (k) => (store.has(k) ? meta(store.get(k)) : null),
           put: async (k, body, opts = {}) => {
             const bytes = body instanceof Uint8Array ? body

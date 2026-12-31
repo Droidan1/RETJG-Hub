@@ -250,7 +250,8 @@ V1 "comfortable" density:
 ### 3.1 Desktop (≥1024 px) — sidebar + main
 
 - **Sidebar** (`#sidebar`): persistent, `op-sidebar` bg, 256 px wide
-  / 64 px collapsed. Nav items: Dashboard, Weekly Retail Summary,
+  / 64 px collapsed; it opens the way it was left on that device
+  (`localStorage.sidebarCollapsed`). Nav items: Dashboard, Weekly Retail Summary,
   Inventory, Supply Request, Users, Settings. Role-
   gated items (`#nav-inventory`, `#nav-users`,
   `#nav-settings`) start `.hidden` and are revealed by app logic.
@@ -262,7 +263,10 @@ V1 "comfortable" density:
   Admin the sidebar is Admin's own (`#ad-side`, shown by
   `#sidebar.ad-mode`): Back to Hub, then every group as a collapsible
   heading (the Inventory/Marketing dropdown pattern), one open at a
-  time, so it fits a 900px laptop.
+  time, so it fits a 900px laptop. Settings and Accessibility opened from
+  Admin keep that sidebar (2026-12-29) and, below 1024px, have no business's
+  bottom bar: Settings has Admin's "‹ Hub" link instead. Opened from a
+  business, they keep that business's.
   The business sidebar's four groups (Marketing, Website, Merchandising,
   Inventory) open one at a time too, since 2026-12-09: opening one closes the
   others, and navigating leaves only the active page's group open
@@ -284,9 +288,8 @@ V1 "comfortable" density:
 
 ### 3.2 Mobile (<1024 px) — bottom nav + main
 
-- **Sidebar:** `max-lg:hidden`. The old mobile hamburger
-  (`#mobile-menu-btn`) is force-hidden via `!hidden` so the app's
-  per-page nav logic can't reveal it.
+- **Sidebar:** `max-lg:hidden`, and nothing opens it: the old hamburger
+  and its slide-out menu were removed on 2026-12-29.
 - **Bottom nav** (`#bottom-nav`, `lg:hidden`): a floating bar in which
   every visible tab takes an equal share of the width (`.bn-tab` is
   `flex-1`, and no tab carries side padding — under border-box that
@@ -405,6 +408,42 @@ than quietly 2.54:1.
 
 **`inkDimmer` is never text.** `#5a6478` is 2.99:1 on `op-panel` and `#9c9484`
 is 3.01:1 on `opl-panel`; it is for borders and badge outlines only (§4.8 trap 5).
+
+### 3.4 Sign-in
+
+One card (Brian, 2026-12-29, chosen from three previews). `#login-page` in
+`index.html`, styles `.si-*`.
+
+- **Email first, associates on a tab beside it.** `Email | Associate code` is
+  the only choice on the page; there is no landing screen in front of it.
+  `showLoginStep()` shows one of four screens (email, associate, sent,
+  reset) and the tabs only on the first two.
+- **Face ID first where it is already on (2026-12-30).** On a device that has
+  signed in with Face ID or a fingerprint, or turned it on, `faceFirst()` puts
+  that button above the email form and makes it the green one. One green
+  button either way. Everywhere else the button stays under the "or".
+- **Say what to do, not what the browser said.** `passkeyProblem()` has the
+  words. A cancel is dim, not red: the browser gives the same answer for
+  "cancelled" and "nothing saved on this device".
+- **Card:** 432px, `op-panel` / `opl-panel` on the page ground, 1px hairline,
+  `rounded-card`, no shadow. Under 640px it is the whole screen, with
+  "Trouble signing in?" at the foot. It hangs from the top (10vh), not
+  centred, so switching tabs never moves the logo or the tabs, and it
+  scrolls when the keyboard or a short screen leaves it too little room.
+- **Fields** are 50px tall with 16px text (an iPhone zooms the page on focus
+  under 16px) and an edge of at least 3:1: `--si-edge`. Buttons are 44px or
+  more. `bg-[#3BB54A]` carries `text-[#06210f]`, not white (2.7:1).
+- **A six-digit code is one real input under six drawn boxes** (`.si-code`),
+  so paste, autofill and the phone's keypad work as they do in any field.
+  Every write goes through `setCode()`, or the boxes keep the old digits. No
+  `maxlength`: it cuts a pasted `123 456` before the space is dropped.
+- **Never say a mail was sent.** The worker answers the same for an address
+  with no account, so the page says "If … has an account".
+
+`scripts/browser-login.mjs` walks every way in, then measures all four
+screens, and the Face ID first one, in all four themes at four sizes.
+`scripts/browser-passkey.mjs` turns Face ID on, signs in, and turns it off
+against the real worker with a virtual fingerprint reader.
 
 ---
 
@@ -604,6 +643,7 @@ bare table with controls floating over the page:
 
 - **Panel**: `background: panel`, `1px` border, `border-radius: 14px`,
   `overflow: hidden`.
+- **On a phone**, a table people use there stacks instead of scrolling sideways: see the phone variant below.
 - **Bar**: `panelHi` background, bottom border, `padding: 13px 18px`,
   `gap: 14px`, `flex-wrap`. Opens with a small sentence-case label naming the
   table. Controls that ACT ON THE TABLE live here — not in the page header.
@@ -673,6 +713,28 @@ Every one of these shipped broken first. Check them on the next table.
 8. **Exercise the SECOND render, not just the first.** Both of the bugs above
    were invisible on initial load and only appeared on a refresh. Toggle the
    control, reload the data, and check it still works.
+
+**Phone variant: stacked rows (Inventory Receiver, Mark Out of Stock, 2026-12-17)**
+
+A table people use on a phone does not scroll sideways there. Below 768 px each row becomes a stacked list item,
+from the same markup, by CSS alone (`.ir-tbl`, `.mos-tbl`):
+
+- 🛑 **Why**: an `overflow-x:auto` box is handed a WHOLE thumb swipe that leans sideways, so the table slides and the
+  page does not scroll (Problem Reports: "vertical swipe scrolled sideways in #ir-pallets / #mos-pane-mark"). No
+  `touch-action` keeps the sideways scroll and still gives the page the swipe.
+- **Shape**: `table` and `tbody` are blocks, `thead` is hidden, and each `tr` is a wrapping flex row
+  (`padding: 11px 14px`, the bottom border moves from the cells to the row). The row's ID (barcode, BOL, sticker
+  code) opens it in bold. Its count or status sits at the right (`margin-left: auto`), its name or description takes
+  a line of its own, the rest are short facts in `inkDim`, and the actions end the row at the right.
+- **Every fact carries its label**: a span in the cell (`.ir-ph`, `.mos-ph`) that shows only on a phone, so a desktop
+  cell is unchanged. A count's label carries its own plural ("1 unit").
+- **An empty field is left out on a phone** (`.nil`), not printed as "—": a line of dashes reads as a line of facts.
+- **Buttons are 40 px tall**. The wrapper goes `overflow-x: visible` and the table drops its `min-width`. The sticky
+  column goes `static` and transparent, and a flagged row's wash moves from its cells to the row.
+- A separator drawn with `::before` cannot see text nodes: `.a + .b` still matches with text between them. Mark the
+  exception with a class (`.mos-none`) instead.
+- Proved by `scripts/browser-phone-stacked-tables.mjs`: a diagonal thumb swipe with real touch events, every field
+  and label, 40 px targets, computed contrast in both themes, desktop unchanged.
 
 **Scorecard variant (Coverage)**
 
@@ -819,6 +881,18 @@ lightbox's reasoning, reversed). Focus starts on Close and stays inside, Escape 
 Preview. It sits at z-70, under uiConfirm. On a phone the email scrolls inside the frame, and the page never scrolls
 sideways.
 
+**Compose + preview variant (Website › Deals Emails, `#dle-pane`, superusers only, 2026-12-16; Admin's until 2026-12-28, whose `.ad-*` look it keeps)**: the §4.8 list of
+campaigns (sticky first column, a status badge per state, `—` for counts not sent yet, a legend), then the open one: an
+editor panel and, beside it from 1280px (stacked below that), a Preview panel. The editor is fields, then **blocks** as
+`panelHi` cards, each with Up / Down / Remove (36px) and its own boxes; `+ Headline`, `+ Text`… add one. Typing repaints
+only the buttons, the warnings and the bar's badges, never the boxes; the panel is rebuilt only when blocks are added,
+moved or removed, and focus follows the block. Everything goes through one `<fieldset>` that is disabled while a call is
+out. Send stays off (with one `inkDim` line saying why) until the server says the saved content was tested; the
+question before it states the count. The preview is inline, not a dialog: the server's html in `<iframe sandbox="">`
+via `srcdoc`, fixed white; a Light / Dark switch shows **Dark** by inverting the frame and turning images back
+(`filter:invert(1) hue-rotate(180deg)`), labelled as an approximation. 🔑 Browser checks measure that frame at
+deviceScaleFactor 1: at 2, Playwright's emulation lays a sandboxed srcdoc frame out at HALF its width.
+
 **Token literals for `<style>` blocks**
 
 
@@ -891,6 +965,12 @@ on the brand green and 2.28:1 on `accent-green`.
 | Inline retry | Store cards on fetch failure | `liveCloverErrors[store]` / `histErrors[store]` populated in `loadAll` per-store try/catch. Card renders "Couldn't load · Retry" instead of the total; Retry calls `retryStore(store)`. |
 
 ---
+
+- **Taking a photo on a phone** — give the page an `<input type="file" accept="image/*" capture="environment">` and `.click()` it.
+  On a phone the Hub's own camera (`#hub-cam`, `camOpen()`) opens in the page and hands the field its file and `change`, or
+  `cancel`; a computer gets its file window. Never write a second camera overlay. It is black with white controls in every theme;
+  only Use photo takes the accent, with a `#06210f` label. `data-sharp="1"` on the field asks for more than 1080p, for small print only.
+  A field without `capture` (Submit Photos, website slides) still opens the phone's own chooser.
 
 ## 6. Data states
 

@@ -64,9 +64,26 @@ VAPID_SUBJECT = "mailto:noreply@retjghub.com"
 # Website › Analytics: bargainlane.com's Cloudflare Web Analytics site tag. An identifier, not a credential (the token
 # that reads it is the CF_ANALYTICS_TOKEN secret); without the token the page says it isn't set up.
 SITE_ANALYTICS_SITE_TAG = "58ec9671b2d9499aa98d52bfb09a9f69"
-# Problem Reports, Phase 2: a push to the superusers for a new kind of problem and each Report a problem. Production
-# only: [env.staging.vars] leaves it out, so staging never pushes.
+# Problem Reports, Phase 2: a push to the superusers for a new kind of problem and each Report a problem, and since
+# 2026-12-15 an email to them for the same reports. Production only: [env.staging.vars] leaves it out, so staging never
+# pushes or emails (staging holds live Resend credentials).
 PROBLEM_PUSH = "on"
+# Deals emails, Klaviyo Phase 2 (docs/plans/klaviyo-phase-2-signup.md §2): the sender of the website signup's confirm
+# and welcome emails. Once news.bargainlane.com is Verified in Resend, uncomment the line below here in [vars] (and add it
+# to [env.staging.vars] for staging, which doesn't inherit [vars]). 🛑 Not in the dashboard: a plain var set there is
+# wiped by the next `wrangler deploy` (this file has no keep_vars).
+# news.bargainlane.com Verified in Resend 2026-12-15, so it is set. Removing it turns both /public/v1/signup/ routes back
+# to 503 NOT_CONFIGURED: nothing falls back to a retjghub.com sender.
+# The deals campaigns (Klaviyo Phase 3a) send from it too. "The Bargain Lane": the name subscribers saw on three years of
+# Klaviyo emails (Phase 3 decision 7, Brian 2026-12-16).
+# Phase 3a's secrets (never vars: this file is public):
+#   npx wrangler secret put RESEND_MARKETING_API_KEY   # the marketing Resend team's key. Campaign mail uses it alone (unset:
+#                                                      # NOT_CONFIGURED); the signup emails prefer it over RESEND_API_KEY
+#   npx wrangler secret put RESEND_WEBHOOK_SECRET      # whsec_… from the marketing team's webhook (bounced, complained,
+#                                                      # suppressed, delivered) → POST https://api.retjghub.com/public/v1/resend/webhook
+#   npx wrangler secret put MARKETING_TEST_ALLOWLIST --env staging   # staging only: our own inboxes, comma separated. On
+#                                                      # staging the sender mails nothing else but @resend.dev
+SIGNUP_FROM = "The Bargain Lane <deals@news.bargainlane.com>"
 
 # KV namespace for storing daily sales snapshots
 # Create with: npx wrangler kv:namespace create SALES_SNAPSHOTS
@@ -74,6 +91,13 @@ PROBLEM_PUSH = "on"
 [[kv_namespaces]]
 binding = "SALES_SNAPSHOTS"
 id = "8f6062a726fd4fd2afcffc0512790884"
+
+# The retjg-paisley worker (paisley/): SAP's committed quantities for the ATS page, read-only.
+# 🛑 It must be deployed BEFORE this worker: a binding to a worker that does not exist fails the deploy.
+# Production only: staging has no binding, and the page then leaves the Committed column out.
+[[services]]
+binding = "PAISLEY"
+service = "retjg-paisley"
 
 # D1 database for structured historical sales data
 # Create with: npx wrangler d1 create labor-dashboard-db
@@ -131,6 +155,8 @@ enabled = true
 
 [env.staging.vars]
 # Secrets are per-environment — staging needs its own `--env staging` copies.
+# 🛑 Staging sends REAL email through the same Resend account: test signups with our own inboxes only.
+SIGNUP_FROM = "The Bargain Lane <deals@news.bargainlane.com>"
 BL1_MERCHANT_ID = "T3M0E73JKKF11"
 BL2_MERCHANT_ID = "57QXWH2573AX1"
 BL4_MERCHANT_ID = "PVBSM4E6G94V1"

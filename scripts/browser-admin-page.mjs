@@ -191,16 +191,16 @@ const TOOLS = ['users', 'associates', 'announcement', 'health', 'manual', 'compa
   await page.click('#ad-side [data-ad-group="bl"]');
   eq([await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')),
     await page.$$eval('#ad-side [data-ad-sub="bl"] .nav-item', ns => ns.filter(n => n.getClientRects().length).map(n => n.dataset.adTool))],
-    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'mos-pallets', 'truck-emails', 'categories', 'repull', 'stickers']], 'opening Bargain Lane shows its ten tools');
-  // 🔑 980px since Truck emails (2026-12-10); 940 since MOS pallets (2026-12-09): eight Bargain Lane tools filled a
-  // 900px window exactly, and each further row is 40px. Measured at 980 so an ELEVENTH still fails here; a shorter
-  // window scrolls the list.
+    ['true', ['page-reminders', 'health', 'manual', 'compare', 'costs', 'mos-pallets', 'truck-emails', 'categories', 'repull', 'stickers', 'contact-import']], 'opening Bargain Lane shows its eleven tools');
+  // 🔑 1020px again since Deals emails left for Website (2026-12-28); 1020 since Contact import (2026-12-15); 980 since Truck emails
+  // (2026-12-10); 940 since MOS pallets (2026-12-09): eight Bargain Lane tools filled a 900px window exactly, and each
+  // further row is 40px. Measured at 1020 so a TWELFTH still fails here; a shorter window scrolls the list.
   const vp0 = page.viewportSize();
-  await page.setViewportSize({ width: vp0.width, height: 980 }); await page.waitForTimeout(150);
+  await page.setViewportSize({ width: vp0.width, height: 1020 }); await page.waitForTimeout(150);
   const fitOpen = await page.$eval('#ad-side', n => [n.scrollHeight, n.clientHeight]);
   await page.setViewportSize(vp0); await page.waitForTimeout(150);
   eq(await page.$eval('#ad-side [data-ad-group="people"]', h => h.getAttribute('aria-expanded')), 'false', '…which shuts People: one group open at a time');
-  ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 980px-tall window (${fitOpen[0]} ≤ ${fitOpen[1]})`);
+  ok(fitOpen[0] <= fitOpen[1] + 1, `…so with Bargain Lane open the list fits a 1020px-tall window (${fitOpen[0]} ≤ ${fitOpen[1]})`);
   await page.click('#ad-side [data-ad-group="bl"]');
   eq(await page.$eval('#ad-side [data-ad-group="bl"]', h => h.getAttribute('aria-expanded')), 'false', '…and it shuts again');
   await page.evaluate(() => adOpenTool('repull'));
@@ -491,6 +491,49 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await ctx.close();
 }
 
+// Settings opened from Admin keeps Admin's sidebar (Brian, 2026-12-29): it swapped in Bargain Lane's, though nobody had
+// gone into Bargain Lane. Opened from inside a business, Settings still shows that business's.
+{
+  console.log('\n[Settings keeps the sidebar it was opened from]');
+  const side = (page) => page.evaluate(() => {
+    const on = [...document.querySelectorAll('#sidebar .nav-item')].filter(n => n.getClientRects().length);
+    return { page: currentPage, first: on[0] && on[0].innerText.trim(), lit: on.filter(n => n.classList.contains('active')).map(n => n.innerText.trim()),
+      business: !!document.querySelector('#sidebar > nav').getClientRects().length };
+  });
+  const admin = (p, lit) => ({ page: p, first: 'Back to Hub', lit, business: false });
+  const { ctx, page, errs } = await open({ landing: true });
+  await page.click('#lp-admin'); await page.waitForTimeout(150);
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  eq(await side(page), admin('settings', ['Settings']), "🔑 Landing, the gear, Settings: still Admin's sidebar, with Settings the one lit item");
+  await page.click('#page-settings button[onclick*="accessibility"]'); await page.waitForTimeout(150);
+  eq(await side(page), admin('accessibility', []), '…and on Accessibility inside it');
+  await page.click('#page-accessibility button[aria-label="Back to settings"]'); await page.waitForTimeout(150);
+  eq(await side(page), admin('settings', ['Settings']), '…and back on Settings');
+  await sideTool(page, 'health'); await page.waitForTimeout(150);
+  eq([await side(page), await visibleTools(page)], [admin('admin-settings', ['Data health']), ['health']], 'a tool picked from Settings opens Admin on that tool');
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  await sideTool(page, null, 'ecom'); await page.waitForTimeout(150);
+  eq([(await side(page)).page, await visibleTools(page), await current(page)], ['admin-settings', ['biz'], ['ecom']], "…and so does a business's row");
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  await page.click('#ad-side [data-ad-hub]'); await page.waitForTimeout(150);
+  eq(await page.evaluate(() => currentPage), 'landing', 'Back to Hub works from Settings');
+  await page.evaluate(() => window.__navBack()); await page.waitForTimeout(150);
+  eq(await side(page), admin('settings', ['Settings']), "…and swiping back from Landing finds Settings with Admin's sidebar again");
+  await page.click('#ad-side [data-ad-hub]'); await page.waitForTimeout(150);
+  await page.evaluate(() => enterBusiness('bl')); await page.waitForTimeout(150);
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  const bl = await side(page);
+  eq([bl.page, bl.first, bl.lit, bl.business], ['settings', 'Dashboard', ['Settings'], true], "inside Bargain Lane, Settings keeps Bargain Lane's sidebar, even after a visit to Admin");
+  eq(errs, [], 'no page errors');
+  await ctx.close();
+
+  const a = await open({ landing: true, role: 'admin', businesses: BUSINESSES.filter(x => x.id !== 'ecom') });
+  await a.page.click('#lp-admin'); await a.page.waitForTimeout(150);
+  await a.page.click('#nav-settings'); await a.page.waitForTimeout(150);
+  eq(await side(a.page), admin('settings', ['Settings']), "an admin who came in by Users keeps Admin's sidebar on Settings too");
+  await a.ctx.close();
+}
+
 // A business the page has never heard of still gets its own group.
 {
   const { ctx, page } = await open({ businesses: [...BUSINESSES, { id: 'thrift', name: 'Thrift Co', unitNoun: 'store', unitCount: 2, connected: true }] });
@@ -516,7 +559,7 @@ for (const [role, theme, mobile, oneBiz] of [['superuser', 'light', false], ['su
   await page.fill('#ad-q', 'zzz');
   ok(await shown(page, '#ad-nomatch') && (await rows()).length === 0, 'nothing matching says so');
   await page.fill('#ad-q', '');
-  eq((await rows()).length, 16, 'clearing the box brings all sixteen rows back');   // 16 since Bargain Lane › Truck emails (2026-12-10)
+  eq((await rows()).length, 17, 'clearing the box brings all seventeen rows back');   // 17 since Deals emails left for Website (2026-12-28)
   for (const t of TOOLS) {
     await page.click(`#ad-rail .ad-item[data-tool="${t}"]`);
     await page.waitForTimeout(60);
@@ -587,6 +630,42 @@ for (const theme of ['light', 'dark', 'oled', 'halloween']) {
   const sideA = await audit(page, 'ad-side'); worst = Math.min(worst, sideA.min); n += sideA.n; low.push(...sideA.low);
   ok(worst >= 4.5, `every text node in every tool ≥ 4.5:1 in ${theme} (min ${worst.toFixed(2)} over ${n} checks)${low.length ? '\n        ' + [...new Set(low)].slice(0, 12).join('\n        ') : ''}`);
   if (theme === 'dark') await page.screenshot({ path: path.join(SHOTS, 'admin-desktop-dark.png') });
+  await ctx.close();
+}
+
+// ── 14: Settings opened from Admin, then the tablet is turned upright (2026-12-29) ───────────────
+// Admin's sidebar is a wide-screen thing, so upright the page had Bargain Lane's bottom bar and no way back to the Hub.
+for (const theme of ['light', 'dark', 'oled', 'halloween']) {
+  console.log(`\n[tablet turned upright, ${theme}]`);
+  const { ctx, page, errs } = await open({ landing: true, theme, width: 1180, height: 820, mobile: true });
+  const turn = async (w, h) => { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(250); };
+  const look = async () => [await page.evaluate(() => currentPage), await shown(page, '#sidebar'), await shown(page, '#bottom-nav'), await shown(page, '#set-hub')];
+  await page.click('#lp-admin'); await page.waitForTimeout(150);
+  await page.click('#nav-settings'); await page.waitForTimeout(150);
+  eq(await look(), ['settings', true, false, false], "sideways: Admin's sidebar, and no second way back beside its Back to Hub");
+  await turn(820, 1180);
+  eq(await look(), ['settings', false, false, true], "🔑 upright: no business's bottom bar, and ‹ Hub at the top");
+  const box = await page.$eval('#set-hub', n => n.getBoundingClientRect().height).catch(() => 0);
+  const a = await audit(page, 'page-settings');
+  ok(box >= 40 && !a.low.some(x => x.includes('‹ Hub')), `‹ Hub is ${box}px tall and ≥ 4.5:1`);
+  if (theme === 'light' || theme === 'dark') await page.screenshot({ path: path.join(SHOTS, `settings-upright-${theme}.png`) });
+  if (theme === 'light') {
+    await page.click('#page-settings button[onclick*="accessibility"]'); await page.waitForTimeout(150);
+    eq((await look()).slice(0, 3), ['accessibility', false, false], 'Accessibility has no business bottom bar either');
+    await page.click('#page-accessibility button[aria-label="Back to settings"]'); await page.waitForTimeout(150);
+    eq(await look(), ['settings', false, false, true], '…and its back arrow returns to the ‹ Hub link');
+    await page.click('#set-hub'); await page.waitForTimeout(250);
+    eq((await look()).slice(0, 3), ['landing', false, false], '‹ Hub goes back to Landing');
+    await page.evaluate(() => window.__navBack()); await page.waitForTimeout(150);
+    eq(await look(), ['settings', false, false, true], '…and swiping back finds Settings the same way');
+    await page.click('#set-hub'); await page.waitForTimeout(150);
+    await page.evaluate(() => enterBusiness('bl')); await page.waitForTimeout(150);
+    await page.evaluate(() => navigateToPage('settings')); await page.waitForTimeout(150);
+    eq(await look(), ['settings', false, true, false], "inside Bargain Lane, Settings keeps Bargain Lane's bottom bar and has no ‹ Hub, even after a visit to Admin");
+    await turn(1180, 820);
+    eq(await look(), ['settings', true, false, false], '…and turned sideways, its sidebar');
+  }
+  eq(errs, [], 'no page errors');
   await ctx.close();
 }
 

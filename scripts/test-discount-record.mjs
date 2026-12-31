@@ -363,5 +363,47 @@ const read = (q, user = 'u-su') => fetchW(req(`/?action=discounts&from=${D}&to=$
     'and filtering by (unknown) finds it');
 }
 
+// ── 11. A failed read says why, and the real error is kept (Brian, 2026-12-14) ──
+// The page read "The discount record is not available (migration-089)" with migration-089 in place: every
+// D1 error got that label, and what the database said reached no log. Only a missing table blames a migration.
+{
+  const prepare = env.DB.prepare, consoleError = console.error, logged = [];
+  const failing = (msg) => {
+    const boom = async () => { throw new Error(msg); };
+    const stmt = { all: boom, first: boom, run: boom, raw: boom };
+    return { ...stmt, bind: () => stmt };
+  };
+  const reads = [
+    ['discounts', `/?action=discounts&from=${D}&to=${D}`, /\bFROM discount_lines\b/, 'migration-089'],
+    ['discount-classes', `/?action=discount-classes&from=${D}&to=${D}`, /\bFROM discount_lines\b/, 'migration-089'],
+    ['returns', `/?action=returns&from=${D}&to=${D}`, /\bFROM payment_archive\b/, 'migration-063'],
+  ];
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    for (const [tag, url, hits, migration] of reads) {
+      const call = async (msg) => {
+        env.DB.prepare = (sql) => hits.test(sql) ? failing(msg) : prepare.call(env.DB, sql);
+        logged.length = 0;
+        const r = await fetchW(req(url, { user: 'u-su' }));
+        return { status: r.status, b: await r.json() };
+      };
+      const lost = await call('D1_ERROR: Network connection lost.');
+      eq([lost.status, lost.b.code], [503, 'DB_ERROR'], `${tag}: a database error is a 503 DB_ERROR (the page retries it)`);
+      ok(!/migration/i.test(lost.b.error), `${tag}: and does not blame a migration — "${lost.b.error}"`);
+      eq(lost.b.detail, 'D1_ERROR: Network connection lost.', `${tag}: the response keeps what the database said`);
+      ok(logged.some(l => l.includes(`[${tag}]`) && l.includes('Network connection lost')), `${tag}: and the worker logs it`);
+
+      const gone = await call('D1_ERROR: no such table: discount_lines: SQLITE_ERROR');
+      eq([gone.status, gone.b.code], [503, 'NOT_MIGRATED'], `${tag}: a missing table is NOT_MIGRATED (not retried)`);
+      ok(gone.b.error.includes(migration), `${tag}: and names ${migration} — "${gone.b.error}"`);
+      ok(logged.some(l => l.includes(`[${tag}]`) && l.includes('no such table')), `${tag}: also logged`);
+    }
+  } finally {
+    env.DB.prepare = prepare;
+    console.error = consoleError;
+  }
+  eq((await fetchW(req(`/?action=discounts&from=${D}&to=${D}`, { user: 'u-su' }))).status, 200, 'and the read works again once D1 does');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

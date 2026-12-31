@@ -180,7 +180,8 @@ await section('P', async () => {
   eq((r.body?.stores || []).map(s => s.store), ['BL1'], 'P 🛑 only BL1: BL14 has tickets off, BL4 is not on the website');
   eq(Object.keys(r.body || {}), ['version', 'generatedAt', 'dealsLabel', 'stores'], 'P   top level is exactly version, generatedAt, dealsLabel, stores');
   eq(r.body?.dealsLabel, 'Email me Bargain Lane deals', 'P   dealsLabel: the deals box\'s words, so the site shows what the Hub stores as consent');
-  eq(Object.keys(r.body?.stores?.[0] || {}), ['store', 'timezone', 'friday'], 'P   a store is exactly store, timezone, friday');
+  eq(Object.keys(r.body?.stores?.[0] || {}), ['store', 'timezone', 'friday', 'sales', 'saleDays'], 'P   a store is exactly store, timezone, friday, sales, saleDays');
+  eq([r.body?.stores?.[0]?.sales, r.body?.stores?.[0]?.saleDays], [[r.body?.stores?.[0]?.friday], ['fri']], 'P 🛑 one sale open: `sales` is that one, field for field, and the bins start on Fridays');
   eq(r.body?.stores?.[0]?.timezone, 'America/New_York', 'P   timezone: the store\'s own, for the site to say "Thursday 12:00 AM"');
   eq(Object.keys(r.body?.stores?.[0]?.friday || {}), ['date', 'lineBy', 'salesOpenAt', 'salesCloseAt', 'state', 'left', 'maxPerOrder'], 'P 🛑 a Friday carries only the allowlisted fields');
   ok(!/@|"id"|revision|created_by|updated_by|email|name/i.test(JSON.stringify(r.body?.stores)), 'P 🛑 no email, name, id or audit field anywhere in the stores');
@@ -225,7 +226,7 @@ await section('E', async () => {
   eq((await save({ status: 'paused', expectedRevision: 0 }, 'u-exec')).body?.code, 'EDIT', 'E 🛑 nor can an executive (sees every store, manages none)');
   eq((await call('ticket-event-save', { user: 'u-mgr1', body: { store: 'BL4', date: '2026-12-04', status: 'paused', expectedRevision: 0 } })).body?.code, 'EDIT', 'E 🛑 a BL1 manager cannot change a BL4 Friday');
   eq((await call('ticket-event-save', { secret: env.SNAPSHOT_SECRET, body: { store: 'BL1', date: '2026-12-04', status: 'paused', expectedRevision: 0 } })).body?.code, 'SESSION_ONLY', 'E 🛑 the secret bypass is refused');
-  eq((await save({ date: '2026-12-05', status: 'paused', expectedRevision: 0 })).status, 400, 'E refuses a date that is not a Friday');
+  eq((await save({ date: '2026-12-05', status: 'paused', expectedRevision: 0 })).status, 409, 'E refuses a day that week\'s sale isn\'t on');
   eq((await save({ date: '2027-01-01', status: 'paused', expectedRevision: 0 })).status, 400, 'E 🛑 refuses the 5th Friday out: only the 4 listed can change');
   eq((await save({ status: 'cancelled', expectedRevision: 0 })).status, 400, 'E refuses "cancelled" (it comes with T2, which emails people)');
   eq((await save({ expectedRevision: 0 })).status, 400, 'E refuses a change of nothing');
@@ -313,6 +314,23 @@ await section('G', async () => {
     eq(wrong.status, 405, `G ${a} refuses the wrong method`);
     eq((await call(a, { user: null, qs: '&store=BL1', body: READS.includes(a) ? undefined : {} })).status, 401, `G 🛑 ${a} signed out is 401`);
   }
+});
+
+// ── K: check-in closes at a set time (migration-115; Brian, 2026-12-17: 9 AM by default, set per store) ──
+await section('K', async () => {
+  const col = (store) => db.prepare('SELECT checkin_closes c FROM ticket_settings WHERE store = ?').get(store)?.c;
+  const first = await saveSettings('BL16');
+  eq([first.status, first.body?.settings?.checkInCloses, col('BL16')], [200, '09:00', '09:00'], 'K a store saved without the field gets 9:00 AM');
+  const moved = await saveSettings('BL16', { checkInCloses: '09:30' }, settingsRev('BL16'));
+  eq([moved.status, moved.body?.settings?.checkInCloses, col('BL16')], [200, '09:30', '09:30'], 'K   set to 9:30');
+  eq((await saveSettings('BL16', { capacity: 41 }, settingsRev('BL16'))).body?.settings?.checkInCloses, '09:30', 'K   a save from a page without the field keeps 9:30');
+  eq((await call('ticket-settings', { qs: '&store=BL16' })).body?.settings?.checkInCloses, '09:30', 'K   and it reads back');
+  const same = await saveSettings('BL16', { checkInCloses: '08:45' }, settingsRev('BL16'));
+  eq([same.status, same.body?.error], [400, 'Check-in must close after the line forms (lineBy)'], 'K 🛑 not at or before the line-by time');
+  for (const bad of ['9am', '9:00', '24:00', ['09:00'], 900]) {
+    eq((await saveSettings('BL16', { checkInCloses: bad }, settingsRev('BL16'))).body?.error, 'checkInCloses is HH:MM', `K 🛑 ${JSON.stringify(bad)} is refused`);
+  }
+  eq(col('BL16'), '09:30', 'K   nothing refused was written');
 });
 
 Date.now = realNow;

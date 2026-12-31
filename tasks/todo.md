@@ -1,3 +1,1721 @@
+# Landing page: the Live Sales card counts the open stores too (2026-12-30) — LIVE (#577, cache v427)
+
+**Ask (Brian):** stop the Live Sales card counting South Bend in "4 stores" and "of 4 selling". Built on #576, so merge that one first.
+
+- [x] The page leaves out live stores closed before the range began, so the card says 3. A range that holds December still says 4.
+- [x] The line under the card's name says no number until the card's figures are in; it used to show the closed store's count first.
+- [x] `scripts/browser-south-bend-closed.mjs` reads the card for Dec 28, Dec 29, Jan 5 and a December range. Six of its checks fail without the fix.
+- [x] All 199 suites; browser checks for South Bend, Live Sales, E-Commerce, landing range and landing retry.
+- [x] Merged after #576. Page only. Live page matches main; the card says 3 stores.
+
+**Left alone:** the worker still lists South Bend as a live store, so the Live Sales pages keep its December shows.
+
+# Landing page: the Bargain Lane card counts the open stores (2026-12-30) — LIVE (#576, cache v426)
+
+**Ask (Brian):** the card said "6 stores" beside a correct "4 of 4 reporting".
+
+**Cause:** the line printed `b.unitCount`, every store unit in the database. South Bend and Holland are closed but still units there.
+
+- [x] The line uses the same open-store count as the card's Stores tile, so a range that holds December still counts South Bend.
+- [x] `scripts/browser-south-bend-closed.mjs` reads the line for Dec 28, Dec 29, Jan 5 and a December range. Six of its checks fail on main.
+- [x] All 199 suites; browser checks for South Bend, landing range, landing retry, Live Sales and E-Commerce.
+- [x] Merged. Page only. The live card says 4 stores.
+
+**Next:** the Live Sales card had the same fault; see the entry above.
+
+# One sign-in email signs in only once (2026-12-30) — branch `claude/email-sign-in-one-use`
+
+**Ask (Brian):** "fix the same double sign-in flaw in auth-verify and auth-verify-otp", then "Fix link message first".
+
+- [x] Proved first: the same code sent twice at once made two sessions, the same link opened three times at once made three, and a link plus the code
+      from the same email could make two
+- [x] Link: one database write now checks it and spends it. Code: the write that spends it must win, or the answer is "Invalid or expired code".
+      The two share a row, so one email is one sign-in. No migration
+- [x] Link opened twice: the page now checks who is signed in before it says "expired or already been used", so the second opening goes straight into
+      the Hub. Someone who isn't signed in still gets the message. Cache v425
+- [x] Tested: new section 8 in `test-otp-hardening.mjs`, 5 of its checks fail on main; four planted breaks caught, an unbroken copy passes. New step in
+      `browser-passkey.mjs` (48/48), which fails on main's page; `browser-login.mjs` 674/674; all 199 suites
+- [x] LIVE 2026-12-30: worker de7bcc20 (before it 22fbf680), #575 merged, cache v425. No migration. Three clean passes; the live page is main's exactly
+- [ ] A try with a real sign-in email: open the link, then open it again
+
+# One Face ID answer signs in only once (2026-12-30) — branch `claude/passkey-one-use`
+
+**Ask (Brian):** "Fix the issue you found in worker.js where the same Face ID sign-in answer sent twice at once could be accepted twice".
+
+- [x] Proved first: two copies sent at once made two sessions, and so did a later copy while KV still had the deleted challenge
+- [x] The write to `last_used` now decides it: an answer counts only if its passkey has not been used since that sign-in started. If the write fails,
+      nobody is signed in. No migration and no page change
+- [x] A sign-in started by the old worker mid-deploy still finishes on the new one
+- [x] Tested: 14 new assertions in `test-passkey-auth.mjs`, 7 of which fail on main; five planted breaks caught, an unbroken copy passes; the full
+      suite; `browser-passkey.mjs` 40/40
+- [x] LIVE 2026-12-30: worker 22fbf680 (before it 3859d4a9), #574 merged. No migration, no page change. Three clean passes
+
+**Trade-off:** one passkey shared by two devices (iCloud, Google), signing in on both within the same few seconds: the first to finish wins, the other
+is told to try again.
+**Found:** the emailed sign-in link (`auth-verify`) and emailed code (`auth-verify-otp`) had the same flaw. Fixed in the entry above.
+
+# Face ID and fingerprint sign-in, improved (2026-12-30) — branch `claude/passkey-improve`
+
+**Ask (Brian):** "I want to improve the sign in with face ID and or finger print. Review the code and help me improve it in anyways". Plugin match: none.
+
+- [x] Windows PCs: the Hub accepts the kind of key (RS256) many Windows Hello PCs make. It only took the phones' kind before
+- [x] A device is told to save a passkey it can find by itself. "Preferred" let it save one that sign-in could never offer
+- [x] Turning it on twice in a row, or on two devices at once, no longer mixes the two tries up
+- [x] The offer after signing in: everyone who can use it gets it, not only people who land on the dashboard, and on each device, not only the first.
+      Never over a page they have moved on to; "Not now" is kept
+- [x] Sign-in page: where it is already on, Face ID or fingerprint comes first and is the green button. Everywhere else, unchanged
+- [x] Every failure says what to do next. A cancel used to say nothing; other failures showed the browser's own text
+- [x] A device removed in Settings stops offering its old passkey, where the browser can do that. Settings marks the device in hand, names computers
+      ("Mac", "Windows PC") and says when a removal failed
+- [x] One name everywhere: "Face ID or fingerprint" (was also Face Unlock, Biometrics, passkeys). Cache v424
+- [x] Tested: the full suite; new `scripts/browser-passkey.mjs` (the real page and worker with a virtual fingerprint reader in Chrome; five planted
+      breaks each caught, an unbroken copy passes); `browser-login.mjs` in all four themes at four sizes
+- [x] LIVE 2026-12-30: worker 3859d4a9, #573 merged, cache v424. No migration. Three clean passes; the live page is main's exactly
+- [ ] A try on a real iPhone, a real Android phone and a store's Windows PC
+
+**Left out:** offering the passkey from the email field's keyboard. The button does the same in one tap, and it needs a request held open on the page.
+
+# Four more Stitch security fixes (#568, #569, #570, #571) (2026-12-30)
+
+**Ask (Brian):** "review the new pull Request", then "Push the fix" to #568's branch before merging it.
+
+- [x] #568: many manager approval codes sent at once can't get past the ten-try limit. Fixed before the merge: with `PIN_PEPPER` missing, a right
+      code would have used up one of the manager's tries
+- [x] #569: the same for associate sign-in
+- [x] #570: a furniture photo can only be a photo, never a page or a script, when it is saved and when it is shown
+- [x] #571: the live Whatnot product list is refused to anyone limited to certain stores. Admins and the reporting tools keep it
+- [x] Tested alone, combined and on the final main; each PR's new tests fail on the worker from before it
+- [x] LIVE 2026-12-30: worker 28c50cb8 (from main 393820d; before it edfb4a82). No migration. Three clean passes, the live code is main's exactly
+- [ ] The first associate sign-in since the deploy (shows as the last login in Admin › People › Associates)
+- [ ] The first manager approval (shows on the truck as a duplicate approved). It is only asked for when a BOL or a pallet barcode was already
+      received, and none was in the 12 months before the deploy, so this one can wait weeks
+
+# Safer text and links on every page (#566) (2026-12-29)
+
+**Ask (Brian):** review #566, then "Push the fixes to #566's branch".
+
+- [x] Text from people (names, notes, POs) is escaped fully wherever the page writes it, and a link only opens a web address. Buttons no longer
+      carry names inside their code, so a name with a quote in it no longer breaks its button
+- [x] Fixed before the merge: a supply comment that failed to post showed codes (`&#39;`) in its pop-up; Problem Reports lost button names and
+      taps on Opportunity Buys rows and eBay chips. They read `data-user-action=delete` now, where it was `deleteUser()`
+- [x] Tested: the full suite, all 73 browser checks, a scan for raw codes on every page they open, and row taps in iPhone Safari (simulator)
+- [x] LIVE 2026-12-29: cache v423. Frontend only, no worker deploy or migration. Three clean passes, the live page is main's exactly
+
+# Eight browser checks brought up to date (2026-12-29)
+
+**Ask (Brian):** "Open the PR": fix the eight outdated checks found while testing #566. No app changes.
+
+They failed on `main` with nothing wrong in the app, so they had stopped proving anything:
+
+- [x] Six described the signed-in admin's businesses as `['bl']`. The worker sends `[{ id: 'bl', … }]`, and since #565 the app reads the `id`
+      before it loads store sales, so those pages waited for sales that were never asked for
+- [x] Holland budget, Live Sales label, no pace bell: they ran on the real date and need five open stores, and South Bend closed on Dec 28.
+      Now on a fixed day (2026-12-16), so a later closing can't break them. `browser-south-bend-closed.mjs` covers the closing
+- [x] Sticky app bar: it measured the box after each page's bar, and Jukebox keeps a hidden error line there. Now the first box that is drawn
+- [x] Each check passes, and each still fails on a planted fault (an unbroken copy as the control)
+- [x] #572 merged 2026-12-29
+
+# Three more Stitch security fixes (#563, #564, #565) (2026-12-29)
+
+**Ask (Brian):** "Review all three", then "Push the fix" to #565's branch before merging it.
+
+- [x] #563: text typed into a supply request is escaped in the emails it goes out in
+- [x] #564: passkey sign-in requires the face or fingerprint check itself, and refuses a passkey whose counter went backwards
+- [x] #565: an account without Bargain Lane is refused the stores' sales on the addresses that carry no `action`. Fixed before the merge: the app
+      asked for those sales at every sign-in, so a Live Sales or E-Commerce admin would have seen "Failed to load" each time. Cache v422
+- [x] Tested alone, combined and on the final main; #564 also in real Chrome with a simulated fingerprint reader
+- [x] LIVE 2026-12-29: worker edfb4a82 (from main f4e2b74; before it 371b460e). No migration. Three clean passes, no errors in live traffic
+- [ ] A Face ID sign-in on a real phone (Brian)
+
+# A saved beat for each Jukebox song (2026-12-29)
+
+**Ask (Brian):** from a private preview of animations for bargainlane.com: "All of it / Also build Buddy's dance, with a saved beat for each song".
+The animations are the website's (bargainlane-site, branch `claude/site-animations`); this is the Hub's part. Plugin match: none.
+
+**What is saved:** the time, in milliseconds, of every 8th beat. One tempo for a whole song drifts, so it is points, evenly spaced in between.
+A song without a beat still plays and Buddy stands still: a beat is never guessed.
+
+- [x] `migration-125.sql`: `site_songs.beat`. One nullable column, nothing else touched. The worker works before and after it
+- [x] Worker: the beat in the public songs feed and the page's list; `site-song-save` takes one, and refuses times that don't rise or make no sense
+- [x] Website › Jukebox finds the beat in the browser when a song is uploaded, and has "Find the beat" for the songs already there. A dot blinks
+      with it while the song plays; tap along 8 times to correct it. Cache v421
+- [x] Agent tools: only the worker's answer changed, so the MCP needs no deploy
+- [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` cover it; planted breaks each caught
+- [x] LIVE 2026-12-29: migration-125 run, worker 371b460e, #567 merged, cache v421. The songs feed answered right 6 times in a row
+- [x] Brian found the beat of both songs and checked them by the dot; both are in the public feed
+- [x] The website is LIVE (bargainlane-site #70, version f1cef28c): Buddy dances there on both pages, checked in Chrome
+- [ ] A try on a real phone
+
+**Order:** migration, worker, merge, find the beats, then the website. An older website ignores the beat; a newer one without it only keeps Buddy still.
+
+# Push notification security PR (#561): fix before merge (2026-12-29)
+
+**Ask (Brian):** "add jmt17.google.com and android.googleapis.com to the allowed push services, remove the global_fetch_strictly_public
+setting, and update its tests". Follows a review of the four Stitch PRs (#559 to #562).
+
+- [x] `worker.js`: both Google hosts allowed, by exact name
+- [x] `wrangler.toml`: the setting removed from production and staging. It only changes how a worker calls its own domain; Cloudflare always blocks
+      private addresses. `mcp/wrangler.toml` keeps it: the MCP sign-in needs it there
+- [x] `scripts/test-push-endpoint-security.mjs`: both hosts accepted, two look-alikes refused, the setting's check gone
+- [x] LIVE 2026-12-29: #559, #560, #561 and #562 merged, worker 86118f1d (from main 3da1dda; before it c6545986). No migration. Three clean passes;
+      a minute of live traffic all on the new version, no errors
+- [ ] A try on a real phone: Settings › Send test, a Face ID sign-in, and a duplicate pallet approved with a manager's code
+
+# Bargain Lane Jukebox: the Hub part (2026-12-29)
+
+**Ask (Brian):** a Jukebox on bargainlane.com: he uploads the MP3s made for Bargain Lane, people play them on their own page, and the home page has a
+player, top right, for a song he picks. He reviewed a preview first, then: "Build it / Hub upload page first, then the website; songs free to play,
+no buying yet". Plugin match: none.
+
+- [x] `migration-124.sql`: `site_songs` and the one-row `site_player`. New tables only, safe to run twice
+- [x] Worker: the public feed `/public/v1/songs` and `/public/v1/song/<id>.mp3` (only songs that are on; seeking works), and the page's own actions.
+      Files are read frame by frame, so only a real MP3 is stored, and its tags are stripped (they can name the maker's account)
+- [x] Website › Jukebox (admins and superusers, as Home Slides): upload, listen, rename, order, on/off, delete, and the home page's song. Cache v420
+- [x] Agent tools: `get_website_songs`, `change_website_jukebox` (preview, then confirm). Uploading and deleting stay on the page
+- [x] `scripts/test-site-songs.mjs` and `scripts/browser-site-jukebox.mjs` (new; three planted breaks each caught, an unbroken copy passes)
+- [x] LIVE 2026-12-29: migration-124 run, worker c6545986, MCP 2310f752, #558 merged, cache v420. The songs feed answered right 5 times in a row
+- [x] Website › Analytics names `/jukebox` (without it, its visits would be "Other addresses")
+- [x] The website part (bargainlane-site, branch `claude/jukebox`): `/jukebox` and the home page's player. Both parts were run together on one computer
+      with real MP3s, in Chrome and in the iPhone Simulator's Safari
+- [x] Brian uploaded the first songs and picked the home page's; the website is LIVE (site #69, version 16494daf), checked by playing them there at
+      phone and desktop sizes
+- [ ] A try on a real phone
+
+**Order:** migration, worker, MCP, then merge. All three are inert until the page calls them; without the migration the page says so.
+
+**Not in it, by Brian's choice:** buying. No prices, no Buy button.
+
+# The Hub's own camera on every photo button (2026-12-29)
+
+**Ask (Brian):** "Same user had the same issue", then "Build it for all pages. Also Bin Dump, Inventory Receiver and Pallet Processing, before any
+phone test". Plugin match: none (a fix).
+
+**Cause, now known:** problem reports 333 and 334, from that phone on v418: Android closes the Hub while its camera app is open. So on a phone the
+picture is taken inside the page, and the camera app never opens.
+
+- [x] One camera (`camOpen` in `index.html`) for every photo field that opens a camera: Mark Out of Stock (pallet tag and Photo), Bin Dump, Inventory
+      Receiver, Pallet Processing, Price Scan (Photo and furniture) and Backroom. The pages' own reading, retake and store rules are untouched
+- [x] Take, look, then Retake or Use photo. Light, zoom and lens where the phone has them. The phone's Back closes the camera, not the page
+- [x] "Phone camera" is always there, for a sharper picture or a blocked camera. A computer keeps its file window
+- [x] 1080p, light on an old phone; only a Bill of Lading asks for more, because it is sent larger
+- [x] If the phone closes the Hub even so, the report says "the Hub's own camera", so the two can be told apart. Cache v419
+- [x] `scripts/browser-hub-camera.mjs` (new). Seven older checks go through the new camera
+- [ ] Merge (Brian). No worker deploy
+- [ ] Try it on the phone it happened on: a pallet tag on Mark Out of Stock, then a Bill of Lading
+
+**Not covered:** Submit Photos, website photos and slides open the phone's photo chooser, not its camera, so they are as they were. How well a tag
+or a Bill of Lading reads from this camera is only known on a real phone.
+
+# A phone that closes the Hub behind its camera (2026-12-29)
+
+**Ask (Brian):** a user's problem never reached Problem reports. "They were in the mark out of stock page and after scanning a pallet tag the app
+reloaded and sent them back to the dashboard page. He was on a older android phone". Plugin match: none (a fix).
+
+**Cause (from the code, both reproduced; which one it was that day is not known):** Scan pallet tag opens the phone's camera app. An older Android
+can close the Hub behind it to free memory, and the unsent reports go with the page. Or a new version arrived and reloaded the page mid-scan, which
+is never reported. Either way the Hub starts on the Dashboard.
+
+- [x] While a phone's camera is open, a small note (time, page, field, store) is kept on the phone. The next start reports it ("Page closed while the
+      camera was open: #mos-ptag"), opens the same page, and says the photo was lost. Every photo field, not only this one
+- [x] Mark Out of Stock comes back on the same store with Pallet chosen
+- [x] A new version never reloads the page behind an open camera, and otherwise comes back to the same page. Cache v418
+- [x] `scripts/browser-scan-restart.mjs` (new): 10 of its 24 checks fail without the change; each no-false-alarm guard fails its check when removed
+- [x] Merged (#556, 5712b66) and live 2026-12-29: v418, page and sw.js identical to main, three passes. No worker deploy
+- [x] Tried on that phone 2026-12-29: it closed the Hub behind the camera twice in 22 seconds (reports 333 and 334). The way back worked; the scan didn't
+
+**Not fixed:** the phone can still close the Hub; the photo then has to be taken again. If the reports show it often, the next step is a camera inside
+the page for pallet tags, as Scan QR has
+
+# The sidebar remembers when it's collapsed (2026-12-29)
+
+**Ask (Brian):** "Make the sidebar remember when it's collapsed: read the saved sidebarCollapsed setting in initSidebar so it stays collapsed after a
+reload, add a check to scripts/browser-sidebar-scroll.mjs, and open a PR". Plugin match: none (a small navigation fix).
+
+- [x] `initSidebar` reads the setting the toggle has always saved. Nothing saved, or no storage: it opens in full, as before. Cache v417
+- [x] `scripts/browser-sidebar-scroll.mjs`: collapsed and opened, each through a reload, from the first frame on screen; it fails without the change
+- [x] Merged (#555). No worker deploy
+
+**Good to know:** the setting was being saved before anything read it, so on a device where someone's last use of the toggle was to collapse the
+sidebar, it opens collapsed the first time this version loads
+
+# The last of the old slide-out menu, removed (2026-12-29)
+
+**Ask (Brian):** "Clean up the leftover slide-out menu code noted in tasks/todo.md: the hidden #mobile-menu-btn, the max-width: 768px .sidebar rules,
+and the "Close mobile sidebar" step in navigateToPage. Open a PR". Plugin match: none (a cleanup).
+
+- [x] Gone: the hidden button and the three lines that hid it again, the `max-width: 768px` rules for `.sidebar`, and the "Close mobile sidebar"
+  step. Cache v416
+- [x] The step still did one thing: an iPad mini turned upright, used, and turned back got the narrow icon rail. Its sidebar now stays as it was
+- [x] Gone too (Brian: "Yes, remove the initSidebar line in the same PR"): the line that started the sidebar narrow when the Hub was opened under
+  768px wide. An iPad mini opened upright and then turned sideways now gets the full sidebar
+- [x] `scripts/browser-sidebar-scroll.mjs`: both turns; each fails without its change
+- [x] Merge (Brian, #554). No worker deploy
+
+# Settings opened from Admin, tablet turned upright: Bargain Lane's bottom bar (2026-12-29)
+
+**Ask (Brian):** "when Settings is opened from Admin and the tablet is turned upright, the bottom bar shouldn't be Bargain Lane's. Give that page a
+way back to the Hub, and tick the #552 Merge box in tasks/todo.md in the same PR". Plugin match: none (a navigation fix).
+
+- [x] Settings and Accessibility opened from Admin have no business's bottom bar. Settings has a "‹ Hub" link at the top, as Admin does on a phone;
+  Accessibility's back arrow leads to it. Opened from a business, both keep that business's bar. Cache v415
+- [x] `scripts/browser-admin-page.mjs`: the tablet sideways, then upright, in all four themes; the run fails without the fix
+- [x] Merge (Brian, #553). No worker deploy
+
+# Settings opened from Admin showed Bargain Lane's sidebar (2026-12-29)
+
+**Ask (Brian):** a superuser on Landing opens Admin with the gear, clicks Settings in the sidebar, and lands in Bargain Lane's. "Is it meant to be or
+is this a bug?", then "Fix it". Plugin match: none (a navigation fix).
+
+**Cause:** Admin's sidebar showed only while the page was exactly Admin. Settings is its own page, so the sidebar fell back to the business you
+are in, and from Landing you are in none, which reads as Bargain Lane. Only the sidebar was wrong: nobody was switched into Bargain Lane.
+
+- [x] Settings, and Accessibility inside it, keep Admin's sidebar when opened from Admin, for the superuser and for admins. Opened from a
+  business they keep that business's. Cache v414
+- [x] On Settings, only Settings is lit, and a tool picked in the sidebar opens Admin on that tool. Swiping back to Settings brings the right
+  sidebar back
+- [x] `scripts/browser-admin-page.mjs`: 10 new checks; the run fails without the fix. Three planted breaks caught, unbroken copy passes
+- [x] Merge (Brian, #552). No worker deploy. LIVE and checked signed in on the live site
+
+# The Hub opened with its menu dimming the page at exactly 768px (2026-12-29)
+
+**Ask (Brian):** "Fix the Hub opening with its menu dimming the page at exactly 768px wide, and tick the ATS go-live step in tasks/todo.md in
+the same PR". Plugin match: none (a small layout fix).
+
+**Cause:** the bottom bar replaced the slide-out side menu below 1024px, but the layer that dimmed the page behind that menu stayed. Nothing
+could open the menu any more, so the layer only ever covered the page until a tap: at exactly 768px, and on any device opened wide and then
+turned upright (a phone, an iPad mini).
+
+- [x] The layer is gone: its two CSS rules, its element, and the three places in the script that showed or hid it. Cache v413
+- [x] `scripts/browser-sidebar-scroll.mjs`: at 767, 768, 769 and 1023, and on a phone and an iPad mini turned upright, nothing covers the page
+  and the first tap on the bottom bar opens its page. It fails without the fix
+- [x] Merge (Brian, #551). No worker deploy
+
+**Found, not fixed:** more of the old slide-out menu is unused but harmless: the hidden `#mobile-menu-btn`, the `max-width: 768px` rules for
+`.sidebar`, and the "Close mobile sidebar" step in `navigateToPage` (removed the same day: "The last of the old slide-out menu")
+
+# ATS page: pallets first, CPU and Cost EXT, no bin lists (2026-12-29)
+
+**Ask (Brian):** "remove the drop down for each item, no need for us to view the bins or region; remove the 4 Matrix cards on top; Group
+pallets together starting with TJX on top then JCPS then next will be the highest inventory to the lowest; Then add a column for Cost and Age."
+
+**Plugin match:** none (a layout change plus a cost list).
+
+**Decided by Brian:** the sections stay, and inside each one pallets come first (TJX, JCPS, everyone else, most stock to least), then the rest in
+the same order; a small Edit button opens section, unit and note only; two cost columns, CPU (one unit) and Cost EXT (the total); costs come
+from the RM1 ATS sheet now and from SAP later; both tabs. **Age is on hold.**
+
+- [x] Worker: the ATS answer carries each item's cost and that cost's unit from a new KV key, `ats:costs`, and the list's date. No migration.
+  Without the key it answers as before, and the page hides both cost columns
+- [x] Page: no cards, no arrow, no bins; Pallets and Units headings where a section has both; each section's cost says how many items it
+  leaves out. Cache v412
+- [x] Cost EXT only where the Hub's unit for the item is the cost's unit: a pallet's cost times a count of pieces is not a total. Otherwise a dash.
+  A cost of 0 on the list is a blank, not free stock
+- [x] A fresh review found six problems, each fixed with a check that fails without the fix: on tablets and small laptops the whole page slid
+  sideways and Edit was off the right edge (it now stays in view, with its form); costs said nothing when the export left out AD1; a section's
+  cost skipped quantities below zero; a large CPU ran into the next column; a cost date typed another way broke the page
+- [x] `scripts/test-ats.mjs` and `scripts/browser-ats.mjs`: both themes, phone, 790 to 1440 wide. 18 planted breaks, each caught; unbroken copies
+  pass. Three checks first missed theirs: one clicked twice, which opened and shut the form; one looked at a row under the pointer; and one
+  guarded a rule that another rule already covered, so that rule went
+- [x] Live 2026-12-29: worker `982feb9b`, then the cost list into KV, then the merge (#550, v412). Checked signed in, on both tabs: the order, every
+  CPU and Cost EXT, the section totals, and Edit. The list has real costs, so it stays out of this public repo
+- [ ] Ask Brandon to add SAP's item cost, with its unit, to the feed that already carries committed stock
+
+**Found, not fixed:**
+- The worker still sends each item's bins. The page ignores them, but an app still on the old build breaks without them: drop them in a later deploy
+- The sheet's cost list is behind on the newest items, and some costed items have no unit in the Hub, so those show a dash until SAP or an Edit
+- Age: the only date the Hub gets is when a bin last changed, not when stock arrived, so a real age needs a received date from the warehouse system
+- At exactly 768px wide the Hub opened with its menu dimming the page. Fixed: the entry above
+
+# Backroom Inventory: the total clears the phone's bar (2026-12-29)
+
+**Ask (Brian):** "Fix the Backroom Inventory sticky total that sits 4px under the floating bar on phones (#page-backroom .bk-foot)".
+
+**Cause:** the total sat 78px up; the bar reaches 82px. The check for it never ran: it asked `offsetParent`, which is null on a fixed element.
+
+- [x] 84px, as Pallet Processing uses. Page only, cache v411 (v410 is held by the ATS change)
+- [x] The check now reads the bar's box, and runs for a manager and an associate. It failed by exactly 4px before the fix
+- [ ] Merge
+
+# Pallet Processing: To adjust folded into the Log (2026-12-29)
+
+**Ask (Brian):** "merge the 'to adjust' tab in to the Log tab. By adding an adjust box to the right and the ask a store to the right. Also on the
+export only show the pallet ID and Pallet type and units on tag once."
+
+**Plugin match:** none.
+
+- [x] The office's Log has an Adjusted box and Ask the store at the right of each row; the To adjust tab is gone. Each row carries what that
+  tab showed: item numbers, units on the tag, the off-list note, the store's note, the questions, See photo, Add this pallet type
+- [x] A tick saves by itself and the row stays; unticking takes it back. Several can be ticked in a row
+- [x] "Not adjusted" beside By item: every month's waiting pallets, oldest first. The Log is one month, so on the 1st last month's would
+  otherwise be out of sight
+- [x] Export: Pallet ID, item number, type and units on tag on a pallet's first row only. Store, dates and status stay on every row
+- [x] Page only, cache v409: no migration, no worker deploy
+- [x] `scripts/browser-pallet-processing.mjs`: new `office` part; 12 planted breaks, each caught
+- [ ] Merge
+- [ ] The office adjusts a real pallet from the Log
+
+# Pallet Processing page (2026-12-29)
+
+**Ask (Brian):** "I want to add a new page in the Inventory sidebar, "Pallet Processing". This allows a store to process non-sellable units into
+a sellable unit", replacing the stores' monthly sheet. After the preview: "For FGP TJX - SEASONAL - SCG: add all the seasonal pairings, then
+build the real page".
+
+**Plugin match:** none (store operations; no plugin skill covers it).
+
+**Decided by Brian:** the office adjusts the other system by hand and ticks the pallet, or asks the store; counts are saved as they go; the items
+offered follow the pallet's type ("a seasonal pallet should only be allowed seasonal item", "a TJX pallet can be anything"); an item off the
+list is allowed with a note and flagged; managers, and associates given the page; no tag = pick the type and take a photo; a pallet that is
+already a sellable item is counted apart; fewer units than the tag says = Finish asks what happened.
+
+- [x] `migration-123.sql`: five new tables, 59 sellable items, 12 pallet types. SCG becomes any of the 15 seasonal items. Safe to run twice;
+  a second run keeps the office's edits
+- [x] Worker: `handlePalletProcessing`, 14 `pallet-*` actions. A tag is processed once across stores, held by the write itself; two phones on one
+  pallet cannot overwrite each other unseen; the office ticks the counts it was shown; then the pallet is locked (undo is the office's)
+- [x] Page: Process and Log for stores; To adjust, Log, Pallet types and Process for the office; Log only for executives. In the Inventory
+  sidebar, grantable to associates (view = log, edit = process) with a phone tab for them. Cache v408
+- [x] `scripts/test-pallet-processing.mjs` and `scripts/browser-pallet-processing.mjs` (the page on the real worker, phone and desktop, both
+  themes). 33 planted breaks, each caught; an unbroken copy passes both
+- [x] A fresh review found nine bugs, all in counts saved over bad Wi-Fi or from two phones; each fixed, with a check that fails without the fix.
+  The lesson: a save is named by an id, never by its number. Two phones at 5 that each add one both send 6, and by number the second looks
+  like the first sent twice
+- [x] Migration 123 (staging and production), the worker (824019f1) and the merge (#547): LIVE 2026-12-29, checked from a real sign-in
+- [ ] A real tag scanned on a real phone, and a real pallet finished and adjusted
+
+**To confirm with Brian (each is an edit on the Pallet types tab, no code):**
+- Pairings set by his rule rather than named by him: SHG (same 15 as SCG), Home Decor, Small Soft, FG Throw Away (anything), FG T Home Decor
+- Pallet types seen on past tags with no pairing, so they can become anything and are flagged: FGP ONE - OTHER (the most common), general
+  merchandise bins, coats, fall/winter apparel, JCPS bedding, JCPS small soft, backpacks, winter shoes
+- Seasonal names with no item number found, so not on the list: Christmas, Easter and Valentines candy, Lawn & Garden, FG Costumes
+
+**Found, not fixed:** on phones Backroom's sticky total sits 4px under the floating bar (`#page-backroom .bk-foot`, 78px; this page uses 84px).
+
+# Weekly card: today's live sales count (2026-12-29)
+
+**Ask (Brian):** "Fix the dashboard's Weekly card so it counts today's live sales like the Monthly card does, then open the PR".
+
+**Plugin match:** none (a one-line fix).
+
+**Cause:** the page blanks today's saved figures so the live till totals can be added without counting twice. Live sales (online auction +
+Whatnot) never come from the tills, so today's survive only in `auctionRaw`. Monthly reads them through `rowAuction()`; Weekly summed the
+blanked field, so its total, its percentage and "remaining" were short until the nightly save.
+
+- [x] Weekly adds each day's live sales through `rowAuction()`, on the desktop card and the phone's summary (`index.html`, "All Stores Budget — Weekly")
+- [x] `scripts/test-today-auction-reads.mjs` now requires that read; it had listed the old one as safe
+- [x] `scripts/browser-weekly-card-today.mjs`: Weekly equals Monthly over the same days, today's till total is not counted twice, another week
+  gets none of today's. 3 of its 16 checks fail on the old page
+- [x] Cache v407
+- [ ] Merge (Brian). Page only: it goes live by itself, no worker deploy
+
+**Found, not fixed:**
+- All Stores leaves live sales out too: its headline and By Store tab for the whole week (`_asWeekTotals`), its Daily tab for today
+  (`buildAllStoresWeeklyTable`). So that page reads lower than the dashboard's cards.
+- `scripts/browser-no-pace-bell.mjs:92` expects five store cards and uses the real date, so it fails since South Bend closed. It is not in `npm test`.
+
+# T13: this week showed a whole year (2026-12-29) — LIVE (#545, main worker eb324d69)
+
+**Ask (Brian):** "Yesterday we removed South Bend from the hub, but make sure that their sales are still in the weekly and monthly number".
+
+**Answer:** they are: the dashboard's Weekly and Monthly cards, the landing page's month to date, Retail Summary and the emails were each checked
+against the saved days. The Retail Summary's T13 tab was wrong for every store, for another reason.
+
+**Cause:** week numbers restart every fiscal year, and fiscal 2027's week 1 starts Dec 27, 2026. When Dec 27–31 were given their budgets on
+Dec 28 (a copy of week 1, Brian's ask) they were labelled week 1 too. The lookup paired the label with each day's own year, so "week 1 of 2026"
+was Jan 1–3 plus Dec 27–31, and the sum runs from the first day to the last: the whole year. The 2027 budget file would have done the same.
+
+- [x] A week's year is the year of its Sunday, on all seven days (`weekYearOf`), wherever a `week-summary:` key is written or read: the nightly
+  job, a day pulled again, saved hours, the Rebuild button, T13 and weekly-summary
+- [x] A stored summary built from other days is ignored and built live, so the wrong ones from last night's run stop showing on deploy
+- [x] Also fixed by it: Jan 1–2 would have been stored apart from their week; fiscal 2026's week 1 showed only Dec 28–31; the Rebuild button
+  could not reach the current week, and in January would have covered only January
+- [x] `scripts/test-week-one-two-years.mjs`: 17 of its 20 checks fail on the old code
+- [x] Merge, and deploy the worker (Brian). No migration, no page change
+- [x] After the deploy: T13's last row matched the Retail Summary for every store on three passes; the 12 weeks before it did not change
+
+**Found:** the dashboard's Weekly card left out today's live sales until the nightly save. Fixed in the entry above.
+
+# Sign-in page: one card (2026-12-29) — LIVE (#543, v406, main worker 0b24285c); a try on real phones still owed
+
+**Ask (Brian):** "Let's redesign the login page. Build me 3 previews to review first", then "Build One card. Email field open first, associate
+tab beside it; closest to today's page".
+
+**Plugin match:** none (a restyle of an existing page).
+
+- [x] One card: email form open, `Email | Associate code` tabs, passkey under an "or", "Trouble signing in?" and "Invite-only" at the foot.
+  The landing screen with its two buttons is gone
+- [x] Every way in kept: emailed link, emailed code, associate name + code, forgot code, passkey, an expired link's message
+- [x] Codes in six boxes over one real input, so paste and autofill still work
+- [x] Enter submits on every screen (it did only on the email field)
+- [x] Fixed on the way: a card taller than the screen could not be scrolled; coming back to the email form after a send would have found a dead
+  "Sending…" button
+- [x] The invite email no longer says to tap "Already have an account?", a button this removes (`worker.js`)
+- [x] `scripts/browser-login.mjs`; DESIGN.md §3.4; cache v406
+- [x] Merge (Brian): the live page matched main byte for byte on three passes
+- [x] Deploy the main worker (Brian): only the invite email's sentence and a comment changed; the live code holds the exact build from main
+- [ ] Try it on a real iPhone and a real Android phone: a code pasted or filled in from the keyboard, and the passkey
+
+**Deploy order:** merge, then the worker. No migration.
+
+**Review:** who can sign in did not change: the page makes the same calls with the same fields. The new check first passed a page nobody could
+scroll, because a script can scroll a box with overflow hidden and a person can't; it now turns a real wheel. All seven planted breaks are
+caught. Two suites run at the same time can trip over the harness's one temp file (`scripts/lib/worker-harness.mjs:24`); `npm test` runs them
+one by one, so it never does.
+
+# Early-2026 item detail and daily sales from Clover's reports (2026-12-28) — data only, no code change
+
+**Ask:** the Hub is missing sales and item detail for early 2026; pull what Clover still has. The orders API returns
+nothing that old, but Clover's website reports do. Brian approved each write.
+
+- [x] 295 `items:` records written (274 empty days, 21 partial), read back 3 clean passes; category totals within
+      0.1% of Clover at every store. Backup id `2026-12-28-clover-report-import` (Repair console, 90 days).
+- [x] 168 `daily_sales` rows corrected (34 low, 22 with live sales counted twice, 112 order counts only), each checked
+      against Clover; the other rows unchanged. 55 hand-corrected rows skipped on his instruction.
+- [x] Order counts then filled on those 55 rows too (his ask; `order_count` only, sales and averages untouched), and
+      weeks 1-6 and 23 rebuilt.
+- [x] Averages (cart, items, ASP) filled on the same 55 rows. ASP is the Hub's own definition (non-bin net / non-bin units);
+      cart and items are per ALL orders, because Clover's report cannot say which orders were bin-only.
+- [x] My mistake, corrected with his OK: the 168 rows above first got ASP as net / all units; `avg_asp` rewritten on the
+      139 that were off by 5c or more, nothing else touched.
+- [x] Coliseum Jan 28 (hand-entered with live sales included, so they counted twice): `total` corrected with his OK, week 5
+      rebuilt.
+- [x] Six `daily_sales` rows dated `2026-04-31` (copies of May 1, no week) deleted with his OK: the range query compares
+      dates as text, so any range crossing Apr 30 / May 1 counted May 1 twice.
+- [x] Weekly rollups rebuilt: weeks 1-18 and 23 of 2026, matching the daily figures.
+
+## Review
+- No basket or hourly detail in Clover's report: those stay blank. Jan-Mar records carry no costs, so margin reads ~100%.
+
+
+# Directions links: the Hub refuses what the website would drop (2026-12-28) — LIVE (#541, main worker fc2815fd, retjg-mcp 5c023a98; bargainlane-site #64, version c74ae6e2); a bad link in the signed-in Store Settings page still to be tried
+
+**Ask (Brian):** fix the review findings on bargainlane-site's PR 64, the Hub part as its own pull request here.
+
+**The trap:** the website is about to open only Google and Apple Maps links from its Directions button, and to search the store's address for
+anything else. The Hub saved any https link, so an admin could save a Waze link, read "Saved.", and never learn that customers don't get it.
+
+- [x] `store-settings-save` takes only the links the site uses (`siteMapsLinkOk`), and says which kind it needs. A host is not enough:
+  `maps.google.com/url` forwards anywhere and `goo.gl` shortens anything, so those two are held to their map paths.
+- [x] The MCP refuses the same links at its preview, before anyone says yes (`mcp/website.mjs` `mapsLinkOk`)
+- [x] One list of good and bad links (`scripts/lib/maps-links.mjs`) tests both; the site's own tests hold the same cases
+- [x] Deploy (Brian): the main worker, then retjg-mcp, then the site. All three match main line for line; the live MCP refused two bad links
+  at its preview; all four store pages still open their own Google Maps link.
+
+**Deploy order:** any order with the site. The four stores on the website all have `maps.app.goo.gl` links, which pass; no other store has
+settings saved. No migration, no page change: Store Settings already shows the server's reason.
+
+**Review:** the rule lives in three places (this worker, the MCP, the site), each with a note naming the others. Checked on 300,000 made-up
+links: the Hub and the MCP never disagreed, and the Hub never took one the site drops. Six planted breaks were each caught.
+
+# Deals emails: its own Website page, and in the MCP (2026-12-28) — LIVE (#539, v405, main worker a780a4f0, retjg-mcp 62fcc4c4); the new tools still to be seen in a chat
+
+**Ask (Brian):** "Move the Deals Email from the settings page to the Bargain Lane Website sidebar as its own page, then add this page to the
+MCP as read and write access."
+
+**Decided:** still superusers only (the worker's rule for campaigns is unchanged). Contact import stays in Admin. No migration.
+**Plugin match:** knowledge-work-plugins' email drafting + claim check fits the MCP half. Trap: it knows nothing of the test-before-send rule.
+
+- [x] Page: `#page-deals-emails` in the Website group (nav, router guard, business map, group audience); gone from Admin's rail and tools
+- [x] MCP read: `get_website_emails` (list, or one email), through the agent door as the user, never the shared reporting key
+- [x] MCP writes: save a draft (images by https link) and, apart from it, test / send / schedule / pause / resume / cancel / delete, each previewed, then confirmed
+- [x] The door stays superuser-only for campaigns; an admin's agent is neither offered the tools nor let through
+- [x] `test-mcp-website.mjs` watches the campaign handler too, so a new campaign action can't be left out of the MCP
+- [x] `npm test`, the browser checks, contrast in both themes, phone width; docs
+
+**Deploy order:** the page needs no worker change, so the merge can go first. Then the main worker (backward compatible: it only lets
+superusers' agents reach what their page already does), then retjg-mcp (`-c mcp/wrangler.toml`), then reconnect the MCP to see the new
+tools. No migration. The CLI has nothing new.
+
+**Review:** saving can never send: "then" is draft or test, and a test goes only to the acting person's Hub address. Send and schedule
+state how many people first, want a test of that exact version, and are confirmed on their own. The rendered email is not returned, as it
+holds a live unsubscribe link. Found on the way and fixed: a send date like the 32nd crashed instead of being refused.
+**Checks:** `scripts/test-mcp-website-emails.mjs` (new: real MCP worker → real worker → D1, up to the sender mailing exactly the people
+the preview counted), `browser-deals-emails`, `browser-website-nav`, `browser-admin-page`, `browser-mobile-menu`, `browser-contact-import`.
+
+# South Bend (BL2) closes after Mon 2026-12-28 (2026-12-28) — LIVE (#538, v404, worker 15da2acd); Dec 29 dashboard and Dec 30 email checked
+
+**Ask (Brian):** South Bend's last trading day is Dec 28: "keep its sales through today and remove it from Dec 29".
+
+**The trap:** the dashboard adds sales up from the stores it draws. Holland was simply taken off that list; doing the same here would have
+taken South Bend's December out of month to date. So it stays on the list, and is left out by date.
+
+- [x] Worker: `STORE_CLOSED_FROM.BL2`. The Executive Summary, the Retail & Bins PDF, the weekly digest and the hourly push keep it while the
+  week or month they show holds a day it was open, then drop it. No "no sales data" warning, no projected sales after it closed.
+- [x] "Is this store closed" now goes by today's date (`storeClosedNow`), so the deploy can go out while South Bend is still open. From
+  Dec 29 it takes no trucks, bin dumps, backroom counts, buys or photos, as Holland.
+- [x] Page: `storesOpenSince(from)` decides which cards are drawn, polled and counted ("4 of 4 reporting"). Cache v404.
+- [x] The page's "Closed" badge and open-store pickers go by today's date too (`storeClosedNow`), so merging early changes nothing before Dec 29.
+- [x] The print no longer carries over a card from the range shown before.
+- [x] `scripts/test-south-bend-closed.mjs` and `scripts/browser-south-bend-closed.mjs`: Dec 28, 29, 30, Jan 1, 3 and 5, figures by hand. Both
+  fail on main. Suite also run with the clock 10 days ahead: five tests that use the real date now run as of Dec 15 (`lib/south-bend-open.mjs`).
+- [x] Merge, and deploy the worker (no migration, either order).
+- [x] Checked 2026-12-30: the Dec 29 dashboard draws four stores and says "4 of 4 reporting", month to date keeps South Bend's December, and the
+  Dec 30 email has no South Bend warning and keeps its December. Its PDFs were not opened.
+
+**Left for the 2027 budget change** (docs: memory `remove-south-bend-holland-2027`): store pickers, the Labor page, supply budgets, Clover item
+tools and the MCP's wording still offer South Bend. Last year's side of 2027 comparisons is Brian's call.
+
+# A sale returned in full is counted once, not lost (2026-12-28) — LIVE (#537, worker 1dade91b)
+
+**Ask (Brian):** "Fix the code": how the Hub handles fully returned orders, on a new branch with a test. Past days stay as they are.
+
+**What was wrong:** Clover sets an order's total to 0 when it is refunded in full. The Hub skipped every order totalling 0, so a day saved
+again after the return lost the sale, and the refund was still taken off on the day it was given: one return, subtracted twice. The nightly
+sweep saves each day again on the next two nights, so this was still happening. The September review had it as `worker-core-10`, unconfirmed;
+it is confirmed now: on several June days the Hub's gap to Clover equals one full return to the cent.
+
+- [x] `scripts/test-returned-sales.mjs` drives the stored day, the sweep's path, the live figure and the hourly chart. Fails without the fix.
+- [x] Worker: an order Clover totals at 0 counts at what was paid, when a payment stands. Refunds come off once, on the day given.
+- [x] Live figure: no longer skips refunds "already in the order's total"; the orders are counted before refunds, so none are.
+- [x] Independent review. It found a failed or voided card attempt beside the good one doubling a returned sale: fixed, with a case for it.
+- [x] Merged and deployed 2026-12-28. The deploy guard passed on `main`, and today's figures read normally at every store, four reads running.
+- [x] After the first nightly sweep: check that Dec 26, 27 and 28 kept or gained sales and lost none. Checked 2026-12-29 and 2026-12-30: register
+  sales fell at no store; Coliseum gained one sale on Dec 26 and one on Dec 27.
+- [ ] From Dec 31: match those two sales to their return records, which run 3 days behind.
+
+**Left alone, on purpose:**
+- Days already saved. The first sweep after the deploy corrects the last two days; older ones need their own approval (Destructive Operations).
+- The hourly chart still shows a fully returned sale as $0 in its hour, while tapping the hour lists it. It takes off no refunds of its own.
+- `clientdate-probe` is gross of refunds, as its note says, and now includes fully returned sales too.
+- `backfill-item-hours` and `bank-discounts` run by hand over a day saved under the old rule will not reconcile with it. The first refuses the
+  day; the second, with `dry=0`, would mark its discount record incomplete.
+- On an order that was NOT returned, a failed payment beside the good one is still summed, as before. Not seen in real data.
+- `fetchRefundsTotal`'s `sameDayOrders` argument: every caller passes null, so its skip is dead code. Not removed.
+
+# Store Settings: a week's button says "Move this week" (2026-12-24) — BUILT (cache v403)
+
+# Gemini can connect to the RETJG HUB MCP (2026-12-26) — LIVE 2026-12-27 (#536, MCP 8ec0906d)
+
+**Ask (Brian):** "Let Google gemini to connect to the RETJG Hub MCP".
+
+**Why it couldn't:** Gemini reads no client document, which is how ChatGPT and Claude identify themselves here. It registers itself
+first (RFC 7591), and Google's guide says it won't connect to a server with no registration endpoint. Ours had none, on purpose.
+
+**Assumptions:**
+1. The Gemini app (gemini.google.com and the phone app), not Gemini Enterprise or the Gemini CLI.
+2. The same people and the same access as ChatGPT: owners and admins, read-only unless they tick the website box.
+
+- [x] `/oauth/register`, for Gemini only. The guard is the redirect address: Google's redirect host also serves anybody's own Google
+  project, so only the `user_bound_custom-mcp-` addresses of Gemini's custom connectors pass, and only the production host gets a code.
+- [x] The sign-in page says Gemini, never the name a registration gives itself ("Google").
+- [x] `set_website_store_day` says what its price list holds: Gemini's API refuses a list that doesn't.
+- [x] Tests: Gemini's registration as two other servers captured it, sign-in, tokens, the same refresh token three times, a demotion,
+  and the addresses that must be refused. Planted breaks caught, with an unbroken control. Also run in Cloudflare's local runtime.
+- [x] Deploy retjg-mcp: 8ec0906d, 10 of 10 live checks clean, ChatGPT's and Claude's sign-in unchanged. No migration, no main worker, no page.
+- [ ] Merge #536.
+- [x] Connect a real Gemini account: done 2026-12-27. Google registered the six addresses the guard expects, and has renewed its access
+  once. A sign-in lasts 30 days, like ChatGPT's.
+
+**Review (2026-12-26):** an independent review found no way for anyone but Gemini to get a client, a code or a token. Fixed, each with
+a check that failed first:
+- The library logs its own errors raw, and they can quote what was sent, so a stranger could write a forged or a huge log line. Now one
+  short JSON line (`onError`).
+- An empty `client_id` in front of another got past the token endpoint's guard and made the worker fetch any address. Already on main.
+- The refusal log hid Google ids only in the two forms seen so far.
+- Left: registration has no rate limit (each one is a small record kept 90 days; `/authorize` could already be written to by anyone).
+
+# Store Settings: a week's button says "Move this week" (2026-12-24) — LIVE (#535, cache v403)
+
+**Ask (Brian):** "Rename it". The button on each bin week said "Change start day", the same words as the setting for every week, and one
+was used for the other while setting the holiday weeks.
+
+- [x] The button says "Move this week". `browser-bin-start-day.mjs` pins it, and failed on the old words first.
+- [x] That script's "every store" check now waits for the last store to save; it had read the page too early once.
+- [x] Merge (the page only: no worker deploy, no migration): #535, live and checked.
+
+# New bins and bin tickets on any day of the week (2026-12-24) — LIVE (#533, worker be4c11c6, MCP 6c7eb843, cache v402)
+
+**Ask (Brian):** "Today the bin setting is setup for tickets to always have a set day. I want it to be universal and setup for any day of
+the week." "Do the samething for the bin start day … if we are closed on friday or just want to change the start of the bin on a Sunday."
+Previewed, then: "Build both: Hub, website and database changes as previewed". The preview (an artifact) is the spec.
+
+**Assumptions:**
+1. A store's new bins start on one weekday, Friday until someone changes it. A single week can move up to three days either way.
+2. Prices count from the start day, so they slide with it. One-off days (holidays, typed prices) still win.
+3. Ticket sales follow the bin start by default, or are on weekdays picked by hand. Same spots and times every sale day.
+4. The start day is an admin's setting, like the prices. A store manager can still pause a sale and change its spots.
+5. Nobody's reserved day ever changes: a week with spots reserved can't be moved.
+
+**Verify:** the real worker on sqlite; new checks fail first; planted breaks; browser checks in both themes at phone and desktop width;
+the website against a Hub with and without the change; every suite; an independent review.
+
+- [x] `migration-122.sql` (three new columns, no existing row touched).
+- [x] Worker: bin weeks, prices from the start day, ticket sales by plan, the public feeds.
+- [x] Hub pages: Store Settings (bin weeks, start day, prices from it) and Bin Tickets (sale days). Cache bump.
+- [x] Agent tools: the same settings, read and write.
+- [x] Website: ladder and words from the store's start day; every open sale on /tickets (bargainlane-site `claude/any-bin-day`).
+- [x] Launch: migration (staging, production), worker, website (bargainlane-site #59, version 0265917e), MCP worker, then both merges.
+  Checked live: the feeds and the Hub page three times in a row, 13 website pages; prices, hours and the open sale as before.
+- [x] The holiday weeks (Brian, Store Settings, 2026-12-24): Sat Dec 26, Sat Jan 2, then every Friday again from Jan 8. Read back at all
+  four stores and on the website.
+- [ ] See the start-day options in a new chat: the one open during the launch still had the old store tool.
+
+**Review (2026-12-24):** two independent reviews, one a repo, found 18 things between them; all fixed or listed below, each with a
+check that fails without the fix.
+- Hub: a new start day left a changed sale behind on the old day and dropped its pause or spots; a reservation could land on a day
+  the bins had just left; going back to "follow the bins" could leave a sale where no bins start; a start day weeks away was already
+  told to customers; two weeks could share a name; Store Settings could drop a half-picked day. Agents got a regular price for a
+  day past the seventh.
+- Website: a second ticket reserved from the same copy of the page was silently lost (one nonce for every form); "every spot is
+  taken" could land on another day's form; the ladder could name a closed day as the start.
+- Any order of moves, start days, reservations and edits is now a test of its own (144 seeded steps), and ran clean on 32 more seeds
+  of 288 steps. 44 planted breaks, all caught, with unbroken controls.
+- Checks run: 188 Hub suites (18,981 checks), 330 website tests, and the browser checks in both repos.
+
+**Left alone:** the printed ticket poster and the reporting tools' bin cycle (Friday to Wednesday) don't know about another start day.
+A store with no prices yet needs one typed before its start day can change.
+
+# Bin Tickets: the line under the title was out of date (2026-12-24) — LIVE (#532, cache v401)
+
+**Ask (Brian):** fix "The website doesn't take reservations yet" on the Bin Tickets page, and mark the website MCP entry live.
+
+- [x] The line now says customers reserve on bargainlane.com, and "sale days", since a sale can move off Friday. Cache v401.
+- [x] `browser-bin-tickets.mjs` pinned the old words; it now checks the new ones, and failed on the old page first.
+- [x] Merged (the page only: no worker deploy, no migration).
+
+# MCP: every Website page, read and write, for people's own agents (2026-12-24) — LIVE (#531, worker bd9d01cf, MCP 0c85a90c)
+
+**Ask (Brian):** "add every feature and page within the website on the Hub on the MCP as read and write, so users can make changes to
+the website using there agents".
+
+**Assumptions:**
+1. Store Preview, Store Settings, Home Slides and Analytics were already covered. Missing: Bin Tickets and Check in.
+2. "Users" are the owners and admins who can already connect. They may change the website only, as themselves, after ticking a box at
+   sign-in. Managers stay out (Brian, 2026-10-14).
+3. The Check in list has customers' names, so only people who may make changes get it, never the shared reporting key.
+4. Every change previews first and needs a yes, like every other write. The Hub's own code does the work. No page change, no migration.
+
+**Verify:** driven end to end (MCP worker, service binding, main worker, sqlite); new checks fail first; planted breaks; every suite.
+
+- [x] `get_website_tickets` (cli/reporting.mjs, so `retjg website-tickets` too); `ticket-events` for the reporting key.
+- [x] `update_website_ticket_settings`, `change_website_ticket_day`, `get_website_checkin`, `change_website_checkin` (mcp/website.mjs).
+- [x] Sign-in: the "change the website as me" box, scope `website:write`; the agent door takes an admin for website actions only.
+- [x] Tests: `test-mcp-website-tickets.mjs`; the Website menu's pages are now checked against the tools.
+- [x] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge, reinstall the CLI.
+- [ ] See the five new tools in a chat. Brian's reconnected connector still listed the old 62 on 2026-12-24 (67 expected).
+- [ ] Each person connects again and ticks the box; one real sign-in with it ticked is still to be tried.
+
+**Review:** the independent review found no way past the access rules and no customer name where it shouldn't be, but eight bugs in the
+new tools, all fixed with a test each. The worst: a yes to "release no-shows" worked again once everyone it forfeited had been
+restored, because the door looked the same as before. The yes now also carries how many releases there have been. Also: a sale day's
+preview is spent when the store's settings change; turning tickets off, or moving the check-in close, warns while today's sale is still on
+or when a ticket's line-by time would come too late; turning on shows every setting; `null` means not given.
+- Left alone: an admin whose Bargain Lane access is only "manager" sees the box and the tools, and is refused on every use.
+- The Check in list may pass the MCP's 100,000-character answer limit near 500 tickets; one ticket by its code still works.
+
+# Bin Tickets: move a week's sale to another day (2026-12-24) — LIVE (#530, worker 016cd5a8, cache v400; website #58)
+
+**Ask (Brian):** on the Bin Tickets page, let the user change the ticket sale day, so Friday can become Saturday.
+
+**Assumptions:**
+1. One week at a time, any day from the Tuesday before that Friday to the Monday after. A week still has one sale.
+2. The sales window and line-by time move with it, from the store's ticket settings. Spots and a pause stay.
+3. Only while nobody holds a spot: their emails and QR name the day.
+4. The same people who can change that store's Fridays today.
+5. No migration: a moved sale is a row whose date isn't a Friday.
+
+**Verify:** a new suite through the real worker fails first; the browser checks for both pages in light, dark and phone; every suite.
+
+- [x] Worker: `newDate` on `ticket-event-save`, `moveTo` / `movedFrom` on each week, and reservations, emails, door and feed on the real day.
+- [x] Page: Change day. The Check in page says "Next sale" for a moved day. Cache v400.
+- [x] Tests: `test-bin-tickets-day.mjs`, and both browser checks.
+- [x] Website words follow the day (bargainlane-site, branch `claude/ticket-day-words`).
+- [x] Launch: worker first, then merge; the website PR any time. First real move checked on the live site.
+
+**Review:** details in docs/plans/bin-tickets.md, "Moving a sale to another day". 22 deliberate breaks: two got through at first (the
+edge between two weeks, and the door's default day after an early sale), each now has a test.
+- Not built: moving a week that already has reservations. It needs an email to those customers.
+
+# MCP: the order match suggestions, with Confirm and Not this order (2026-12-23) — LIVE (#529, worker b565c12e, MCP 4e274852)
+
+**Ask (Brian):** add the order match suggestions to the RETJG HUB MCP, with Confirm and Not this order.
+
+**Assumptions:**
+1. Three tools: `get_supply_matches` reads the cards; `confirm_supply_match` and `reject_supply_match` are the two buttons.
+2. Who gets them is as for the supply orders: the read is a superuser's only, and the two writes need the key Brian's connector uses.
+3. Both writes preview first and need a yes, like every other supply write. A changed suggestion since the preview writes nothing.
+4. The Hub's own code does the work, so the MCP can't match or confirm in a different way than the page. No page change, no migration.
+
+**Verify:** driven end to end (MCP worker, service binding, main worker, sqlite); new checks fail first; every suite.
+
+- [x] Worker: `supply-matches` for the reporting key, `supply-match` on the agent door.
+- [x] `get_supply_matches` (cli/reporting.mjs, so `retjg supply-matches` too) and the two writes (mcp/supply.mjs).
+- [x] Tests, ORIENT.
+- [x] Launch: main worker, then the MCP worker (it calls the main worker's new access, so that one goes first), merge.
+
+**Review:** all 185 suites pass; the new checks failed first; 15 deliberate breaks were all caught. A request only partly filled says
+so in the preview and to the store, in the page's own words. "Couldn't be checked" is never shown as "no match". A note built from
+many item names was previewed longer than the Hub keeps it (500 characters): now cut the same way. ChatGPT and other sign-in
+connections stay read-only: a superuser's can read the suggestions, not answer them.
+
+# Supply Request: which request an arriving Amazon order fills, with one-tap Confirm (2026-12-23) — LIVE (#528, worker b6f86d28, cache v399)
+
+**Ask (Brian):** suggest which supply request an arriving Amazon order fills, with a one-tap Confirm.
+
+**Assumptions:**
+1. Superusers only, at the top of All Requests, as they place the orders and see the prices.
+2. Only a store's own Amazon orders, and only ones placed after the request was sent in. Not orders under Needs a look, removed, or refunded in full.
+3. Confirm does what Mark ordered does today: links the order, marks the request ordered and tells the store. Nothing happens without that tap.
+4. One checkout often becomes several Amazon orders, so a suggestion can hold more than one, and Confirm links them together.
+5. A request only partly covered says what is missing, and its button says so too, because Confirm marks the whole request ordered.
+6. "Not this order" is remembered. The suggestion itself is worked out each time, so it can't go stale.
+
+**Verify:** new checks in test-supply-orders fail first; browser-supply-orders in light, dark and phone; the real prompt on real December orders.
+
+- [x] migration-121: `supply_match_skips`.
+- [x] Worker: `supply-matches` (read) and `supply-match` (confirm or skip).
+- [x] Page: the cards. Cache v399.
+- [x] Tests, and the matching tried on real orders.
+- [x] Launch: migration-121, worker, merge.
+- [ ] Check the first real match: a store request, then an Amazon order placed after it.
+
+**Review:** the matching is worked out when an order email is read, so the cards are ready when the page opens. Claude only says
+which products fit which items; the store, the dates and earlier "no" answers are checked by the worker. If Claude can't be asked, the page
+says so instead of showing nothing. Tried on the real December orders with 26 made-up store-style asks: every completed run got all 26 right.
+- Found on the way: the Refresh button on All Requests did nothing, because its function was not reachable from the button. Fixed here.
+- Run test suites side by side with a TMPDIR each: `loadWorker` names its copy by length, so two runs can read a half-written file.
+
+# Supply Request: what was bought before, with a link to buy it again (2026-12-23) — LIVE (#526 b15e760, worker 72466c46, cache v398)
+
+**Ask (Brian):** look at past orders for a like item and give a link to Amazon to buy it.
+
+**Assumptions:** superusers only, as they place the orders and see the prices. The link opens the product; he orders it and enters the PO as usual.
+
+- [x] Amazon's emails link every item to its product, but only in their HTML, so the Apps Script now sends that too and the worker reads it. Checked on
+      four real emails: every item got its own link, two look-alike items included.
+- [x] migration-120: `supply_purchases`, one row per item bought. Apart from `supply_orders` on purpose: it goes back to January, and those orders must
+      not reach a budget. `backfillLinks` in the Apps Script fills it once and can touch no order, budget or list of read emails.
+- [x] Worker: `supply-buy-links` asks Claude which past products fit each item, up to 3, latest price. The answer is kept a month, or until something new
+      is bought. An order refunded in full is left out. When Claude can't be asked it says so, which is not the same as nothing found.
+- [x] Page: under each item that is not ordered yet: name, day and price, **Buy on Amazon**, and always **Search Amazon**. Cache v398.
+- [x] Matching tried with the real prompt on 29 store-style items against real purchases: pegs → slatwall hooks, a versalink C405 toner → the right one,
+      and no match for HP 962 when only 936 was bought, white zip ties when only black, or a mop bucket when only mop heads.
+- [x] Tests: test-supply-orders (170), test-amazon-feeder (27) and browser-supply-orders in light, dark and phone; all 185 suites pass. Nine deliberate breaks are caught.
+- [x] Launch: migration-120, worker, merge, then the Apps Script and one run of `backfillLinks`. The 18 December orders and their budgets are unchanged.
+- [x] That run found every link from June on, but nothing in 27 emails from February to May: Amazon wrote them in another layout. The worker now reads it.
+      On nine of the real ones, every item has its link, and the counts and prices agree with the email's own. Three emails from July name no item at all
+      ("3 Office items"), so there is nothing to offer from them. They also write "PO#" where the others write "PO number", which would have put such an
+      order under Needs a look with no budget: read now too.
+- [ ] Deploy that worker, run `backfillLinks` once more, then open a real request and check that Claude answers there.
+
+**Not in this change:** suggesting which request an order fills, once it arrives.
+
+# ATS page: hide items with Ecom in the description (2026-12-23) — LIVE (#525 6e6df9c, cache v397)
+
+**Ask (Brian):** remove any item with Ecom in the description.
+
+**Assumptions:** hidden the same way as the WMS-type ones, not dropped: out of every section, tile and count on ATS FG and ATS Processing, still in the
+hidden list, in a search and on Reserved for orders. Also when it already has a section. A whole word (ECOM, ECOMM, E-COM, E-COMMERCE), so RECOMMENDED stays.
+
+- [x] Page only (`atsWhy` in index.html), so no worker deploy. The hidden line gives both reasons, the hidden list has a Why column, and an item with both
+      reasons counts once, under its type. It works from the name, so it holds even when the types can't be read. Cache v397 (v396 is #524's).
+- [x] Tests: browser-ats (305) in four themes and on a phone; the new checks fail on the old page, and two deliberate breaks are caught. All 185 suites pass.
+      On a private copy of today's export it hides the items whose descriptions say Ecom and nothing else.
+- [x] Launch: merged, and checked live: the page is byte for byte the merged one, no Ecom item is left in a section, and the counts are the ones expected.
+
+# Supply Request: admins and superusers delete requests, one or many (2026-12-23) — LIVE (#524 f41ee66, worker 06f53c35, cache v396)
+
+**Ask (Brian):** a way for admins or superusers to delete requests, and a bulk option. Until now only a superuser could, one at a time, plus
+Clean up for those over 30 days.
+
+- [x] Worker: `supply-request-delete` takes `{ ids: [...] }` (up to 200) beside `{ id }`, and admits admins. Items, comments and order links go
+      in the same batch. Orders and spending stay. An older page or the MCP, which send `{ id }`, work as before.
+- [x] Page: **Select** above All Requests (superusers) and My Requests (admins) turns rows into tick boxes, with Select all, a count and
+      Delete in a bar that stays in view. **Delete request** is in an admin's request details too. It names what goes, says how many are not
+      ordered yet and that the store is not told, and Enter alone cancels. A request a filter hides is unpicked. Cache v396 (v395 is the ATS branch's).
+- [x] The chosen filter on My Requests was white on green (2.66:1): now the dark ink every other green button uses.
+- [x] Tests: 12 new checks in test-supply-orders failed before the change; browser-supply-orders drives superuser, admin and manager in light,
+      dark and phone, and six deliberate breaks were caught.
+- [x] Launched, but in the wrong order: merged at 11:07 AM, worker deployed at 11:12 AM, so deletes failed in between. The live worker answers an empty
+      list with the new code's refusal, 4 times out of 4. No real request was deleted as a test.
+
+**Not in this change:** Clean up (older than 30 days) and changing a status stay with superusers.
+
+# ATS page: only Finished Goods and Store Priced items (2026-12-23) — LIVE (#523 8d2900c, reader 573fd8a5, worker 1bce0db3, cache v395)
+
+**Ask:** the ATS page should only show items the WMS calls Finished Goods or Store Priced. Hide the rest,
+the ones already sorted into a section included.
+
+**Assumptions:** the type is the WMS's (`item.type_id` → `item_type`), found by SAP's item code. Hidden is not dropped: the page says how many and
+lists them. An item with no type stays visible and is flagged. Reserved for orders keeps every item.
+
+- [x] A read-only check against the live database first: every item on the page matched one WMS type, so nothing would be hidden for want of a match.
+- [x] Reader (`paisley/`): GET /types?items=…, the item numbers as a query parameter, in the same confirmed READ ONLY transaction, always rolled back.
+- [x] Hub worker: `ats:types`, read after each 15-minute check, a new file's items in the same run. A failed read keeps the last one, an answer with no
+      type for any item is a fault, and with no types ever read nothing is hidden and the page says so.
+- [x] Page: hidden items are out of every section, tile, count and warning on ATS FG and ATS Processing. One line says how many and of what type, with a
+      list to open. Searching for a hidden item's number finds it there. Cache v395.
+- [x] Tests: test-ats, test-paisley-reader (the reader's entry point too) and browser-ats in four themes and on a phone. All 185 suites pass. The query
+      also ran on a throwaway Postgres as a read-only login, and the whole path ran on a private copy of today's export with the expected result.
+- [x] Fresh-eyes review: 5 findings, each fixed with a test. The ones that mattered: one failed KV read could un-hide items or lose the last good types;
+      a hidden item only in processing was still named in ATS FG's SAP warning; and eight deliberate breaks got past the tests (all caught now).
+- [x] Launch: the reader, then the Hub worker, then merge. Checked live: the page is byte for byte the merged one, the first reading typed every item and
+      equals the check made before the build, and the page hides exactly the items that check named, on ATS FG only. Committed still updates.
+
+**To bring an item back:** correct its type in SAP. The WMS takes it from there and the page follows at the next check.
+
+
+# Supply Request: orders fill the budgets by themselves, plus full agent access (2026-12-23) — LIVE (#522, worker 921e3e72, MCP 3b8271c2)
+
+**Ask (Brian):** when an item is ordered its cost should land in the budget without typing. About 90% is Amazon. Decisions: Whatnot gets its
+own budget; the PO ending 12 was a one-off; use the August budget amounts; Sam's Club orders never reach the inbox; the MCP reads and
+writes the whole page.
+
+**Assumptions:** an order counts on the Eastern day it was placed, net of refunds, in the store its PO names. A budget month with no amount
+of its own uses the last amount set. Nothing is matched to a request without a person's tap.
+
+- [x] `migration-119.sql`: supply_orders, the order ↔ request links, and the emails already read.
+- [x] Worker reads Amazon's order, refund and cancellation emails (`supply-email-ingest`). Unknown PO or unreadable email → "needs a look".
+- [x] Budgets: spent = orders, Whatnot its own line, the last amount carries forward, closed Holland leaves the list. 80% alert from any order.
+- [x] One step to mark ordered: pick the Amazon order already here, or type vendor + cost (Sam's Club).
+- [x] Page: Orders tab (needs a look first, add, change, remove with undo), what was asked for on every list row, Budget and Reports from
+      orders. Clean up no longer costs any spending. Cache v394.
+- [x] `scripts/amazon-order-ingest.gs`: every 10 minutes, reads the Trash too, with a failure email. `preview` writes nothing.
+- [x] MCP: orders read; create, comment, order add / change / remove, budgets, delete and clean-up, each previewed first.
+- [x] Tests: test-supply-orders, test-agent-supply-orders, test-amazon-feeder and browser-supply-orders (the real worker behind the real page;
+      light and dark, desktop and phone, every word measured), 17 deliberate breaks all caught, 185 suites pass.
+- [x] Fresh-eyes review: 12 defects, each fixed with a test. The ones that mattered: a cost typed before its Amazon order counted twice; a
+      page left open saved over a refund; a cancellation read before its order vanished; managers could read the orders behind a request;
+      and, already on main, a request's unit was printed as markup in the superuser's browser.
+- [x] Read-only check of production: no request has a cost or an invoice number, so the migration copies nothing.
+- [x] Launch, in this order: migration-119, the worker, the MCP worker, merge, then the Gmail script (preview, backfill, installTrigger).
+      Checked live: the page is byte for byte the tested one, and after the backfill every budget's December orders and spending equal
+      what the emails say, with nothing under "Needs a look".
+- [ ] Not seen yet: the 10-minute trigger picking up a new order by itself.
+- [ ] The Whatnot budget amount: Brian sets it on the Budget tab.
+
+**Review:** a typed cost gives way to the real order when the amount or the number matches, and is flagged when it does not. An order
+removed by hand before its email came is put back under "Needs a look". Only one refund email and no cancellation email has been seen, so a cancellation asks a person instead of changing the total.
+**Not in this change:** suggested matches between orders and requests, and the usual-items form for stores.
+
+# Bin Dump: a quantity in the PO column is asked about at the scan (2026-12-22) — LIVE (#521 30cbeaa, worker 438feae4)
+
+**Ask (follow-up to BOL 7930):** Bin Dump reads tags with Inventory Receiver's reader and nothing checks the result. Flag a quantity that slipped
+into PO / WO, or a PO that slipped into # of units, so a person fixes it at the scan. No past row changed.
+
+**Cause:** not a damaged tag. On a tag with a text WO and nothing hidden, the reader moved the values up one label: the WO text
+into the pallet name or Sup. Ref, the quantity into PO / WO, units blank. The form said NOT FOUND and the pallet was logged
+anyway, so a mark on the form is not enough: Submit has to ask.
+
+- [x] Where units are used: the week tile, each week's header, the CSV and `get_bin_dumps` all add the column as saved, so a
+      blank counts as none. The place to fix it is the scan; no total changes.
+- [x] Worker: `bin-dump-scan` answers `truckQtyCheck(fields)`, the receiver's rule called and not copied. Its blank answer now
+      carries `in_po`, the number that may be the quantity. Nothing else in the worker changes: no migration, and the save never
+      refuses, so an app one release behind can still log a pallet.
+- [x] Page: a box above the fields says what is doubted, the field is marked CHECK, and "Use N as the quantity" moves it in one
+      tap. Submit with the question still open asks once more, with Go back as the default. A large quantity beside its own PO
+      asks nothing.
+- [x] Measured on every saved row, read-only: the rule picks out exactly the known slipped rows and no other scanned pallet.
+- [x] test-bin-dump-quantity (failed before the change), browser-bin-dump section 14 (light, dark and pure black at 390 px, with
+      the real worker's answers), 7 deliberate breaks caught, the receiver's own check, full suite. Cache v393 (v392 is taken by
+      claude/sticker-other-printer).
+- [x] Worker deployed first, then #521 merged. The live worker has the check, and the live page (v393) matches main on 3 passes.
+- [ ] Not seen yet: a live scan of a tag with a text WO.
+- [ ] The past rows: the list went to Brian. The Log tab only goes back 8 weeks, so the oldest can't be opened there.
+
+**Review:** pallets typed by hand and edits are not asked about: the question is about a reading, and a person has read those.
+The prompt was left alone. Its order rule is what slips, but changing it needs paid reads to measure.
+
+# Inventory Receiver: a PO read as the quantity (2026-12-22, BOL 7930) — LIVE (#520 eac650e, worker c838d813, MCP da22f3cc)
+
+**Ask (Brian):** find why pallet PRM-10780-5 was received with 5,267 units, stop it happening quietly, let a person correct it
+with a history, and check past receipts. No production data changed without approval; verify the tag first.
+
+**Cause:** the tag is creased and "# of Units" is hidden in the fold. The reader saw five labels and four values and paired them
+in order, so the PO landed in units and the PO came back blank. Nothing checked it, the reading was thrown away, and every total
+added it.
+
+- [x] Read-only trace (photo, row, report) and an audit of every past receipt. The records to correct are in the report to Brian,
+      not here: this repo is public.
+- [x] `truckQtyCheck`: 1,000 or more units is held out of the total when it equals a PO, item or truck number, when the PO is
+      missing or looks like a quantity or a price, or from 10,000 up. Large with its own PO is counted, and named in the email.
+- [x] A person can confirm it ("The tag says 5,267 units"). Held units are shown apart on the page, the email, the PDF, the CSV
+      and the agent tools. Pallet counts are untouched.
+- [x] `migration-118.sql`: what the reader said, and every correction, confirmation and removal, with who and when.
+- [x] The units parser takes a number or nothing ("RM1 - TJX" used to become 1), and the tag prompt no longer pairs by order when
+      a value is hidden.
+- [x] test-receiver-quantity, browser-receiver-quantity (the real worker behind the real page), deliberate breaks all caught.
+- [x] migration-118, the worker, the page (v391) and the MCP worker are live; the BOL 7930 pallet is held out of the total.
+      The first worker deploy (25d8fea7) was built before #519 merged and replaced its worker for 15 minutes: the deploy guard
+      compares with main, not with what is live. Check for a live, unmerged worker before handing over a deploy.
+- [x] Four past receipts corrected through the page, from their photos; the old values are in each truck's history.
+- [ ] Look at the physical tag of PRM-10780-5, then correct BOL 7930. The photo cannot settle it.
+- [ ] The prompt change is not measured on the live reader: that needs paid reads. The checks do not depend on it.
+
+**Review:** the check runs on every read, so trucks received before it are judged without rewriting a row. Without migration-118
+pallets are still received (no history kept), and a correction or removal is refused rather than made untraceably.
+
+# ATS page: count the 2B_Shoes bin and the 2E racks (2026-12-22) — LIVE (#519 28dfac5, worker c838d813 with #520, cache v391)
+
+**Ask (Brian):** the person who runs the morning export answered: both should be in ATS.
+
+- [x] Worker `ATS_BINS`: both are RM1 stock in ATS FG. No other E rack, and no other bin with "Shoes" in its name.
+- [x] The morning export leaves both out, so counting them alone would drop RM1 every morning until the next export of every
+      bin. `ATS_KEPT`: a file with no row for one of them keeps its last count, and remembers which export that is from. A bin
+      the file lists as empty is empty, and an export of every bin is always believed.
+- [x] Page: a notice names the kept bins and the time of their count; the explanation of what counts is updated. Cache v390
+      (v389 is taken by claude/pallet-qty-check).
+- [x] The real export of every bin, then the real morning file, through the real worker: the racks are exactly the file's own,
+      and both bins are kept. test-ats section 8b, browser-ats, 16 deliberate breaks caught, full suite.
+- [x] Deployed, then merged. The first deploy (5569e36c) was live for 74 seconds: the pallet-quantity worker went out next from a
+      branch without this change and replaced it. predeploy-check only asks that a branch contains main, so it cannot see a live
+      worker from a branch that isn't merged yet. Redeployed from main once both were merged.
+- [x] Re-read the last export of every bin. RM1 rose by exactly what the two bins hold, item for item; AD1 and ATS Processing
+      did not move.
+- [ ] The next morning export: RM1 keeps both bins and the page says when they were counted.
+- [ ] Ask for both bins to be added to the morning export. The Google Sheet is short by them until then.
+
+# ATS export bot: the missed-run alert (2026-12-22) — LIVE (#518 a9fc92d, worker 29dbdfea)
+
+**Ask (Brian):** the Hub should say when the 12 PM or 8 PM all-bins export didn't arrive; a Mac that is off can't. Plan:
+docs/plans/ats-export-bot.md, part 2.
+
+- [x] Worker: the ATS check at 12:35 and 8:35 PM Eastern, Monday to Friday, also looks for an export of every bin finished since
+      12 or 8 (`atsExportSlot`, `alertMissedAtsExport`). None: one push to superusers, opening the ATS page. A held-back file or
+      Sellercloud being down is named as that. One new KV record, `ats:alert`; no migration, no page change.
+- [x] It starts with the first export that arrives on time and stops after three misses in a row, so it is quiet before the mini
+      is set up and after the bot is retired. A late run breaks the count.
+- [x] test-ats section 9 drives the real minute cron and decrypts the real push; 20 deliberate breaks caught; full suite. The
+      test no longer waits out the Sellercloud pacing (28 s to under 1 s).
+- [x] Worker 29dbdfea deployed, then merged. It stays quiet until the first all-bins export arrives on time.
+- [ ] Part 4 of the plan: switch the schedule off for one run and see the notification arrive.
+
+# ATS export bot: the all-bins export at 12 PM and 8 PM, weekdays (2026-12-22) — script built, not scheduled anywhere
+
+**Ask (Brian):** a bot on the Mac mini that runs SkuStack's all-bins export at 12 PM and 8 PM, not on Saturdays or Sundays.
+Temporary, until Sellercloud can schedule it. Plan: docs/plans/ats-export-bot.md.
+
+- [x] `ats-bot/bot.mjs`: its own signed-in Chrome window. Checks the warehouses, other filters, the row count and the selection
+      before it clicks; clicks Export To Excel once per slot and never again, whatever the page says. No password is stored.
+      Sellercloud's API can read this export but not start it, which is why it is a browser.
+- [x] `ats-bot/setup.sh`: installs it on a Mac with ten weekday starts, or uninstalls it with its sign-in. The script checks the
+      day itself too: macOS runs a missed start on waking, so a Friday evening one could land on Saturday.
+- [x] test-ats-bot, browser-ats-bot (a pretend SkuStack that counts exports), 15 deliberate breaks all caught, full suite.
+- [x] Practice run and one real export from Brian's laptop. The practice run caught a wrong button lookup that the pretend page
+      had copied from the script.
+- [ ] Does the sign-in last overnight? A practice run the next day says, before anyone sets up the mini.
+- [x] A missed-run alert in the Hub (12:35 and 8:35 PM, weekdays): the entry above.
+- [ ] Set up the mini, then six clean scheduled runs.
+
+# ATS page: sort every bin, and the ATS Processing tab (2026-12-22) — LIVE (#516 e8df73a, worker c883c677, cache v388)
+
+**Ask (Brian):** have the Hub sort the bins itself, so one SkuStack export of every bin can update ATS FG and fill ATS
+Processing. Paused until the person who runs the morning export said what they leave out; they named eight RM1 bins, all
+"..._Processing" or "..._Staging".
+
+- [x] Checked that list against their files. The files leave out far more than the eight: receiving, storage, picking, the
+      2B_Shoes bin, the 2E racks. Leaving out only the eight would have raised RM1's units by well over a third, so the rule
+      is what the files hold (RM1 racks A-D; AD1's racks and its processing bin) and the page names everything else it left out.
+- [x] Worker `ATS_BINS`: racks → ATS FG, RM1's processing bins → ATS Processing, the rest in neither. Processing keeps its own
+      job and time, so a racks-only export never empties it. Empty bins are dropped, or the next racks-only file would look
+      too small and be held back. Customers are matched by shape, not named: this repo is public.
+- [x] Page: an ATS Processing tab, shown once an export of every bin has arrived, with its own time, tiles and bins. Pallet
+      count stays blank, as on the sheet. The empty page no longer names the wrong export. Cache v388.
+- [x] The sheet's own export tabs, mixed with every uncounted bin, through the real worker: ATS FG identical item for item, and
+      ATS Processing equal to the sheet on every item it lists.
+- [x] test-ats, browser-ats (four themes, phone), 15 deliberate breaks all caught, full suite.
+- [x] New suite test-page-scripts-parse: a stray quote stopped the whole page from loading while every other suite passed.
+- [x] Deployed by Brian, then merged. Nobody was to run Export To Excel on every bin before the worker is live: the old one
+      would count all of it.
+- [x] Live test: Export To Excel on every RM1 and AD1 bin runs from Brian's login as job type 616, finished in under a minute,
+      and the Hub took it on the next check. Every counted bin fits the rule, AD1 equals SkuStack row for row, RM1 is in line
+      with a file from two hours earlier, and ATS Processing shows with its own time. Steps: SkuStack › Bins › Product
+      Warehouse Bins, warehouses RM1-Wholesale and AD1, tick all, "Select all N items", actions › Export To Excel.
+- [ ] Who or what runs that export at 12 PM and 8 PM. Until then only the morning's racks-only export runs, and it does not
+      update ATS Processing.
+- [x] Asked whether the 2B_Shoes bin and the 2E racks are left out on purpose. They are not: both count (the top entry).
+# Website › Analytics: the deals sign-up page (2026-12-22) — LIVE (#515 e71eaef, worker 3d2304d8, site #56, cache v387)
+
+**Ask (Brian):** "Add the Cloudflare visit counter to bargainlane.com/deals and show the page on the Hub's Website Analytics."
+
+- [x] Site (branch `deals-visit-counter`): the plain live `/deals` form carries the counter. Never the confirm, unsubscribe or
+      redrawn pages: their addresses are tokens, or they hold what was typed. Checked in Chrome with Cloudflare's real script,
+      its report caught before it left: the same as another page's.
+- [x] Hub worker: `/deals` is "Deals page" in Top pages, not one of the "Other addresses".
+- [x] Hub page: its views and arrivals under "Deals page" in Deals email signups; a range that starts before the counter says
+      since when (`WA_DEALS_FROM`). Cache v387 (v386 is taken by `claude/ats-bin-rule`).
+- [x] test-site-analytics, browser-site-analytics; the site's signup tests.
+- [x] LIVE 2026-12-22: the Hub's worker, the site (version b346420e), then the Hub's page. `WA_DEALS_FROM` is that day. Checked
+      live: `/deals` has the counter, and the sent, confirm and unsubscribe pages don't. A real visit by Brian showed on the
+      Hub, exact in Today and 7 days; a headless test visit was left out. A visit takes up to about 12 minutes to show
+      (Cloudflare about 2, the Hub's saved answer 10), and 30 and 90 days are estimates, so a small count can be off.
+
+# ATS page: what SAP has committed, beside RM1 (2026-12-22) — LIVE (#513 89e9044, reader 78466a11, worker 6b5080fe, cache v385)
+
+**Ask (Brian):** a true Committed column on the ATS page, from Paisley's copy of SAP's stock (`item_inventory`). Its team gave
+a login that can read and not write, and says the table reloads every 15 minutes and is best read at :05/:20/:35/:50,
+which is when the ATS check already runs.
+
+- [x] `paisley/`: a small worker of its own (retjg-paisley) with no public address, because a Postgres driver needs
+      nodejs_compat and the Hub's worker does not run with it. One SELECT, in a transaction the database has confirmed is
+      read-only. Sends the Hub RM1's committed quantity and unit per item, nothing else.
+- [x] Worker `syncAtsCommitted` → `ats:committed`. The table is emptied and refilled row by row, so a reading is only kept
+      when rows have stopped arriving and it has not lost a tenth of them (or a second load agrees that it has). An error
+      keeps the last reading. Independent of Sellercloud, both ways.
+- [x] Page: a Committed (SAP) column, not subtracted; "Over by N" when SAP has committed more than RM1 has AND both count the
+      item in the same unit, otherwise SAP's unit beside the number; a filter for committed items; a note when SAP's
+      numbers are over an hour old. No column at all until there is a reading. Cache v385.
+- [x] test-ats, test-paisley-reader (new), browser-ats; the SQL also run on a real Postgres engine with a read-only role.
+- [x] Brian created the Hyperdrive configuration `paisley` and typed the login there (it is never in the repo). Its id,
+      not a secret, is in paisley/wrangler.toml.
+- [x] Deployed by Brian in order: retjg-paisley, then the Hub's worker (its binding needs the first to exist), then merge.
+      www.retjghub.com `/` and `/sw.js` byte-identical to the build of main, 3/3.
+- [x] Live check, signed in: the first automatic read was clean and every committed item equals a direct read of SAP's table
+      an hour earlier. All rows on the page equal the worker's answer; the filter, "Over by" and SAP's own units show right.
+- [ ] Five committed items have no unit in the Hub, so they cannot be flagged until somebody sets one on the page.
+
+# ATS page: RM1 available to sell, in every business (2026-12-22) — LIVE (#510 6a4062c, worker 24d3bfbe, cache v383)
+
+**Ask (Brian):** "Start building the ATS page in the Hub using Jessica's morning export (job type 616), with ATS FG
+updating once a day for now. Go over the preview questions with me first." Answers: admins and superusers sort new
+items; a Reserved tab from Sellercloud, never subtracted; ATS Processing hidden until it has data; admins and
+superusers only, in every business. Kept from the preview: the export's own bins, new items land in Unassigned.
+
+- [x] migration-117 `ats_items` (section, unit, note per item). The first load of the list is a file kept OUT of this
+      public repo.
+- [x] Worker `syncAts`, every 15 minutes at :05/:20/:35/:50 (off the orders sync's minutes), GETs only: the newest
+      finished job of type 616 → `ats:export`; reserved quantities about hourly → `ats:reserved`; `ats:status`.
+      Never replaces good numbers with a file that is unreadable, has other columns, or has under half the rows (named
+      on the page, an admin can use it anyway). Adds no login tries while Sellercloud is refusing the login.
+- [x] `?action=ats`, `ats-item-save`, `ats-refresh`: hub-level, admins and superusers, session only.
+- [x] Page `ats` + sidebar item (NAV_BUSINESS null; phone Menu section "Warehouse"). Sections, search, bins per item,
+      the item form, Reserved for orders, notices for old numbers / a skipped export / a failed check. Cache v383.
+- [x] test-ats (worker), browser-ats (four themes, phone, who sees it), browser-mobile-menu updated.
+- [x] Deployed (Brian, 2026-12-22): migration-117, the 147-item list, worker 24d3bfbe (guard ok, 1887.99 KiB = dry run),
+      merged as #510. www.retjghub.com `/` and `/sw.js` byte-identical to the build of main, 3/3 (v383).
+- [x] Live check, signed in: that morning's export loaded, and its rows and totals per warehouse equal the same file read
+      by the jobs probe. ATS opens in all three businesses. Search, bins, Reserved and a saved section work. The first
+      automatic run (13:50Z) was clean.
+- [ ] Later: ATS Processing and the 12 PM / 8 PM updates, once a bot or a schedule can run the all-bins export.
+
+# Labor › Hours: flagged hours were unreadable in dark mode (2026-12-21)
+
+**Ask (Brian):** "Fix dark mode". A day outside 25–250% of its budget got a red border but no background, so its box was
+the browser's white with near-white text: 1.19:1.
+
+- [x] `laborHoursCellCls`: the flagged state has the same background as every other filled box.
+- [x] browser-labor-upload: all 35 grid boxes ≥ 4.5:1 in both themes (failed in dark before the fix).
+- [x] Looked for the same mistake: no other input, select or textarea has dark text and no background.
+- [x] Cache v382. Page only: no worker deploy, no migration.
+
+# Labor › Hours: only PAID time off is added, and a dot shows how much (2026-12-21) — LIVE (#508, worker 99dd1cbf)
+
+**Ask (Brian), after trying the upload:** "Do not have it add unpaid time off hours only add paid time off. Then add a
+way to show how many hours were pto hours added … an indicator on the top corner of the hours where it's clickable or
+user can hover over it".
+
+- [x] `labor-report.js`: only code `PTOM` is asked for. Any other time off at 0 hours is left out and named on the review
+      panel as a count per code ("Not added: UTO (1 person)"), so a paid code we have not seen can't vanish quietly.
+- [x] migration-116: `daily_sales.pto_hours`, nullable. The part of `labor_hours` that was PTO, already INSIDE it.
+- [x] Worker: `manual-override` takes `pto_hours` beside `labor_hours` (admins too); `?action=labor` returns `ptoHours`.
+- [x] Page: a blue dot in the corner of a day's box; hover, tap or focus the box: "8 PTO hours added for Mon, Dec 7".
+      A grid edit keeps the PTO unless the new hours are fewer than it. Uploading an old day's report again adds its dot
+      without changing the hours.
+- [x] Cache v381, all suites, browser check in light, dark and at 375px.
+- [x] 🔑 Order kept (Brian, 2026-12-21): migration-116 (staging, prod) → worker 99dd1cbf → merge 48a0899. The new worker's labor query fails without the column, and
+      the old worker refuses the page's `pto_hours` from an admin.
+
+# Labor › Hours: HR uploads Paylocity's Daily Retail Labor report (2026-12-21) — LIVE (#507, worker e462767b)
+
+**Ask (Brian):** "add an option for HR to upload the labor hour to the labor page … till we get paylocity api". HR's
+steps today: open the report's last sheet, look up PTO in Paylocity (the report prints PTO as 0 hours), give "Unknown"
+hours to a store, check stores + Unknown = Paid, write down one figure per store.
+
+- [x] `labor-report.js`: reads the .xls (old binary Excel, BIFF8) in the browser, no library. Report Summary by column
+      NAME, never position; people only where HR has something to decide (PTO at 0 hours, hours outside a store).
+      🛑 Names and punches never leave the browser: only store, date and hours are posted.
+- [x] Refuses, with the reason: more than one day (the report has no per-day split), a day that isn't over, a report run
+      before its day ended, totals that don't add up to Paid, not that report / .xlsx / password-protected.
+- [x] Hours tab: "Upload daily report" → a review panel: per store report + added = to save, beside what is saved now;
+      one box per PTO person (blank blocks Save, 0 is allowed); one store pick per person with hours outside a store
+      (suggested from CC 2). Out-of-line figures and replacements ask first. Then the grid shows that week.
+- [x] Worker: an hours save (`markOverride:false`) no longer stamps `snapshot_time`. That stamp means "Clover reported
+      this day"; a daily upload would turn a day whose sales never came in from "no data" into a real $0.
+- [x] Tests: test-labor-report (parser, invented names), test-labor-plan (snapshot_time), browser-labor-upload (real
+      browser, both themes, phone width, contrast computed). The real report is checked locally only: the repo is public.
+- [x] Cache v380, all 176 suites pass. No migration.
+- [x] #507 merged (ab718ce), worker e462767b (Brian, 2026-12-21), cache v380; live site byte-matched main, 3 passes.
+- [ ] Open (Brian): HR needs a login that can save hours. Today that is Admin or Superuser only.
+
+**Review.** The real report (one day, 11 sheets) reads to the same store totals as its own Report Summary, checked on
+this Mac only. test-labor-report 67/0 (every deliberate break tried was caught), test-labor-plan 110/0 (3 fail
+without the worker change), browser-labor-upload 79/0 in light, dark and at 375px. Two things the checks caught late:
+- The save opened the report's week by working the offset out by hand, so Planning kept the old week's figures under the
+  new week's name. It now goes through `laborShiftWeek`, like the ‹ › buttons (2 browser checks fail without that).
+- 🛑 One invented store total was the report's real one. Scan the diff for the real file's names AND figures before a commit.
+
+# Sellercloud probe: read a queued export job's file, for the ATS page (2026-12-21) — LIVE (#506 b3f88ca, worker f7e67fd4)
+
+**Ask (Brian):** "build the read-only queued jobs check". Found in Sellercloud's UI (Chrome, nothing saved or
+scheduled): Jessica's per-bin export is a Sellercloud queued job, type "Export Product Warehouse Bins", company 168
+(job 941469, 12/21 6:54 AM, 941469.xlsx, 1,451 records = the sheet's RM1-Wholesale rows). It is not a scheduled
+task type and no API call starts it (support asked by email, draft in Brian's Gmail), but `GET /QueuedJobs` lists
+jobs and `GET /QueuedJobs/OutputFile` returns the file. Reports › Inventory By Product Detail returned no rows.
+
+- [x] `?action=sellercloud-probe&jobs=1[&job=ID][&type=CODE]`, superuser only, GETs only: company 168's queued
+      jobs (one type if given), newest first, counted by type; one job's detail (type code, status, file, record
+      count); its file decoded (JSON-quoted or bare base64) and summarised with `xlsxRows`: header, data rows, rows
+      and quantity per WarehouseName. Never rows, products, bins, submitters or the job's item list.
+- [x] `xlsxRows` (manifest importer) read an empty self-closing cell (`<c r="J2"/>`) as an opening tag and
+      swallowed the NEXT cell's value, shifting the row. Pattern fixed; the stub's AD1 row has such a cell.
+- [x] test-sellercloud 9e: 132/0; fails without the worker change, and 1 fails with the old cell pattern.
+      test-manifest-scorer 384/0.
+- [x] PR #506; deploy (Brian, from a frozen copy @ cf2f7b0, guard ok, 1875.24 KiB = dry run): worker f7e67fd4,
+      3/3 clean passes (a bad `job` + 11 skus dies at validation: new says "job and type must be numeric ids").
+- [x] Run (superuser session): **the read-only API login lists the jobs and downloads the file.** "Export Product
+      Warehouse Bins" = job type **616**; company 168 has 20 of them, one most mornings. The file arrives as BARE
+      base64 text (not JSON). Job 941472 (7:14 AM) = the sheet's export tab exactly: RM1-Wholesale 1,451 rows and
+      AD1 2 rows, same quantity totals. 🔑 Its columns are in a different ORDER from the sheet's tab (QtyAvailable
+      before ProductID): read by header name, never by position.
+- [x] Merged as #506 (b3f88ca, Brian, 2026-12-21). main's worker.js, wrangler.toml and predeploy check are
+      identical to the deployed cf2f7b0 (only tasks/todo.md differs); f7e67fd4 is the newest deployment, 100%.
+
+# Sellercloud probe: RM1 warehouse inventory for the ATS page (2026-12-21) — LIVE (#504 + #505, worker 52534a96)
+
+**Ask (Brian):** "run the Sellercloud probe for RM1 inventory". The ATS sheet (RM1 ATS) is fed by a manual SkuStack
+export; the preview (artifact "ATS preview") answered "a": the Hub should read it from Sellercloud itself. Step 1 is
+proving the read-only login can see it.
+
+- [x] Existing `images=1` catalog check, run from Brian's superuser session: the RM1 item numbers are Sellercloud
+      SKUs under company 168 The Jay Group (Wholesale), which this login sees.
+- [x] `?action=sellercloud-probe&inventory=1[&skus=][&view=]`, superuser only, GETs only: warehouses, inventory and
+      catalog saved views (looking for SkuStack's "Jessicas ATS Report"), the ATS view's products if one is found,
+      the RM1/AD1 warehouses' inventory list, and per-SKU stock in every warehouse plus inventory details
+      (reserved / unshipped, for the Committed question). Sellercloud's REST API has no bin reads: bins are SkuStack's.
+- [x] test-sellercloud: inventory=1 against the stub; fails without the worker change. PR #504 (a296bd5), merged as 66d9b13 (Brian).
+- [x] Deploy (Brian, 2026-12-21 from a frozen copy @ a296bd5, guard ok, 1870.33 KiB = dry run): worker 309a08f2,
+      3/3 clean passes (a bad `view` + 11 skus dies at validation: new says "view must be…").
+- [x] Run 1 (superuser session): **no saved views visible to this login** (inventory and catalog lists both empty),
+      so the ATS view is SkuStack's or not shared with it. Per-SKU stock works: RM1 items also sit in RM2, RM3,
+      FW2-Wholesale, Interim In-Transit and RM1-Sales Orders, and RM1-Wholesale's warehouse total covers every bin
+      there, not only the view's rack bins, so it runs above the sheet. Two probe bugs: `/Inventory?warehouse=` is
+      refused without a quantity range (500), and a loose "RM1" match picked RM1-eCommerce / RM1-NotPickedOrders.
+- [x] Fix: exact names RM1-Wholesale + AD1; physicalQtyFrom 1 … To 1e9; up to 8 pages. test-sellercloud's stub now
+      refuses a range-less warehouse filter and carries the RM1-* siblings (111/0; 2 fail without the fix). #505.
+- [x] Deploy: the #505 copy at 4440802 never shipped (merged first, so it sat behind main and the guard refused it).
+      Brian deployed main @ 97c3bdc instead (guard ok, 1870.42 KiB = dry run): worker 52534a96, 3/3 clean runs.
+- [x] Run 2 vs the sheet's export: RM1-Wholesale lists 207 in-stock items; **all 180 of the sheet's RM1 items are in
+      it**, 83 exactly equal, 86 within 1%, and Sellercloud is never lower (it counts every bin, not just the view's).
+      27 in-stock items aren't on the sheet at all. AD1: the sheet sees one bin (2 items), Sellercloud 12 items.
+      🔑 With a warehouse filter: `PhysicalQty` = that warehouse's physical, `ReservedQty` = reserved there,
+      `WarehousePhysicalQty` (= `AggregatedQty`) = available; `InventoryAvailableQty` / `AggregateQty` are product-wide.
+- [x] A SkuStack permission change on Brian's login changed nothing (fresh token, still no saved views).
+
+# Live Sales Overview opens on Today, not This Month (2026-12-21) — LIVE (#503 60f983a, cache v379)
+
+**Ask (Brian):** "On the live sales Business overview page can you change the default from This Month to today".
+
+- [x] `lvInit`: the range defaults to `resolvePreset('today')` (was This Month, or Last Month on the 1st). The five Live
+      pages share one range and the Live business always lands on the Overview first, so every Live page now opens on
+      Today; a pick still carries across them as before. Auction results arrive days later, so the Auction page reads
+      empty on Today until a longer range is picked.
+- [x] browser-live-sales 2b: Today is ticked on open and the Overview shows today's rows so far ($938.50). 381/0; fails 2
+      without the index.html change (ticked This Month, total $30,848.50).
+- [x] Cache v379 (sw.js CACHE_NAME + HUB_VERSION + shell-cache fixture). `npm test`: 17,496 assertions, all passed.
+- [x] Merged as #503 (60f983a, Brian, 2026-12-21); the Pages run succeeded. www.retjghub.com `/` and `/sw.js` are
+      byte-identical to the build of main, 3/3 clean passes (v379). browser-live-sales pointed at www.retjghub.com
+      (stubbed data, no sign-in): 381/0, incl. the Overview opening on Today with today's total.
+
+# Store feed: usual hours + special days for the website's schema.org Store block (2026-12-18) — LIVE (#502 18dd10d, worker 9293e00c)
+
+**Ask (Brian):** "Go ahead" with the revised bargainlane.com SEO plan (Kylon scan 44/100, structured data 10). Task 3
+(a schema.org Store block per store page) needs the usual week and the holiday days apart; the feed's `week` has every
+override applied, so Dec 24's 9–4 reads like a usual Thursday. Site work is on bargainlane-site `seo-structured-data`.
+
+- [x] `/public/v1/stores/<code>` (additive, still version 1): `hours` (usual week, null = closed) and `specialHours`
+      (today → today + 59, only dates whose override changes the hours, oldest first). One override read (−6 → +59)
+      serves `earlier`, `week` and the new list.
+- [x] test-bin-preview E5h: hours = as saved; specialHours = only hour-changing overrides, 59-day edge, today listed,
+      past dropped; allowlist updated. 332/0; fails 4 without the worker change.
+- [x] Plan doc §4.4 names the two fields.
+- [x] Deploy (Brian, 2026-12-18 from claude/feed-hours @ 18dd10d, guard ok, 1864.54 KiB): worker 9293e00c. All four
+      feeds (BL4, BL1, BL16, BL14) carry `hours` + `specialHours`, 3/3 clean passes. Real holidays at every store:
+      Dec 24 9–4, Dec 25 closed, Dec 31 9–4, Jan 1 closed. Merged as #502.
+- [x] Site: bargainlane-site #50 merged 769d70c (tree = reviewed d60795e), deployed as version bd0c0fb1 (guarded command). Live 3/3 (the first two passes
+      still showed the old home page): Organization + WebSite on /, one Store block with hours and the four holidays on
+      each store page, /deals indexable + in the sitemap, /deals/sent and /tickets still noindex.
+- [ ] Brian: Search Console, request indexing for /deals and resubmit the sitemap; add phones and map links in the Hub.
+
+# Discounts: the default month compares with the whole month before it, every month (2026-12-18) — LIVE (#501 49e6612, cache v378)
+
+**Ask (Brian):** "Yes, fix the Discounts month comparison" (found by browser-discounts-page in the stale-checks run).
+drTrend promises "the default month then compares with the month before it", but the previous period is the same
+NUMBER of days, so a month shorter than the one before (Feb, Apr, Jun, Sep, Nov) found that month a day or more short
+("30 of 31") and printed "—" for its change. All of December showed it (November after October).
+
+- [x] drRange: when the range's first month is whole and the previous period starts after the 1st of the month before,
+      the missing first days (xFrom..xTo; Oct 1 for November) are read too, for Week/Month by month alone. The tiles keep
+      the same number of days before, as their sentence says. No extra read for This month, whole weeks, or months that
+      follow a shorter one. Cache v378.
+- [x] browser-discounts-page §3b on fixed clocks: Dec 10 (Nov after Oct: change shown, October 31 days, one extra read
+      Oct 1–1, tiles unchanged) and Nov 10 (Oct after Sep: no extra read). §3b fails 3 on main. Read counts elsewhere
+      in it and in test-discounts-page now add the extra read when today's default month needs it (LM_EXTRA).
+- [x] browser-discounts-page 229/229 (0 live-API connections), test-discounts-page 64/64, npm test passes
+- Deploy: frontend only, no worker change (the extra read is the existing ?action=discounts).
+- [x] Live: Pages run for 49e6612 green (14:41 UTC); www.retjghub.com index.html + sw.js byte-identical to main, 3/3
+      passes (v378)
+
+# Seven stale browser checks brought up to date; discounts-page found an app bug (2026-12-18) — MERGED (#500 a51f23f)
+
+**Ask (Brian):** "Fix 8 browser checks that fail on main" (the session card from the 2026-12-17 sweep). Rule: a stale
+check gets updated with the commit that changed the app; an app regression is reported, not papered over.
+
+- [x] admin-page: Bargain Lane's twelfth tool, Deals emails (21a3433, 2026-12-16) — twelve tools, 18 rows, the
+      fit window 1020 → 1060 px (each tool row is 40 px, the check's own convention)
+- [x] site-slides: Store Settings sits between Store Preview and Home Slides (aea29b0, 2026-12-07). Its "11 keyboard"
+      file-chooser timeout was a one-off: 254/254 on two runs after
+- [x] content-buffer-cap: the note names Store Preview, not Bin Preview (aea29b0)
+- [x] halloween-theme: #rh-run is .ad-primary on the accent-green TOKEN since the Admin redesign (5f1534f, 2026-11-19),
+      so it no longer tests the .bg-[#3BB54A] override; #sp-submit does
+- [x] holland-budget: "All stores total" is sentence case (1c59e35, 2026-11-05); the budget check is unchanged
+- [x] today-eastern: the Daily day number went font-extrabold → font-semibold (1c59e35); selected by
+      leading-none + tabular-nums now (26 → 0 failures)
+- [x] live-sales: the ticked preset is the one with the check mark (font-bold → font-semibold, 1c59e35); status chips
+      are sentence case (1c59e35); and page.clock's injection into Admin's sandboxed Deals emails preview frame logs
+      "Blocked script execution in 'about:blank'" — the harness, not the app (a bare load logs nothing), so ignored
+- [ ] **discounts-page: NOT fixed — the APP is wrong.** drTrend promises "the default month then compares with the
+      month before it", but the previous period is fetched as the same NUMBER of days, so when the month is shorter
+      than the one before (Feb, Apr, Jun, Sep, Nov) that month is partial and the change is "—". The check passed
+      in Oct/early Nov (31-day Oct after 30-day Sep); it fails all of December (Nov after Oct). Needs Brian's call.
+- [x] find-live-api-leaks.sh on all eight: 0 connections; npm test passes
+- Test files only: nothing to deploy.
+
+# No browser check reaches the live API (2026-12-17)
+
+**Ask (Brian):** "check the other scripts/browser-*.mjs checks for mocks that fall through to the real network like
+browser-inventory-receiver did, and fix any that can reach api.retjghub.com."
+Sweep: every check run with Chrome resolving api.retjghub.com to a local listener that counts connections (nothing
+reaches production). Ten of 60 leaked, eight while passing every check: invite-multi-business 388, edit-grants-bl 140,
+live-sales-label 110, approval-pin 108, associate-reveal 108, holland-budget 80, year-safe-weeks 78, no-pace-bell 64,
+deals-emails 14, content-video 4. Two more had the same unguarded fall-through (ob-manifest-delete, opportunity-buys).
+
+- [x] scripts/lib/no-live-api.mjs: `apiRest` (answers unmodelled worker calls in the page) + `blockLiveApi(ctx)`
+      (aborts and records anything still heading for the host); used by all twelve, with a "nothing reached the live
+      API" check per context (content-video's scratch context is blocked, not asserted: its unmocked boot is the point)
+- [x] deals-emails: the email preview is an `<iframe sandbox="">` Chrome runs out of process, where NO Playwright route
+      sees requests (its own "nothing reached" check passed while 14 went out); launched with
+      `--disable-features=IsolateSandboxedIframes` so the page's route stops them
+- [x] scripts/find-live-api-leaks.sh (+ lib/api-trap.mjs): the sweep, kept, so it can be re-run
+- [x] All twelve: 0 connections under the trap; every one exits 0 except holland-budget, whose 1 failure ("the list's own
+      total footer carries Holland too") fails the same on main
+- [x] tasks/lessons.md: the rule
+- Found, not fixed (fail on main, 0 connections, stale assertions): admin-page 3, content-buffer-cap 2, discounts-page
+  2, halloween-theme 3, live-sales 10, site-slides 2, today-eastern 26, holland-budget 1
+- Test files only: nothing to deploy.
+
+# browser-inventory-receiver.mjs never reaches the live API (2026-12-17) — MERGED (#498 65ab3e8)
+
+**Ask (Brian):** "fix scripts/browser-inventory-receiver.mjs so its mock answers every call itself and never reaches
+api.retjghub.com, then get it to 158/158." Its mocks passed any call they did not model to the real network, so the
+dashboard's boot reads (history_d1, the live ?store=…&since=) went to the live API, were refused on CORS, and failed
+"no page errors of our own" in both themes (156/158, on main too).
+
+- [x] Every worker call is answered in the page: the modelled ones as before, the rest by `__apiRest` (empty answers
+      of the boot reads' shape, else `{ ok: true }`)
+- [x] Backstop: each context aborts and records any request to api.retjghub.com; a check per context says none did
+- [x] 162/162 (the 158 + 4 live-API checks). Proved: with the mock's API line removed, the guard fails 2 + the page
+      errors 2, naming the history_d1 and live reads it stopped
+- Test file only: nothing to deploy.
+
+# Phones: Receiving's and MOS's tables are stacked rows, not sideways scrollers (2026-12-17) — LIVE (#497 8c41fe1, cache v377)
+
+**Ask (Brian):** "fix the wide tables catching swipes on phones" — picked **stacked rows** over hiding columns.
+Problem Reports 252 (#mos-pane-mark, 440 px) and 291 (#ir-pallets, 390 px): a thumb swipe that leans sideways went
+WHOLE to the table's overflow-x box (760–800 px wide), so the table slid and the page did not scroll.
+
+- [x] Below 768 px, CSS only, same markup: each row is a wrapping flex item — ID bold, count/status right, name on
+      its own line, labelled facts (.ir-ph / .mos-ph, phone-only), empty fields left out (.nil), 40 px buttons, no
+      sideways box. Receiving's pallet table (dock + truck read-back) and truck history; MOS today + Log month table.
+      Desktop markup and look unchanged. Cache v377.
+- [x] DESIGN.md §4.8: the phone variant
+- [x] scripts/browser-phone-stacked-tables.mjs 60/60 (both themes: real diagonal touch swipe, every field + label,
+      40 px targets, Edit still opens, computed contrast ≥ 4.5:1, desktop unchanged); main fails 34 (the pallet table
+      slides 96 px under the swipe). browser-inventory-receiver-read 83/83, browser-mos 83/83, browser-mos-pallets
+      232/232; browser-inventory-receiver 156/158 — the same 2 fail on main (its mock lets dashboard calls reach the
+      real API: CORS console errors)
+- Deploy: frontend only, no worker change.
+- [x] Live: Pages runs for 8c41fe1 and 65ab3e8 green (19:48 UTC); www.retjghub.com index.html + sw.js byte-identical
+      to main, 3/3 passes (v377). Watch: "vertical swipe scrolled sideways" Problem Reports should stop.
+
+# Landing stops re-asking in a loop; update reloads stop filing "no response" (2026-12-17) — LIVE (#496 77cfd6e, cache v376)
+
+**Ask (Brian):** from the Problem Reports triage — "fix the Landing retry loop in ecomLandingEnsure/liveLandingEnsure
+and stop the reporter counting update reloads as 'no response', in one PR with a browser check for each."
+Evidence (prod problem_reports, read-only): reports 62, 79, 262 = 134–159 failed ecom-overview / live-sales calls in
+one minute from one Landing. Dec 14–17, 85 of 97 "no response" reports came from a build one behind the live one and
+were sent the instant the page went away: the service worker's update reload cutting off the boot's calls.
+
+- [x] Landing: a range whose E-Commerce or Live Sales read failed is not asked again for 30 s (a failure re-rendered
+      Landing, and the re-render asked again at once); another range asks at once; a success clears it; the Refresh
+      button clears it too, so a tap always asks again
+- [x] Reporter: `hubReload()` marks the page as leaving, then reloads; a call cut off after that is a step, not a
+      report. All five of the page's own reloads use it (update, OTP, associate login, passkey, logout)
+- [x] Browser checks: browser-landing-retry.mjs 40/40 (no answer + HTTP 500, both themes; main: ~112 calls in 3 s,
+      20 fail), browser-reload-noise.mjs 10/10 (real SW update → controllerchange; main files "announcement → no
+      response", 2 fail; the no-reload control passes on both). browser-landing-range 29/29, browser-problem-reports
+      191/191 still pass
+- [x] npm test (17,482 / 175 suites); cache v376
+- Deploy: frontend only, no worker change.
+- [x] Live: Pages run for 77cfd6e green (19:17 UTC); www.retjghub.com index.html + sw.js byte-identical to main, 3/3
+      passes (v376). Watch: new "no response" reports from a one-build-behind phone should stop after this deploy.
+
+# Settings no longer asks for item costs (2026-12-17) — LIVE (#495 5effd40, cache v375)
+
+**Ask (Brian):** investigate the Problem Report "Server call: item-costs → 403 NEED_ADMIN". Report 290 (16:53 UTC,
+v373): a **manager** tapped Settings and the page at once sent `GET ?action=item-costs`, which the worker rightly
+refused (admin/superuser read only). Cause: the Settings hook still called `refreshItemCostsStatus()`, left over from
+when the Item Master panel lived on Settings; it now lives in Admin › Bargain Lane › Costs (superuser only). So every
+non-admin who opens Settings fires a refused call, and the Costs tool itself opened on "Status: not loaded yet."
+
+- [x] Page: drop the call from the Settings hook; load the status when the Costs tool opens (adShow, like the other
+      tools' loaders). Cache v375.
+- [x] Test: scripts/browser-settings-item-costs.mjs: a manager and an admin open Settings with no item-costs call;
+      a superuser opening Admin › Costs makes one GET and the status line fills. 28/28 both themes; 10 fail on main
+- [x] npm test (17,456 / 175 suites). Prod problem_reports holds no other 403 server report.
+- Deploy: frontend only, no worker change.
+
+# Bin tickets: check-in closes at 9 AM (2026-12-17) — Hub `claude/bin-tickets-checkin-cutoff`
+
+**Ask (Brian):** "I want the ticket on Friday to stop being able to be checked in at 9 am that morning." Asked: a
+store setting, default 9 AM (his pick), and a hard stop for everyone (his pick). Plan: docs/plans/bin-tickets.md §10c.
+
+- [x] migration-115: `ticket_settings.checkin_closes` TEXT NOT NULL DEFAULT '09:00' (additive, not re-runnable)
+- [x] Worker: settings save/read `checkInCloses` (optional, after lineBy; an older page's save keeps the time); door
+      read gives `checkInCloses`, `checkInClosesAt`, `checkInClosed`, `now`, and no restore once closed; `ticket-admit`
+      and `ticket-unrelease` refuse with CHECKIN_CLOSED from the time, for everyone; the customer's ticket reads
+      released (Forfeited) once closed for whoever isn't in
+- [x] Pages: Bin Tickets "Check-in closes" field (only when the worker sends it); Check in subtitle "· check-in
+      closes 9:00 AM", banner + no Admit/Restore once closed, by the server's clock. Cache v374
+- [x] Tests: test-bin-tickets 140/0 and test-bin-tickets-door 78/0 (22 new assertions fail on main);
+      browser-bin-checkin 365/0, browser-bin-tickets 311/0 (15 new fail on main); npm test 17482 assertions, all passed
+- [x] LIVE 2026-12-17: migration-115 on prod and staging; worker f723bc16 byte-identical to the branch build (has
+      CHECKIN_CLOSED), tickets feed 200 ×3; #494 merged 06359b3 (a5f2455 on main); live `/` and `/sw.js` byte-identical
+      to main ×3 (v374). Managers' SOP doc updated with the 9 AM rule
+
+# E-Commerce "Synced …" never shows a failed run (2026-12-17) — LIVE (#493 8b80a30, worker 6ec303eb, cache v373)
+
+**Ask (Brian):** "fix the Synced time showing for failed runs." The Overview header showed `Synced <time>` from the
+latest `ecom:sync` record even when that run had failed (seen during the refused-login outage).
+
+- [x] Worker: the record keeps `lastOkAt`, the last clean run, carried through failed runs (a clean run sets it to its
+      own time; a record from before the field counts its own time only if it was clean)
+- [x] Page: a failed run shows `Synced <lastOkAt>`, with the date when it is not today; no clean run known → no label;
+      a clean run shows its own time as before. Cache v373.
+- [x] Tests: test-ecom-sync §10 (6 checks) and browser-ecom-overview's failed-sync section (Synced label, both themes);
+      the new checks fail on main, the clean-run controls pass on both
+- [x] npm test (17,456 / 175 suites), dry run
+- Deploy: either order is safe (an old record has no lastOkAt: a failed run then shows no time; an old page reads `at`)
+- [x] Brian: `wrangler deploy` the worker (6ec303eb from 53723f8 = main's worker.js), then merged #493 (8b80a30)
+- [x] Live: Pages run for 8b80a30 green; www.retjghub.com index.html + sw.js byte-identical to main, 3/3 plain-URL
+      passes (v373); 3 consecutive `ecom:sync` records after the deploy
+      (16:00, 16:15, 16:30 UTC) are ok, no errors, and carry `lastOkAt` equal to their own `at`
+
+# Sellercloud: a refused login stops the sync and says so (2026-12-17) — LIVE (#492 dd2658b, worker f3b41870, cache v372)
+
+**Ask (Brian):** after his Sellercloud password change broke the sync, "change the worker so a sync stops after the
+first refused login, and make the banner say Sellercloud refused the login and the password needs updating."
+Cause: Sellercloud answered `/token` with 401 "invalid username or password"; every company retried the login, so a
+run made one failed login per company, every 15 minutes, until Brian re-set SELLERCLOUD_PASSWORD.
+
+- [x] Worker: `/token` answering 401 throws SellercloudLoginError; syncSellercloud stops at the first one, skips the
+      photo step, and records `loginRefused: true` in `ecom:sync`
+- [x] Page: E-Commerce Overview banner for `sync.loginRefused` ("Sellercloud refused the login…"); the generic
+      "did not finish cleanly" stays for every other failure
+- [x] Tests: test-ecom-sync (one login attempt, no Orders call, no photo call, KV flag); browser-ecom-overview
+      (refused-login banner, and the generic one still shows for a non-login failure); both fail on main
+- [x] npm test, dry run, both themes
+- Deploy: either order is safe (the page falls back to the generic banner without the flag)
+- [x] Brian: `wrangler deploy` the worker (f3b41870 from a14127f = main's worker.js), then merged #492 (dd2658b)
+- [x] Live: Pages run for dd2658b green; www.retjghub.com index.html + sw.js byte-identical to main, 3/3 plain-URL
+      passes; 3 consecutive `ecom:sync` records after the deploy carry `loginRefused: false`, ok, no errors
+
+**Review (2026-12-17):** test-ecom-sync §9: 7 checks (one login a run, one Orders call, no Catalog call, the KV
+flag, no password in the record, control: a /token 500 still tries every company, recovery is clean); 6 fail on main
+(main makes one failed login per company plus one for the photo step). browser-ecom-overview: refused-login banner +
+AA + control in both themes, 82 pass; the 4 refused-login checks fail on main's page. npm test 17,450 / 175 suites.
+Dry run 1861.28 KiB. Cache v371 → v372 (sw.js, HUB_VERSION, shell-cache pin).
+Left alone: "Synced <time>" in the header shows the time of a FAILED run too; the DTC summary email's stale note
+says "failed" without naming a refused login.
+
+
+# Branded deals emails: logo, Buddy, brand colours (2026-12-16) — BUILT on claude/email-branding, uncommitted
+
+**Ask (Brian):** "Why isn't there any images like our logo or mascot and our colors in the email?" Two repos: the site
+(bargainlane-site, branch `email-brand-images`) makes the PNGs; the Hub's campaign and welcome emails use them.
+
+- [x] Site: scripts/make-email-images.mjs → public/brand/email-logo-v1.png (400×160 on a cream tile),
+      email-buddy-waving-v1.png (320×470), email-buddy-thumbs-up-v1.png (320×484); `_headers` /brand/email-* a year,
+      immutable; test/worker.test.js
+- [x] Hub: brandMail (cream page, green header + logo → bargainlane.com, white card with a navy edge, navy text and
+      buttons, cream footer with reason, unsubscribe, address, Facebook, Instagram; color-scheme light only) for campaigns
+      and the welcome email; the confirm and ticket emails stay plain (ticketMail)
+- [x] Image allowlist: the Hub's /public/v1/email-img/ OR exactly https://bargainlane.com/brand/email-*-v<n>.png
+- [x] Page: Add Buddy (waving / thumbs up); preview loads bargainlane.com (no CSP on the Hub page); cache v371
+- [x] Tests: test-marketing-campaigns, test-marketing-signup, browser-deals-emails; each new check fails on main
+- [x] Screenshots of a campaign and the welcome at 600 and 375 px; contrast measured; plan §14 deploy order
+- Deploy order: the site's PNGs live FIRST, then the Hub worker (else every email shows a broken logo)
+- [ ] Brian: site deploy (PNGs + `_headers`), check the logo URL answers 200 image/png, then `wrangler deploy` the
+      worker, then merge the page; a test campaign to himself read in Gmail (and Outlook if he has one)
+
+**Review (2026-12-16):** both repos uncommitted. Site `npm test` 291/291 (3 new/changed tests fail without the PNGs and
+the rule). Hub: test-marketing-campaigns BR 47 checks, test-marketing-signup S4 brand 9 checks, all 56 fail on main's
+worker.js; browser-deals-emails section 13 (13 checks) all fail on main's index.html; full check 528/0; shell cache
+v371. Rendered at 600 and 375 px with the real PNGs: the campaign email is 4.0 KB of HTML, the welcome 4.0 KB.
+Left alone: ticketMail's `pre` and `img` kinds are now unused (the deals emails left it); kept until Brian says delete.
+
+# Klaviyo Phase 3a, the server half: deals email campaigns (2026-12-16) — BUILT on claude/klaviyo-campaigns, uncommitted
+
+**Ask (Brian):** "Go with the eight Phase 3 defaults." Plan: [docs/plans/klaviyo-phase-3-campaigns.md](../docs/plans/klaviyo-phase-3-campaigns.md)
+(§13 decisions; §14 the choices made while building). This half is the worker; the compose page comes next.
+
+- [x] migration-114: marketing_campaigns (+ resumed_at), marketing_campaign_sends, resend_webhook_events, last_engaged_at
+- [x] Keys: resendSend takes an optional key; campaign mail on RESEND_MARKETING_API_KEY only; signup mail prefers it.
+      SIGNUP_FROM "The Bargain Lane <deals@news.bargainlane.com>" (prod + staging)
+- [x] 12 actions (superuser, session, bl), the image path /public/v1/email-img/, the sender on the minute cron, the
+      Svix webhook, the purge on 55 3 + 30 10, the Loyalzoo backfill, last_engaged_at kept by the Loyalzoo import, the
+      engagement file as Contact import source "engagement"
+- [x] Tests: scripts/test-marketing-campaigns.mjs (new), test-business-gate (+36), test-marketing-signup (+5); npm test
+- [x] Fresh-eyes review fixed (plan §14): SEND_ERRORS counted in D1 (batch ≥5 and >80%, campaign ≥20 and >50%);
+      re-check + new key -r<n> after a clear refusal, same key only after an unclear answer; the warm-up's daily window,
+      days that sent, one cap for every campaign, auto-pause at 2 h; 409 WARMUP_FIRST; the sender's lease; JPEG
+      EXIF/XMP/IPTC stripped; the unsubscribe-token check; §10 webhook after the worker and migration
+- [x] Second review fixed: an unclear batch keeps its key and payload whatever the replay's answer (only 2xx or 409
+      invalid_idempotent_request end it); send_key on the rows; every claim/re-check/in-flight mark checks the lease in
+      the same statement; alerts after the lease is let go; resendSend times out at 15 s; WARMUP_FIRST lifted only by a
+      ramp to all; images re-encoded upright by IMAGES (≤ 1200 px), else EXIF-rotated photos refused (415 ROTATED)
+- [x] Final-review follow-ups: stalled-batch alert (unclear > 1 h, once per batch); resendSend waits out a 409
+      concurrent and returns {ok:false, unclear:true} when unresolved (signup confirm keeps its row); PNG metadata
+      chunks stripped; spec §9 launch check (portrait photo) and §14 (a replay skips the re-check by design)
+- [ ] Review, PR, merge. Deploy order (§10): the worker is safe first (NOT_MIGRATED / NOT_CONFIGURED until ready)
+- [ ] Brian: Resend marketing team + key, domain move, webhook + RESEND_WEBHOOK_SECRET, migration-114 (staging, prod)
+- [ ] The compose page (Admin › Bargain Lane › Deals emails) + scripts/browser-deals-emails.mjs (C12)
+
+# Loyalzoo customers into the Hub (2026-12-16) — BUILT on claude/loyalzoo-import, uncommitted, for review
+
+**Ask (Brian):** upload the four stores' Loyalzoo (Clover loyalty) exports to the Hub, and make it repeatable "like we
+did with Klaviyo". Plan: [docs/plans/loyalzoo-import.md](../docs/plans/loyalzoo-import.md). Before Klaviyo Phase 3.
+
+- [x] Brian: the consent wording (Loyalzoo's registration screen) and plan §6's five decisions confirmed
+- [x] Hub worker: source "loyalzoo" + store on marketing-import-preview / marketing-import (lzClassify, lzPlanPhone,
+      lzPlanEmail, lzImportChunk); per-store facts kept, subscription derived; audit row keyed "<sha256>:<store>". No
+      migration, no new action.
+- [x] Hub page: Contact import tells the export by its header row, asks for the store (Dry run off until picked), sends
+      ten fields, totals in three sections, compact uiConfirm. CACHE v369.
+- [x] Tests: test-marketing-import 346/0 (139 new; on the old worker 0 of them pass, 90 fail and the rest never run as
+      their sections stop); browser-contact-import 430/0 (131 new) in light, dark, OLED, phone; npm test all passed.
+- [x] Fresh-eyes review: 4 findings reproduced (an older file or another store's yes re-subscribing a withdrawal, a wrong
+      store pick, a website / deals-box opt-in withdrawn). Decisions A–E (plan §7): no re-subscription, asOf +
+      OLDER_EXPORT, one file one store, consent elsewhere wins, merged/dateless counts, open stores only.
+      test-marketing-import 369/0 (25 new review cases; 0 Loyalzoo checks pass on the first build), browser 454/0.
+- [ ] Review, PR, merge; worker deploy (backward-compatible: Klaviyo bodies unchanged)
+- [ ] Staging with a synthetic file; prod: backup, per-store dry run, Brian's confirm, import, second dry run = 0
+
+# Deals signups: tell the pop-up box apart from /deals (2026-12-15) — PRs open
+
+**Ask (Brian):** "Add a way for the Hub to tell popup signups apart from /deals signups so I can see if the popup is
+working". Two repos: the Hub (records the form, counts on Website › Analytics) and bargainlane-site (the box says so).
+
+- [x] Hub: `POST /public/v1/signup/request` takes an optional `form` ("box" | "page"), stored as form_version
+      deals-box-2026-12-15 / deals-2026-12-15 and copied to the contact's source_detail on confirm; anything else 400
+      field form. No migration (form_version already exists).
+- [x] Hub: `?action=site-analytics` returns `signups` {box, page, askedPartial}: asked / confirmed / welcomed, as people
+      (distinct inboxes), Eastern ranges; a D1 failure never fails the page (null, kept 60 s). KV key v2 → v3.
+- [x] Hub page: Website › Analytics "Deals email signups" panel under Visits by day; definitions under the table (phones
+      have no tooltips). CACHE v368. MCP get_website_analytics description says signups.
+- [x] Site: the box posts form=box; the worker forwards form: "box" only for exactly that; a 400 naming no field (a Hub
+      from before) is asked once more without it, so either deploy order loses no signup; a redrawn /deals keeps it.
+- [x] Fresh-eyes review: no blocking bug; fixed deploy order (retry), people-not-requests, the redraw, phone-visible
+      definitions, the note's date, a time-zone boundary test.
+- [x] Hub: test-marketing-signup 254/0 (9 fail on main), test-site-analytics 136/0 (6 fail on main), browser-site-analytics
+      121/0 both themes, npm test 33,422 assertions all passed. Site: npm test 289/0, browser-popup 136/136, browser-signup 220/220.
+- [ ] Merge both; deploy the Hub worker FIRST (3 clean passes), then the site. Until then box signups count as Deals page.
+
+# Klaviyo replacement, Phase 2: website signup + confirm + welcome email (2026-12-15) — LIVE (#487, site #43); launch check owed
+
+**Ask (Brian):** "Yes, plan it" (Phase 2 after the Phase 1 import). Plan:
+[docs/plans/klaviyo-phase-2-signup.md](../docs/plans/klaviyo-phase-2-signup.md). Two repos: Hub + bargainlane-site.
+
+- [x] Brian confirmed all eight decisions in plan §6 (2026-12-15; welcome email keeps the price ladder; the pages
+      say "bin previews", reviewed on a mockup)
+- [x] Resend: news.bargainlane.com added by Brian (us-east-1, receiving off). Its 3 records added to the
+      bargainlane.com zone 2026-12-15 by Claude in Chrome on Brian's OK, all DNS only: TXT resend._domainkey.news
+      (DKIM, value checked against Resend), CNAME send.news → send.forge.rmta.net, CNAME rsend.news →
+      rsend.forge.rmta.net. Public resolver sees all 3; root MX/SPF/DMARC (Google Workspace) unchanged. Resend
+      verification started; Verified later the same day.
+- [x] Hub (uncommitted, branch claude/klaviyo-signup-plan): migration-113 (marketing_signups); routes
+      /public/v1/signup/{request,confirm} in their own handler; confirm + welcome emails (List-Unsubscribe +
+      List-Unsubscribe-Post, postal address, price ladder); throttles (3/inbox/24 h folded, 10/connection/day);
+      purge on both 55 3 and 30 10 crons (staging runs only 30 10); idempotency keys from the token hash (staging and
+      prod share Resend). scripts/test-marketing-signup.mjs 243/0 (103 fail on main, 33 mutants caught); npm test
+      16,691 assertions, all passed
+- [x] Site (uncommitted, bargainlane-site branch deals-signup in ~/Projects/bargainlane-site-signup): /deals,
+      /deals/sent, /confirm/<token> (button, GET writes nothing); unsubscribe off TICKETS_LIVE, generic wording,
+      one-click POST exempt from the IP limit AND the Origin check; SIGNUP_LIMIT (namespace 4402); home card + footer
+      link; Privacy page (no deletion date promised for reservations: the Hub never built that purge). npm test
+      284/0 (18 of 19 new fail on main); browser-signup 220/220 both themes; browser-check 1242/1242
+- [x] Fresh-eyes review across both repos: FAIL on 1 important (privacy page promised a reservation purge that
+      doesn't exist) + 4 nits; all fixed except an accepted nit (throttle timing reveals recent requests, never list
+      membership); re-review PASS
+- [x] PRs: Hub #487 (105de88), site Droidan1/bargainlane-site#43 (a4ab1c4). By Brian 2026-12-15: migration-113 on
+      staging and prod (3 statements each; read-only confirm: 13 columns, 2 indexes, empty; prod contacts untouched);
+      Hub worker staging 79c8e5e0 and prod 047a01c4 from 105de88 (guard ok), 100% on 3 passes each; the signup route
+      answered 503 NOT_CONFIGURED (no SIGNUP_FROM yet) and the ticket feed 200
+- [x] SIGNUP_FROM set in [vars] + [env.staging.vars] (follow-up commit on #487)
+- [x] Hub with SIGNUP_FROM (Brian, 2026-12-15): staging 95634bf6 (stays NOT_CONFIGURED on purpose: staging has no
+      SITE_TICKETS_KEY, and the site only calls prod); prod first refused by the predeploy guard (the folder lacked
+      #487's own merge commit c618774), fast-forwarded to main with the same tree, then ecea8800, 100% on 3 passes;
+      signup without the site key → 401 BAD_KEY (configured), ticket feed 200. #487 merged c618774 (every branch
+      commit on main)
+- [x] Site #43 merged fad9519; deployed by Brian from main → 1967a32a (bargainlane.com + www). Live, 3 consecutive
+      clean passes after the rollout settled: /deals 200 with the approved copy, form-action 'self', no-store;
+      /deals/sent 200; home links /deals; privacy has the deals section; a bogus /unsubscribe token → 404 via the Hub
+- [ ] Launch check on Brian's own inbox: sign up at bargainlane.com/deals → confirm → welcome email; S8 (SPF, DKIM
+      d=news.bargainlane.com, DMARC pass; DKIM h= covers List-Unsubscribe + List-Unsubscribe-Post); S5 (a real
+      one-click POST opts out)
+
+# Klaviyo replacement, Phase 1: import contacts into the Hub (2026-12-15) — DONE: #486 merged, Klaviyo contacts imported to prod
+
+**Ask (Brian):** the company is cancelling Klaviyo; "can we add the same service that it was doing?", then "Yes,
+plan it" for the contact import, "Yes, all four" (plan §7 defaults), and "once the review passes, commit, push the
+branch and open a PR". Plan: [docs/plans/klaviyo-replacement.md](../docs/plans/klaviyo-replacement.md).
+Brian's full Klaviyo export (all profiles, all fields) is on his Mac outside the repo; no figures from it go here.
+Checked locally against it, read-only: every row has the header's cell count, so the page's uneven-row refusal won't
+trip on it.
+
+- [x] Brian confirmed the four defaults in plan §7 (opt-out wins; never-subscribed skipped; text consents imported;
+      superusers only)
+- [x] migration-112 (additive): 4 columns on marketing_contacts, sms_contacts, marketing_imports. 112 rechecked free
+- [x] worker.js: `marketing-import-preview`, `marketing-import`, `marketing-contacts-summary` (session-only,
+      superuser, NOT_MIGRATED / NOT_CONFIGURED, ACTION_BUSINESS `bl`, idempotent guarded upserts); a suppressed
+      address gets `deals: null` on the ticket page; ticket lookups use `SELECT *` so tickets work before 112
+- [x] index.html: Admin › Bargain Lane › Contact import (`cim` prefix): RFC 4180 parse in the browser, uneven rows
+      refused, per-channel duplicate merge (unknown values always sent), dry run, Import behind uiConfirm. Cache v367
+- [x] Tests: scripts/test-marketing-import.mjs 207/0 (119 fail on main); browser-contact-import 299/0 in light, dark
+      and pure black, desktop + phone (contrast ≥ 4.70:1); npm test all passed (totals in the PR)
+- [x] Fresh-eyes review: 2 important (a never-subscribed bounce was dropped, leaving a bin-ticket address mailable;
+      the page merge could discard an unknown opt-out) + 3 nits, all fixed and re-reviewed: PASS
+- [x] PR #486 (62116c1). Staging 2026-12-15 by Brian: migration-112 (6 statements; read-only confirm: 4 columns,
+      sms_contacts 10 columns, marketing_imports 7, staging contacts untouched); worker a1f9a375 from 62116c1, 100% on
+      3 passes. Prod by Brian: migration-112 (6 statements; confirm: 4 columns, both tables present and empty);
+      worker 9eaed3ba from 62116c1 (predeploy guard ok, 1744.16 KiB), 100% on 3 passes, public tickets feed 200
+- [x] Staging run 2026-12-15 with a SYNTHETIC file of the real size (built locally: made-up contacts, the real
+      status mix; never committed). Needed first: the `staging` branch fast-forwarded to 0901923 (Brian, with
+      --no-verify: the pre-push hook treats `staging` as a merged PR branch because its head was in main), and a
+      random staging-only TICKETS_SIGNING_KEY (Brian; staging never had one, so the import's NOT_CONFIGURED fired as
+      designed, and a mid-rollout chunk hit it once more until version 2fb832e5 was at 100%).
+      Dry run: every count equal to an independent local calculation. Import: 58 chunks of 500 in about a minute, no
+      D1 batch error, so 500 stays. Imported column = dry run column on every line. Second dry run: 0 new, 0 now,
+      all rows "no change" (E4). Read-only D1: mailable/opted-out/suppressed and SMS counts = the import's, one
+      distinct unsubscribe hash per row, every consented_at a UTC ISO time, every phone E.164, 1 finished import
+- [x] #486 merged (078b20f); every branch commit on main; www.retjghub.com served main's index.html (cache v367) on 3
+      consecutive passes
+- [x] Prod import 2026-12-15 (Brian: "Yes, run it" after seeing the dry-run totals). Before: read-only backup of
+      marketing_contacts to Brian's private Klaviyo backup folder (only bin-ticket rows existed). Uploaded a copy of
+      the export with just the 16 columns the import reads (the full file is over the browser tool's 10 MB limit;
+      values unchanged). Dry run: every count equal to an independent local calculation, no unknown values. Import:
+      58 chunks, imported column = dry run on every line, In the Hub now = before + the new counts (E1). Second dry
+      run: 0 new, 0 now (E4). Read-only D1: mailable / opted-out / suppressed / SMS counts = the import's, one
+      distinct unsubscribe hash per row, every consented_at UTC ISO, every phone E.164, 1 finished import; both
+      bin-ticket rows identical to the backup on every original column (E3)
+- [ ] Then Klaviyo can be cancelled as far as contacts go; Phase 2 (signup + welcome) and 3 (campaigns) are separate
+
+# Problem Reports: email the superusers too (2026-12-15) — LIVE (#485, main 6b50540, worker 413c9af0)
+
+**Ask (Brian):** "add an email to superusers for new problem reports". His choices: the same reports as the push (each
+Report a problem note, each new kind; never no-response/timed-out, stuck screens, muted kinds or signed-out reports),
+inside the same 6-an-hour slot; and the email carries the note's words and who wrote it, unlike the push.
+
+- [x] worker.js `problemEmailSuperusers`, called from `problemAfterStore` beside the push once the hour's slot is taken,
+      whether or not a phone took the push. Every active superuser, one Resend call each (idempotency key
+      `problem-report:<id>:<user>`), each result in notification_log as `problem_report`. Neutral subject ("New
+      problem in the Hub" / "Problem reported in the Hub"); body: who (name, email), role, page, time ET, what (kinds),
+      the note (escaped, line breaks kept), link to #problem-reports. Gated by `PROBLEM_PUSH = "on"` (prod only):
+      staging holds live Resend credentials. wrangler.toml comment updated
+- [x] test-problem-reports-2: 21 new assertions (who/what/link, escaping, both superusers not the suspended one,
+      repeats, staging off, no-response, signed out, over the cap, no phones, refused mail logged as failed); 8 fail
+      on main's worker. npm test 16228 assertions across 172 suites, all passed. Dry run 1723.37 KiB
+- [x] PR #485. Worker deployed by Brian from the branch (b6fb475, guard ok, 1723.37 KiB = dry run): version 413c9af0,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (13:46:26–13:47:10Z), api.retjghub.com 200.
+      Merged as 6b50540 (13:47:10Z); main's worker.js and wrangler.toml = the branch's
+- [x] First real email 2026-12-15: test report #206 (a Report a problem note) → push `pushed`; one `problem_report`
+      notification_log row `sent` with Resend's id at 13:48:16.417Z (one active superuser in prod, which also confirms
+      the table exists there); the email reached the superuser's inbox at 13:48:16Z with the note, who, role, page,
+      time and the link. Gmail filed it under Updates, not Primary
+- [x] Gmail filter on the superuser inbox (Brian asked, 2026-12-15): `from:(noreply@retjghub.com) subject:("Problem
+      reported in the Hub" OR "New problem in the Hub")` → Categorize as Primary, and nothing else; applied to the
+      test email, which now sits in Primary. Made in Gmail's web settings (the one Gmail connector that can create
+      filters fails to sign in). 🛑 If `problemEmailSuperusers` changes either subject, this filter stops matching
+
+# Hourly chart: log what Clover said when its fetch fails (2026-12-15) — LIVE (#484, main 16d7e60, worker f387812d)
+
+**Ask (Brian):** after the Dec 11 investigation, "Yes, add logging".
+
+**Found (Workers Logs, Brian's dashboard):** 2026-12-11 ~13:45–16:00 EST, all 305 error-level events were
+`?action=hourly` → 500 "Hourly fetch failed" (BL1 76, BL4 71, BL2 69, BL14 58, BL16 31), worker c619588a, outcome ok,
+83–341 ms; 200 before and after on the same version. The same window's warnings were `Clover refunds(items) BLx HTTP
+406 (attempt 1)` for every store, and "HTTP 406" appears nowhere else in 7 days; `cloverFetchWithRetry` does not retry
+a 406, which fits the fast failures. No Clover status incident that day. The hourly 500 itself logged nothing.
+
+- [x] worker.js hourly catch: `console.error("[hourly] <store> <date>: <Clover error>")`; the response is unchanged.
+      scripts/test-hourly-clover-error.mjs (Clover answers 406): 5/0 here, 3 fail on main. npm test 16207 assertions
+      across 172 suites, all passed. Dry run 1720.71 KiB
+- [x] PR #484. Worker deployed by Brian from the branch (b7e9b83, guard ok, 1720.71 KiB = dry run): version f387812d,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (13:07:24–13:08:07Z), api.retjghub.com 200.
+      Merged as 16d7e60 (13:07:42Z); main's worker.js = the branch's. No page change, so no Pages check needed
+- [x] Checked 2026-12-15: no stored Dec 11 figure came from the 406 window. Every active store's Dec 11 `daily_sales`
+      row (snapshot_time) and `items:<store>:2026-12-11` KV snapshot (snapshotTime) were last written by the nightly
+      sweep, 2026-12-14 03:55:49–03:56:03Z, the items: key under half a second after its row (BL1, BL2, BL4, BL14,
+      BL16). That sweep's Workers Logs (03:50–04:05Z) hold no fetchRefundElements error, only aggregator-drift notes
+      and BL8's zero-order skips. BL8 and BL12 have no snapshot (closed). Only live reads during the window were
+      missing refunds. Read-only: a D1 SELECT and KV gets
+
+# D1 catch-alls: the other endpoints say which failure it was (2026-12-14) — LIVE (#483, main c7c75bd, worker 79ee0f27)
+
+**Ask (Brian):** after #482, "fix the other 13 catch-all labels the same way".
+
+**Inventory (13 was my miscount):** 5 catches answered EVERY D1 error with a missing-table label; the other 8 lines I
+counted already test for the missing table first (MOS pallets ×5, Truck emails settings, Sellercloud SKU photos) or are internal helpers
+that degrade to "nothing archived" and already log `e.message` (payment archive reads, worker.js ~2737/2774).
+`whatnotReady` checks sqlite_master; Live Sales' "not set up" is a row count, not a catch. Left alone.
+
+- [x] `discountsReadFailed` → `d1Failed` (one helper, `saving` for a write: "could not be saved"). Applied to
+      item-lines and bin-split (item record, migration-078), ticket-sizes ×2 (receipt archive / item / discount
+      record; payment archive), discount-classes save (discount names, migration-089). No page change: only the
+      Discounts page retries a DB_ERROR
+- [x] scripts/test-d1-failed.mjs drives all five through worker.fetch: 45/0 here, 35 fail on main's worker.
+      test-item-lines' missing-table case now expects NOT_MIGRATED (fails on main). npm test 16202 assertions across
+      171 suites, all passed. Dry run 1720.64 KiB, has d1Failed
+- [x] PR #483. Worker deployed by Brian from the branch (6fe0051, guard ok, 1720.64 KiB = dry run): version 79ee0f27,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (20:47:15–20:47:58Z), api.retjghub.com 200.
+      Merged as c7c75bd (20:47:46Z); main's worker.js = the branch's. No page change, so no Pages check needed
+- [x] Decided 2026-12-15 (Brian): no retry in the get_bin_split / get_ticket_sizes tools or their retjg commands.
+      There are no bin-split or ticket-sizes pages; the callers are agents, which can call again on a DB_ERROR (its
+      message says to). Revisit only if Workers Logs show `[bin-split]` / `[ticket-sizes]` "D1 read failed" lines
+
+# Discounts page: honest error for a failed read (2026-12-14) — LIVE (#482, main ea45af2, worker 7bd793e7, cache v366)
+
+**Ask (Brian):** the Discounts & Returns page said "Couldn't load discounts. The discount record is not available
+(migration-089)" for Nov 1–30 → "Can you investigate why this is happening?" → "Yes, fix it".
+
+**Found:** migration-089 is fine (the same Nov read via MCP returned its totals with 145/145 store-days complete; the page's three
+reads re-run 3× in Brian's browser, all 200). The worker's catch around the read's nine D1 queries answered EVERY
+error with that label, logged nothing, and the page dropped the response's `detail`, so the real error is lost.
+Problem Reports #194: `discounts → 503`, count 4, last at 19:43Z; `discount-classes` took 5.4 s on that load too.
+No deploy that day.
+
+- [x] Worker: `discountsReadFailed()` for the discounts, discount-classes and returns reads. "no such table/column" →
+      `NOT_MIGRATED` naming the migration; anything else → `DB_ERROR` "could not be read just now"; both keep `detail`
+      and `console.error` it (Workers Logs). test-discount-record §11: 107/0 here, 15 fail on main's worker
+- [x] Page: `drGet` asks a 503 once more after 1.5 s, unless `NOT_MIGRATED`. browser-discounts-page: 12 new checks
+      (once → recovers, twice → the worker's message + Retry, missing table → no retry); 4 fail on main's page.
+      The 2 "…and compares it with that month (—)" failures happen on main too. Cache v366
+- [x] Unit test (test-discounts-page): the old 503 case now splits into NOT_MIGRATED (shown at once, 2 reads) and
+      DB_ERROR (asked again, shown after, 4 reads). `HUB_VERSION` v366 with `CACHE_NAME`. npm test 16157 assertions
+      across 170 suites, all passed; browser-discounts-page 217 passed, 2 failed (the 2 that fail on main)
+- [x] PR #482. Worker deployed by Brian from the branch (edc2f5c, guard ok, 1720.85 KiB = dry run): version 7bd793e7,
+      100%; live content/v2 byte-identical to the dry run on 3 passes (20:26:49–20:27:31Z), api.retjghub.com 200.
+      main's worker.js = the branch's (merge adds only #481's CLAUDE.md)
+- [x] Merged as ea45af2; Pages run 49384931403 success 20:28:20Z. Live `/` and `/sw.js` byte-identical to main on
+      3 passes (20:28:30–20:29:11Z), v366 (v365 still served at 20:28:09Z)
+
 # System map: how every page, data set and outside system connects (2026-12-11) — branch `claude/system-map`
 
 **Ask:** a visual, project-manager view of how the pages, connectors and the website are connected or not, to plan
@@ -751,7 +2469,11 @@ written, Workers Logs included). Plan: [docs/plans/problem-reports.md](../docs/p
       - page: GitHub Pages deploy of 23b9972 succeeded; live / and /sw.js byte-identical to main, cache v347, 3/3 passes
 - [x] Seen 2026-12-08: Brian's test report (kind user, v347, installed app, 32 steps) is in prod problem_reports,
       and its steps show the Admin list loaded (problem-reports → 200 ×2). No automatic reports in that session
-- [ ] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01)
+- [x] After a week: Workers Logs usage in the Cloudflare dashboard (Observability pricing since 2026-12-01). Checked
+      2026-12-15 (Observability › Usage, cycle Nov 28 – Dec 27, day 18 of 30, Workers Paid): 0.94 GB ingested of 50 GB
+      included, 0.16 GB-month stored of 10, $0.00 so far and projected. 275.5K events, 3.4 kB average:
+      bargainlane-site 0.60 GB, clover-sales-api 0.34 GB. About 0.07–0.11 GB a day since Dec 8, so 2–3 GB a cycle:
+      ~5% of the ingestion allowance, ~6% of storage (which runs out first, at ~43 GB ingested). No change needed
 
 # Store Preview: the photo picker in week folders (2026-12-07) — branch `claude/store-preview-week-folders`
 
@@ -1684,6 +3406,27 @@ per store and chain, any range; gross or net basis; total/day/week/month; histog
 - Verify: tests fail on main; after deploy, a live call for one store-week vs get_item_sales totals.
 - Deploy (Brian): worker, then retjg-mcp (`-c mcp/wrangler.toml`), then reinstall the CLI. No migration.
 
+## 2026-12-22: Website › Analytics, exact counts for small pages (Brian: "Fix the low Jobs page views when it says Estimated")
+
+Why it read low, measured against Cloudflare (read-only):
+- About 1 part of an answer in 50 comes back sampled 1 in 10 or coarser, or with no rows at all (shown as a plain 0). The same question gets the same answer again, so "asked once more" did nothing for finished weeks.
+- Cloudflare keeps every visit about 8 days, then 1 in 10 for good. A page with a few views then reads 0 however it is asked.
+
+- [x] `saBest`: ask again in other words (an extra name left out that no browser has) and keep the best of each part; up to 4 asks for the last 7 days, 2 for older. No rows where another part has some counts as sampled, never 0.
+- [x] `saveSiteAnalyticsDays`, on the `30 10 * * *` cron: each finished day's exact counts in KV, `site-analytics:day:v1:<day>`, written once, never changed, only when exact; 8 days of catch-up; alerts from a day's third failed morning. The ranges read those days instead of asking.
+- [x] Tests: the fake Cloudflare samples the way the real one was measured to; ten broken versions of the fix (the old code among them) each fail.
+- [x] LIVE 2026-12-22 (#512, worker 55501edc). Checked: 40 fresh answers of 40 exact, Jobs page views the same as Cloudflare's in all four ranges.
+- [x] Found in that check: site speed is sampled the same way (none at all for 7 days, 20 times of 20) and `saBest` left it out, so an empty figure was kept 10 minutes. It is now asked again and the best kept, and a missing one is kept 1 minute.
+- [x] Found live after that: left alone for some minutes, Cloudflare takes 8 to 11 s over its first answers, most of them sampled. `saBest` waited for one before asking the next and ran out of time, so 7 days read 0 views. A slow recent question is now asked again alongside (after 2.5 s, up to 4), 25 s at most; the total is the hours added up; a recent part still missing is an error, not a 0.
+- [x] LIVE 2026-12-22 (#514 2cbaabc, worker bc0af178): site speed and slow answers. Checked after 11 idle minutes: 7 days complete and exact in 14 s, no false 0. Days before the first save stay estimated, so 30 and 90 days keep saying "Estimated" until those fall out of the range.
+
+## 2026-12-22: Jobs page visits and taps on Website › Analytics (Brian: "Count visits to /jobs and taps on the job links")
+
+- [x] Site (bargainlane-site, branch `jobs-tap-count`): every link to Paylocity on `/jobs` carries `ping="/t/jobs/<job number | list | notify>"`; the site counts a real tap on the live page as one Analytics Engine point, `["job", what, store, title]`, title and store from its own list. Privacy page says so.
+- [x] Worker: `saJobTaps`, answer `jobs: { views, visits, taps }`, `/jobs` named in Top pages (it was in "Other addresses"), cache key v4. Taps that can't be read are null, never 0.
+- [x] Page: a "Jobs page" panel under Deals email signups; absent on an older worker. Cache v384.
+- [x] LIVE 2026-12-22: Hub #511 (worker f589563e, cache v384), site #55 (version 3ee83f3a). One test tap sent with Brian's OK, seen on the Hub within a minute.
+
 ## Review
 - `test-ticket-sizes.mjs` 62 / 0: every rule has a ticket built to break it (exactly $75, bins-only, XMAS buttons
   mapped and not, gift card, refunded line, fully refunded ticket, exchange, Custom Sales, unmapped, split tender,
@@ -2026,6 +3769,26 @@ schema change: rebuilding `supply_requests` to drop the cascade would itself cas
 ## Review
 - `npm test`: 13,213 assertions across 149 suites, all passed (new suite included).
 - Deploy: worker only, backward compatible (the page already handles an error answer). No migration.
+
+# Hourly push: "—" for unopened stores, "as of" for old figures (2026-11-20) — branch `claude/interval-push-unreported`
+
+**Ask:** report item #2. The hourly "Sales Update" push read a store nobody had opened today as
+"$0.00 / $budget -100%": today's sales only reach daily_sales on a dashboard load (snapshot-on-fetch), but the
+nightly Sheet import has already written today's row with its budget. Brian: show "—" or an "as of" time.
+
+- [x] `scripts/test-interval-summary-unreported.mjs`: real `worker.scheduled`, real VAPID + subscription keys, the
+      push DECRYPTED. **origin/main 3/7** (South Bend and Indy East read -100%; headline -77% for -63%). **Branch 10/0.**
+- [x] `dispatchIntervalSummary`: a store with no till evidence (`classifyReportingStatus` with `auction` blanked: live
+      sales synced during the day are not the till total the line shows) reads "Label —" and stays out of the
+      headline, which says "· N of M stores" when any are left out ("All Stores —" when none count). A figure older
+      than 60 min ends "· as of 10:10 AM". Holland stays `closed` → "$0.00 / $budget -100%" ON PURPOSE.
+- [x] `test-interval-summary.mjs`: its daily_sales gains the two columns now selected (6/6).
+
+## Review
+- Worker only: no page or cache change, no migration. Backward-compatible; deploy any time.
+- [x] LIVE 2026-12-30: #578 merged, worker b8a78e72 (before it de7bcc20). Three clean passes. The test now uses a real push
+      host, because the worker refuses made-up ones since #561.
+
 
 # Sale scheduler: no stuck prices, per-store items (2026-11-20) — branch `claude/sale-scheduler-fix`
 

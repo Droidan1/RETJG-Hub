@@ -1,5 +1,5 @@
-// The Supply Request detail panels show an invoice number as text, never as markup, driven in
-// a REAL BROWSER: the manager's panel and the superuser's Fulfillment form.
+// The Supply Request detail panels show an order's number and vendor as text, never as markup, driven in
+// a REAL BROWSER: the manager's panel and the superuser's.
 //
 // 🛑 NOT PART OF `scripts/test.sh`, deliberately: the runner globs `test-*` and this needs
 // playwright-core and a Chromium, neither of which is a repo dependency. Run it by hand
@@ -10,9 +10,9 @@
 //
 // 🔑 WHY IT EXISTS. Since 2026-10-30 an agent writes invoice_number (MCP update_supply_request),
 // copying it from a vendor's email, so it is no longer only what a superuser typed. Both panels
-// put it into innerHTML raw; the Fulfillment form put it inside value="…", where a quote ends the
-// attribute. mcp/writes.mjs refuses such a value too; this checks the pages on their own, with
-// a value the worker would already hold.
+// put it into innerHTML raw. mcp/writes.mjs refuses such a value too; this checks the pages on
+// their own, with a value the worker would already hold. Since 2026-12-23 the superuser's panel
+// shows the linked orders (the Orders tab's form: browser-supply-orders.mjs).
 let chromium;
 try {
   ({ chromium } = await import('playwright-core'));
@@ -60,7 +60,8 @@ function pageMocks(evil) {
     }
     if (action === 'supply-request') return J({ ok: true, request: { id: 'r1', store: 'BL1', status: 'ordered', priority: 'normal',
       user_email: 'mgr@example.com', invoice_number: evil, cost: 42.5, notes: null, submitted_at: '2026-10-30T14:00:00Z',
-      updated_at: '2026-10-30T14:00:00Z', items: [{ id: 'i1', category: 'Cleaning', item_name: 'Mop head', quantity: 6, unit: 'units' }], history: [] } });
+      updated_at: '2026-10-30T14:00:00Z', items: [{ id: 'i1', category: 'Cleaning', item_name: 'Mop head', quantity: 6, unit: 'units' }], history: [],
+      orders: [{ id: 'o1', vendor: evil, order_number: evil, ordered_on: '2026-10-30', counted: 42.5, label: evil, requests: [] }] } });
     return J({ ok: false, error: 'not in this harness' }, 404);
   };
 }
@@ -86,18 +87,17 @@ for (const scheme of ['light', 'dark']) {
     return {
       xss: window.__xss === 1,
       imgs: document.querySelectorAll('#sr-detail-r1 img, #sr-sdetail-r1 img').length,
-      mgrText: mgr.textContent.includes('Invoice: #' + '"><img src=x onerror="window.__xss=1">#7'),
-      inputValue: document.getElementById('sr-su-inv-r1')?.value ?? null,
-      costValue: document.getElementById('sr-su-cost-r1')?.value ?? null,
-      su: !!su.textContent,
+      mgrText: mgr.textContent.includes('Order: #' + '"><img src=x onerror="window.__xss=1">#7'),
+      suText: su.textContent.split('<img src=x onerror').length - 1,
+      form: !!document.getElementById('sr-mo-btn-r1'),
     };
   });
   await page.waitForTimeout(200);   // an injected onerror would have fired by now
   eq(await page.evaluate(() => window.__xss === 1), false, `${scheme}: the invoice number runs no script`);
   eq(got.imgs, 0, `${scheme}: and makes no element`);
   check(got.mgrText, `${scheme}: the manager's panel shows it as text`);
-  eq(got.inputValue, EVIL, `${scheme}: the Fulfillment input holds it exactly (the quote did not end the attribute)`);
-  eq(got.costValue, '42.5', `${scheme}: the inputs after it still render`);
+  eq(got.suText, 3, `${scheme}: the superuser's shows the order's vendor, number and budget as text`);
+  check(got.form, `${scheme}: the form after it still renders`);
   await ctx.close();
 }
 check(!errs.length, `no page errors (${errs.slice(0, 2).join(' | ')})`);

@@ -10,6 +10,7 @@
 // burst of parallel guesses all pass the check before any count lands; here 50
 // guesses go at once with the right code among them, and it must still fail.
 // The harness interleaves requests at every await, as a Worker under load does.
+// For the same reason, one email signs in once (2026-12-30): its link or its code, however many copies arrive together.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorker, makeEnv, ctx, blockNetwork } from './lib/worker-harness.mjs';
@@ -61,7 +62,7 @@ const age = (seconds) => {
   // Each sample is a first send (rows cleared): the throttle is not under test here.
   try { a = (await login()).otp_code; db.exec('DELETE FROM magic_links'); b = (await login()).otp_code; }
   finally { Math.random = realRandom; }
-  ok(/^[1-9]\d{5}$/.test(a) && /^[1-9]\d{5}$/.test(b), `codes are six digits with no leading zero (the login box is type=number): ${a}, ${b}`);
+  ok(/^[1-9]\d{5}$/.test(a) && /^[1-9]\d{5}$/.test(b), `codes are six digits with no leading zero (older installed apps have a type=number box): ${a}, ${b}`);
   ok(!(a === '550000' && b === '550000') && a !== b, 'codes do not follow Math.random');
   // One code in ten would start with 0 if the range slipped to 000000-999999,
   // which two samples cannot see. A hundred can (missed with p ≈ 3e-5).
@@ -156,6 +157,45 @@ const age = (seconds) => {
   eq((await verify(mine.otp_code)).status, 200, 'misses for another email do not touch this one');
   eq((await verify('123456', 'nobody@example.com')).status, 401, 'a guess for an email with no code is a plain 401');
   eq((await post('auth-verify-otp', { email: EMAIL })).status, 400, 'a missing code is still a 400');
+}
+
+// ── 8. One email signs in once, by its link or its code ────────────────────
+{
+  const open = (token) => worker.fetch(new Request(`https://api.retjghub.com/?action=auth-verify&token=${token}`), env, ctx);
+  const cookies = (rs) => rs.filter(r => r.headers.get('Set-Cookie')).length;
+  // Sends everything at once to a fresh email's link and code, and says how many sessions came of it.
+  const together = async (send) => {
+    db.exec('DELETE FROM magic_links');
+    const mail = await login(), before = sessions(), rs = await Promise.all(send(mail));
+    eq(sessions() - before, cookies(rs), 'a cookie goes only with a session');
+    return { rs, made: sessions() - before, mail };
+  };
+
+  const code = await together(m => [verify(m.otp_code), verify(m.otp_code)]);
+  eq(code.rs.map(r => r.status).sort().join(), '200,401', 'the same code twice at once is accepted once');
+  eq(code.made, 1, 'and makes one session');
+
+  const link = await together(m => [open(m.token), open(m.token), open(m.token)]);
+  eq(link.made, 1, 'the same link opened three times at once makes one session');
+  eq(link.rs.filter(r => /auth_error=expired/.test(r.headers.get('Location'))).length, 2, 'the others are told it was already used');
+
+  // The two take different steps, so start the link a little later each time until they have overlapped every way.
+  const made = [];
+  for (let wait = 0; wait < 12; wait++) {
+    made.push((await together(m => [verify(m.otp_code), (async () => { for (let i = 0; i < wait; i++) await null; return open(m.token); })()])).made);
+  }
+  eq(made.join(''), '1'.repeat(12), 'the link and the code from one email, at once, make one session');
+
+  // The link's checks moved into the write that spends it: each must still refuse, and a refusal must not spend it.
+  const { token } = await login('lead@bargainlane.com');
+  const expiry = (ms) => db.prepare('UPDATE magic_links SET expires_at = ? WHERE token = ?').run(new Date(Date.now() + ms).toISOString(), token);
+  expiry(-1000);
+  const late = await open(token);
+  ok(/auth_error=expired/.test(late.headers.get('Location')) && !late.headers.get('Set-Cookie'), 'an expired link is refused');
+  ok(/auth_error=expired/.test((await open('no-such-token')).headers.get('Location')), 'so is one the Hub never sent');
+  expiry(60000);
+  ok((await open(token)).headers.get('Set-Cookie'), 'a link that is still good signs in');
+  ok(/auth_error=expired/.test((await open(token)).headers.get('Location')), 'and not a second time');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

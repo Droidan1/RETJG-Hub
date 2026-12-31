@@ -196,6 +196,21 @@ console.log('Associates');
   eq((await signIn(env, 'Dee Ramirez', '551903')).status, 200, 'the new one works');
 }
 
+// ── 5b. Concurrent lockout ────────────────────────────────────────────────
+{
+  const { db, env } = env0();
+  const a = await makeAssociate(env, { name: 'Race Test One', pin: '481902' });
+  const wrongPins = Array.from({ length: 25 }, (_, i) => String(100000 + i));
+  const res = await Promise.all(wrongPins.map((pin) => signIn(env, 'Race Test One', pin)));
+  const badCode = res.filter(r => r.status === 401 && r.body.code === 'BAD_CODE').length;
+  const locked = res.filter(r => r.status === 401 && r.body.code === 'LOCKED').length;
+  const failuresInDb = db.prepare('SELECT pin_failures f FROM users WHERE id = ?').get(a.id).f;
+  ok(badCode <= 10, `🛑 concurrent burst allows at most 10 BAD_CODE attempts (got ${badCode})`);
+  ok(locked >= 15, `🛑 concurrent burst locks at least 15 excess attempts (got ${locked})`);
+  eq(badCode + locked, 25, 'every concurrent wrong-PIN request is either BAD_CODE or LOCKED');
+  eq(failuresInDb, 10, 'and pin_failures stops at 10');
+}
+
 // ── 6. A new code signs them out everywhere ────────────────────────────────
 {
   const { db, env } = env0();
@@ -437,13 +452,15 @@ console.log('Associates');
 
 // ── 15. No pepper, no sign-in ──────────────────────────────────────────────
 {
-  const { env } = env0();
-  await makeAssociate(env);
+  const { db, env } = env0();
+  const a = await makeAssociate(env);
   delete env.PIN_PEPPER;
   const r = await signIn(env, 'Dee Ramirez', '481902');
   eq(r.status, 500, '🛑 a missing pepper refuses the login…');
   eq(r.body.code, 'NOT_CONFIGURED', '…and says why');
   ok(!r.sid, '…and mints no session');
+  eq(db.prepare('SELECT pin_failures f FROM users WHERE id = ?').get(a.id).f, 0,
+     '…and does not burn an attempt when PIN_PEPPER is missing');
   const save = await call('/?action=associate-save', { user: 'u-admin', method: 'POST',
     body: { name: 'Someone Else', pin: '551903', stores: ['BL1'], pages: {} }, env });
   eq(save.status, 500, '🛑 and no code can be set either — never an unpeppered hash');
@@ -895,7 +912,7 @@ const cipherOf = (db, id) => db.prepare('SELECT pin_cipher c FROM users WHERE id
 // neither shown nor mailed.
 {
   const { db, env } = env0();
-  db.exec(fs.readFileSync(path.join(repo, 'migration-011.sql'), 'utf8'));
+  for (const n of ['011', '119']) db.exec(fs.readFileSync(path.join(repo, `migration-${n}.sql`), 'utf8'));
   applyMigrationAlters(db, repo);
   const ITEMS = [{ category: 'Cleaning', item_name: 'Trash bags', quantity: 4, unit: 'boxes' }];
   // Seeded through the endpoints: a manager's BL1 request a superuser has costed, and a BL4 one.
@@ -960,6 +977,9 @@ const cipherOf = (db, id) => db.prepare('SELECT pin_cipher c FROM users WHERE id
   console.log('  what NEITHER level buys:');
   for (const [label, sid] of [['view', sV], ['edit', sE]]) {
     eq((await ask(sid, '/?action=supply-budgets&year=2026&month=11')).status, 403, `🛑 ${label} cannot read the supply budget`);
+    eq((await ask(sid, '/?action=supply-orders')).status, 403, `🛑 ${label} cannot read what was bought`);
+    eq((await ask(sid, '/?action=supply-order-save', { method: 'POST', body: { vendor: 'X', store: 'BL1', total: 1 } })).status, 403,
+       `🛑 ${label} cannot add an order`);
     eq((await ask(sid, '/?action=supply-request-status', { method: 'PATCH', body: { id: mine.id, status: 'on_hold' } })).status, 403,
        `🛑 ${label} cannot change a status`);
     eq((await ask(sid, '/?action=supply-request-fulfillment', { method: 'PATCH', body: { id: mine.id, cost: 1 } })).status, 403,
@@ -970,7 +990,7 @@ const cipherOf = (db, id) => db.prepare('SELECT pin_cipher c FROM users WHERE id
     eq((await ask(sid, '/?action=supply-budget-set', { method: 'POST', body: { store: 'BL1', year: 2026, month: 11, budget: 1 } })).status, 403,
        `🛑 ${label} cannot set a budget`);
   }
-  eq(db.prepare('SELECT cost FROM supply_requests WHERE id = ?').get(mine.id)?.cost, 123.45, 'the cost is untouched');
+  eq(db.prepare('SELECT total FROM supply_orders').all().map(o => o.total).join(), '123.45', 'the cost is untouched, and it is the only order');
   const n = await ask(sN, '/?action=supply-requests');
   eq(n.status, 403, '🛑 an associate WITHOUT Supply Request reads nothing');
   eq(n.body.code, 'NEED_PAGE_VIEW', '…and is told which page they lack');

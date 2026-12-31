@@ -140,7 +140,7 @@ console.log('photo targets');
   env.VAPID_SUBJECT = 'mailto:test@example.com';
   const ua = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   db.prepare(`INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth,created_at) VALUES (?,?,?,?,?,?)`)
-    .run('s1', 'u-admin', 'https://push.example/admin', b64u(await crypto.subtle.exportKey('raw', ua.publicKey)),
+    .run('s1', 'u-admin', 'https://fcm.googleapis.com/admin', b64u(await crypto.subtle.exportKey('raw', ua.publicKey)),
          b64u(crypto.getRandomValues(new Uint8Array(16))), PINNED);
   db.prepare(`INSERT INTO notification_preferences (user_id, push_enabled, upload_alerts) VALUES ('u-admin',1,1)`).run();
 
@@ -162,7 +162,7 @@ console.log('photo targets');
   const n = await call('/?action=notify-photo-upload', { user: 'u-assoc', env, method: 'POST', body: { store: 'BL1', photo_type: 'retail' } });
   eq((await json(n)).notified, true, 'and their batch alerts the admins');
   await Promise.allSettled(waits.splice(0));
-  eq(pushed, ['https://push.example/admin'], 'one push, to the admin');
+  eq(pushed, ['https://fcm.googleapis.com/admin'], 'one push, to the admin');
   const body = JSON.parse(plain.join('').replace(/\x02\0*$/, '')).body;
   ok(/^Dee Ramirez · Retail floor$/.test(body), `the alert names the associate (got ${JSON.stringify(body)})`);
   ok(!/associate\.invalid/.test(plain.join('')), '🛑 and never shows their synthetic address');

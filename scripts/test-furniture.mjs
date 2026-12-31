@@ -287,5 +287,58 @@ let first;
      '🛑 nothing is suggested or defaulted — every category is a deliberate tap');
 }
 
+// ── 🛑 PHOTO CONTENT-TYPE ALLOWLIST AND SANDBOX HEADERS ────────────────────
+{
+  const markerKey = 'furniture/test/inert-marker.jpg';
+  const markerBody = '<!-- INERT_MARKER_FURNITURE_XSS_CHECK -->';
+  await env.MEDIA.put(markerKey, markerBody, { httpMetadata: { contentType: 'image/jpeg' } });
+
+  for (const badType of ['text/html', 'text/html; charset=utf-8', 'image/svg+xml', 'application/javascript']) {
+    const res = await post('furniture-save', {
+      r2_key: markerKey, content_type: badType, l3: RTA, condition: 'good', price: 25, store: 'BL1',
+    }, 'u-mgr1');
+    eq(res.status, 400, `🛑 furniture-save refuses non-raster content_type (${badType})`);
+  }
+
+  // Case-insensitive valid raster type is normalized and stored.
+  const pngSave = await post('furniture-save', {
+    r2_key: markerKey, content_type: 'IMAGE/PNG', l3: RTA, condition: 'good', price: 25, store: 'BL1',
+  }, 'u-mgr1');
+  eq(pngSave.status, 200, 'furniture-save accepts uppercase raster image type');
+  eq(db.prepare(`SELECT content_type FROM furniture_pieces WHERE id = ?`).get(pngSave.body.id).content_type,
+     'image/png', '…and stores it normalized to lowercase');
+
+  // Valid photo response carries safe Content-Type, nosniff, and sandbox CSP headers.
+  const photoRes = await worker.fetch(req(`/?action=furniture-photo&id=${pngSave.body.id}`, { user: 'u-mgr1' }), env, ctx);
+  eq(photoRes.status, 200, 'furniture-photo serves a valid raster photo');
+  eq(photoRes.headers.get('content-type'), 'image/png', '…with its validated image Content-Type');
+  eq(photoRes.headers.get('x-content-type-options'), 'nosniff', '🛑 …with X-Content-Type-Options: nosniff');
+  eq(photoRes.headers.get('content-security-policy'), "default-src 'none'; sandbox",
+     '🛑 …and Content-Security-Policy: default-src \'none\'; sandbox');
+
+  // Legacy row with NULL/empty content_type still defaults to image/jpeg with security headers.
+  const nullRowId = Number(db.prepare(
+    `INSERT INTO furniture_pieces (r2_key, content_type, l3, condition, price, store, priced_at)
+     VALUES (?, NULL, ?, 'good', 25, 'BL1', ?)`
+  ).run(markerKey, RTA, new Date().toISOString()).lastInsertRowid);
+  const nullRes = await worker.fetch(req(`/?action=furniture-photo&id=${nullRowId}`, { user: 'u-mgr1' }), env, ctx);
+  eq(nullRes.status, 200, 'legacy row with NULL content_type still serves');
+  eq(nullRes.headers.get('content-type'), 'image/jpeg', '…defaulting to image/jpeg');
+  eq(nullRes.headers.get('x-content-type-options'), 'nosniff', '…with nosniff');
+  eq(nullRes.headers.get('content-security-policy'), "default-src 'none'; sandbox", '…and sandbox CSP');
+
+  // Pre-existing rows holding non-raster content_type are refused on read.
+  for (const legacyBad of ['text/html; charset=utf-8', 'image/svg+xml']) {
+    const badId = Number(db.prepare(
+      `INSERT INTO furniture_pieces (r2_key, content_type, l3, condition, price, store, priced_at)
+       VALUES (?, ?, ?, 'good', 25, 'BL1', ?)`
+    ).run(markerKey, legacyBad, RTA, new Date().toISOString()).lastInsertRowid);
+    const badRes = await worker.fetch(req(`/?action=furniture-photo&id=${badId}`, { user: 'u-mgr1' }), env, ctx);
+    const badText = await badRes.text();
+    eq(badRes.status, 404, `🛑 furniture-photo refuses pre-existing non-image row (${legacyBad})`);
+    ok(!badText.includes('INERT_MARKER_FURNITURE_XSS_CHECK'), `🛑 …and does not return R2 bytes (${legacyBad})`);
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

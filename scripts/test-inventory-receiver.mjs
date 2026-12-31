@@ -59,6 +59,7 @@ const TAG_B = {
 function env0() {
   const { db, env } = makeEnv(repo);
   db.exec(fs.readFileSync(path.join(repo, 'migration-065.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(repo, 'migration-118.sql'), 'utf8'));   // a correction is refused without its history
   db.exec(fs.readFileSync(path.join(repo, 'migration-058.sql'), 'utf8'));   // bin_dumps, for the separation test
   db.exec(`CREATE TABLE IF NOT EXISTS lookup_log (id INTEGER PRIMARY KEY AUTOINCREMENT,
     manifest_id INTEGER, line_id INTEGER, provider TEXT, detail TEXT, credits INTEGER,
@@ -69,6 +70,7 @@ function env0() {
   // A manager at BL1 with an approval code, and one at BL4 without access to BL1.
   db.exec(`UPDATE users SET name = 'Kevin R', approval_pin_hash = '${hashPin('314159')}' WHERE id = 'u-mgr1'`);
   db.exec(`UPDATE users SET name = 'Alyson B', approval_pin_hash = '${hashPin('271828')}', stores = '["BL4"]' WHERE id = 'u-mgr2'`);
+  db.exec(`UPDATE user_grants SET units = '["BL4"]' WHERE user_id = 'u-mgr2' AND business_id = 'bl'`);
   // 🛑 A manager at BL14 — the store whose CODE CONTAINS 'BL1'. Alyson at BL4 cannot
   // expose the substring fault, because '["BL4"]'.includes('BL1') is false. That is
   // precisely why the cross-store assertion in section 11 passed for months while a
@@ -78,6 +80,8 @@ function env0() {
   db.exec(`INSERT INTO users (id, email, role, stores, status, created_at, name, approval_pin_hash)
            VALUES ('u-mgr14', 'mgr14@bl.com', 'manager', '["BL14"]', 'active', '2026-01-01',
                    'Dana Fourteen', '${hashPin('173205')}')`);
+  db.exec(`INSERT INTO user_grants (user_id, business_id, role, units)
+           VALUES ('u-mgr14', 'bl', 'manager', '["BL14"]')`);
   // A staff account with an approval code that should never work: not a manager.
   db.exec(`UPDATE users SET name = 'Lead Person', approval_pin_hash = '${hashPin('141421')}' WHERE id = 'u-staff'`);
   // And an associate who holds the page but is not a manager.
@@ -390,6 +394,70 @@ function seedTruck(db, { store = 'BL1', bol = '7679', count = 40, closed = null 
      '...and resets the counter');
 }
 
+// ── 12b. Approval PIN attempts are claimed atomically under concurrency ────
+{
+  // Burst 1: 20 concurrent wrong 6-digit PINs against POST /?action=truck-pallet-log
+  const { db, env } = env0();
+  const t1 = seedTruck(db, { store: 'BL1' });
+  spy(textReply('{}'));
+  await call('/?action=truck-pallet-log', { user: 'u-mgr1', method: 'POST', body: { truck_id: t1, ...TAG, ...IMG }, env });
+  const sendAttempt = (e, truckId, pin) => call('/?action=truck-pallet-log', {
+    user: 'u-mgr1', method: 'POST',
+    body: { truck_id: truckId, ...TAG, ...IMG, approval: { name: 'Kevin R', pin } },
+    env: e,
+  });
+
+  const burst1 = await Promise.all(
+    Array.from({ length: 20 }, (_, i) => sendAttempt(env, t1, String(100000 + i)))
+  );
+  const codes1 = await Promise.all(burst1.map(async (r) => ({ status: r.status, code: (await json(r)).approval?.code })));
+  const badCount = codes1.filter((c) => c.code === 'BAD_APPROVAL').length;
+  const lockedCount = codes1.filter((c) => c.code === 'APPROVAL_LOCKED').length;
+  ok(codes1.every((c) => c.status === 409), 'every rejected concurrent attempt returns 409');
+  ok(badCount <= 10, `at most 10 concurrent wrong PINs return BAD_APPROVAL (got ${badCount})`);
+  ok(lockedCount >= 10, `remaining concurrent wrong PINs return APPROVAL_LOCKED (got ${lockedCount})`);
+  eq(badCount + lockedCount, 20, 'all 20 concurrent wrong PINs return BAD_APPROVAL or APPROVAL_LOCKED');
+  eq(db.prepare("SELECT approval_pin_failures AS n FROM users WHERE id='u-mgr1'").get().n, 10,
+     'approval_pin_failures stops at 10 under concurrency');
+
+  // Burst 2: 19 concurrent wrong PINs + 1 valid PIN ('314159') as attempt 20
+  const { db: db2, env: env2 } = env0();
+  const t2 = seedTruck(db2, { store: 'BL1' });
+  await call('/?action=truck-pallet-log', { user: 'u-mgr1', method: 'POST', body: { truck_id: t2, ...TAG, ...IMG }, env: env2 });
+  const mixed = await Promise.all(
+    [...Array.from({ length: 19 }, (_, i) => String(200000 + i)), '314159']
+      .map((pin) => sendAttempt(env2, t2, pin))
+  );
+  const attempt20 = mixed[19];
+  const attempt20Json = await json(attempt20);
+  eq(attempt20.status, 409, '20th attempt (valid PIN) in a concurrent burst is refused with 409');
+  eq(attempt20Json.approval?.code, 'APPROVAL_LOCKED', '...with APPROVAL_LOCKED instead of approving the duplicate');
+  eq(db2.prepare("SELECT approval_pin_failures AS n FROM users WHERE id='u-mgr1'").get().n, 10,
+     'approval_pin_failures stays capped at 10 after mixed burst');
+
+  // Edge case: valid PIN on the 10th attempt still succeeds and resets the counter
+  const { db: db3, env: env3 } = env0();
+  const t3 = seedTruck(db3, { store: 'BL1' });
+  await call('/?action=truck-pallet-log', { user: 'u-mgr1', method: 'POST', body: { truck_id: t3, ...TAG, ...IMG }, env: env3 });
+  db3.exec("UPDATE users SET approval_pin_failures = 9 WHERE id = 'u-mgr1'");
+  const tenthOk = await sendAttempt(env3, t3, '314159');
+  eq(tenthOk.status, 200, 'a valid PIN on the 10th attempt succeeds');
+  eq(db3.prepare("SELECT approval_pin_failures AS n FROM users WHERE id='u-mgr1'").get().n, 0,
+     '...and resets approval_pin_failures to 0');
+
+  // A worker missing its PIN key cannot check any code, so no try may be spent on it.
+  const { db: db4, env: env4 } = env0();
+  const t4 = seedTruck(db4, { store: 'BL1' });
+  await call('/?action=truck-pallet-log', { user: 'u-mgr1', method: 'POST', body: { truck_id: t4, ...TAG, ...IMG }, env: env4 });
+  delete env4.PIN_PEPPER;
+  const noKey = await sendAttempt(env4, t4, '314159');
+  eq(noKey.status, 500, 'a missing PIN_PEPPER refuses the approval');
+  eq(db4.prepare("SELECT approval_pin_failures AS n FROM users WHERE id='u-mgr1'").get().n, 0,
+     '...and does not spend one of the manager\'s ten tries');
+  env4.PIN_PEPPER = PEPPER;
+  eq((await sendAttempt(env4, t4, '314159')).status, 200, '...so the code still works once the key is back');
+}
+
 // ── 13. The refusal precedes the R2 put ────────────────────────────────────
 {
   const { db, env } = env0();
@@ -533,7 +601,9 @@ function seedTruck(db, { store = 'BL1', bol = '7679', count = 40, closed = null 
 // ── 21. Every action is registered in both gate tables ─────────────────────
 {
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
-  const biz = src.slice(src.indexOf('const ACTION_BUSINESS'), src.indexOf('const ACTION_BUSINESS') + 6000);
+  // To the Map's own end, not a fixed length: a fixed 6,000 characters stopped short when other entries were added.
+  const bizAt = src.indexOf('const ACTION_BUSINESS');
+  const biz = src.slice(bizAt, src.indexOf('\n]);', bizAt));
   const routed = [...new Set([...src.matchAll(/=== "(truck-[\w-]+)"/g)].map(m => m[1]))];
   ok(routed.length >= 11, `found the truck routes (${routed.length})`);
   for (const a of routed) {

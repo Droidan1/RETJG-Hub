@@ -595,6 +595,8 @@ async function contrast(page, label, rootSel = '#page-backroom', min = 11) {
 }
 // The camera opens a file chooser; the generated photo is handed to it, as a person would pick one.
 async function pickPhoto(page, sel) {
+  const phone = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);   // there, through the Hub's own camera
+  if (phone) { await page.click(sel); sel = '#hc-phone'; }
   const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click(sel)]);
   await fc.setFiles([PHOTO]);
 }
@@ -2262,10 +2264,10 @@ await section('13c. Live Sales: the team, admins, and the sidebar', async () => 
 });
 
 await section('13. the count footer stays in reach on a long scroll (phone and desktop)', async () => {
-  for (const vp of [PHONE, DESK]) {
-    const { ctx, page, errs } = await open({ vp });
+  for (const [vp, who] of [[PHONE, MANAGER], [PHONE, ASSOC], [DESK, MANAGER]]) {
+    const { ctx, page, errs } = await open({ vp, who });
     await page.waitForSelector('#bk-pane-count .bk-cnt');
-    const t = `[${vp.width}]`;
+    const t = `[${who.role} ${vp.width}]`;
     // The count's rows made long, so the panel runs well past the window whatever its real length.
     const m = await page.evaluate(async () => {
       const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -2275,17 +2277,18 @@ await section('13. the count footer stays in reach on a long scroll (phone and d
       const at = async y => { window.scrollTo(0, y); await frame();
         const f = foot.getBoundingClientRect(), n = nav.getBoundingClientRect();
         return { y: Math.round(scrollY), top: Math.round(f.top), bottom: Math.round(f.bottom), barBottom: Math.round(bar.getBoundingClientRect().bottom),
-          navTop: nav.offsetParent ? Math.round(n.top) : null, navHidden: nav.classList.contains('translate-y-full'),
+          navTop: n.height ? Math.round(n.top) : null, navHidden: nav.classList.contains('translate-y-full'),
           hit: (h => !!h && foot.contains(h))(document.elementFromPoint(f.left + 20, f.top + f.height / 2)) }; };
       const r = { start: await at(0), mid: await at(900), back: await at(700) };
       cnt.style.minHeight = ''; window.scrollTo(0, 0);
       return { ...r, inner: innerHeight };
     });
     for (const [k, s] of Object.entries({ 'at the top': m.start, 'scrolled 900px': m.mid, 'scrolled back up': m.back })) {
-      const want = vp === PHONE ? m.inner - 78 : m.inner;   // the phone's offset clears the floating bar (CSS: 78px + safe area)
+      const want = vp === PHONE ? m.inner - 84 : m.inner;   // the phone's offset clears the floating bar (CSS: 84px + safe area)
       check(s.bottom === want, `${t} ${k}: the footer sits at ${want} (bottom ${s.bottom}, scrollY ${s.y})`);
       check(s.top >= s.barBottom && s.hit, `${t} ${k}: …painted, below the app bar (top ${s.top}, bar ${s.barBottom}, hit ${s.hit})`);
-      if (vp === PHONE && s.navTop != null && !s.navHidden) check(s.bottom <= s.navTop, `${t} ${k}: …and above the floating bar (${s.bottom} ≤ ${s.navTop})`);
+      // Its box, not offsetParent: that is null on a fixed bar, so this check never ran and the footer sat 4px under it.
+      if (vp === PHONE) check(s.navTop != null && (s.navHidden || s.bottom <= s.navTop), `${t} ${k}: …and above the floating bar (${s.bottom} ≤ ${s.navTop})`);
     }
     check(m.mid.y >= 890, `${t} precondition: the document really scrolled (${m.mid.y})`);
     check(!errs.length, `${t} no page errors (${errs.slice(0, 2).join(' | ')})`);

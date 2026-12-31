@@ -9,12 +9,14 @@
 //   without confirm writes NOTHING, a confirm needs the preview's token, and a confirm after someone
 //   else changed the thing writes nothing.
 // - Agent text bound for the public site cannot carry markup.
-// - THE FUTURE: every action worker.js routes to a handleSite*Action handler is exposed in the MCP
-//   (mcp/website.mjs WEBSITE_EXPOSED) or listed as not exposed. A new website action fails here.
+// - THE FUTURE: every action worker.js routes to a handleSite*Action or handleTicket*Action handler is exposed in the
+//   MCP (mcp/website.mjs WEBSITE_EXPOSED) or listed as not exposed, and every page of the Hub's Website menu names its
+//   tools (WEBSITE_PAGES). A new website action or page fails here. (Bin Tickets and Check in: test-mcp-website-tickets.mjs.)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadWorker, makeEnv, applyMigrationAlters, blockNetwork, stubWorkersRuntime } from './lib/worker-harness.mjs';
+import { GOOD_MAPS_LINKS, BAD_MAPS_LINKS } from './lib/maps-links.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0;
@@ -29,7 +31,7 @@ const UP = 'test-briefing-key', MCP = 'test-mcp-key', WK = 'test-agent-write-key
 blockNetwork();
 const main = await loadWorker(repo);
 const { db, env: mainEnv } = makeEnv(repo);
-for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql', 'migration-094.sql', 'migration-096.sql', 'migration-102.sql']) {
+for (const f of ['migration-020.sql', 'migration-021.sql', 'migration-080.sql', 'migration-093.sql', 'migration-094.sql', 'migration-096.sql', 'migration-102.sql', 'migration-124.sql']) {
   db.exec(fs.readFileSync(path.join(repo, f), 'utf8'));
 }
 applyMigrationAlters(db, repo);
@@ -95,15 +97,15 @@ const count = (t) => db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 const preview = (pid) => db.prepare('SELECT * FROM bin_previews WHERE id = ?').get(pid);
 const settings = (s) => db.prepare('SELECT * FROM store_settings WHERE store = ?').get(s);
 const slide = (sid) => db.prepare('SELECT * FROM site_slides WHERE id = ?').get(sid);
-const READS = ['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_analytics'];
+const READS = ['get_website_store', 'get_website_previews', 'get_website_slides', 'get_website_photos', 'get_website_analytics', 'get_website_songs'];
 const WRITES = ['save_website_preview', 'change_website_preview', 'update_website_store', 'set_website_store_day',
-  'save_website_slide', 'change_website_slide', 'order_website_slides'];
+  'save_website_slide', 'change_website_slide', 'order_website_slides', 'change_website_jukebox'];
 
 // ── 1. Who is offered what ─────────────────────────────────────────────────
 await section('offered', async () => {
   const list = (await rpc('tools/list')).result.tools;
   const names = list.map(t => t.name);
-  ok(READS.every(r => names.includes(r)) && WRITES.every(w => names.includes(w)), 'the static key is offered the 4 website reads and the 7 writes');
+  ok(READS.every(r => names.includes(r)) && WRITES.every(w => names.includes(w)), 'the static key is offered the website reads and writes');
   const w = list.filter(t => WRITES.includes(t.name));
   ok(w.every(t => t.inputSchema.additionalProperties === false && t.inputSchema.properties.confirm?.type === 'boolean'
     && t.inputSchema.properties.confirmToken?.type === 'string'), 'each write: strict schema with confirm + confirmToken');
@@ -161,7 +163,7 @@ await section('doors', async () => {
   eq((await hit('bin-preview-photos', { method: 'GET', headers: { 'X-API-Key': UP }, qs: '&store=BL1' })).body?.code, 'NO_SESSION', 'a website read not in the read-through set → session gate');
   eq((await hit('store-settings', { method: 'GET', headers: { 'X-API-Key': UP }, qs: '&store=BL1&note=x' })).status, 400, 'a read-through with a parameter it does not take → 400');
   eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': 'wrong', 'X-Agent-User': 'u-su' } })).status, 401, 'agent door, wrong key → 401');
-  eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-admin' } })).status, 403, 'agent door, an admin (not a superuser) → 403');
+  eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-mgr1' } })).status, 403, 'agent door, a manager → 403 (admins: test-mcp-website-tickets.mjs)');
   eq((await hit('store-settings-save', { method: 'GET', headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-su' } })).status, 405, 'agent door, GET on a write → 405');
   eq((await hit('store-settings-save', { headers: { 'X-Agent-Write-Key': WK, 'X-Agent-User': 'u-su' }, qs: '&store=BL1' })).status, 400, 'agent door, a parameter beside action → 400');
   eq(settings('BL1').revision, rev, 'none of that changed BL1\'s page');
@@ -294,6 +296,14 @@ await section('update_website_store', async () => {
   ok(/< >/.test((await tool('update_website_store', { storeId: 'BL1', profile: { displayName: '<b>Coliseum</b>' } })).text), 'markup in the profile is refused');
   ok(/at most 80/.test((await tool('update_website_store', { storeId: 'BL1', profile: { displayName: 'x'.repeat(100) } })).text), 'the Hub\'s own limits are checked at the preview (displayName 80)');
   ok(/digits/.test((await tool('update_website_store', { storeId: 'BL1', profile: { phone: 'call us' } })).text), 'and its phone characters');
+  for (const mapsUrl of BAD_MAPS_LINKS) {
+    const t = await tool('update_website_store', { storeId: 'BL1', profile: { mapsUrl } });
+    ok(!t.confirmToken && /Google Maps or Apple Maps|control char/i.test(t.text || ''), `🛑 a Directions link the site would drop is refused at the preview: ${JSON.stringify(mapsUrl)} (${(t.text || JSON.stringify(t)).slice(0, 120)})`);
+  }
+  for (const mapsUrl of GOOD_MAPS_LINKS) {
+    await confirmed('update_website_store', { storeId: 'BL1', profile: { mapsUrl } });
+    eq(JSON.parse(settings('BL1').profile_json).mapsUrl, mapsUrl, `and one it uses is saved: ${mapsUrl}`);
+  }
   ok(/unknown day/.test((await tool('update_website_store', { storeId: 'BL1', hours: { saturday: null } })).text), 'an unknown weekday is refused');
   // Stale: the page changes between the preview and the yes.
   const spv = await tool('update_website_store', { storeId: 'BL1', public: false });
@@ -302,6 +312,36 @@ await section('update_website_store', async () => {
   ok(sr.isError && settings('BL1').public === 1, 'a confirm after the page changed → nothing written, still public');
   const created = await confirmed('update_website_store', { storeId: 'BL2', profile: { displayName: 'South Bend' } });
   eq([settings('BL2')?.public, JSON.parse(settings('BL2')?.profile_json || '{}').displayName, created.changed], [0, 'South Bend', ['profile']], 'a store with no settings gets them, page still off');
+});
+
+// ── 7b. The day new bins start (migration-122, 2026-12-24) ─────────────────
+await section('bin start', async () => {
+  const keep = db.prepare("SELECT hours_json AS h, bin_prices_json AS p, bin_schedule_json AS s FROM store_settings WHERE store = 'BL1'").get();
+  const sched = () => JSON.parse(settings('BL1').bin_schedule_json || '{}'), b0 = settings('BL1');
+  const bins = (await tool('get_website_store', { storeId: 'BL1' })).bins;
+  eq([bins.day, bins.weeks[0].date, bins.weeks[0].moveTo], ['fri', '2026-12-04', ['2026-12-03', '2026-12-05', '2026-12-07']], 'the read has the start day, the weeks and where each can go (never a Sunday: section 7 closed them)');
+  const pv = await tool('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-05' } });
+  eq([pv.changes, settings('BL1').revision], [{ binWeekStart: { from: 'Fri 2026-12-04', to: 'Sat 2026-12-05' } }, b0.revision], 'one week moved: the preview names both days, and writes nothing');
+  const mv = await confirmed('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-05' } });
+  eq([sched().moves, mv.changed, mv.bins?.weeks.find(w => w.usual === '2026-12-04')?.date], [{ '2026-12-04': '2026-12-05' }, ['binWeekStart'], '2026-12-05'], 'then it is');
+  const dayPv = await tool('set_website_store_day', { storeId: 'BL1', date: '2026-12-05', open: '10:00', close: '15:00' });
+  eq(dayPv.regular?.binPrices, [{ from: '00:00', price: 10 }], '🛑 the Saturday it starts on has day 1\'s price as its usual one');
+  eq((await tool('set_website_store_day', { storeId: 'BL1', date: '2026-12-04', open: '10:00', close: '15:00' })).regular?.binPrices, [], '🛑 and the Friday before it, an eighth day, has none');
+  ok(/can't start on 2026-12-09. It can: /.test((await tool('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-05', to: '2026-12-09' } })).text), 'a day it can\'t go to lists the ones it can');
+  ok(/No bin week starts on 2026-12-04/.test((await tool('update_website_store', { storeId: 'BL1', moveBinStart: { from: '2026-12-04', to: '2026-12-06' } })).text), 'a date no week starts on now lists the weeks');
+  ok(/on its own/.test((await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'sun' }, public: false })).text), 'it goes on its own');
+  ok(/binStart.day is one of/.test((await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'sunday' } })).text), 'an unknown weekday');
+  ok(/already start on fri/.test((await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'fri' } })).text), 'the day it already is');
+  const first = bins.startDays.sun.first, sp = await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'sun' } });
+  eq([sp.changes.binStart?.from, sp.changes.binStart?.to, sp.changes.binPrices?.to?.sun, sp.changes.binPrices?.to?.mon], ['fri', 'sun', [{ from: '00:00', price: 10 }], [{ from: '00:00', price: 8 }]], 'a new start day: the preview shows the prices going with it');
+  ok(sp.nextStarts?.some(x => /^Sun /.test(x)) && !settings('BL1').bin_schedule_json.includes('sun'), `with the next starts, nothing written (${JSON.stringify(sp.nextStarts)})`);
+  const st = await confirmed('update_website_store', { storeId: 'BL1', binStart: { day: 'sun' } });
+  eq([sched().day, JSON.parse(settings('BL1').bin_prices_json).sun, st.bins?.day], ['sun', [{ from: '00:00', price: 10 }], 'sun'], `saved, from the first Sunday the Hub offers (${first})`);
+  const stale = await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'mon' } });
+  db.prepare("UPDATE store_settings SET revision = revision + 1 WHERE store = 'BL1'").run();
+  const sr = await tool('update_website_store', { storeId: 'BL1', binStart: { day: 'mon' }, confirm: true, confirmToken: stale.confirmToken });
+  ok(sr.isError && sched().day === 'sun', '🛑 the page changed since the preview: nothing written');
+  db.prepare("UPDATE store_settings SET hours_json = ?, bin_prices_json = ?, bin_schedule_json = ? WHERE store = 'BL1'").run(keep.h, keep.p, keep.s);
 });
 
 // ── 8. set_website_store_day ───────────────────────────────────────────────
@@ -561,11 +601,39 @@ await section('server thumbnails', async () => {
   mainEnv.IMAGES = realImages;
 });
 
+// ── The Jukebox (2026-12-29) ───────────────────────────────────────────────
+await section('jukebox', async () => {
+  const song = (title, on) => Number(db.prepare("INSERT INTO site_songs (title, r2_key, bytes, seconds, on_site, sort, created_by, created_at, updated_at) VALUES (?, 'jukebox/secret.mp3', 1000, 61, ?, 9, 'someone@bargainlane.com', '2026-12-01', '2026-12-01')").run(title, on).lastInsertRowid);
+  const J1 = song('Bargain Queen', 1), J2 = song('Got Stealz', 0);
+  const row = (sid) => db.prepare('SELECT * FROM site_songs WHERE id = ?').get(sid), player = () => db.prepare('SELECT show, song_id FROM site_player').get();
+  const list = await tool('get_website_songs', {});
+  eq([list.songs.map(s => [s.id, s.title, s.onSite]), list.player], [[[J1, 'Bargain Queen', true], [J2, 'Got Stealz', false]], { show: true, songId: null }], 'get_website_songs: every song, and the player');
+  ok(!/secret|someone@/.test(JSON.stringify(list)), 'with no file name and no email');
+  const d0 = doorCalls(), pv = await tool('change_website_jukebox', { op: 'on', songId: J2 });
+  ok(/^PREVIEW/.test(pv.preview) && pv.confirmToken && doorCalls() === d0 && row(J2).on_site === 0, 'op on previews first and writes nothing');
+  await confirmed('change_website_jukebox', { op: 'on', songId: J2 });
+  await confirmed('change_website_jukebox', { op: 'home_song', songId: J2 });
+  await confirmed('change_website_jukebox', { op: 'rename', songId: J2, title: 'Got Stealz!' });
+  await confirmed('change_website_jukebox', { op: 'order', songIds: [J2, J1] });
+  await confirmed('change_website_jukebox', { op: 'player', show: false });
+  eq([row(J2).on_site, row(J2).title, row(J2).sort, row(J1).sort, { ...player() }], [1, 'Got Stealz!', 1, 2, { show: 0, song_id: J2 }], 'and each op, confirmed, is saved');
+  const off = await tool('change_website_jukebox', { op: 'off', songId: J2 });
+  ok(/home page has no song/.test(off.effect), 'taking the home page\'s song off says so');
+  await confirmed('change_website_jukebox', { op: 'off', songId: J2 });
+  eq([row(J2).on_site, player().song_id], [0, null], 'and clears the pick');
+  const stale = await tool('change_website_jukebox', { op: 'off', songId: J1, confirm: true, confirmToken: off.confirmToken });
+  ok(stale.isError && row(J1).on_site === 1, 'another preview\'s token writes nothing');
+  for (const args of [{ op: 'delete', songId: J1 }, { op: 'on', songId: J1 }, { op: 'home_song', songId: J2 }, { op: 'on', songId: 999 }, { op: 'order', songIds: [J1] }, { op: 'player', show: false }, { op: 'rename', songId: J1, title: '<b>x</b>' }, { op: 'on', songId: J2, show: true }]) {
+    const n = doorCalls(), r = await tool('change_website_jukebox', args);
+    ok(r.isError && doorCalls() === n, `refused: ${JSON.stringify(args)}`);
+  }
+});
+
 // ── 12. The future: every website action is in the MCP ─────────────────────
-// The actions worker.js routes to a handleSite*Action handler, from its source.
+// The actions worker.js routes to a handleSite*Action, handleTicket*Action or handleMarketingCampaignAction handler, from its source.
 function routedSiteActions(src) {
   const out = new Set();
-  for (const m of src.matchAll(/if \(([^{}]*?)\)\s*\{\s*return (handleSite\w*Action)\(/g)) {
+  for (const m of src.matchAll(/if \(([^{}]*?)\)\s*\{[^{}]*?return (handle(?:Site|Ticket|MarketingCampaign)\w*Action)\(/g)) {
     for (const a of m[1].matchAll(/=== "([a-z0-9-]+)"/g)) out.add(a[1]);
   }
   return [...out];
@@ -574,7 +642,7 @@ const uncovered = (actions) => actions.filter(a => !(a in site.WEBSITE_EXPOSED) 
 await section('completeness', async () => {
   const src = fs.readFileSync(path.join(repo, 'worker.js'), 'utf8');
   const routed = routedSiteActions(src);
-  ok(routed.length >= 16 && routed.includes('site-slide-order') && routed.includes('bin-preview-save'), `the scan finds the website actions (${routed.length})`);
+  ok(routed.length >= 37 && ['site-slide-order', 'bin-preview-save', 'ticket-event-save', 'ticket-door', 'marketing-campaign-send'].every(a => routed.includes(a)), `the scan finds the website actions (${routed.length})`);
   eq(uncovered(routed), [], 'every website action is exposed in the MCP or listed as not exposed (mcp/website.mjs)');
   eq(Object.keys(site.WEBSITE_EXPOSED).filter(a => !routed.includes(a)), [], 'no exposed action is missing from worker.js');
   eq(Object.keys(site.WEBSITE_EXPOSED).filter(a => a in site.WEBSITE_NOT_EXPOSED), [], 'none is both');
@@ -584,8 +652,15 @@ await section('completeness', async () => {
   const door = /const AGENT_WRITE_ACTIONS = new Map\(\[([\s\S]*?)\]\);/.exec(src)[1];
   for (const a of Object.keys(site.WEBSITE_EXPOSED)) {
     const isRead = readThrough.includes(`"${a}"`), isWrite = door.includes(`["${a}", "POST"]`);
-    const want = site.WEBSITE_WRITE_ACTIONS.includes(a) ? [false, true] : [true, false];
-    eq([isRead, isWrite], want, `${a}: ${want[1] ? 'a write: the agent door only, never the read-through' : 'a read: the read-through only'}`);
+    const want = site.WEBSITE_WRITE_ACTIONS.includes(a) ? [false, true, false] : site.WEBSITE_DOOR_READS.includes(a) ? [false, false, true] : [true, false, false];
+    eq([isRead, isWrite, door.includes(`["${a}", "GET"]`)], want, `${a}: ${want[1] ? 'a write: the agent door only, never the read-through' : want[2] ? "a private read: the agent door only" : 'a read: the read-through only'}`);
+  }
+  // 🔑 Every page of the Hub's Website menu, by name, can be read here, and changed unless it only reports.
+  const menu = /<div id="nav-website-sub"[\s\S]*?\n {10}<\/div>/.exec(fs.readFileSync(path.join(repo, 'index.html'), 'utf8'))[0];
+  const pages = [...menu.matchAll(/data-page="([a-z-]+)"/g)].map(m => m[1]);
+  eq([pages.length >= 6, pages.filter(p => !(p in site.WEBSITE_PAGES)), Object.keys(site.WEBSITE_PAGES).filter(p => !pages.includes(p))], [true, [], []], 'every page in the Website menu names its MCP tools');
+  for (const [p, { read, write }] of Object.entries(site.WEBSITE_PAGES)) {
+    ok(read.length && [...read, ...write].every(t => tools.has(t)) && (write.length || p === 'site-analytics'), `${p}: has a read, a way to change it (Analytics has nothing to change), and they all exist`);
   }
   // The scan itself catches what it is for: a new action on a handler, and a new handler.
   const added = src.replace('url.searchParams.get("action") === "site-slide-order"',
