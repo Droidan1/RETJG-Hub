@@ -1,0 +1,4883 @@
+{
+ "range": "29808-end",
+ "sourceCheckout": "/Users/brianhoward/Projects/labor-dashboard-sysmap (439a42c)",
+ "actions": [
+  {
+   "action": "noncategorized-items",
+   "line": 29891,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "requireAdminAccess (admin+, GET)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Items lacking an L3 category from KV snapshots"
+  },
+  {
+   "action": "item-overrides",
+   "line": 30027,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "requireAdminAccess (admin read, superuser write)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "item-overrides:global"
+   ],
+   "kvWrites": [
+    "item-overrides:global"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Admin item L2/L3 override map in KV"
+  },
+  {
+   "action": "item-costs",
+   "line": 30187,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "requireAdminAccess (admin read, superuser write)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-costs:global"
+   ],
+   "kvWrites": [
+    "item-costs:global"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Per-item cost map in KV"
+  },
+  {
+   "action": "category-costs",
+   "line": 30258,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "requireAdminAccess (admin read, superuser write)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats / category-costs key scan",
+    "item-overrides:global"
+   ],
+   "kvWrites": [
+    "category-costs:global"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Flat $/unit per L3 in KV"
+  },
+  {
+   "action": "clover-categories",
+   "line": 30378,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "inventory access (admin+ or admin secret)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "clover-categories:{store}"
+   ],
+   "kvWrites": [
+    "clover-categories:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Lists Clover categories, cached in KV"
+  },
+  {
+   "action": "create-clover-item",
+   "line": 30409,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "inventory access (admin+); also AGENT_WRITE key path (superuser via X-Agent-User)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-costs:global",
+    "item-overrides:global"
+   ],
+   "kvWrites": [
+    "item-costs:global",
+    "item-overrides:global"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Creates Clover item; writes cost/override maps in KV"
+  },
+  {
+   "action": "inventory-items",
+   "line": 30513,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "inventory access (admin+); read-through key GET",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Reads Clover items per store"
+  },
+  {
+   "action": "update-clover-item",
+   "line": 30562,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "inventory access (admin+); also AGENT_WRITE key path",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [
+    "every"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Updates a Clover item price/name/category"
+  },
+  {
+   "action": "delete-clover-item",
+   "line": 30726,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "inventory access (admin+); also AGENT_WRITE key path",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Deletes a Clover item"
+  },
+  {
+   "action": "labor",
+   "line": 30771,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, allowedStores scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "labor",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Labor hours/pct per store from daily_sales"
+  },
+  {
+   "action": "labor-plan",
+   "line": 30869,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, allowedStores scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "labor",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Labor plan view from daily_sales"
+  },
+  {
+   "action": "weekly-summary",
+   "line": 30957,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, allowedStores scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Weekly retail summary from D1/KV snapshots"
+  },
+  {
+   "action": "weekly-store-detail",
+   "line": 31052,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, store access; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "One store's week detail"
+  },
+  {
+   "action": "weekly-t13",
+   "line": 31087,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, allowedStores scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}",
+    "week-summary:{store}:{week}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Trailing-13-week from KV week-summary"
+  },
+  {
+   "action": "category-series",
+   "line": 31352,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, allowedStores; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Category sales series from KV item snapshots"
+  },
+  {
+   "action": "category-hours",
+   "line": 31441,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, allowedStores; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-hours:{store}:{date}",
+    "item-overrides:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Category sales by hour; may pull Clover live"
+  },
+  {
+   "action": "clientdate-probe",
+   "line": 31578,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "admin secret only (requireAdminSecret)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global"
+   ],
+   "kvWrites": [
+    "item-cats:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Diagnostic: Clover clientCreatedTime vs date"
+  },
+  {
+   "action": "resnapshot-clienttime",
+   "line": 31663,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales",
+    "discount_days"
+   ],
+   "d1Writes": [
+    "daily_sales",
+    "discount_days",
+    "discount_lines",
+    "item_day_lines"
+   ],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global"
+   ],
+   "kvWrites": [
+    "item-cats:{store}",
+    "item-hours:{store}:{date}",
+    "items:{store}:{date}",
+    "sales:{store}:{date}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Re-snapshots days bucketed by client time"
+  },
+  {
+   "action": "manual-override",
+   "line": 31704,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser; admins may write hours only",
+   "businessGate": "bl",
+   "domain": "budget",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [
+    "daily_sales"
+   ],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "week-summary:{store}:{week}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Manual sales/hours/budget override rows in daily_sales"
+  },
+  {
+   "action": "vapid-public-key",
+   "line": 31843,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "any session",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "push/notifications",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Returns Web Push public key"
+  },
+  {
+   "action": "push-subscribe",
+   "line": 31852,
+   "methods": [
+    "POST"
+   ],
+   "auth": "any session",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "push/notifications",
+   "d1Reads": [
+    "push_subscriptions"
+   ],
+   "d1Writes": [
+    "notification_preferences",
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Stores a device push subscription + prefs"
+  },
+  {
+   "action": "push-unsubscribe",
+   "line": 31896,
+   "methods": [
+    "POST"
+   ],
+   "auth": "any session",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "push/notifications",
+   "d1Reads": [],
+   "d1Writes": [
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Removes a push subscription"
+  },
+  {
+   "action": "push-subscription-status",
+   "line": 31912,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "any session",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "push/notifications",
+   "d1Reads": [
+    "notification_preferences",
+    "push_subscriptions"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reads caller's subscription and prefs"
+  },
+  {
+   "action": "push-test",
+   "line": 31945,
+   "methods": [
+    "POST"
+   ],
+   "auth": "any session",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "push/notifications",
+   "d1Reads": [
+    "push_subscriptions"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Sends a test Web Push to caller"
+  },
+  {
+   "action": "update-notif-prefs",
+   "line": 31989,
+   "methods": [
+    "POST"
+   ],
+   "auth": "any session",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "push/notifications",
+   "d1Reads": [],
+   "d1Writes": [
+    "notification_preferences"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Updates caller's notification preferences"
+  },
+  {
+   "action": "store-scores",
+   "line": 32027,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, allowedStores",
+   "businessGate": "bl",
+   "domain": "analytics",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Store scorecards from daily_sales"
+  },
+  {
+   "action": "ly-sales",
+   "line": 32051,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, allowedStores",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "last_year_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Last-year sales lookup"
+  },
+  {
+   "action": "daily-brief",
+   "line": 32076,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "daily-brief:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reads stored AI morning brief from KV"
+  },
+  {
+   "action": "generate-brief",
+   "line": 32088,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser or admin secret",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [
+    "daily-brief:{date}"
+   ],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Builds AI brief via Anthropic, stores in KV"
+  },
+  {
+   "action": "send-daily-summary",
+   "line": 32105,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser or admin secret",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [
+    "channel_sales",
+    "daily_sales",
+    "ecom_orders",
+    "item_day_lines",
+    "notification_preferences",
+    "push_subscriptions",
+    "user_grants",
+    "users",
+    "whatnot_ledger",
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "push_subscriptions"
+   ],
+   "kvReads": [
+    "config:bin-groups",
+    "ecom:sync",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend",
+    "Web Push"
+   ],
+   "note": "Sends Executive Summary email+push now"
+  },
+  {
+   "action": "send-test-summary",
+   "line": 32128,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [
+    "channel_sales",
+    "daily_sales",
+    "ecom_orders",
+    "item_day_lines",
+    "push_subscriptions",
+    "user_grants",
+    "users",
+    "whatnot_ledger",
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "push_subscriptions"
+   ],
+   "kvReads": [
+    "config:bin-groups",
+    "ecom:sync",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend",
+    "Web Push"
+   ],
+   "note": "Test send of daily summary to caller"
+  },
+  {
+   "action": "live-daily-pdf",
+   "line": 32176,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser or admin secret",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "channel_sales",
+    "whatnot_ledger",
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Whatnot daily PDF from D1 mirror"
+  },
+  {
+   "action": "preview-daily-summary",
+   "line": 32206,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser or admin secret",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [
+    "daily_sales",
+    "ecom_orders",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "ecom:sync"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Preview daily summary HTML, no send"
+  },
+  {
+   "action": "send-weekly-digest",
+   "line": 32241,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser or admin secret",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [
+    "daily_sales",
+    "notification_preferences",
+    "push_subscriptions",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend",
+    "Web Push"
+   ],
+   "note": "Sends weekly digest email+push now"
+  },
+  {
+   "action": "supply-request-create",
+   "line": 32265,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page supply-request edit [ACTION_PAGE supply-request:edit]",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "notification_preferences",
+    "push_subscriptions",
+    "supply_request_items",
+    "users"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "push_subscriptions",
+    "supply_request_history",
+    "supply_request_items",
+    "supply_requests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend",
+    "Web Push"
+   ],
+   "note": "Creates request; pushes+emails superusers"
+  },
+  {
+   "action": "supply-requests",
+   "line": 32332,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page supply-request view; read-through key GET [ACTION_PAGE supply-request:view]",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_request_items",
+    "supply_requests"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists supply requests, store-scoped"
+  },
+  {
+   "action": "supply-request",
+   "line": 32391,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page supply-request view; read-through key GET [ACTION_PAGE supply-request:view]",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_request_history",
+    "supply_request_items",
+    "supply_requests"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "One request with items/history"
+  },
+  {
+   "action": "supply-request-status",
+   "line": 32422,
+   "methods": [
+    "PATCH"
+   ],
+   "auth": "superuser (PATCH); also AGENT_WRITE key path",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "notification_preferences",
+    "push_subscriptions",
+    "supply_requests"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "push_subscriptions",
+    "supply_request_history",
+    "supply_requests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend",
+    "Web Push"
+   ],
+   "note": "Status change; notifies requester"
+  },
+  {
+   "action": "supply-request-fulfillment",
+   "line": 32466,
+   "methods": [
+    "PATCH"
+   ],
+   "auth": "superuser (PATCH); also AGENT_WRITE key path",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "notification_preferences",
+    "push_subscriptions",
+    "supply_budgets",
+    "supply_requests",
+    "users"
+   ],
+   "d1Writes": [
+    "push_subscriptions",
+    "supply_request_history",
+    "supply_requests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Records cost/fulfillment; budget 80% alert"
+  },
+  {
+   "action": "supply-budgets",
+   "line": 32532,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session, store scoped; read-through key GET",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_budgets",
+    "supply_requests"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Monthly supply budgets vs spend"
+  },
+  {
+   "action": "supply-budget-set",
+   "line": 32569,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [],
+   "d1Writes": [
+    "supply_budgets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Sets a store's monthly supply budget"
+  },
+  {
+   "action": "supply-budgets-all",
+   "line": 32592,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_budgets"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "All stores' budgets"
+  },
+  {
+   "action": "merch-criteria",
+   "line": 32618,
+   "methods": [
+    "GET"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Buy criteria read"
+  },
+  {
+   "action": "merch-criteria-draft",
+   "line": 32654,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves draft criteria"
+  },
+  {
+   "action": "merch-criteria-publish",
+   "line": 32711,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [
+    "merch_criteria_versions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Publishes criteria version"
+  },
+  {
+   "action": "merch-criteria-discard",
+   "line": 32742,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Discards draft criteria"
+  },
+  {
+   "action": "merch-criteria-log",
+   "line": 32762,
+   "methods": [
+    "GET"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Criteria version history"
+  },
+  {
+   "action": "manifest-upload",
+   "line": 32786,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "item_cache",
+    "manifest_lines",
+    "manifests",
+    "ob_buys",
+    "vendor_templates"
+   ],
+   "d1Writes": [
+    "manifest_lines",
+    "manifests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Uploads manifest; Anthropic maps columns"
+  },
+  {
+   "action": "manifest-remap",
+   "line": 33021,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "item_cache",
+    "manifests"
+   ],
+   "d1Writes": [
+    "manifest_lines",
+    "manifests",
+    "vendor_templates"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Re-maps manifest columns via Anthropic"
+  },
+  {
+   "action": "manifest-classify",
+   "line": 33094,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines"
+   ],
+   "d1Writes": [
+    "item_cache",
+    "manifest_lines"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Anthropic classifies manifest lines"
+  },
+  {
+   "action": "manifests",
+   "line": 33111,
+   "methods": [
+    "GET"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines",
+    "manifests"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists manifests"
+  },
+  {
+   "action": "manifest",
+   "line": 33147,
+   "methods": [
+    "GET"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines",
+    "manifests",
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "asp-velocity:{days}:{endDay}",
+    "category-costs:global",
+    "item-costs:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "asp-velocity:{days}:{endDay}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Scores one manifest using KV costs"
+  },
+  {
+   "action": "manifest-line",
+   "line": 33190,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines"
+   ],
+   "d1Writes": [
+    "item_cache",
+    "manifest_lines"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Edits a manifest line"
+  },
+  {
+   "action": "manifest-delete",
+   "line": 33242,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser write)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines",
+    "manifests"
+   ],
+   "d1Writes": [
+    "manifest_lines",
+    "manifests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes a manifest"
+  },
+  {
+   "action": "manifest-retail",
+   "line": 33283,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser write)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "item_cache",
+    "manifest_lines",
+    "manifests"
+   ],
+   "d1Writes": [
+    "item_cache",
+    "lookup_log",
+    "manifest_lines",
+    "manifests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic",
+    "Firecrawl",
+    "TinyFish"
+   ],
+   "note": "Retail price lookup via search/LLM"
+  },
+  {
+   "action": "manifest-costs",
+   "line": 33342,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifests"
+   ],
+   "d1Writes": [
+    "manifests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves manifest cost inputs"
+  },
+  {
+   "action": "manifest-decide",
+   "line": 33388,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines",
+    "manifests",
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [
+    "manifests"
+   ],
+   "kvReads": [
+    "asp-velocity:{days}:{endDay}",
+    "category-costs:global",
+    "item-costs:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "asp-velocity:{days}:{endDay}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Records buy decision"
+  },
+  {
+   "action": "model-bench",
+   "line": 33438,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [
+    "lookup_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic",
+    "TinyFish"
+   ],
+   "note": "Benchmarks LLM+search price lookup"
+  },
+  {
+   "action": "furniture-identify",
+   "line": 33509,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "furniture_pieces"
+   ],
+   "d1Writes": [
+    "lookup_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Anthropic identifies furniture photo; stores in R2"
+  },
+  {
+   "action": "furniture-save",
+   "line": 33608,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+), store scoped",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [
+    "furniture_pieces"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves furniture piece"
+  },
+  {
+   "action": "furniture-photo",
+   "line": 33671,
+   "methods": [
+    "GET"
+   ],
+   "auth": "any session or admin secret",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "furniture_pieces"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "read MEDIA"
+   ],
+   "externals": [],
+   "note": "Streams furniture photo from R2"
+  },
+  {
+   "action": "furniture-bands",
+   "line": 33688,
+   "methods": [
+    "GET"
+   ],
+   "auth": "financial roles (manager+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "furniture_bands"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "asp-velocity:{days}:{endDay}",
+    "category-costs:global",
+    "item-costs:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "asp-velocity:{days}:{endDay}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Furniture price bands + velocity from KV"
+  },
+  {
+   "action": "furniture-bands-save",
+   "line": 33722,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [
+    "furniture_bands"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves furniture price bands"
+  },
+  {
+   "action": "merch-products",
+   "line": 33763,
+   "methods": [
+    "GET"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "item_cache",
+    "manifest_lines"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists item_cache products"
+  },
+  {
+   "action": "merch-product-save",
+   "line": 33834,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "item_cache"
+   ],
+   "d1Writes": [
+    "item_cache"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Edits cached product"
+  },
+  {
+   "action": "merch-scan-save",
+   "line": 33908,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page merch-scan edit [ACTION_PAGE merch-scan:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [
+    "item_cache"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves a scan price/category to item_cache"
+  },
+  {
+   "action": "sticker-template",
+   "line": 34003,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page merch-scan view [ACTION_PAGE merch-scan:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "sticker:templates",
+    "sticker:template"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reads sticker templates from KV"
+  },
+  {
+   "action": "sticker-template-set",
+   "line": 34037,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "sticker:templates",
+    "sticker:template"
+   ],
+   "kvWrites": [
+    "sticker:template",
+    "sticker:templates"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Writes sticker templates to KV"
+  },
+  {
+   "action": "sticker-mark-image",
+   "line": 34105,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [
+    "sticker:mark-image"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Writes sticker mark bitmap to KV"
+  },
+  {
+   "action": "sticker-check",
+   "line": 34126,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page merch-scan edit; associates store-limited [ACTION_PAGE merch-scan:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buys"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Checks sticker code in Clover"
+  },
+  {
+   "action": "sticker-printed",
+   "line": 34254,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page merch-scan edit; associates store-limited [ACTION_PAGE merch-scan:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buys"
+   ],
+   "d1Writes": [
+    "sticker_prints"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Records label print"
+  },
+  {
+   "action": "ob-buy-list",
+   "line": 34360,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page opportunity-buys view [ACTION_PAGE opportunity-buys:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buys",
+    "sticker_prints"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Opportunity buys list"
+  },
+  {
+   "action": "ps-buy-list",
+   "line": 34389,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page merch-scan edit [ACTION_PAGE merch-scan:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buys",
+    "sticker_prints"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Buys list for Price Scan"
+  },
+  {
+   "action": "ob-buy-detail",
+   "line": 34401,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page opportunity-buys view [ACTION_PAGE opportunity-buys:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifest_lines",
+    "manifests",
+    "ob_buy_stores",
+    "ob_buys",
+    "payment_archive_items",
+    "sticker_prints"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Buy detail with allocations and sales"
+  },
+  {
+   "action": "ob-report",
+   "line": 34570,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page opportunity-buys view [ACTION_PAGE opportunity-buys:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buy_stores",
+    "ob_buys",
+    "payment_archive_items",
+    "sticker_prints"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Opportunity buy report"
+  },
+  {
+   "action": "ob-buy-open",
+   "line": 34640,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin+ (obRequireEdit)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buys"
+   ],
+   "d1Writes": [
+    "ob_buys"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Opens an opportunity buy"
+  },
+  {
+   "action": "ob-buy-close",
+   "line": 34689,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin+ (obRequireEdit)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buys"
+   ],
+   "d1Writes": [
+    "ob_buys"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Closes an opportunity buy"
+  },
+  {
+   "action": "ob-buy-edit",
+   "line": 34728,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin+ (obRequireEdit)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "ob_buy_stores",
+    "ob_buys"
+   ],
+   "d1Writes": [
+    "ob_buy_stores",
+    "ob_buys"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Edits buy and store allocations"
+  },
+  {
+   "action": "ob-buy-delete",
+   "line": 34807,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin+ session only (no admin secret)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "manifests",
+    "ob_buys",
+    "sticker_prints"
+   ],
+   "d1Writes": [
+    "manifest_lines",
+    "manifests",
+    "ob_buy_stores",
+    "ob_buys",
+    "sticker_prints"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes a buy and its manifest"
+  },
+  {
+   "action": "merch-categories",
+   "line": 34857,
+   "methods": [
+    "GET"
+   ],
+   "auth": "financial roles (manager+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Category tree (static)"
+  },
+  {
+   "action": "merch-manual-price",
+   "line": 34891,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "asp-velocity:{days}:{endDay}",
+    "category-costs:global",
+    "item-costs:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "asp-velocity:{days}:{endDay}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Manual price from criteria"
+  },
+  {
+   "action": "sticker-create-price-point",
+   "line": 35005,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+)",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "merch_criteria",
+    "merch_criteria_versions",
+    "ob_buys"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Creates Clover price-point item/category"
+  },
+  {
+   "action": "bin-dump-scan",
+   "line": 35245,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page bin-dump edit [ACTION_PAGE bin-dump:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [],
+   "d1Writes": [
+    "lookup_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Anthropic reads pallet tag"
+  },
+  {
+   "action": "bin-dump-log",
+   "line": 35314,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page bin-dump edit; store guard [ACTION_PAGE bin-dump:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "bin_dumps"
+   ],
+   "d1Writes": [
+    "bin_dumps"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Logs bin dump, photo to R2"
+  },
+  {
+   "action": "bin-dump-recent",
+   "line": 35399,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page bin-dump edit; store guard [ACTION_PAGE bin-dump:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "bin_dumps"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Duplicate-barcode check"
+  },
+  {
+   "action": "bin-dump-list",
+   "line": 35419,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page bin-dump view; store scoped; read-through key GET [ACTION_PAGE bin-dump:view]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "bin_dumps"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists bin dumps"
+  },
+  {
+   "action": "bin-dump-update",
+   "line": 35473,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page bin-dump edit; store guard [ACTION_PAGE bin-dump:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "bin_dumps"
+   ],
+   "d1Writes": [
+    "bin_dumps"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Edits bin dump"
+  },
+  {
+   "action": "bin-dump-delete",
+   "line": 35530,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+); store guard",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "bin_dumps"
+   ],
+   "d1Writes": [
+    "bin_dumps"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Deletes bin dump and photo"
+  },
+  {
+   "action": "bin-dump-photo",
+   "line": 35556,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page bin-dump view; store scoped [ACTION_PAGE bin-dump:view]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "bin_dumps"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "read MEDIA"
+   ],
+   "externals": [],
+   "note": "Streams bin dump photo"
+  },
+  {
+   "action": "truck-approvers",
+   "line": 35637,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page inventory-receiver edit [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "users"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists managers with approval PIN"
+  },
+  {
+   "action": "truck-bol-scan",
+   "line": 35659,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page inventory-receiver edit [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [],
+   "d1Writes": [
+    "lookup_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Anthropic reads BOL photo"
+  },
+  {
+   "action": "truck-open",
+   "line": 35722,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page inventory-receiver edit; manager PIN for dupes [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "trucks",
+    "users"
+   ],
+   "d1Writes": [
+    "trucks",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Opens truck, BOL photo to R2"
+  },
+  {
+   "action": "truck-current",
+   "line": 35821,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page inventory-receiver view; read-through key GET [ACTION_PAGE inventory-receiver:view]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets",
+    "trucks"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Current truck for store"
+  },
+  {
+   "action": "truck-detail",
+   "line": 35856,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page inventory-receiver view; read-through key GET [ACTION_PAGE inventory-receiver:view]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets",
+    "trucks"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Truck with pallets"
+  },
+  {
+   "action": "truck-pallet-scan",
+   "line": 35886,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page inventory-receiver edit [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [],
+   "d1Writes": [
+    "lookup_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Anthropic reads pallet tag"
+  },
+  {
+   "action": "truck-pallet-recent",
+   "line": 35956,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page inventory-receiver edit [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets",
+    "trucks"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Duplicate pallet barcode check"
+  },
+  {
+   "action": "truck-pallet-log",
+   "line": 35964,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page inventory-receiver edit; manager PIN for dupes [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets",
+    "trucks",
+    "users"
+   ],
+   "d1Writes": [
+    "truck_pallets",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Logs pallet, photo to R2"
+  },
+  {
+   "action": "truck-down",
+   "line": 36053,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page inventory-receiver edit [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "page_settings",
+    "truck_pallets",
+    "trucks",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "notification_log",
+    "trucks"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "read MEDIA"
+   ],
+   "externals": [
+    "Resend"
+   ],
+   "note": "Closes truck; emails review PDF via Resend"
+  },
+  {
+   "action": "truck-list",
+   "line": 36092,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page inventory-receiver view; read-through key GET [ACTION_PAGE inventory-receiver:view]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets",
+    "trucks"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists trucks"
+  },
+  {
+   "action": "truck-pallet-update",
+   "line": 36143,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page inventory-receiver edit [ACTION_PAGE inventory-receiver:edit]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets",
+    "trucks"
+   ],
+   "d1Writes": [
+    "truck_pallets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Edits pallet row"
+  },
+  {
+   "action": "truck-pallet-delete",
+   "line": 36212,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+); store guard",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "truck_pallets"
+   ],
+   "d1Writes": [
+    "truck_pallets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Deletes pallet and photo"
+  },
+  {
+   "action": "truck-photo",
+   "line": 36236,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page inventory-receiver view; store scoped [ACTION_PAGE inventory-receiver:view]",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "read MEDIA"
+   ],
+   "externals": [],
+   "note": "Streams BOL/pallet photo"
+  },
+  {
+   "action": "mos-lookup",
+   "line": 36266,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page mos edit; store guard [ACTION_PAGE mos:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "sticker_codes"
+   ],
+   "d1Writes": [
+    "sticker_codes"
+   ],
+   "kvReads": [
+    "category-costs:global",
+    "item-costs:global",
+    "sticker:category-codes:{store}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Resolves sticker code to category/cost"
+  },
+  {
+   "action": "mos-log",
+   "line": 36297,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page mos edit; store guard [ACTION_PAGE mos:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_pallets",
+    "sticker_codes"
+   ],
+   "d1Writes": [
+    "mos_entries",
+    "sticker_codes"
+   ],
+   "kvReads": [
+    "category-costs:global",
+    "item-costs:global",
+    "sticker:category-codes:{store}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Logs mark-out-of-stock entry"
+  },
+  {
+   "action": "mos-list",
+   "line": 36439,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page mos view; read-through key GET [ACTION_PAGE mos:view]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_entries"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists MOS entries"
+  },
+  {
+   "action": "mos-update",
+   "line": 36543,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page mos edit [ACTION_PAGE mos:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_entries"
+   ],
+   "d1Writes": [
+    "mos_entries"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Edits MOS entry"
+  },
+  {
+   "action": "mos-delete",
+   "line": 36584,
+   "methods": [
+    "POST"
+   ],
+   "auth": "financial roles (manager+)",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_entries"
+   ],
+   "d1Writes": [
+    "mos_entries"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes MOS entry"
+  },
+  {
+   "action": "truck-emails",
+   "line": 36616,
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "receiving/trucks",
+   "d1Reads": [
+    "page_settings",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "page_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Truck-received email recipient list"
+  },
+  {
+   "action": "mos-pallets",
+   "line": 36699,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page mos view [ACTION_PAGE mos:view]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_pallets"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists MOS pallet names"
+  },
+  {
+   "action": "mos-pallets-save",
+   "line": 36719,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_pallets"
+   ],
+   "d1Writes": [
+    "mos_pallets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves MOS pallet"
+  },
+  {
+   "action": "mos-pallets-delete",
+   "line": 36772,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok)",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [],
+   "d1Writes": [
+    "mos_pallets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes MOS pallet"
+  },
+  {
+   "action": "mos-pallet-scan",
+   "line": 36794,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page mos edit [ACTION_PAGE mos:edit]",
+   "businessGate": "bl",
+   "domain": "inventory",
+   "d1Reads": [
+    "mos_pallets"
+   ],
+   "d1Writes": [
+    "lookup_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "Anthropic reads pallet tag"
+  },
+  {
+   "action": "sticker-history",
+   "line": 36831,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page merch-scan edit [ACTION_PAGE merch-scan:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "sticker_prints"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Print history"
+  },
+  {
+   "action": "merch-scan",
+   "line": 36897,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page merch-scan view [ACTION_PAGE merch-scan:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "item_cache",
+    "manifest_lines",
+    "manifests",
+    "merch_criteria",
+    "merch_criteria_versions"
+   ],
+   "d1Writes": [
+    "item_cache",
+    "lookup_log",
+    "manifest_lines"
+   ],
+   "kvReads": [
+    "asp-velocity:{days}:{endDay}",
+    "category-costs:global",
+    "item-costs:global",
+    "items:{store}:{date}",
+    "merch:retail-retry:{id}"
+   ],
+   "kvWrites": [
+    "asp-velocity:{days}:{endDay}",
+    "merch:retail-retry:{id}"
+   ],
+   "r2": [],
+   "externals": [
+    "Anthropic",
+    "Firecrawl",
+    "TinyFish"
+   ],
+   "note": "Price scan: identify item, retail lookup via LLM+search"
+  },
+  {
+   "action": "saved-sign-folders",
+   "line": 37447,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page merch-signs view + Sign Studio access [ACTION_PAGE merch-signs:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "saved_signs"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saved sign folders"
+  },
+  {
+   "action": "saved-sign-list",
+   "line": 37477,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page merch-signs view + Sign Studio access [ACTION_PAGE merch-signs:view]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "saved_signs"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saved signs list"
+  },
+  {
+   "action": "saved-sign-save",
+   "line": 37516,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page merch-signs edit + Sign Studio access [ACTION_PAGE merch-signs:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "saved_signs"
+   ],
+   "d1Writes": [
+    "saved_signs"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves a sign"
+  },
+  {
+   "action": "saved-sign-delete",
+   "line": 37558,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page merch-signs edit + Sign Studio access [ACTION_PAGE merch-signs:edit]",
+   "businessGate": "bl",
+   "domain": "merch/pricing",
+   "d1Reads": [
+    "saved_signs"
+   ],
+   "d1Writes": [
+    "saved_signs"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Soft-deletes a sign"
+  },
+  {
+   "action": "announcement",
+   "line": 37606,
+   "methods": [
+    "GET"
+   ],
+   "auth": "any session; audience by business",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "other",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "announcement:current"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reads announcement banner from KV"
+  },
+  {
+   "action": "announcement-set",
+   "line": 37621,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "other",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [
+    "announcement:current"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Writes announcement to KV"
+  },
+  {
+   "action": "announcement-clear",
+   "line": 37653,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "other",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [
+    "announcement:current"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Clears announcement in KV"
+  },
+  {
+   "action": "supply-request-delete",
+   "line": 37667,
+   "methods": [
+    "DELETE"
+   ],
+   "auth": "superuser (DELETE)",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_requests"
+   ],
+   "d1Writes": [
+    "supply_requests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes a supply request"
+  },
+  {
+   "action": "supply-requests-purge-preview",
+   "line": 37688,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_requests"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Counts requests to purge"
+  },
+  {
+   "action": "supply-requests-purge",
+   "line": 37717,
+   "methods": [
+    "DELETE"
+   ],
+   "auth": "superuser (DELETE)",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "supply_requests"
+   ],
+   "d1Writes": [
+    "supply_request_history",
+    "supply_request_items",
+    "supply_requests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Bulk deletes old requests"
+  },
+  {
+   "action": "supply-request-comment",
+   "line": 37770,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page supply-request edit; store scoped [ACTION_PAGE supply-request:edit]",
+   "businessGate": "bl",
+   "domain": "supply",
+   "d1Reads": [
+    "notification_preferences",
+    "push_subscriptions",
+    "supply_requests",
+    "users"
+   ],
+   "d1Writes": [
+    "push_subscriptions",
+    "supply_request_history",
+    "supply_requests"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Adds comment; push to requester"
+  },
+  {
+   "action": "secret-check",
+   "line": 37822,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "superuser",
+   "businessGate": "none (BUSINESS_AGNOSTIC)",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reports which snapshot secret slot matches"
+  },
+  {
+   "action": "repair-health",
+   "line": 37861,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Compares D1 vs KV snapshots per day"
+  },
+  {
+   "action": "repair-run",
+   "line": 38032,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales",
+    "discount_days"
+   ],
+   "d1Writes": [
+    "discount_days",
+    "discount_lines",
+    "item_day_lines"
+   ],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global",
+    "items:{store}:{date}",
+    "sales:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}",
+    "item-hours:{store}:{date}",
+    "items:{store}:{date}",
+    "repair-backup-meta:{id}",
+    "repair-backup:{id}:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Re-pulls Clover day, backs up KV first"
+  },
+  {
+   "action": "repair-backups",
+   "line": 38155,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "repair-backup-meta:* (list)"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists repair backups in KV"
+  },
+  {
+   "action": "repair-restore",
+   "line": 38177,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date} (restore target)",
+    "repair-backup-meta:{id}",
+    "repair-backup:{id}:{store}"
+   ],
+   "kvWrites": [
+    "items:{store}:{date} (restore target)",
+    "repair-backup-meta:{id}",
+    "repair-backup:{id}:{store}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Restores KV snapshots from backup"
+  },
+  {
+   "action": "item-l2-totals",
+   "line": 38254,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "L2 totals from KV snapshots"
+  },
+  {
+   "action": "monthly-totals",
+   "line": 38303,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Monthly totals from daily_sales"
+  },
+  {
+   "action": "rebuild-week-summaries",
+   "line": 38341,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "week-summary:{store}:{week}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Rebuilds KV week summaries"
+  },
+  {
+   "action": "items-hour",
+   "line": 38407,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, store access",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global"
+   ],
+   "kvWrites": [
+    "item-cats:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Items for one hour from Clover"
+  },
+  {
+   "action": "hourly",
+   "line": 38453,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, store access",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Hourly sales from Clover orders"
+  },
+  {
+   "action": "backfill-item-hours",
+   "line": 38537,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-hours:{store}:{date}",
+    "item-overrides:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}",
+    "item-hours:{store}:{date}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Backfills item-hours KV from Clover"
+  },
+  {
+   "action": "channel-range",
+   "line": 38655,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, store access",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Channel split from KV snapshots"
+  },
+  {
+   "action": "bank-discounts",
+   "line": 38745,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "discount_days"
+   ],
+   "d1Writes": [
+    "discount_days",
+    "discount_lines"
+   ],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Banks discount detail from Clover"
+  },
+  {
+   "action": "bank-transactions",
+   "line": 38804,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales",
+    "payment_archive_days"
+   ],
+   "d1Writes": [
+    "payment_archive",
+    "payment_archive_days",
+    "payment_archive_items"
+   ],
+   "kvReads": [
+    "item-cats:{store}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Banks payment archive from Clover"
+  },
+  {
+   "action": "item-lines",
+   "line": 38881,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales",
+    "item_day_lines"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Item lines per range from D1"
+  },
+  {
+   "action": "live-items",
+   "line": 38981,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, store scoped; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global",
+    "live-items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}",
+    "live-items:{store}:{date}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Today's items live from Clover, KV cached"
+  },
+  {
+   "action": "bin-split",
+   "line": 39021,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales",
+    "item_day_lines"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "config:bin-groups",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global",
+    "live-items:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}",
+    "live-items:{store}:{date}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Bin vs retail split"
+  },
+  {
+   "action": "discounts",
+   "line": 39114,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales",
+    "discount_classes",
+    "discount_days",
+    "discount_lines"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Discount reporting"
+  },
+  {
+   "action": "returns",
+   "line": 39305,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "payment_archive",
+    "payment_archive_days",
+    "payment_archive_items"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Returns from payment archive"
+  },
+  {
+   "action": "discount-classes",
+   "line": 39434,
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "auth": "requireAdminAccess (admin+ write ok); read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "discount_classes",
+    "discount_lines"
+   ],
+   "d1Writes": [
+    "discount_classes"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Discount class mapping"
+  },
+  {
+   "action": "live-sales",
+   "line": 39511,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; live business unit scope",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "business_units",
+    "channel_sales",
+    "daily_sales",
+    "whatnot_ledger",
+    "whatnot_orders",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Live sales figures from D1"
+  },
+  {
+   "action": "live-calendar",
+   "line": 39603,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; live business unit scope",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "business_units",
+    "live_plan_budgets",
+    "live_plan_days_off",
+    "live_plan_settings",
+    "live_show_plans",
+    "whatnot_orders",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Show calendar from Whatnot mirror + plans"
+  },
+  {
+   "action": "whatnot-sync",
+   "line": 39673,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser",
+   "businessGate": "bl",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "channel_sales",
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_products",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [
+    "channel_sales",
+    "daily_sales",
+    "whatnot_ledger",
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_products",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Whatnot"
+   ],
+   "note": "Runs Whatnot sync now"
+  },
+  {
+   "action": "whatnot-products",
+   "line": 39784,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; read-through key GET",
+   "businessGate": "bl",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Whatnot"
+   ],
+   "note": "One live page of Whatnot products"
+  },
+  {
+   "action": "item-sales",
+   "line": 39843,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "payment_archive",
+    "payment_archive_days",
+    "payment_archive_items"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Item sales from payment archive"
+  },
+  {
+   "action": "ticket-sizes",
+   "line": 39948,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + financial gate, range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "discount_days",
+    "discount_lines",
+    "item_day_lines",
+    "payment_archive",
+    "payment_archive_days",
+    "payment_archive_items"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "config:bin-groups"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Tickets over $75"
+  },
+  {
+   "action": "transactions",
+   "line": 40190,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, store access",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "payment_archive",
+    "payment_archive_days",
+    "payment_archive_items"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "item-cats:{store} / clover-{resource}:{store} (label maps)"
+   ],
+   "kvWrites": [
+    "item-cats:{store} / clover-{resource}:{store} (label maps)"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Transactions from archive or Clover"
+  },
+  {
+   "action": "items",
+   "line": 40294,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "session + financial gate, store access",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "category-costs:global",
+    "item-cats:{store}",
+    "item-costs:global",
+    "item-overrides:global",
+    "sales:{store}:{date}"
+   ],
+   "kvWrites": [
+    "item-cats:{store}"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Today's item sales from Clover"
+  },
+  {
+   "action": "schedule-sale",
+   "line": 40347,
+   "methods": [
+    "POST"
+   ],
+   "auth": "inventory access (admin+)",
+   "businessGate": "bl",
+   "domain": "sale-scheduler",
+   "d1Reads": [
+    "sale_schedules"
+   ],
+   "d1Writes": [
+    "sale_schedules"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Schedules sale; resolves Clover items"
+  },
+  {
+   "action": "list-sale-schedules",
+   "line": 40406,
+   "methods": [
+    "GET/POST (not method-gated)"
+   ],
+   "auth": "inventory access (admin+); read-through key GET",
+   "businessGate": "bl",
+   "domain": "sale-scheduler",
+   "d1Reads": [
+    "sale_schedules"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists sale schedules"
+  },
+  {
+   "action": "cancel-sale-schedule",
+   "line": 40437,
+   "methods": [
+    "POST"
+   ],
+   "auth": "inventory access (admin+)",
+   "businessGate": "bl",
+   "domain": "sale-scheduler",
+   "d1Reads": [
+    "push_subscriptions",
+    "sale_schedules",
+    "users"
+   ],
+   "d1Writes": [
+    "push_subscriptions",
+    "sale_schedules"
+   ],
+   "kvReads": [
+    "sale-scheduler-alert"
+   ],
+   "kvWrites": [
+    "sale-scheduler-alert"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS",
+    "Web Push"
+   ],
+   "note": "Cancels and reverts prices in Clover"
+  },
+  {
+   "action": "delete-sale-schedule",
+   "line": 40474,
+   "methods": [
+    "POST"
+   ],
+   "auth": "inventory access (admin+)",
+   "businessGate": "bl",
+   "domain": "sale-scheduler",
+   "d1Reads": [
+    "sale_schedules"
+   ],
+   "d1Writes": [
+    "sale_schedules"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes schedule row"
+  },
+  {
+   "action": "run-sale-scheduler-now",
+   "line": 40491,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser write)",
+   "businessGate": "bl",
+   "domain": "sale-scheduler",
+   "d1Reads": [
+    "push_subscriptions",
+    "sale_schedules",
+    "users"
+   ],
+   "d1Writes": [
+    "push_subscriptions",
+    "sale_schedules"
+   ],
+   "kvReads": [
+    "sale-scheduler-alert"
+   ],
+   "kvWrites": [
+    "sale-scheduler-alert"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS",
+    "Web Push"
+   ],
+   "note": "Runs scheduler tick now"
+  },
+  {
+   "action": "live-plans",
+   "line": 24379,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; live units scope",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "business_units",
+    "live_plan_budgets",
+    "live_plan_days_off",
+    "live_plan_settings",
+    "live_show_plans",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Show Planner plans read"
+  },
+  {
+   "action": "retail-bins-pdf",
+   "line": 32192,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser or admin secret",
+   "businessGate": "bl",
+   "domain": "email",
+   "d1Reads": [
+    "daily_sales",
+    "item_day_lines"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "config:bin-groups",
+    "items:{store}:{date}"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Retail/bins daily PDF from item_day_lines"
+  },
+  {
+   "action": "ecom-daily-pdf",
+   "line": 32192,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "ecom",
+   "domain": "email",
+   "d1Reads": [
+    "ecom_orders"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "E-commerce daily PDF from ecom_orders"
+  },
+  {
+   "action": "backroom-count",
+   "line": 13887,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page backroom view [ACTION_PAGE backroom:view]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_counts",
+    "backroom_submissions"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Current count with categories"
+  },
+  {
+   "action": "backroom-submit",
+   "line": 13943,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page backroom edit (executive read-only) [ACTION_PAGE backroom:edit]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_submissions"
+   ],
+   "d1Writes": [
+    "backroom_counts",
+    "backroom_submission_log",
+    "backroom_submissions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves/submits weekly count"
+  },
+  {
+   "action": "backroom-log",
+   "line": 14044,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page backroom view [ACTION_PAGE backroom:view]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_counts",
+    "backroom_photos",
+    "backroom_submissions"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Count history"
+  },
+  {
+   "action": "backroom-all",
+   "line": 14099,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser/executive session",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_counts",
+    "backroom_photos",
+    "backroom_submissions"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "All-stores counts"
+  },
+  {
+   "action": "backroom-categories",
+   "line": 14183,
+   "methods": [
+    "GET"
+   ],
+   "auth": "GET page backroom view; POST admin/superuser [ACTION_PAGE backroom:view]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Backroom categories read/edit"
+  },
+  {
+   "action": "backroom-categories",
+   "line": 14188,
+   "methods": [
+    "POST"
+   ],
+   "auth": "GET page backroom view; POST admin/superuser [ACTION_PAGE backroom:view]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_counts"
+   ],
+   "d1Writes": [
+    "backroom_categories"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Backroom categories read/edit"
+  },
+  {
+   "action": "backroom-settings",
+   "line": 14249,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [],
+   "d1Writes": [
+    "page_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Backroom settings in page_settings"
+  },
+  {
+   "action": "backroom-location",
+   "line": 14265,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_summary_sends"
+   ],
+   "d1Writes": [
+    "page_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Per-location on/off periods"
+  },
+  {
+   "action": "backroom-summary",
+   "line": 14334,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_submissions",
+    "backroom_summary_sends",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Weekly summary status"
+  },
+  {
+   "action": "backroom-summary-settings",
+   "line": 14355,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "page_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Summary recipients/settings"
+  },
+  {
+   "action": "backroom-summary-preview",
+   "line": 14372,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_counts",
+    "backroom_submissions",
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Summary preview HTML"
+  },
+  {
+   "action": "backroom-summary-send",
+   "line": 14378,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_counts",
+    "backroom_submissions",
+    "backroom_summary_sends",
+    "daily_sales",
+    "reminder_sends",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "backroom_summary_sends"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend"
+   ],
+   "note": "Sends summary email now via Resend"
+  },
+  {
+   "action": "backroom-reminders",
+   "line": 14402,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin or superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_submissions",
+    "reminder_sends",
+    "users"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reminder settings and status"
+  },
+  {
+   "action": "backroom-reminders-save",
+   "line": 14427,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin or superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "users"
+   ],
+   "d1Writes": [
+    "page_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves reminder settings"
+  },
+  {
+   "action": "backroom-reminders-test",
+   "line": 14462,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin or superuser session only",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "push_subscriptions"
+   ],
+   "d1Writes": [
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Test reminder push"
+  },
+  {
+   "action": "backroom-photos",
+   "line": 14480,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page backroom view [ACTION_PAGE backroom:view]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_photos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Lists count photos"
+  },
+  {
+   "action": "backroom-photo",
+   "line": 14493,
+   "methods": [
+    "GET"
+   ],
+   "auth": "page backroom view [ACTION_PAGE backroom:view]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_photos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "read MEDIA"
+   ],
+   "externals": [],
+   "note": "Streams count photo from R2"
+  },
+  {
+   "action": "backroom-photo-upload",
+   "line": 14515,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page backroom edit [ACTION_PAGE backroom:edit]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_photos"
+   ],
+   "d1Writes": [
+    "backroom_photos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Uploads count photo to R2"
+  },
+  {
+   "action": "backroom-photo-update",
+   "line": 14604,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page backroom edit [ACTION_PAGE backroom:edit]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_categories",
+    "backroom_photos"
+   ],
+   "d1Writes": [
+    "backroom_photos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Re-tags a photo's category"
+  },
+  {
+   "action": "backroom-photo-delete",
+   "line": 14609,
+   "methods": [
+    "POST"
+   ],
+   "auth": "page backroom edit [ACTION_PAGE backroom:edit]",
+   "businessGate": "bl",
+   "domain": "backroom",
+   "d1Reads": [
+    "backroom_photos"
+   ],
+   "d1Writes": [
+    "backroom_photos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "write/delete MEDIA"
+   ],
+   "externals": [],
+   "note": "Deletes photo (R2 + soft delete)"
+  },
+  {
+   "action": "live-plan-budgets",
+   "line": 24368,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; live units scope",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "business_units",
+    "live_plan_budgets"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Show Planner budgets read"
+  },
+  {
+   "action": "live-plan-save",
+   "line": 24433,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "live_show_plans",
+    "whatnot_shows"
+   ],
+   "d1Writes": [
+    "live_show_plans"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves a show plan"
+  },
+  {
+   "action": "live-plan-delete",
+   "line": 24470,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "live_show_plans"
+   ],
+   "d1Writes": [
+    "live_show_plans"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes a show plan"
+  },
+  {
+   "action": "live-plan-copy-week",
+   "line": 24481,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "live_plan_days_off",
+    "live_show_plans",
+    "whatnot_show_analytics",
+    "whatnot_shows"
+   ],
+   "d1Writes": [
+    "live_show_plans"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Copies a week of plans"
+  },
+  {
+   "action": "live-plan-day",
+   "line": 24524,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [],
+   "d1Writes": [
+    "live_plan_days_off"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Marks a day off"
+  },
+  {
+   "action": "live-plan-settings",
+   "line": 24542,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "live_plan_settings"
+   ],
+   "d1Writes": [
+    "live_plan_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Planner settings"
+  },
+  {
+   "action": "live-plan-budget-save",
+   "line": 24573,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [],
+   "d1Writes": [
+    "live_plan_budgets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Saves a show budget"
+  },
+  {
+   "action": "live-plan-check-whatnot",
+   "line": 24613,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "whatnot_sync"
+   ],
+   "d1Writes": [
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Whatnot"
+   ],
+   "note": "Pulls scheduled shows from Whatnot"
+  },
+  {
+   "action": "whatnot-shows",
+   "line": 39678,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_products",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Whatnot shows from D1 mirror"
+  },
+  {
+   "action": "whatnot-items",
+   "line": 39678,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session + range scope; read-through key GET",
+   "businessGate": "bl",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [
+    "whatnot_order_items",
+    "whatnot_orders",
+    "whatnot_products",
+    "whatnot_show_analytics",
+    "whatnot_shows",
+    "whatnot_sync"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Whatnot items from D1 mirror"
+  },
+  {
+   "action": "live-plan-budget-delete",
+   "line": 24573,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin session only",
+   "businessGate": "live",
+   "domain": "live-sales/whatnot",
+   "d1Reads": [],
+   "d1Writes": [
+    "live_plan_budgets"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Deletes a show budget"
+  }
+ ],
+ "crons": [
+  {
+   "schedule": "55 3 * * *",
+   "note": "03:55 UTC nightly (11:55 PM ET). Only this cron reaches the nightly block; unnamed crons do nothing.",
+   "jobs": [
+    {
+     "name": "backroom-photo-retention (purgeBackroomPhotos)",
+     "does": "Deletes backroom count photos older than 8 weeks",
+     "d1Reads": [
+      "backroom_photos"
+     ],
+     "d1Writes": [
+      "backroom_photos"
+     ],
+     "kv": [],
+     "externals": [
+      "R2 MEDIA delete"
+     ],
+     "recipients": "none (failure push to superusers via superviseCronJob)"
+    },
+    {
+     "name": "nightly per-store snapshot",
+     "does": "For each store: pull Clover orders/refunds/categories, aggregate item sales, write daily_sales and KV item/item-hours snapshots plus discount + item_day_lines",
+     "d1Reads": [
+      "daily_sales",
+      "discount_days"
+     ],
+     "d1Writes": [
+      "daily_sales",
+      "discount_days",
+      "discount_lines",
+      "item_day_lines"
+     ],
+     "kv": [
+      "read item-overrides:global, item-costs:global, category-costs:global, item-cats:{store}",
+      "write items:{store}:{date}, item-hours:{store}:{date}, sales:{store}:{date}"
+     ],
+     "externals": [
+      "Clover POS"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "clientCreatedTime sweep (snapshotDayByClientTime)",
+     "does": "Re-snapshots today and 2 prior days bucketed by client sale time; rolls week summaries for affected weeks",
+     "d1Reads": [
+      "daily_sales",
+      "discount_days"
+     ],
+     "d1Writes": [
+      "daily_sales",
+      "discount_days",
+      "discount_lines",
+      "item_day_lines"
+     ],
+     "kv": [
+      "write items:/item-hours: keys",
+      "write week-summary:{store}:{week}"
+     ],
+     "externals": [
+      "Clover POS"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "bank transactions (bankTransactionsDay)",
+     "does": "Archives payment detail for today-3 per store so it outlives Clover retention",
+     "d1Reads": [
+      "daily_sales",
+      "payment_archive_days"
+     ],
+     "d1Writes": [
+      "payment_archive",
+      "payment_archive_days",
+      "payment_archive_items"
+     ],
+     "kv": [
+      "clover label-map caches"
+     ],
+     "externals": [
+      "Clover POS"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "week summary rollup (rollupWeekSummariesIfReady)",
+     "does": "Writes KV week-summary keys when 7 days are in D1",
+     "d1Reads": [
+      "daily_sales"
+     ],
+     "d1Writes": [],
+     "kv": [
+      "read items:{store}:{date}",
+      "write week-summary:{store}:{week}"
+     ],
+     "externals": [],
+     "recipients": "none"
+    },
+    {
+     "name": "Google Sheet import (importSheetToD1)",
+     "does": "Imports trailing-window budget/labor/sales from the HR Google Sheet into daily_sales; fills holes only",
+     "d1Reads": [],
+     "d1Writes": [
+      "daily_sales"
+     ],
+     "kv": [
+      "read sales:{store}:{date}"
+     ],
+     "externals": [
+      "Google Sheets (docs.google.com CSV)"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "dispatchCronFailureAlert",
+     "does": "If any store snapshot errored, pushes alert",
+     "d1Reads": [
+      "users",
+      "push_subscriptions"
+     ],
+     "d1Writes": [
+      "push_subscriptions (expired cleanup)"
+     ],
+     "kv": [],
+     "externals": [
+      "Web Push"
+     ],
+     "recipients": "all active superusers (push only)"
+    }
+   ]
+  },
+  {
+   "schedule": "* * * * *",
+   "note": "Every minute. Also runs on staging.",
+   "jobs": [
+    {
+     "name": "processSaleSchedules",
+     "does": "Activates pending sale prices and reverts expired ones in Clover; alerts on problems",
+     "d1Reads": [
+      "sale_schedules",
+      "users",
+      "push_subscriptions"
+     ],
+     "d1Writes": [
+      "sale_schedules",
+      "push_subscriptions (expired cleanup)"
+     ],
+     "kv": [
+      "read/write sale-scheduler-alert (1h marker)"
+     ],
+     "externals": [
+      "Clover POS",
+      "Web Push"
+     ],
+     "recipients": "superusers push on problems (max 1/hour)"
+    },
+    {
+     "name": "processScheduledPosts",
+     "does": "Publishes due scheduled bin posts to Facebook Pages or hands to Buffer; reads photos/videos from R2",
+     "d1Reads": [
+      "marketing_drafts",
+      "marketing_publish_log",
+      "marketing_photos",
+      "marketing_videos",
+      "marketing_thumbnails",
+      "facebook_page_targets",
+      "users",
+      "push_subscriptions"
+     ],
+     "d1Writes": [
+      "marketing_drafts",
+      "marketing_publish_log",
+      "push_subscriptions"
+     ],
+     "kv": [],
+     "externals": [
+      "Meta Graph",
+      "Buffer",
+      "Web Push",
+      "R2 MEDIA read"
+     ],
+     "recipients": "superusers push on schedule failure"
+    },
+    {
+     "name": "syncBufferPosts (recent)",
+     "does": "Checks Buffer for status of posts queued in last 30 min",
+     "d1Reads": [
+      "marketing_publish_log"
+     ],
+     "d1Writes": [
+      "marketing_publish_log",
+      "marketing_drafts"
+     ],
+     "kv": [],
+     "externals": [
+      "Buffer"
+     ],
+     "recipients": "superusers push on failure"
+    },
+    {
+     "name": "processBackroomSummary",
+     "does": "Sends weekly backroom summary email when due (not on staging)",
+     "d1Reads": [
+      "page_settings",
+      "backroom_categories",
+      "backroom_counts",
+      "backroom_submissions",
+      "backroom_summary_sends",
+      "daily_sales",
+      "user_grants",
+      "users"
+     ],
+     "d1Writes": [
+      "backroom_summary_sends"
+     ],
+     "kv": [],
+     "externals": [
+      "Resend"
+     ],
+     "recipients": "recipients chosen in Setup (page_settings backroom summary recipients); failures push to superusers"
+    },
+    {
+     "name": "processBackroomReminders",
+     "does": "Sends count reminders (push, email) to store managers/FW2 people",
+     "d1Reads": [
+      "page_settings",
+      "backroom_submissions",
+      "reminder_sends",
+      "notification_preferences",
+      "push_subscriptions",
+      "user_grants",
+      "users"
+     ],
+     "d1Writes": [
+      "reminder_sends",
+      "push_subscriptions (expired cleanup)"
+     ],
+     "kv": [],
+     "externals": [
+      "Web Push",
+      "Resend"
+     ],
+     "recipients": "store managers and FW2 recipients per reminder settings; throw alerts superusers hourly (KV alert keys)"
+    },
+    {
+     "name": "retailDrainQueue",
+     "does": "Auto retail price lookups for flagged manifests, 10 lines per tick; skippable via KV switch",
+     "d1Reads": [
+      "manifests",
+      "manifest_lines",
+      "item_cache"
+     ],
+     "d1Writes": [
+      "manifests",
+      "manifest_lines",
+      "item_cache",
+      "lookup_log"
+     ],
+     "kv": [
+      "read merch:retail-auto"
+     ],
+     "externals": [
+      "TinyFish",
+      "Firecrawl",
+      "Anthropic"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "syncSellercloud (when window due)",
+     "does": "Every 15 min copies Sellercloud orders to ecom_orders; nightly 35-day deep pass; fetches SKU photos",
+     "d1Reads": [
+      "ecom_order_items",
+      "ecom_products"
+     ],
+     "d1Writes": [
+      "ecom_orders",
+      "ecom_order_items",
+      "ecom_products"
+     ],
+     "kv": [
+      "write ecom:sync"
+     ],
+     "externals": [
+      "Sellercloud"
+     ],
+     "recipients": "none"
+    }
+   ]
+  },
+  {
+   "schedule": "0 11 * * 1",
+   "note": "Cloudflare DOW 1 = Sunday: 11:00 UTC Sunday (7 AM EDT).",
+   "jobs": [
+    {
+     "name": "dispatchWeeklyDigest (supervised)",
+     "does": "Builds Sun-Sat digest for prior week, emails + pushes chain-wide recipients",
+     "d1Reads": [
+      "daily_sales",
+      "notification_preferences",
+      "push_subscriptions",
+      "user_grants",
+      "users"
+     ],
+     "d1Writes": [
+      "notification_log",
+      "push_subscriptions (expired cleanup)"
+     ],
+     "kv": [],
+     "externals": [
+      "Resend",
+      "Web Push"
+     ],
+     "recipients": "chainWideRecipients: active superusers/admins with Bargain Lane access to every store, who have weekly_digest on; failure push to superusers"
+    }
+   ]
+  },
+  {
+   "schedule": "0 * * * *",
+   "note": "Top of every hour (ET hour check inside).",
+   "jobs": [
+    {
+     "name": "dispatchDailySummary (only when ET hour = 5)",
+     "does": "Executive Summary email (chain-wide + DTC copy with E-commerce, PDF attachments) plus one-line push; also store-scoped pass for managers",
+     "d1Reads": [
+      "daily_sales",
+      "channel_sales",
+      "ecom_orders",
+      "item_day_lines",
+      "whatnot_orders",
+      "whatnot_shows",
+      "whatnot_ledger",
+      "whatnot_order_items",
+      "whatnot_show_analytics",
+      "whatnot_sync",
+      "notification_preferences",
+      "push_subscriptions",
+      "user_grants",
+      "users"
+     ],
+     "d1Writes": [
+      "notification_log",
+      "push_subscriptions (expired cleanup)"
+     ],
+     "kv": [
+      "read config:bin-groups, ecom:sync, items:{store}:{date}"
+     ],
+     "externals": [
+      "Resend",
+      "Web Push"
+     ],
+     "recipients": "chainWideRecipients (all-store BL admins/superusers) get chain-wide body; store-scoped managers get own-store body; opt-out via daily_summary pref; DTC copy only for E-commerce-entitled readers; failures push superusers"
+    },
+    {
+     "name": "dispatchIntervalSummary (supervised)",
+     "does": "Push only, 10 AM-8 PM ET; sales vs budget per recipient's stores (1h or 3h cadence)",
+     "d1Reads": [
+      "daily_sales",
+      "notification_preferences",
+      "users",
+      "user_grants",
+      "push_subscriptions"
+     ],
+     "d1Writes": [
+      "push_subscriptions (expired cleanup)"
+     ],
+     "kv": [],
+     "externals": [
+      "Web Push"
+     ],
+     "recipients": "active users with interval_summary != off and push enabled and financial role, scoped to their stores"
+    },
+    {
+     "name": "ingestFacebookComments",
+     "does": "Pulls comments on last-30-day published posts into fb_comments for review queue",
+     "d1Reads": [
+      "marketing_publish_log",
+      "fb_comments"
+     ],
+     "d1Writes": [
+      "fb_comments"
+     ],
+     "kv": [],
+     "externals": [
+      "Meta Graph"
+     ],
+     "recipients": "none (inert until Page token has comment-read scope)"
+    },
+    {
+     "name": "syncBufferPosts (older)",
+     "does": "Marks Buffer posts unconfirmed after 48h; rechecks 30 min-48 h old queued posts",
+     "d1Reads": [
+      "marketing_publish_log",
+      "users",
+      "push_subscriptions"
+     ],
+     "d1Writes": [
+      "marketing_publish_log",
+      "marketing_drafts",
+      "push_subscriptions"
+     ],
+     "kv": [],
+     "externals": [
+      "Buffer",
+      "Web Push"
+     ],
+     "recipients": "superusers push on failure"
+    },
+    {
+     "name": "abortStaleVideoUploads",
+     "does": "Aborts R2 multipart uploads stuck >24h",
+     "d1Reads": [
+      "marketing_videos"
+     ],
+     "d1Writes": [
+      "marketing_videos"
+     ],
+     "kv": [],
+     "externals": [
+      "R2 MEDIA multipart abort"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "syncWhatnot",
+     "does": "Mirrors Whatnot shows, analytics, ledger, orders, items, products; writes live sales into channel_sales/daily_sales",
+     "d1Reads": [
+      "channel_sales",
+      "whatnot_*"
+     ],
+     "d1Writes": [
+      "whatnot_shows",
+      "whatnot_show_analytics",
+      "whatnot_ledger",
+      "whatnot_orders",
+      "whatnot_order_items",
+      "whatnot_products",
+      "whatnot_sync",
+      "channel_sales",
+      "daily_sales"
+     ],
+     "kv": [],
+     "externals": [
+      "Whatnot (main + second account)"
+     ],
+     "recipients": "none"
+    }
+   ]
+  },
+  {
+   "schedule": "30 10 * * *",
+   "note": "10:30 UTC daily. Also runs on staging.",
+   "jobs": [
+    {
+     "name": "fetchMetaInsights",
+     "does": "Refreshes Meta Marketing ad insights",
+     "d1Reads": [],
+     "d1Writes": [
+      "meta_ad_insights"
+     ],
+     "kv": [],
+     "externals": [
+      "Meta Graph"
+     ],
+     "recipients": "none"
+    },
+    {
+     "name": "purgeProblemReports",
+     "does": "Deletes problem reports older than 30 days",
+     "d1Reads": [],
+     "d1Writes": [
+      "problem_reports",
+      "problem_kinds (as coded)"
+     ],
+     "kv": [],
+     "externals": [],
+     "recipients": "none"
+    }
+   ]
+  }
+ ],
+ "fallthrough": {
+  "note": "GET ?store=BL1 with no action (an unknown action returns 404 before it). Pulls today (ET) Clover orders, refunds, item categories; returns raw orders plus aggregate (bin/retail split, channels); in background snapshots today to KV and D1. Needs session or admin secret; canAccessStore check; financial gate applies.",
+  "touches": [
+   "Clover POS (orders, refunds, item categories via {STORE}_MERCHANT_ID/{STORE}_API_TOKEN)",
+   "D1 daily_sales (write via saveSnapshot, read for manual-override guard)",
+   "KV sales:{store}:{date} (write)",
+   "KV item-cats:{store}, item-overrides:global, item-costs:global (read)"
+  ]
+ }
+}

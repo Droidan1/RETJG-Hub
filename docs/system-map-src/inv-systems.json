@@ -1,0 +1,1022 @@
+{
+ "externals": [
+  {
+   "id": "clover",
+   "name": "Clover POS (7 merchant accounts: BL1,2,4,8,12,14,16; BL16 reuses BL12 account)",
+   "direction": "both",
+   "secrets": [
+    "BL1_API_TOKEN",
+    "BL2_API_TOKEN",
+    "BL4_API_TOKEN",
+    "BL8_API_TOKEN",
+    "BL12_API_TOKEN",
+    "BL14_API_TOKEN",
+    "BL16_API_TOKEN",
+    "(merchant ids are plain vars in wrangler.toml)"
+   ],
+   "usedFor": [
+    "hub pulls orders/payments/refunds/line items for sales, hourly, item and category data (nightly 03:55 UTC snapshot, live pulls)",
+    "hub WRITES: sale scheduler changes item prices every minute; MCP create/update/delete_clover_item; item category dissociation"
+   ],
+   "status": "live",
+   "statusSource": "worker.js (api.clover.com, 29 refs; env[`${store}_API_TOKEN`]); MEMORY.md/auto-memory clover-item-write-api",
+   "note": "Clover returns LESS not errors as retention (~90d) decays; BL8 closed, BL2 closed 2026-12-10 note in memory."
+  },
+  {
+   "id": "resend",
+   "name": "Resend (email)",
+   "direction": "push",
+   "secrets": [
+    "RESEND_API_KEY",
+    "TICKETS_FROM (var)"
+   ],
+   "usedFor": [
+    "all outbound email (see emails list)"
+   ],
+   "status": "live",
+   "statusSource": "worker.js resendSend line ~22067; auto-memory resend-vs-cloudflare-email (staying on Resend)",
+   "note": "2xx = accepted not delivered; 3 attempts with Idempotency-Key. Sender noreply@retjghub.com; tickets from Bargain Lane <noreply@retjghub.com> (TICKETS_FROM override)."
+  },
+  {
+   "id": "webpush",
+   "name": "Web Push (VAPID) to installed PWAs",
+   "direction": "push",
+   "secrets": [
+    "VAPID_PUBLIC_KEY",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_SUBJECT (var)"
+   ],
+   "usedFor": [
+    "see pushes list"
+   ],
+   "status": "live",
+   "statusSource": "worker.js sendWebPush line 16614",
+   "note": "Subscriptions in D1 push_subscriptions; per-user prefs in notification_preferences."
+  },
+  {
+   "id": "meta",
+   "name": "Meta Graph API (Facebook Pages, Instagram?, Marketing insights)",
+   "direction": "both",
+   "secrets": [
+    "META_PAGE_TOKENS",
+    "META_PAGE_TOKEN",
+    "META_ACCESS_TOKEN",
+    "META_AD_ACCOUNTS",
+    "META_API_VERSION"
+   ],
+   "usedFor": [
+    "daily ads insights refresh (cron 30 10 * * *)",
+    "Content Studio publish to Facebook Pages (old path; Buffer path used when BUFFER_API_KEY set)",
+    "Boost post as PAUSED ad",
+    "Facebook comment ingest hourly (review queue, no auto-send)"
+   ],
+   "status": "mixed: insights cron live; page publishing superseded by Buffer; comment ingest INERT in prod until Page token has pages_read_user_content",
+   "statusSource": "worker.js scheduled(); auto-memory fb-comment-queue, fb-page-publishing, marketing-meta-ads (some memory notes are stale, from Jul-Oct)",
+   "note": "Meta app 'Bargain Lane Reporting' possibly still in Development mode (reach problem) - unverified. Boost feature migration-032 may not be on prod (PLAN.md)."
+  },
+  {
+   "id": "buffer",
+   "name": "Buffer (GraphQL API api.buffer.com)",
+   "direction": "push + pull",
+   "secrets": [
+    "BUFFER_API_KEY",
+    "SITE_BUFFER_DRAFTS (switch off|test|on)"
+   ],
+   "usedFor": [
+    "Hub publishes Facebook + Google Business posts through Buffer",
+    "syncBufferPosts every minute (recent) and hourly (older) to read status back",
+    "website Bin Preview approval -> Buffer drafts (SITE_BUFFER_DRAFTS)"
+   ],
+   "status": "live for Content Studio publish (Google posts live 2026-10-27); website-preview drafts switch status unverified (default off/unset)",
+   "statusSource": "auto-memory buffer-evaluation; tasks/todo.md line ~1536-1555; worker.js 9285",
+   "note": "Buffer cannot take uploads: images fetched from public /p/ links. No idempotency key on createPost. Test GBP post owed."
+  },
+  {
+   "id": "whatnot",
+   "name": "Whatnot Seller API (two accounts: main + second)",
+   "direction": "pull (writes live sales into hub)",
+   "secrets": [
+    "WHATNOT_API_TOKEN",
+    "WHATNOT_API_TOKEN_2"
+   ],
+   "usedFor": [
+    "hourly syncWhatnot mirror of shows/orders/items into D1",
+    "Whatnot live sales counted in net sales and exec summary",
+    "MCP get_whatnot_*"
+   ],
+   "status": "live (second account live 2026-12-03 per memory index)",
+   "statusSource": "worker.js WHATNOT_ACCOUNTS line 23527; auto-memory index",
+   "note": "API cannot create shows (Show Planner is planning only). Old Gmail recap Apps Script feeder was removed."
+  },
+  {
+   "id": "sellercloud",
+   "name": "Sellercloud (jay.api.sellercloud.us) - E-Commerce",
+   "direction": "pull",
+   "secrets": [
+    "SELLERCLOUD_USERNAME",
+    "SELLERCLOUD_PASSWORD"
+   ],
+   "usedFor": [
+    "5 companies' orders -> ecom_orders every 15 min (35-day sweep nightly); E-Commerce overview and DTC exec summary"
+   ],
+   "status": "live",
+   "statusSource": "worker.js scheduled() sellercloudSyncWindow; auto-memory index (5 companies, 15-min sync, LIVE)",
+   "note": "Order lines carry no cost."
+  },
+  {
+   "id": "ebay",
+   "name": "eBay Case Handler (Raj's external handler)",
+   "direction": "pull-in (external POSTs to hub)",
+   "secrets": [
+    "EBAY_HANDLER_TOKEN"
+   ],
+   "usedFor": [
+    "ebay_cases ingest with X-Handler-Token; Cases page; push alerts (sendEbayAlert)"
+   ],
+   "status": "UNCERTAIN: PLAN.md says inert (no token); auto-memory says ebay_ tables + token exist on prod 2026-11-20 but receiving data unchecked; handler forcedShadow flag",
+   "statusSource": "PLAN.md line 78; auto-memory ebay-case-handler",
+   "note": "Handler lives outside this repo."
+  },
+  {
+   "id": "anthropic",
+   "name": "Anthropic API",
+   "direction": "push (calls)",
+   "secrets": [
+    "ANTHROPIC_API_KEY"
+   ],
+   "usedFor": [
+    "AI captions for Content Studio / bin-photo auto-draft",
+    "pallet tag reading (Sonnet), price scan / retail lookup, morning brief (hidden), Sign Studio help etc."
+   ],
+   "status": "live",
+   "statusSource": "worker.js 13 refs to api.anthropic.com; auto-memory anthropic-credits-outage (all AI dies at $0 credit)",
+   "note": "Never disable thinking on Opus 5 captions."
+  },
+  {
+   "id": "gemini",
+   "name": "Google Gemini image API",
+   "direction": "push (calls)",
+   "secrets": [
+    "GEMINI_API_KEY",
+    "GEMINI_MODEL"
+   ],
+   "usedFor": [
+    "thumbnail-generate AI cover images (Content Studio)"
+   ],
+   "status": "on hold / staging (Google billing quota 429 as of 2026-07-08); prod status unverified",
+   "statusSource": "worker.js line ~27467; auto-memory ai-cover-generation",
+   "note": "Code comment still says OpenAI gpt-image-1 but the call is Gemini; no OPENAI key referenced in worker."
+  },
+  {
+   "id": "tinyfish_firecrawl",
+   "name": "TinyFish (search/fetch/agent) and Firecrawl",
+   "direction": "push (calls)",
+   "secrets": [
+    "TINYFISH_API_KEY",
+    "FIRECRAWL_API_KEY"
+   ],
+   "usedFor": [
+    "Price Scan retail price lookup (search+scrape), budget-capped; retailLog"
+   ],
+   "status": "live (budgeted); Firecrawl budget once uncapped by NaN bug (fixed)",
+   "statusSource": "worker.js lines 16679, 17427; auto-memory nan-budget-trap, retail-price-sources-research",
+   "note": "Retail-price research recommends Walmart Affiliate API/RedCircle (planned, not built)."
+  },
+  {
+   "id": "cf_analytics",
+   "name": "Cloudflare GraphQL + Analytics Engine SQL API",
+   "direction": "pull",
+   "secrets": [
+    "CF_ANALYTICS_TOKEN",
+    "SITE_ANALYTICS_ACCOUNT",
+    "SITE_ANALYTICS_SITE_TAG (var)"
+   ],
+   "usedFor": [
+    "Hub Website > Analytics: visitors from Cloudflare Web Analytics (bargainlane.com) and Directions taps from dataset bargainlane_site_events"
+   ],
+   "status": "live",
+   "statusSource": "worker.js 10725-10854; bargainlane-site wrangler.toml; auto-memory website-analytics",
+   "note": "CF samples queries over 7 days; hub uses 7-day pieces."
+  },
+  {
+   "id": "google_sheet",
+   "name": "Google Sheets labor/budget sheet (gviz, public read)",
+   "direction": "pull",
+   "secrets": [
+    "(none; SHEET_ID constant 17byTs8k...)"
+   ],
+   "usedFor": [
+    "nightly trailing-window importSheetToD1: budget, budget labor %/hours, hours into daily_sales (after Clover snapshot)"
+   ],
+   "status": "live",
+   "statusSource": "worker.js scheduled() 55 3 cron + importSheetToD1 line 25175",
+   "note": "Sheet is hand-entered by HR; Clover figures win for sales."
+  },
+  {
+   "id": "cf_pages",
+   "name": "Cloudflare R2 / Images / rate limiters",
+   "direction": "internal",
+   "secrets": [
+    "bindings MEDIA (R2 bl-marketing-media), IMAGES, PROBLEM_SIGNED_OUT_LIMIT"
+   ],
+   "usedFor": [
+    "photos, videos, covers, public /p/ /t/ /v/ links, resized /public/v1/img ?w=480|960 webp"
+   ],
+   "status": "live",
+   "statusSource": "wrangler.toml",
+   "note": ""
+  },
+  {
+   "id": "mylty",
+   "name": "Mylty / Loyalzoo (rewards), BidFTA, Whatnot shop links",
+   "direction": "links only from site",
+   "secrets": [],
+   "usedFor": [
+    "bargainlane.com /rewards links out; slide buttons may point to BidFTA/Whatnot"
+   ],
+   "status": "live (links, no API)",
+   "statusSource": "bargainlane-site ORIENT.md",
+   "note": "Klaviyo email signup planned, not built."
+  },
+  {
+   "id": "looker",
+   "name": "Looker (auction results email) - see feeders",
+   "direction": "pull-in via Apps Script",
+   "secrets": [
+    "SNAPSHOT_SECRET (Script Property)"
+   ],
+   "usedFor": [
+    "online auction sales per store/day"
+   ],
+   "status": "live",
+   "statusSource": "scripts/auction-email-ingest.gs; tasks/todo.md ~3564",
+   "note": "Auction platform is BidFTA-ish; hub only sees Looker CSV."
+  }
+ ],
+ "website": {
+  "repo": "/Users/brianhoward/Projects/bargainlane-site (private GitHub Droidan1/bargainlane-site)",
+  "host": "bargainlane.com (+ www 301, bargainlane-site.<acct>.workers.dev preview, noindex); launched 2026-12-03; Cloudflare worker; Analytics Engine dataset bargainlane_site_events; Cloudflare Web Analytics beacon; rate limiter TICKETS_LIMIT",
+  "routes": [
+   {
+    "path": "/",
+    "readsFromHub": [
+     "/public/v1/stores/<code> x4 (BL1,BL4,BL14,BL16)",
+     "/public/v1/slides"
+    ],
+    "note": "home hero slides + bin ladder + highlights"
+   },
+   {
+    "path": "/stores",
+    "readsFromHub": [
+     "/public/v1/stores/<code> x4"
+    ],
+    "note": "store cards"
+   },
+   {
+    "path": "/stores/<dupont|coliseum|indy-east|battle-creek>",
+    "readsFromHub": [
+     "/public/v1/stores/<code>",
+     "/public/v1/tickets (when tickets live)",
+     "/public/v1/img/<previewId>/<photoId>.<ext>?w=480|960"
+    ],
+    "note": "hours, bin price tiers, bin preview + retail highlights; Directions link pings /t/directions/<slug>"
+   },
+   {
+    "path": "/bargain-bins",
+    "readsFromHub": [
+     "/public/v1/stores/<code> x4"
+    ],
+    "note": "this cycle's price ladder"
+   },
+   {
+    "path": "/rewards, /faqs, /return-policy, /about, /terms, /privacy, /gift-cards",
+    "readsFromHub": [],
+    "note": "static words in the site repo; rewards links to Mylty"
+   },
+   {
+    "path": "/tickets, /tickets/sent, /ticket/<token>[/cancel], /unsubscribe/<token>",
+    "readsFromHub": [
+     "GET /public/v1/tickets",
+     "POST /public/v1/tickets/reserve|order|cancel|unsubscribe (x-site-key SITE_TICKETS_KEY)"
+    ],
+    "note": "Friday bin tickets; hub sends the confirmation email"
+   },
+   {
+    "path": "/t/directions/<slug>",
+    "readsFromHub": [],
+    "note": "writes one Analytics Engine point (dataset bargainlane_site_events), read back by hub Website > Analytics"
+   },
+   {
+    "path": "/robots.txt, /sitemap.xml, old WordPress paths (301)",
+    "readsFromHub": [],
+    "note": "gateway; www/http 301 to https://bargainlane.com"
+   }
+  ],
+  "hubPublicRoutes": [
+   {
+    "path": "/public/v1/* dispatcher (above auth gates)",
+    "handler": "servePublicSite",
+    "line": 9481
+   },
+   {
+    "path": "GET /public/v1/stores/<BLn>",
+    "handler": "servePublicSite (SITE_STORE_PATH)",
+    "line": 9481
+   },
+   {
+    "path": "GET /public/v1/slides",
+    "handler": "servePublicSlides",
+    "line": 10547
+   },
+   {
+    "path": "GET /public/v1/img/slide/<slideId>/<photoId>.<ext>",
+    "handler": "servePublicSlideImage",
+    "line": 10583
+   },
+   {
+    "path": "GET /public/v1/img/<previewId>/<photoId>.<ext>[?w=]",
+    "handler": "servePublicPreviewImage",
+    "line": 9590
+   },
+   {
+    "path": "GET /public/v1/tickets",
+    "handler": "servePublicTickets",
+    "line": 11825
+   },
+   {
+    "path": "POST /public/v1/tickets/{reserve,order,cancel,unsubscribe}",
+    "handler": "servePublicTicketPost",
+    "line": 12069
+   },
+   {
+    "path": "GET /p/<id>-<uuid>.<ext> and /t/ (public photos/covers, used by Buffer)",
+    "handler": "servePublicPhoto",
+    "line": 9247
+   },
+   {
+    "path": "GET /v/<...> store videos (Range)",
+    "handler": "servePublicVideo",
+    "line": 12700
+   }
+  ],
+  "writesToHub": [
+   "POST /public/v1/tickets/reserve|order|cancel|unsubscribe (server to server, x-site-key SITE_TICKETS_KEY, x-client-ip)",
+   "no other writes; Directions taps go to Cloudflare Analytics Engine, which the hub reads via SQL API"
+  ],
+  "status": "LIVE at bargainlane.com; 4 stores (BL1 Coliseum, BL4 Dupont, BL14 Battle Creek, BL16 Indy East; BL2 not on site); tickets live from 2026-12-11T13:30Z (Coliseum), images from hub /public/v1/img/ (approval re-checked per request, webp via IMAGES binding); /p/ R2 UUID links used by Buffer only, not the site; pages edge-cached <=60s"
+ },
+ "mcp": {
+  "host": "https://mcp.retjghub.com/mcp (worker retjg-mcp, service binding to clover-sales-api, KV OAUTH_KV)",
+  "auth": "Claude: static Bearer MCP_KEY (acts for MCP_KEY_USER usr_superuser_001; only caller that gets write tools); ChatGPT and Claude via OAuth 2.1 (workers-oauth-provider, client-id metadata docs allowlisted, sign in with RETJG HUB emailed code, only superuser/admin with all stores + Bargain Lane, scope mcp:read, read-only, re-checked hourly via agent-identity). Upstream uses REPORTING_API_KEY (=MORNING_BRIEFING_KEY) via X-API-Key; writes via AGENT_WRITE_KEY agent door with confirm/preview step",
+  "tools": [
+   {
+    "name": "list_stores",
+    "hubAction": "morning-briefing",
+    "rw": "read"
+   },
+   {
+    "name": "get_yesterday_sales",
+    "hubAction": "morning-briefing",
+    "rw": "read"
+   },
+   {
+    "name": "get_today_sales",
+    "hubAction": "afternoon-briefing",
+    "rw": "read"
+   },
+   {
+    "name": "get_sales_history",
+    "hubAction": "store-history",
+    "rw": "read"
+   },
+   {
+    "name": "get_retail_summary",
+    "hubAction": "weekly-summary",
+    "rw": "read"
+   },
+   {
+    "name": "get_store_categories",
+    "hubAction": "weekly-store-detail",
+    "rw": "read"
+   },
+   {
+    "name": "get_trailing_weeks",
+    "hubAction": "weekly-t13",
+    "rw": "read"
+   },
+   {
+    "name": "get_category_sales",
+    "hubAction": "category-series",
+    "rw": "read"
+   },
+   {
+    "name": "get_category_sales_by_hour",
+    "hubAction": "category-hours",
+    "rw": "read"
+   },
+   {
+    "name": "get_labor",
+    "hubAction": "labor",
+    "rw": "read"
+   },
+   {
+    "name": "get_labor_plan",
+    "hubAction": "labor-plan",
+    "rw": "read"
+   },
+   {
+    "name": "get_inventory_items",
+    "hubAction": "inventory-items",
+    "rw": "read"
+   },
+   {
+    "name": "get_sale_schedules",
+    "hubAction": "list-sale-schedules",
+    "rw": "read"
+   },
+   {
+    "name": "get_bin_dumps",
+    "hubAction": "bin-dump-list",
+    "rw": "read"
+   },
+   {
+    "name": "get_trucks",
+    "hubAction": "truck-list",
+    "rw": "read"
+   },
+   {
+    "name": "get_truck",
+    "hubAction": "truck-detail / truck-current",
+    "rw": "read"
+   },
+   {
+    "name": "get_out_of_stock",
+    "hubAction": "mos-list",
+    "rw": "read"
+   },
+   {
+    "name": "get_supply_requests",
+    "hubAction": "supply-requests",
+    "rw": "read"
+   },
+   {
+    "name": "get_supply_request",
+    "hubAction": "supply-request",
+    "rw": "read"
+   },
+   {
+    "name": "get_supply_budgets",
+    "hubAction": "supply-budgets",
+    "rw": "read"
+   },
+   {
+    "name": "get_item_sales",
+    "hubAction": "item-sales",
+    "rw": "read"
+   },
+   {
+    "name": "get_item_mapping",
+    "hubAction": "item-lines",
+    "rw": "read"
+   },
+   {
+    "name": "get_whatnot_shows",
+    "hubAction": "whatnot-shows",
+    "rw": "read"
+   },
+   {
+    "name": "get_whatnot_items",
+    "hubAction": "whatnot-items",
+    "rw": "read"
+   },
+   {
+    "name": "get_whatnot_products",
+    "hubAction": "whatnot-products",
+    "rw": "read"
+   },
+   {
+    "name": "get_discounts",
+    "hubAction": "discounts",
+    "rw": "read"
+   },
+   {
+    "name": "get_discount_classes",
+    "hubAction": "discount-classes",
+    "rw": "read"
+   },
+   {
+    "name": "get_returns",
+    "hubAction": "returns",
+    "rw": "read"
+   },
+   {
+    "name": "get_bin_split",
+    "hubAction": "bin-split",
+    "rw": "read"
+   },
+   {
+    "name": "get_live_item_sales",
+    "hubAction": "live-items",
+    "rw": "read"
+   },
+   {
+    "name": "get_ticket_sizes",
+    "hubAction": "ticket-sizes",
+    "rw": "read"
+   },
+   {
+    "name": "get_website_store",
+    "hubAction": "store-settings",
+    "rw": "read"
+   },
+   {
+    "name": "get_website_previews",
+    "hubAction": "bin-previews",
+    "rw": "read"
+   },
+   {
+    "name": "get_website_slides",
+    "hubAction": "site-slides",
+    "rw": "read"
+   },
+   {
+    "name": "get_website_photos",
+    "hubAction": "site-slide-photos",
+    "rw": "read"
+   },
+   {
+    "name": "get_website_analytics",
+    "hubAction": "site-analytics",
+    "rw": "read"
+   },
+   {
+    "name": "update_supply_request",
+    "hubAction": "supply-request-status / supply-request-fulfillment",
+    "rw": "write"
+   },
+   {
+    "name": "create_clover_item",
+    "hubAction": "create-clover-item",
+    "rw": "write"
+   },
+   {
+    "name": "update_clover_item",
+    "hubAction": "update-clover-item",
+    "rw": "write"
+   },
+   {
+    "name": "delete_clover_item",
+    "hubAction": "delete-clover-item",
+    "rw": "write"
+   },
+   {
+    "name": "save_website_preview",
+    "hubAction": "bin-preview-save, -submit, -review",
+    "rw": "write"
+   },
+   {
+    "name": "change_website_preview",
+    "hubAction": "bin-preview-submit/review/pull/social",
+    "rw": "write"
+   },
+   {
+    "name": "update_website_store",
+    "hubAction": "store-settings-save",
+    "rw": "write"
+   },
+   {
+    "name": "set_website_store_day",
+    "hubAction": "store-override-save",
+    "rw": "write"
+   },
+   {
+    "name": "save_website_slide",
+    "hubAction": "site-slide-save, site-slide-approve",
+    "rw": "write"
+   },
+   {
+    "name": "change_website_slide",
+    "hubAction": "site-slide-approve / site-slide-pull",
+    "rw": "write"
+   },
+   {
+    "name": "order_website_slides",
+    "hubAction": "site-slide-order",
+    "rw": "write"
+   },
+   {
+    "name": "upload_website_photo",
+    "hubAction": "photo-upload",
+    "rw": "write"
+   },
+   {
+    "name": "create_website_photo_upload_link",
+    "hubAction": "photo-upload-link-create",
+    "rw": "write"
+   },
+   {
+    "name": "check_website_photo_upload",
+    "hubAction": "photo-upload-link-status",
+    "rw": "write"
+   }
+  ]
+ },
+ "cli": {
+  "commands": [
+   {
+    "name": "retjg stores",
+    "hubAction": "morning-briefing"
+   },
+   {
+    "name": "retjg yesterday-sales",
+    "hubAction": "morning-briefing"
+   },
+   {
+    "name": "retjg today-sales",
+    "hubAction": "afternoon-briefing"
+   },
+   {
+    "name": "retjg sales-history",
+    "hubAction": "store-history"
+   },
+   {
+    "name": "retjg retail-summary",
+    "hubAction": "weekly-summary"
+   },
+   {
+    "name": "retjg store-categories",
+    "hubAction": "weekly-store-detail"
+   },
+   {
+    "name": "retjg trailing-weeks",
+    "hubAction": "weekly-t13"
+   },
+   {
+    "name": "retjg category-sales",
+    "hubAction": "category-series"
+   },
+   {
+    "name": "retjg category-sales-by-hour",
+    "hubAction": "category-hours"
+   },
+   {
+    "name": "retjg labor",
+    "hubAction": "labor"
+   },
+   {
+    "name": "retjg labor-plan",
+    "hubAction": "labor-plan"
+   },
+   {
+    "name": "retjg inventory-items",
+    "hubAction": "inventory-items"
+   },
+   {
+    "name": "retjg sale-schedules",
+    "hubAction": "list-sale-schedules"
+   },
+   {
+    "name": "retjg bin-dumps",
+    "hubAction": "bin-dump-list"
+   },
+   {
+    "name": "retjg trucks",
+    "hubAction": "truck-list"
+   },
+   {
+    "name": "retjg truck",
+    "hubAction": "truck-detail / truck-current"
+   },
+   {
+    "name": "retjg out-of-stock",
+    "hubAction": "mos-list"
+   },
+   {
+    "name": "retjg supply-requests",
+    "hubAction": "supply-requests"
+   },
+   {
+    "name": "retjg supply-request",
+    "hubAction": "supply-request"
+   },
+   {
+    "name": "retjg supply-budgets",
+    "hubAction": "supply-budgets"
+   },
+   {
+    "name": "retjg item-sales",
+    "hubAction": "item-sales"
+   },
+   {
+    "name": "retjg item-mapping",
+    "hubAction": "item-lines"
+   },
+   {
+    "name": "retjg whatnot-shows",
+    "hubAction": "whatnot-shows"
+   },
+   {
+    "name": "retjg whatnot-items",
+    "hubAction": "whatnot-items"
+   },
+   {
+    "name": "retjg whatnot-products",
+    "hubAction": "whatnot-products"
+   },
+   {
+    "name": "retjg discounts",
+    "hubAction": "discounts"
+   },
+   {
+    "name": "retjg discount-classes",
+    "hubAction": "discount-classes"
+   },
+   {
+    "name": "retjg returns",
+    "hubAction": "returns"
+   },
+   {
+    "name": "retjg bin-split",
+    "hubAction": "bin-split"
+   },
+   {
+    "name": "retjg live-item-sales",
+    "hubAction": "live-items"
+   },
+   {
+    "name": "retjg ticket-sizes",
+    "hubAction": "ticket-sizes"
+   },
+   {
+    "name": "retjg website-store",
+    "hubAction": "store-settings"
+   },
+   {
+    "name": "retjg website-previews",
+    "hubAction": "bin-previews"
+   },
+   {
+    "name": "retjg website-slides",
+    "hubAction": "site-slides"
+   },
+   {
+    "name": "retjg website-photos",
+    "hubAction": "site-slide-photos"
+   },
+   {
+    "name": "retjg website-analytics",
+    "hubAction": "site-analytics"
+   }
+  ]
+ },
+ "feeders": [
+  {
+   "name": "Auction results email ingest",
+   "file": "scripts/auction-email-ingest.gs",
+   "source": "Gmail (bhoward@bargainlane.com) - Looker 'Bargain Lane Auction Results' zip, details.csv summed per site/day (BLB=BL14, SBN=BL2, FTW=BL1, BND=BL16)",
+   "schedule": "Apps Script time trigger runDaily every 10 min; Looker sends ~06:00 UTC daily; fails if newest email >30h old",
+   "hubAction": "POST /?action=ingest channel=auction (X-Snapshot-Secret / SNAPSHOT_SECRET)",
+   "status": "live (set up 2026-10-23)"
+  },
+  {
+   "name": "Whatnot recap email feeder",
+   "file": "scripts/whatnot-recap-ingest.gs (REMOVED)",
+   "source": "Gmail Whatnot recap",
+   "schedule": "-",
+   "hubAction": "/?action=ingest",
+   "status": "retired; replaced by Whatnot Seller API sync; Brian owed deleting the trigger (todo.md line ~3058)"
+  },
+  {
+   "name": "Labor/budget Google Sheet import",
+   "file": "worker.js importSheetToD1 (no .gs; hub pulls the sheet via gviz)",
+   "source": "Google Sheet 17byTs8k... tabs per store",
+   "schedule": "nightly with 55 3 cron, trailing window",
+   "hubAction": "internal (daily_sales upsert); ?action=backfill is the manual admin version",
+   "status": "live"
+  },
+  {
+   "name": "eBay case handler",
+   "file": "external (Raj), not in repo",
+   "source": "eBay cases",
+   "schedule": "unknown",
+   "hubAction": "POST ebay ingest with X-Handler-Token",
+   "status": "uncertain (see externals)"
+  },
+  {
+   "name": "Paylocity hours feed",
+   "file": "none",
+   "source": "Paylocity report -> SFTP (NAS) -> Drive -> Apps Script (lead)",
+   "schedule": "-",
+   "hubAction": "not built",
+   "status": "planned/evaluated only; hours still come from the Sheet; labor % uses flat rate"
+  }
+ ],
+ "emails": [
+  {
+   "name": "Executive Summary (daily, DTC variant with E-Commerce for those who may see it)",
+   "trigger": "hourly cron 0 * * * *, fires at 5 AM ET (dispatchDailySummary)",
+   "recipients": "chain-wide users (superusers/admins with all stores) opted in via notification_preferences.daily_summary; scoped managers get a scoped version (dispatchScopedDailySummaries); PDF attachments for live sales, bins/retail, ecom",
+   "note": "+ same-time push 'Sales Summary'. Test send variant [Test] via action."
+  },
+  {
+   "name": "Weekly Sales Digest",
+   "trigger": "cron 0 11 * * 1 (Sunday 7 AM ET)",
+   "recipients": "opted-in users",
+   "note": "dispatchWeeklyDigest line 8840"
+  },
+  {
+   "name": "Truck received / Truck Down review email",
+   "trigger": "Truck Down in Inventory Receiver",
+   "recipients": "superusers + that store's managers always, plus Admin > Truck emails list (per-address store scope; per-person store opt-outs); BOL PDF/image attached",
+   "note": "auto-memory truck-email-recipients; todo.md 2026-12-10/11"
+  },
+  {
+   "name": "Supply request new / status update",
+   "trigger": "supply request created / status change / comment",
+   "recipients": "superusers (new); requester (status/comment)",
+   "note": "lines ~16261, 16394"
+  },
+  {
+   "name": "Login link / one-time code",
+   "trigger": "auth-login",
+   "recipients": "the requesting email",
+   "note": "ok:true even with no matching user; subject 'Your RETJG HUB login link'"
+  },
+  {
+   "name": "Invite 'You're in - welcome to RETJG HUB'",
+   "trigger": "admin invites user",
+   "recipients": "invitee",
+   "note": "reply-to bhoward@bargainlane.com"
+  },
+  {
+   "name": "Backroom Inventory weekly summary",
+   "trigger": "every-minute cron, on admin-set schedule (Admin > Page reminders)",
+   "recipients": "admins/superusers chosen in settings",
+   "note": "processBackroomSummary"
+  },
+  {
+   "name": "Backroom count reminders",
+   "trigger": "every-minute cron on schedule until store's count is in",
+   "recipients": "store managers (also push)",
+   "note": "processBackroomReminders"
+  },
+  {
+   "name": "Friday bin ticket confirm / ticket / unsubscribe mails",
+   "trigger": "POST /public/v1/tickets/reserve|order from the website",
+   "recipients": "the customer who reserved (from Bargain Lane <noreply@retjghub.com>)",
+   "note": "TICKETS_FROM; live from 2026-12-11 13:30Z at Coliseum"
+  },
+  {
+   "name": "Cron failure / Scheduler alerts",
+   "trigger": "nightly snapshot store failure; sale scheduler problem",
+   "recipients": "superusers (push; email not found)",
+   "note": "push only per code"
+  }
+ ],
+ "pushes": [
+  {
+   "name": "Daily Sales Summary",
+   "trigger": "5 AM ET via hourly cron",
+   "recipients": "chain-wide and scoped users with push on + daily_summary"
+  },
+  {
+   "name": "Interval Sales Update",
+   "trigger": "hourly cron 0 * * * *, 10 AM-8 PM ET, per-user cadence interval_summary",
+   "recipients": "users with push_enabled and interval_summary != off, scoped to their stores"
+  },
+  {
+   "name": "Weekly digest push",
+   "trigger": "Sunday cron",
+   "recipients": "opted-in users"
+  },
+  {
+   "name": "Cron/snapshot failure alert",
+   "trigger": "nightly 55 3 cron when a store snapshot errors",
+   "recipients": "superusers"
+  },
+  {
+   "name": "Sale scheduler needs a look; Scheduled post failed",
+   "trigger": "every-minute cron failures",
+   "recipients": "superusers"
+  },
+  {
+   "name": "Backroom count due",
+   "trigger": "reminder cron",
+   "recipients": "store managers who haven't counted"
+  },
+  {
+   "name": "Supply request new / confirm / status / comment / 80% budget",
+   "trigger": "supply actions",
+   "recipients": "superusers; requester; (np.supply_notifications)"
+  },
+  {
+   "name": "Photo upload alert",
+   "trigger": "marketing photo upload (notifyPhotoUpload)",
+   "recipients": "superusers+admins with upload_alerts"
+  },
+  {
+   "name": "eBay case alerts",
+   "trigger": "ebay ingest tiers",
+   "recipients": "users with ebay_alerts"
+  },
+  {
+   "name": "Problem report push",
+   "trigger": "new problem report (PROBLEM_PUSH=on in prod), max 6/hour",
+   "recipients": "superusers"
+  }
+ ],
+ "deploy": [
+  {
+   "piece": "Frontend app (www.retjghub.com)",
+   "how": "push to main -> GitHub Actions deploy-pages.yml builds with scripts/build.sh -> GitHub Pages (NOT Cloudflare Pages; CLAUDE.md wording is outdated). Staging = Cloudflare Pages staging.retjghub.com"
+  },
+  {
+   "piece": "Hub worker clover-sales-api (api.retjghub.com)",
+   "how": "manual npx wrangler deploy from fresh origin/main; [build] predeploy-check.sh guard; migrations manual wrangler d1; staging env via --env staging (no crons except Meta + minute tick)"
+  },
+  {
+   "piece": "MCP worker retjg-mcp (mcp.retjghub.com)",
+   "how": "manual npx wrangler deploy -c mcp/wrangler.toml; service binding API -> clover-sales-api"
+  },
+  {
+   "piece": "Website worker bargainlane-site (bargainlane.com, www, workers.dev preview)",
+   "how": "manual npx wrangler deploy in the site repo (private GitHub Droidan1/bargainlane-site; PRs merged by Brian, deploy waits for Brian)"
+  },
+  {
+   "piece": "CLI retjg",
+   "how": "directory copy to /opt/homebrew/lib/retjg + symlink; re-install after cli/ changes"
+  },
+  {
+   "piece": "Apps Script feeder",
+   "how": "pasted by hand into script.google.com project under bhoward@bargainlane.com; SNAPSHOT_SECRET as Script Property"
+  }
+ ],
+ "planned": [
+  {
+   "name": "Paylocity hours feed",
+   "doc": "auto-memory paylocity-hours-feed",
+   "connects": "Paylocity -> SFTP/Drive -> Apps Script -> hub",
+   "status": "evaluated, API too costly, SFTP lead; not built"
+  },
+  {
+   "name": "Flat Pricing (Paisley WMS)",
+   "doc": "docs/plans/flat-pricing.md (local untracked in old checkout)",
+   "connects": "Paisley fixed price buttons -> StoreLPN sticker / Price Scan",
+   "status": "review only"
+  },
+  {
+   "name": "Website email signup (Klaviyo)",
+   "doc": "docs/plans/bargainlane-website.md",
+   "connects": "site worker posts form to Klaviyo",
+   "status": "later (Brian 2026-12-03)"
+  },
+  {
+   "name": "Website Flash Sales / promo bar, Deals page, Weekly Flyer",
+   "doc": "docs/plans/bargainlane-website.md",
+   "connects": "Hub review flow -> site",
+   "status": "backlog/dropped for now"
+  },
+  {
+   "name": "Website draft-only MCP content tools / AI captions / Sign Studio assets",
+   "doc": "bargainlane-website.md Phase 3",
+   "connects": "MCP -> hub",
+   "status": "post-launch backlog (some website MCP tools already built)"
+  },
+  {
+   "name": "Bin tickets later slices (T4 wording, door grants, check-in)",
+   "doc": "docs/plans/bin-tickets.md",
+   "connects": "site <-> hub tickets",
+   "status": "T1-T3,T5 live; Dec 18 go-live pending Brian wording approval"
+  },
+  {
+   "name": "Show Planner",
+   "doc": "docs/plans/show-planner.md",
+   "connects": "Whatnot cannot create shows via API (planning only)",
+   "status": "live (planner); write-to-Whatnot impossible"
+  },
+  {
+   "name": "Live Item Sales & Bin Split",
+   "doc": "docs/plans/live-item-sales.md",
+   "connects": "Clover live pull -> MCP",
+   "status": "live"
+  },
+  {
+   "name": "Problem Reports phases 2-3",
+   "doc": "docs/plans/problem-reports-phase-*.md",
+   "connects": "app -> hub, push to superusers",
+   "status": "phases 1-3 live per memory"
+  },
+  {
+   "name": "Backroom Inventory",
+   "doc": "docs/plans/backroom-inventory.md",
+   "connects": "hub crons -> email/push",
+   "status": "live"
+  },
+  {
+   "name": "Retail price API (Walmart Affiliate/RedCircle)",
+   "doc": "auto-memory retail-price-sources-research",
+   "connects": "replace scrape in Price Scan",
+   "status": "research only"
+  }
+ ]
+}
