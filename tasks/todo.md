@@ -460,6 +460,31 @@ scroll, because a script can scroll a box with overflow hidden and a person can'
 caught. Two suites run at the same time can trip over the harness's one temp file (`scripts/lib/worker-harness.mjs:24`); `npm test` runs them
 one by one, so it never does.
 
+# Early-2026 item detail and daily sales from Clover's reports (2026-12-28) — data only, no code change
+
+**Ask:** the Hub is missing sales and item detail for early 2026; pull what Clover still has. The orders API returns
+nothing that old, but Clover's website reports do. Brian approved each write.
+
+- [x] 295 `items:` records written (274 empty days, 21 partial), read back 3 clean passes; category totals within
+      0.1% of Clover at every store. Backup id `2026-12-28-clover-report-import` (Repair console, 90 days).
+- [x] 168 `daily_sales` rows corrected (34 low, 22 with live sales counted twice, 112 order counts only), each checked
+      against Clover; the other rows unchanged. 55 hand-corrected rows skipped on his instruction.
+- [x] Order counts then filled on those 55 rows too (his ask; `order_count` only, sales and averages untouched), and
+      weeks 1-6 and 23 rebuilt.
+- [x] Averages (cart, items, ASP) filled on the same 55 rows. ASP is the Hub's own definition (non-bin net / non-bin units);
+      cart and items are per ALL orders, because Clover's report cannot say which orders were bin-only.
+- [x] My mistake, corrected with his OK: the 168 rows above first got ASP as net / all units; `avg_asp` rewritten on the
+      139 that were off by 5c or more, nothing else touched.
+- [x] Coliseum Jan 28 (hand-entered with live sales included, so they counted twice): `total` corrected with his OK, week 5
+      rebuilt.
+- [x] Six `daily_sales` rows dated `2026-04-31` (copies of May 1, no week) deleted with his OK: the range query compares
+      dates as text, so any range crossing Apr 30 / May 1 counted May 1 twice.
+- [x] Weekly rollups rebuilt: weeks 1-18 and 23 of 2026, matching the daily figures.
+
+## Review
+- No basket or hourly detail in Clover's report: those stay blank. Jan-Mar records carry no costs, so margin reads ~100%.
+
+
 # Directions links: the Hub refuses what the website would drop (2026-12-28) — LIVE (#541, main worker fc2815fd, retjg-mcp 5c023a98; bargainlane-site #64, version c74ae6e2); a bad link in the signed-in Store Settings page still to be tried
 
 **Ask (Brian):** fix the review findings on bargainlane-site's PR 64, the Hub part as its own pull request here.
@@ -3721,6 +3746,26 @@ schema change: rebuilding `supply_requests` to drop the cascade would itself cas
 ## Review
 - `npm test`: 13,213 assertions across 149 suites, all passed (new suite included).
 - Deploy: worker only, backward compatible (the page already handles an error answer). No migration.
+
+# Hourly push: "—" for unopened stores, "as of" for old figures (2026-11-20) — branch `claude/interval-push-unreported`
+
+**Ask:** report item #2. The hourly "Sales Update" push read a store nobody had opened today as
+"$0.00 / $budget -100%": today's sales only reach daily_sales on a dashboard load (snapshot-on-fetch), but the
+nightly Sheet import has already written today's row with its budget. Brian: show "—" or an "as of" time.
+
+- [x] `scripts/test-interval-summary-unreported.mjs`: real `worker.scheduled`, real VAPID + subscription keys, the
+      push DECRYPTED. **origin/main 3/7** (South Bend and Indy East read -100%; headline -77% for -63%). **Branch 10/0.**
+- [x] `dispatchIntervalSummary`: a store with no till evidence (`classifyReportingStatus` with `auction` blanked: live
+      sales synced during the day are not the till total the line shows) reads "Label —" and stays out of the
+      headline, which says "· N of M stores" when any are left out ("All Stores —" when none count). A figure older
+      than 60 min ends "· as of 10:10 AM". Holland stays `closed` → "$0.00 / $budget -100%" ON PURPOSE.
+- [x] `test-interval-summary.mjs`: its daily_sales gains the two columns now selected (6/6).
+
+## Review
+- Worker only: no page or cache change, no migration. Backward-compatible; deploy any time.
+- [x] LIVE 2026-12-30: #578 merged, worker b8a78e72 (before it de7bcc20). Three clean passes. The test now uses a real push
+      host, because the worker refuses made-up ones since #561.
+
 
 # Sale scheduler: no stuck prices, per-store items (2026-11-20) — branch `claude/sale-scheduler-fix`
 
