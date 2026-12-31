@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RETJG HUB system map</title>
+<meta name="claude:search" content="An interactive system map of a retail operations web app: every page, the data each one reads and writes, the outside services that feed it, and where data goes out. Click any box to trace its connections; lists show pages that share data without linking to each other, endpoints nothing calls and connectors that are not live. Also called an architecture map, dependency graph or data-flow diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Lilita+One&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f3ee,#0a0f1a);--band:light-dark(#ece8dc,#070b14);--panel:light-dark(#ffffff,#101826);--panel2:light-dark(#fafaf6,#16203a);
+--ink:light-dark(#14110a,#e7ecf3);--dim:light-dark(#5e5848,#8893a7);--line:light-dark(rgba(20,17,10,.14),rgba(255,255,255,.09));
+--acc:light-dark(#166534,#22c55e);--blue:light-dark(#1d4ed8,#60a5fa);--warn:light-dark(#854d0e,#f59e0b);--bad:light-dark(#b91c1c,#f87171);
+--edge:light-dark(rgba(20,17,10,.17),rgba(231,236,243,.14))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--band);border-bottom:1px solid var(--line)}
+h1{font:400 clamp(32px,5vw,48px)/1.05 "Lilita One",Geist,sans-serif;margin:0 0 10px}
+h2{font:400 clamp(24px,3vw,32px)/1.1 "Lilita One",Geist,sans-serif;margin:0 0 6px}
+h3{font-size:18px;margin:0 0 4px;line-height:1.25}
+h4{font-size:13px;font-weight:600;color:var(--dim);margin:14px 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+.lede{font-size:17px;max-width:72ch}
+.dim{color:var(--dim)}
+.small{font-size:13px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:20px}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.fig b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.fig span{font-size:13px;color:var(--dim)}
+.fig.hot b{color:var(--acc)}
+nav.scroll{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;margin-top:18px;padding-bottom:2px}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:8px 14px;font-size:14px}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--acc)}
+section{border-bottom:1px solid var(--line)}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+input[type=search]{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);width:min(320px,100%)}
+input:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label.tog{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;cursor:pointer}
+label.tog input{width:18px;height:18px;accent-color:var(--acc)}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--dim)}
+.key i{display:inline-block;width:22px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.key .k-r{border-color:var(--dim)}.key .k-w{border-color:var(--acc)}.key .k-l{border-color:var(--blue);border-top-style:dashed}
+.key .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.mapgrid{display:grid;gap:16px;align-items:start}
+@media(min-width:1100px){.mapgrid{grid-template-columns:minmax(0,1fr) 340px}.side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+.scroll{overflow-x:auto}
+.mapbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+svg#graph{display:block;width:100%;height:auto;font-family:Geist,system-ui,sans-serif}
+.n{cursor:pointer}
+.n rect{fill:var(--panel2);stroke:var(--line);stroke-width:1}
+.n text{fill:var(--ink);font-size:12.5px;font-weight:500}
+.n.match rect{stroke:var(--blue);stroke-width:2}
+.n.on rect{stroke:var(--acc);stroke-width:2.5}
+.n.near rect{stroke:var(--blue);stroke-width:1.5}
+.n.off{opacity:.28}
+.hd{fill:var(--dim);font-size:12px;font-weight:600}
+.ch{fill:var(--ink);font-size:14px;font-weight:700}
+.e{fill:none;stroke-width:1.2}
+.e.read{stroke:var(--edge)}
+.e.write{stroke:var(--acc);stroke-opacity:.35}
+.e.link{stroke:var(--blue);stroke-dasharray:4 3}
+.e.hot{stroke-opacity:1;stroke-width:2}.e.read.hot{stroke:var(--dim)}
+.e.warm{stroke-opacity:.6}
+.e.cold{stroke-opacity:.05}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:5px 10px;font-size:13px;line-height:1.3;min-height:32px}
+.chip:hover{border-color:var(--acc)}
+.chip.opp{border-color:var(--warn)}
+.chip.none{cursor:default;color:var(--dim);border-style:dashed}
+.st{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid}
+.st.live{color:var(--acc)}.st.inert{color:var(--warn)}.st.planned{color:var(--dim);border-style:dashed}.st.staging{color:var(--blue)}.st.off{color:var(--bad)}
+.rows{display:grid;gap:6px;margin-top:12px}
+.row{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 44px;gap:10px;align-items:center;background:none;border:0;text-align:left;padding:4px 0;min-height:32px}
+.row:hover .lab{color:var(--acc)}
+.lab{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line)}
+.bar i{display:block;height:100%}
+.bar .b-d{background:var(--acc)}.bar .b-l{background:var(--blue)}.bar .b-w{background:var(--warn)}
+.num{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px;margin-top:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card p{font-size:14px}
+.gap{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:14px}
+.fam{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,160px);gap:6px 14px;padding:10px 0;border-top:1px solid var(--line)}
+.fam:first-of-type{border-top:0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--dim);font-weight:600}
+td code,li code{font-size:12.5px;overflow-wrap:anywhere}
+ul.plain{margin:6px 0 0;padding-left:18px;font-size:14px}
+details summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+footer{font-size:13px;color:var(--dim)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--dim)}.stack td:empty{display:none}.row{grid-template-columns:minmax(0,120px) minmax(0,1fr) 36px}.fam{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.e,.n{transition:opacity .15s,stroke-opacity .15s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>RETJG HUB system map</h1>
+  <p class="lede" id="finding">Every page, the data behind it and the outside systems it talks to.</p>
+  <div class="figs" id="figs"></div>
+  <nav class="scroll" aria-label="Sections">
+   <a href="#map">Map</a><a href="#pages">Page connections</a><a href="#gaps">Gaps to close</a><a href="#connectors">Connectors</a><a href="#endpoints">Endpoints</a>
+  </nav>
+ </div>
+</header>
+
+<section class="band" id="map">
+ <div class="wrap">
+  <h2>How it fits together</h2>
+  <p class="dim">Outside systems on the left, the hub's stored data in the middle, app pages on the right. Select any box to trace what it reads, writes and links to.</p>
+  <div class="tools">
+   <input type="search" id="q" placeholder="Find a page, data set or service" aria-label="Find on the map" autocomplete="off">
+   <label class="tog"><input type="checkbox" id="common"> Hide data nearly every page uses</label>
+   <button class="btn" id="clear" type="button">Clear selection</button>
+  </div>
+  <div class="key"><span><i class="k-r"></i>reads</span><span><i class="k-w"></i>writes or sends</span><span><i class="k-l"></i>page links to page</span>
+   <span><span class="dot" style="background:var(--acc)"></span>live</span><span><span class="dot" style="background:var(--warn)"></span>built, not live</span><span><span class="dot" style="border:1.5px dashed var(--dim)"></span>planned</span></div>
+  <div class="mapgrid" style="margin-top:12px">
+   <div class="mapbox scroll" id="mapbox"><svg id="graph" role="img" aria-label="System map: outside systems feed the hub's data sets, which app pages read and write; select a box for details"></svg></div>
+   <aside class="side" id="side" aria-live="polite"></aside>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="pages">
+ <div class="wrap">
+  <h2>How connected each page is</h2>
+  <p class="dim">Count of other pages each page shares data with or links to. Pages at the bottom stand alone: nothing they store is read anywhere else.</p>
+  <div class="key"><span><span class="dot" style="background:var(--acc)"></span>passes data to or from</span><span><span class="dot" style="background:var(--warn)"></span>uses the same data, no link</span><span><span class="dot" style="background:var(--blue)"></span>links to or from</span></div>
+  <div class="rows" id="rows"></div>
+ </div>
+</section>
+
+<section class="band" id="gaps">
+ <div class="wrap">
+  <h2>Gaps to close</h2>
+  <p class="dim">Where the app already shares data but the screens don't lead to each other, and what is built but not switched on. Each is a candidate for the next build.</p>
+  <div id="gapbox"></div>
+ </div>
+</section>
+
+<section class="band" id="connectors">
+ <div class="wrap">
+  <h2>Outside systems</h2>
+  <p class="dim">What each one powers and which pages show its data.</p>
+  <div class="cards" id="cards"></div>
+ </div>
+</section>
+
+<section class="band" id="endpoints">
+ <div class="wrap">
+  <h2>Every endpoint</h2>
+  <p class="dim">The worker's actions, who calls each one and what data it touches. Search by action, page, table or service.</p>
+  <div class="tools"><input type="search" id="eq" placeholder="Search endpoints" aria-label="Search endpoints" autocomplete="off"><span class="small dim" id="ecount"></span></div>
+  <div class="scroll"><table class="stack" id="etable"><thead><tr><th>Action</th><th>Area</th><th>Called by</th><th>Data</th></tr></thead><tbody></tbody></table></div>
+ </div>
+</section>
+
+<footer class="band">
+ <div class="wrap">
+  <p id="stamp"></p>
+  <details><summary>How this map was made</summary>
+   <p class="small">Built by reading the code on <code>main</code>: each page's calls to the worker, each worker action's database tables, KV keys, R2 media and outside calls, the scheduled jobs, the MCP server, the CLI, the Apps Script feeders and the website repo. Tables are grouped into data sets. Two pages "pass data" when one writes a data set the other reads; they "link" when one has a button or drill-down into the other. Statuses come from the repo's notes and memory files. Session, sign-in and permission checks every page makes are left out so they don't connect everything to everything.</p>
+  </details>
+ </div>
+</footer>
+
+<script id="map-data" type="application/json">__DATA__</script>
+<script>
+{
+const M=JSON.parse(document.getElementById('map-data').textContent);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+const byId=new Map(M.nodes.map(n=>[n.id,n]));
+const pages=M.nodes.filter(n=>n.kind==='page');
+const data=M.nodes.filter(n=>n.kind==='data');
+const ext=M.nodes.filter(n=>n.kind==='ext');
+const edges=M.edges.filter(e=>byId.has(e.s)&&byId.has(e.t));
+const nm=id=>byId.get(id)?.label||id;
+const sortL=a=>[...a].sort((x,y)=>nm(x).localeCompare(nm(y)));
+let hideCommon=false,sel=null;
+try{hideCommon=localStorage.getItem('sysmap-common')==='1'}catch(e){}
+$('#common').checked=hideCommon;
+
+/* who touches each data set */
+const touch=new Map(data.map(d=>[d.id,new Set()]));
+for(const e of edges){if(e.k==='read'&&touch.has(e.s)&&byId.get(e.t).kind==='page')touch.get(e.s).add(e.t);if(e.k==='write'&&touch.has(e.t)&&byId.get(e.s).kind==='page')touch.get(e.t).add(e.s)}
+const common=new Set(data.filter(d=>touch.get(d.id).size>=Math.max(6,pages.length*0.35)).map(d=>d.id));
+
+function rel(){
+ const R=new Map(),W=new Map(),L=new Map(),LI=new Map();
+ for(const p of pages){R.set(p.id,new Set());W.set(p.id,new Set());L.set(p.id,new Set());LI.set(p.id,new Set())}
+ for(const e of edges){
+  const s=byId.get(e.s),t=byId.get(e.t);
+  if(e.k==='read'&&s.kind==='data'&&t.kind==='page'&&!(hideCommon&&common.has(s.id)))R.get(t.id).add(s.id);
+  if(e.k==='write'&&s.kind==='page'&&t.kind==='data'&&!(hideCommon&&common.has(t.id)))W.get(s.id).add(t.id);
+  if(e.k==='link'&&s.kind==='page'&&t.kind==='page'&&s.id!==t.id){L.get(s.id).add(t.id);LI.get(t.id).add(s.id)}
+ }
+ const out={};
+ for(const p of pages){
+  const feeds=new Set(),fed=new Set(),share=new Set();
+  for(const q of pages){if(q.id===p.id)continue;
+   const pw=W.get(p.id),qr=R.get(q.id),qw=W.get(q.id),pr=R.get(p.id);
+   if([...pw].some(d=>qr.has(d)))feeds.add(q.id);
+   if([...qw].some(d=>pr.has(d)))fed.add(q.id);
+   const pt=new Set([...pr,...pw]);
+   if(!feeds.has(q.id)&&!fed.has(q.id)&&[...qr,...qw].some(d=>pt.has(d)))share.add(q.id);
+  }
+  const links=new Set([...L.get(p.id),...LI.get(p.id)]);
+  const dataPeers=new Set([...feeds,...fed,...share]);
+  const unlinked=new Set([...dataPeers].filter(q=>!links.has(q)));
+  out[p.id]={R:R.get(p.id),W:W.get(p.id),feeds,fed,share,L:L.get(p.id),LI:LI.get(p.id),links,dataPeers,unlinked};
+ }
+ return out;
+}
+let REL=rel();
+
+/* header */
+function header(){
+ const flowPairs=new Set();
+ for(const p of pages)for(const q of REL[p.id].feeds)flowPairs.add(p.id+'>'+q);
+ const unl=new Set();
+ for(const p of pages)for(const q of REL[p.id].feeds)if(!REL[p.id].links.has(q))unl.add([p.id,q].sort().join('|'));
+ const alone=pages.filter(p=>!REL[p.id].dataPeers.size&&!REL[p.id].links.size&&!p.app);
+ const live=ext.filter(x=>x.status==='live').length;
+ $('#finding').textContent=`${pages.length} pages run on one worker with ${M.actions.length} endpoints and ${data.length} data sets, fed by ${ext.length} outside systems. ${unl.size} pairs of pages pass data to each other with no link between them; ${alone.length} ${alone.length===1?'page stands':'pages stand'} alone.`;
+ const f=[[pages.length,'pages'],[M.actions.length,'endpoints'],[data.length,'data sets'],[`${live}/${ext.length}`,'outside systems live'],[unl.size,'page pairs passing data, no link','hot'],[alone.length,'pages that stand alone']];
+ $('#figs').innerHTML=f.map(([b,s,c])=>`<div class="fig ${c||''}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ $('#stamp').textContent=`Mapped from main at ${M.meta.commit} on ${M.meta.built}. Refresh it after big builds so it stays true.`;
+}
+
+/* map */
+const svg=$('#graph'),box=$('#mapbox');
+const POS=new Map();
+let lastW=0;
+function draw(){
+ const W=Math.max(760,box.clientWidth-20);lastW=box.clientWidth;
+ const top=44,rowH=26,nh=20,arc=70;
+ const colW=Math.min(230,Math.floor((W-arc-2*90)/3)),gap=Math.floor((W-arc-3*colW)/2);
+ const X=[0,colW+gap,2*(colW+gap)];
+ POS.clear();
+ let y=top;const hdrs=[];
+ for(const s of M.sections){const ps=pages.filter(p=>p.group===s.id).sort((a,b)=>a.label.localeCompare(b.label));if(!ps.length)continue;
+  hdrs.push([X[2],y+13,s.label]);y+=rowH;for(const p of ps){POS.set(p.id,{x:X[2],y,w:colW});y+=rowH}y+=8}
+ const H=Math.max(y,top+data.length*rowH+20);
+ const bary=(id,dir)=>{const ys=[];for(const e of edges){const o=e.s===id?e.t:e.t===id?e.s:null;if(o&&POS.has(o)&&byId.get(o).kind===dir)ys.push(POS.get(o).y)}return ys.length?ys.reduce((a,b)=>a+b)/ys.length:1e9};
+ const spread=(list,x,y0,y1)=>{const n=list.length;if(!n)return;const s=Math.min(40,(y1-y0)/n);let yy=y0+((y1-y0)-s*n)/2;for(const id of list){POS.set(id,{x,y:yy,w:colW});yy+=s}};
+ const dl=data.map(d=>d.id).sort((a,b)=>bary(a,'page')-bary(b,'page'));
+ spread(dl,X[1],top,H);
+ const groups=[['in','Send data in'],['both','Both ways'],['out','Receive data']];
+ const eg=groups.map(([g,l])=>[l,ext.filter(x=>x.dir===g).map(x=>x.id).sort((a,b)=>bary(a,'data')-bary(b,'data'))]).filter(g=>g[1].length);
+ const total=eg.reduce((a,g)=>a+g[1].length+1,0);const s=Math.min(36,(H-top)/total);let yy=top+((H-top)-s*total)/2;
+ for(const [l,ids] of eg){hdrs.push([X[0],yy+13,l]);yy+=s;for(const id of ids){POS.set(id,{x:X[0],y:yy,w:colW});yy+=s}}
+ let es='';
+ for(const e of edges){
+  const a=POS.get(e.s),b=POS.get(e.t);if(!a||!b)continue;
+  const hid=hideCommon&&(common.has(e.s)||common.has(e.t));
+  let d;
+  if(e.k==='link'){const x=a.x+a.w,y1=a.y+nh/2,y2=b.y+nh/2,dd=Math.min(arc-6,14+Math.abs(y2-y1)*0.18);d=`M${x} ${y1}C${x+dd} ${y1} ${x+dd} ${y2} ${x} ${y2}`}
+  else{const [l,r]=a.x<b.x?[a,b]:[b,a];const x1=l.x+l.w,x2=r.x,y1=l.y+nh/2,y2=r.y+nh/2,m=(x1+x2)/2;d=`M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`}
+  es+=`<path class="e ${e.k}" data-s="${esc(e.s)}" data-t="${esc(e.t)}" d="${d}"${hid||e.k==='link'?' style="display:none"':''}/>`;
+ }
+ let ns='';
+ for(const n of [...ext,...data,...pages]){
+  const p=POS.get(n.id);if(!p)continue;
+  const st=n.status||'live';
+  const dot=st==='planned'?`<circle cx="${p.x+10}" cy="${p.y+nh/2}" r="4" fill="none" stroke="currentColor" stroke-dasharray="2 2" style="color:var(--dim)"/>`:`<circle cx="${p.x+10}" cy="${p.y+nh/2}" r="4" style="fill:var(${st==='live'?'--acc':st==='staging'?'--blue':st==='off'?'--bad':'--warn'})"/>`;
+  const maxc=Math.floor((p.w-24)/6.6);const lab=n.label.length>maxc?n.label.slice(0,maxc-1)+'…':n.label;
+  ns+=`<g class="n" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.label)}"><title>${esc(n.label)}</title><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${nh}" rx="5"/>${dot}<text x="${p.x+20}" y="${p.y+14}">${esc(lab)}</text></g>`;
+ }
+ const ch=[[X[0],'Outside systems'],[X[1],'Hub data'],[X[2],'App pages']].map(([x,t])=>`<text class="ch" x="${x}" y="20">${t}</text>`).join('');
+ const hs=hdrs.map(([x,y,t])=>`<text class="hd" x="${x}" y="${y}">${esc(t)}</text>`).join('');
+ svg.setAttribute('viewBox',`0 0 ${W} ${H+10}`);svg.style.minWidth=W+'px';
+ svg.innerHTML=ch+hs+es+ns;
+ paint();
+}
+function paint(){
+ const q=$('#q').value.trim().toLowerCase();
+ const on=new Set(),near=new Set(),hot=new Set(),warm=new Set();
+ if(sel){
+  on.add(sel);const n=byId.get(sel);
+  for(const e of edges){if(e.k==='link'&&n.kind!=='page')continue;if(e.s===sel||e.t===sel){hot.add(e.s+'>'+e.t);near.add(e.s===sel?e.t:e.s)}}
+  if(n.kind==='page'){const r=REL[sel];
+   for(const d of [...r.R,...r.W])for(const e of edges){if(e.k!=='link'&&(e.s===d||e.t===d)){const o=e.s===d?e.t:e.s;if(byId.get(o).kind==='page'&&o!==sel&&r.dataPeers.has(o)){warm.add(e.s+'>'+e.t);near.add(o)}}}}
+ }
+ for(const g of svg.querySelectorAll('.n')){const id=g.dataset.id;g.classList.toggle('on',on.has(id));g.classList.toggle('near',!on.has(id)&&near.has(id));g.classList.toggle('off',!!sel&&!on.has(id)&&!near.has(id));
+  g.classList.toggle('match',!!q&&nm(id).toLowerCase().includes(q))}
+ for(const p of svg.querySelectorAll('.e')){const k=p.dataset.s+'>'+p.dataset.t;const h=hot.has(k),w=warm.has(k);p.classList.toggle('hot',h);p.classList.toggle('warm',w);p.classList.toggle('cold',!!sel&&!h&&!w);
+  if(p.classList.contains('link'))p.style.display=h?'':'none'}
+}
+const chip=(id,cls='')=>`<button type="button" class="chip ${cls}" data-go="${esc(id)}">${esc(nm(id))}</button>`;
+const chips=(set,cls)=>{const a=sortL(set);return a.length?`<div class="chips">${a.map(i=>chip(i,cls)).join('')}</div>`:'<div class="chips"><span class="chip none">none</span></div>'};
+const stTxt={live:'Live',inert:'Built, not live',planned:'Planned',staging:'Staging only',off:'Off'};
+const stBadge=s=>`<span class="st ${esc(s||'live')}">${esc(stTxt[s||'live']||s)}</span>`;
+function side(){
+ const el=$('#side');
+ if(!sel){el.innerHTML=`<h3>Select a box</h3><p class="small dim">Pick a page to see what it reads and writes, which pages it gets data from or sends data to, and which of those it doesn't link to yet. Pick a data set or an outside system to see everything that uses it.</p>${M.notes?.length?`<h4>Worth knowing</h4><ul class="plain">${M.notes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}`;return}
+ const n=byId.get(sel);let h=`<h3>${esc(n.label)}</h3>`;
+ if(n.kind==='page'){const r=REL[sel];
+  h+=`<p class="small">${esc(n.purpose||'')}</p>${n.roles?`<p class="small dim">Who can open it: ${esc(n.roles)}</p>`:''}
+  <h4>Reads</h4>${chips(r.R)}<h4>Writes</h4>${chips(r.W)}
+  <h4>Gets data from these pages</h4>${chips(r.fed)}<h4>Sends data to these pages</h4>${chips(r.feeds)}
+  <h4>Uses the same data as</h4>${chips(r.share)}
+  <h4>Links to</h4>${chips(r.L)}<h4>Linked from</h4>${chips(r.LI)}
+  <h4>Shares data but no link yet</h4>${chips(r.unlinked,'opp')}`;
+  const acts=M.actions.filter(a=>a.callers.includes(sel));
+  h+=`<details><summary class="small">${acts.length} endpoint${acts.length===1?'':'s'} it calls</summary><ul class="plain">${acts.map(a=>`<li><code>${esc(a.a)}</code></li>`).join('')}</ul></details>`;
+ }else if(n.kind==='data'){
+  const wr=new Set(),rd=new Set();for(const e of edges){if(e.t===sel)wr.add(e.s);if(e.s===sel)rd.add(e.t)}
+  h+=`<p class="small">${esc(n.note||'')}</p><h4>Written by</h4>${chips(wr)}<h4>Read by</h4>${chips(rd)}
+  <h4>Stored in</h4><ul class="plain">${(n.tables||[]).map(t=>`<li><code>${esc(t)}</code></li>`).join('')}</ul>`;
+  const acts=M.actions.filter(a=>a.data.includes(sel));h+=`<details><summary class="small">${acts.length} endpoints touch it</summary><ul class="plain">${acts.map(a=>`<li><code>${esc(a.a)}</code></li>`).join('')}</ul></details>`;
+ }else{
+  const ds=new Set();for(const e of edges){if(e.s===sel)ds.add(e.t);if(e.t===sel)ds.add(e.s)}
+  const ps=new Set();for(const d of ds)for(const e of edges){if(e.k==='link')continue;const o=e.s===d?e.t:e.t===d?e.s:null;if(o&&byId.get(o)?.kind==='page')ps.add(o)}
+  h+=`<p>${stBadge(n.status)}</p><p class="small">${esc(n.note||'')}</p><h4>Data it moves</h4>${chips(ds)}<h4>Pages that show that data</h4>${chips(ps)}`;
+ }
+ el.innerHTML=h;
+}
+function select(id,scroll){sel=id&&byId.has(id)?id:null;paint();side();if(scroll&&sel)$('#map').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+svg.addEventListener('click',e=>{const g=e.target.closest('.n');if(g)select(g.dataset.id===sel?null:g.dataset.id)});
+svg.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const g=e.target.closest('.n');if(g){e.preventDefault();select(g.dataset.id)}}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)select(b.dataset.go,!b.closest('#side'))});
+$('#clear').addEventListener('click',()=>{$('#q').value='';select(null)});
+$('#q').addEventListener('input',paint);
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=e.target.value.trim().toLowerCase();const hit=M.nodes.find(n=>n.label.toLowerCase().includes(q));if(hit)select(hit.id)}});
+$('#common').addEventListener('change',e=>{hideCommon=e.target.checked;try{localStorage.setItem('sysmap-common',hideCommon?'1':'0')}catch(x){}REL=rel();draw();side();rows();gaps();header()});
+
+/* page connection bars */
+function rows(){
+ const list=pages.filter(p=>!p.app).map(p=>{const r=REL[p.id];const flow=new Set([...r.feeds,...r.fed]);const same=new Set([...r.share].filter(q=>!flow.has(q)));const lk=new Set([...r.links].filter(q=>!flow.has(q)&&!same.has(q)));return {p,flow:flow.size,same:same.size,lk:lk.size,t:flow.size+same.size+lk.size}}).sort((a,b)=>b.t-a.t||a.p.label.localeCompare(b.p.label));
+ const max=Math.max(1,...list.map(x=>x.t));
+ $('#rows').innerHTML=list.map(x=>`<button type="button" class="row" data-go="${esc(x.p.id)}" aria-label="${esc(x.p.label)}: ${x.t} connected pages"><span class="lab">${esc(x.p.label)}</span><span class="bar">${x.flow?`<i class="b-d" style="width:${x.flow/max*100}%"></i>`:''}${x.same?`<i class="b-w" style="width:${x.same/max*100}%"></i>`:''}${x.lk?`<i class="b-l" style="width:${x.lk/max*100}%"></i>`:''}</span><span class="num">${x.t||'alone'}</span></button>`).join('');
+}
+
+/* gaps */
+function gaps(){
+ const fams=data.filter(d=>!(hideCommon&&common.has(d.id))).map(d=>{const ps=[...touch.get(d.id)];const pairs=ps.length*(ps.length-1)/2;let linked=0;for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++)if(REL[ps[i]]?.links.has(ps[j]))linked++;return {d,ps,pairs,linked}}).filter(f=>f.pairs>0).sort((a,b)=>(a.linked/a.pairs)-(b.linked/b.pairs)||b.pairs-a.pairs);
+ const noPage=data.filter(d=>!edges.some(e=>e.s===d.id&&e.k==='read'&&byId.get(e.t).kind==='page'));
+ const noCaller=M.actions.filter(a=>!a.callers.length);
+ const quiet=pages.filter(p=>!p.app&&!REL[p.id].R.size&&!REL[p.id].W.size);
+ const notLive=M.nodes.filter(n=>n.kind!=='page'&&n.status&&n.status!=='live');
+ let h=`<div class="gap"><h3>Same data, but the pages don't lead to each other</h3><p class="small dim">For each data set, the pages that use it and how many of those page pairs have a link either way. The emptiest bars are the easiest places to make pages read from each other.</p>
+ ${fams.map(f=>`<div class="fam"><div><b>${esc(f.d.label)}</b><div class="chips" style="margin-top:6px">${sortL(f.ps).map(i=>chip(i)).join('')}</div></div><div><span class="bar" style="display:flex"><i class="b-l" style="width:${f.linked/f.pairs*100}%"></i></span><span class="small dim">${f.linked} of ${f.pairs} pairs linked</span></div></div>`).join('')}</div>`;
+ if(M.planned?.length||notLive.length)h+=`<div class="gap"><h3>Built but not live, or planned</h3><ul class="plain">${notLive.map(n=>`<li>${stBadge(n.status)} <b>${esc(n.label)}</b>: ${esc(n.note||'')}</li>`).join('')}${(M.planned||[]).map(p=>`<li>${stBadge('planned')} <b>${esc(p.name)}</b>: ${esc(p.connects)}${p.doc?` <span class="dim small">(${esc(p.doc)})</span>`:''}</li>`).join('')}</ul></div>`;
+ h+=`<div class="gap"><h3>Data no page shows</h3><p class="small dim">Stored and kept up to date, but only reached by email, Claude or the website.</p>${chips(new Set(noPage.map(d=>d.id)))}</div>`;
+ if(quiet.length)h+=`<div class="gap"><h3>Pages that read and write nothing of their own</h3>${chips(new Set(quiet.map(p=>p.id)))}</div>`;
+ h+=`<div class="gap"><h3>${noCaller.length} endpoints nothing calls</h3><p class="small dim">No page, the MCP server, the CLI, the website, a feeder or a scheduled job calls these. Each is either a tool used by hand or a candidate to remove.</p><details><summary class="small">Show them</summary><ul class="plain">${noCaller.map(a=>`<li><code>${esc(a.a)}</code> <span class="dim small">${esc(a.area)}${a.note?' · '+esc(a.note):''}</span></li>`).join('')}</ul></details></div>`;
+ $('#gapbox').innerHTML=h;
+}
+
+/* connectors */
+function cards(){
+ const order={live:0,staging:1,inert:2,planned:3,off:4};
+ $('#cards').innerHTML=[...ext].sort((a,b)=>(order[a.status||'live']-order[b.status||'live'])||a.label.localeCompare(b.label)).map(x=>{
+  const ds=new Set();for(const e of edges){if(e.s===x.id)ds.add(e.t);if(e.t===x.id)ds.add(e.s)}
+  const ps=new Set();for(const d of ds)for(const e of edges){if(e.k==='link')continue;const o=e.s===d?e.t:e.t===d?e.s:null;if(o&&byId.get(o)?.kind==='page')ps.add(o)}
+  return `<div class="card"><h3>${esc(x.label)}</h3><p>${stBadge(x.status)} <span class="small dim">${esc({in:'sends data in',out:'receives data',both:'both ways'}[x.dir]||'')}</span></p><p>${esc(x.note||'')}</p><h4>Data</h4>${chips(ds)}<h4>Shown on ${ps.size} page${ps.size===1?'':'s'}</h4>${ps.size?chips(ps):'<div class="chips"><span class="chip none">no page</span></div>'}</div>`}).join('');
+}
+
+/* endpoints */
+function etable(){
+ const q=$('#eq').value.trim().toLowerCase();
+ const rows=M.actions.filter(a=>!q||[a.a,a.area,a.note,...a.callers.map(nm),...a.data.map(nm),...(a.tables||[]),...(a.ext||[])].join(' ').toLowerCase().includes(q));
+ $('#ecount').textContent=`${rows.length} of ${M.actions.length}`;
+ $('#etable tbody').innerHTML=rows.map(a=>`<tr><td><code>${esc(a.a)}</code>${a.note?`<div class="small dim">${esc(a.note)}</div>`:''}</td><td>${esc(a.area)}</td><td>${a.callers.length?a.callers.map(c=>byId.has(c)?`<button type="button" class="chip" data-go="${esc(c)}">${esc(nm(c))}</button>`:`<span class="chip none">${esc(c)}</span>`).join(' '):'<span class="dim">nothing</span>'}</td><td class="small">${esc([...a.data.map(nm),...(a.ext||[])].join(', '))}</td></tr>`).join('');
+}
+$('#eq').addEventListener('input',etable);
+
+header();draw();side();rows();gaps();cards();etable();
+const ro=new ResizeObserver(()=>{if(Math.abs(box.clientWidth-lastW)>4)draw()});ro.observe(box);
+}
+</script>
+</body>
+</html>

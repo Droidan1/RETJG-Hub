@@ -1,0 +1,3939 @@
+{
+ "pages": [
+  {
+   "id": "accessibility",
+   "title": "Accessibility",
+   "menuSection": "(none; opened from a row in Settings)",
+   "roles": "Every signed-in user except associates.",
+   "purpose": "Theme picker: Light, Dark, Pure black, Halloween.",
+   "navigatesTo": [
+    "settings (back)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "localStorage darkMode / darkFlavor",
+     "ownerPage": "app-wide (applyTheme)",
+     "note": "theme state; the sidebar dark switch writes the same keys"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": []
+  },
+  {
+   "id": "admin-settings",
+   "title": "Admin",
+   "menuSection": "Admin (own sidebar \"ad-mode\"; opened from the gear on Landing, not the business sidebar)",
+   "roles": "superuser: every tool. admin: People only (Users, plus Associates / Page reminders / MOS pallets / Truck emails when holding Bargain Lane).",
+   "purpose": "Admin console: rail of tools grouped People / Hub / Bargain Lane / other businesses; on a phone the rail is the page.",
+   "navigatesTo": [
+    "landing (Hub button)"
+   ],
+   "externalLinks": [
+    "Zebra Browser Print local agent http://127.0.0.1:9100 (Shelf stickers test print)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "STORES, BUDGET_ONLY_STORES",
+     "ownerPage": "app-wide",
+     "note": "adStoreOptions fills every store picker"
+    },
+    {
+     "name": "adPendingTool",
+     "ownerPage": "navigateToPage",
+     "note": "set by navigateToPage('users'|'problem-reports') before the page opens"
+    },
+    {
+     "name": "sessionStorage retjg.adminTool",
+     "ownerPage": "admin-settings",
+     "note": "last tool"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "People > Users",
+     "actions": [
+      "list-users",
+      "grant-options",
+      "user-grants",
+      "invite-user",
+      "update-user",
+      "set-user-grants",
+      "set-approval-pin",
+      "resend-invite",
+      "delete-user"
+     ]
+    },
+    {
+     "name": "People > Associates",
+     "actions": [
+      "list-users",
+      "associate-save",
+      "associate-reveal-pin",
+      "grant-options"
+     ]
+    },
+    {
+     "name": "Hub > Announcement",
+     "actions": [
+      "announcement",
+      "announcement-set",
+      "announcement-clear"
+     ]
+    },
+    {
+     "name": "Hub > Problem reports",
+     "actions": [
+      "problem-reports",
+      "problem-kind-mute"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Page reminders",
+     "actions": [
+      "backroom-reminders",
+      "backroom-reminders-save",
+      "backroom-reminders-test"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Data health (Repair console)",
+     "actions": [
+      "repair-health",
+      "repair-run",
+      "repair-backups",
+      "repair-restore"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Manual entries",
+     "actions": [
+      "manual-override"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Compare with Clover",
+     "actions": [
+      "monthly-totals",
+      "snapshot",
+      "manual-override",
+      "item-l2-totals",
+      "items-snapshot"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Costs",
+     "actions": [
+      "item-costs",
+      "category-costs"
+     ]
+    },
+    {
+     "name": "Bargain Lane > MOS pallets",
+     "actions": [
+      "mos-pallets",
+      "mos-pallets-save",
+      "mos-pallets-delete"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Truck emails",
+     "actions": [
+      "truck-emails"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Categories",
+     "actions": [
+      "noncategorized-items",
+      "item-overrides"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Re-pull & rebuild",
+     "actions": [
+      "items-snapshot",
+      "rebuild-week-summaries",
+      "backfill-category-orders"
+     ]
+    },
+    {
+     "name": "Bargain Lane > Shelf stickers",
+     "actions": [
+      "sticker-template",
+      "sticker-template-set",
+      "sticker-mark-image"
+     ]
+    },
+    {
+     "name": "Other businesses > (no tools yet placeholder)",
+     "actions": []
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "announcement",
+     "method": "GET",
+     "purpose": "Read the current announcement",
+     "calledFrom": [
+      "loadAnnouncementForm"
+     ]
+    },
+    {
+     "action": "announcement-clear",
+     "method": "POST",
+     "purpose": "Clear the announcement",
+     "calledFrom": [
+      "clearAnnouncement"
+     ]
+    },
+    {
+     "action": "announcement-set",
+     "method": "POST",
+     "purpose": "Publish an announcement/push",
+     "calledFrom": [
+      "pushAnnouncement"
+     ]
+    },
+    {
+     "action": "associate-reveal-pin",
+     "method": "POST",
+     "purpose": "Reveal an associate PIN",
+     "calledFrom": [
+      "openAssocReveal"
+     ]
+    },
+    {
+     "action": "associate-save",
+     "method": "POST",
+     "purpose": "Create/edit an associate",
+     "calledFrom": [
+      "submitAssociate"
+     ]
+    },
+    {
+     "action": "backfill-category-orders",
+     "method": "POST",
+     "purpose": "Backfill category order counts",
+     "calledFrom": [
+      "runBackfillCategoryOrders"
+     ]
+    },
+    {
+     "action": "backroom-reminders",
+     "method": "GET",
+     "purpose": "Read page-reminder settings",
+     "calledFrom": [
+      "rmdLoad"
+     ]
+    },
+    {
+     "action": "backroom-reminders-save",
+     "method": "POST",
+     "purpose": "Save page reminders",
+     "calledFrom": [
+      "rmdSave"
+     ]
+    },
+    {
+     "action": "backroom-reminders-test",
+     "method": "POST",
+     "purpose": "Send a test reminder",
+     "calledFrom": [
+      "rmdTest"
+     ]
+    },
+    {
+     "action": "category-costs",
+     "method": "GET/POST",
+     "purpose": "Read/save flat L3 category costs",
+     "calledFrom": [
+      "loadCategoryCosts",
+      "saveCategoryCosts"
+     ]
+    },
+    {
+     "action": "delete-user",
+     "method": "POST",
+     "purpose": "Delete a user",
+     "calledFrom": [
+      "deleteUser"
+     ]
+    },
+    {
+     "action": "grant-options",
+     "method": "GET",
+     "purpose": "Business/page grant choices",
+     "calledFrom": [
+      "loadGrantOptions"
+     ]
+    },
+    {
+     "action": "invite-user",
+     "method": "POST",
+     "purpose": "Invite a user",
+     "calledFrom": [
+      "submitInvite"
+     ]
+    },
+    {
+     "action": "item-costs",
+     "method": "GET/POST",
+     "purpose": "Item master cost import/status/edit",
+     "calledFrom": [
+      "ensureItemCostsLoaded",
+      "importItemCosts",
+      "refreshItemCostsStatus",
+      "saveItemCostEdits"
+     ]
+    },
+    {
+     "action": "item-l2-totals",
+     "method": "GET",
+     "purpose": "Item L2 totals for reconciliation",
+     "calledFrom": [
+      "runIsrParse",
+      "runIsrResnapshotRange"
+     ]
+    },
+    {
+     "action": "item-overrides",
+     "method": "GET/POST",
+     "purpose": "Read/save item L2/L3 overrides",
+     "calledFrom": [
+      "loadUncategorized",
+      "saveCategoryOverrides"
+     ]
+    },
+    {
+     "action": "items-snapshot",
+     "method": "POST",
+     "purpose": "Re-snapshot item sales (repair)",
+     "calledFrom": [
+      "resnapshotRecent",
+      "runIsrResnapshotRange",
+      "runReSnapshot"
+     ]
+    },
+    {
+     "action": "list-users",
+     "method": "GET",
+     "purpose": "List users and invites",
+     "calledFrom": [
+      "loadUsers"
+     ]
+    },
+    {
+     "action": "manual-override",
+     "method": "POST",
+     "purpose": "Save manual daily sales/labor override",
+     "calledFrom": [
+      "_submitOverride",
+      "runSrrImportDaily"
+     ]
+    },
+    {
+     "action": "monthly-totals",
+     "method": "GET",
+     "purpose": "Read monthly totals for reconciliation",
+     "calledFrom": [
+      "_srrFetchOurMonths"
+     ]
+    },
+    {
+     "action": "mos-pallets",
+     "method": "GET",
+     "purpose": "List MOS pallet names/costs",
+     "calledFrom": [
+      "mpLoad"
+     ]
+    },
+    {
+     "action": "mos-pallets-delete",
+     "method": "POST",
+     "purpose": "Delete a MOS pallet",
+     "calledFrom": [
+      "mpDelete"
+     ]
+    },
+    {
+     "action": "mos-pallets-save",
+     "method": "POST",
+     "purpose": "Save MOS pallets",
+     "calledFrom": [
+      "mpBulkSave",
+      "mpSaveOne"
+     ]
+    },
+    {
+     "action": "noncategorized-items",
+     "method": "GET",
+     "purpose": "List uncategorized Clover items",
+     "calledFrom": [
+      "loadUncategorized"
+     ]
+    },
+    {
+     "action": "problem-kind-mute",
+     "method": "POST",
+     "purpose": "Mute a problem kind",
+     "calledFrom": [
+      "prbMute"
+     ]
+    },
+    {
+     "action": "problem-reports",
+     "method": "GET",
+     "purpose": "List user problem reports",
+     "calledFrom": [
+      "prbLoad"
+     ]
+    },
+    {
+     "action": "rebuild-week-summaries",
+     "method": "POST",
+     "purpose": "Rebuild weekly summary rows (repair)",
+     "calledFrom": [
+      "runRebuildWeekSummaries"
+     ]
+    },
+    {
+     "action": "repair-backups",
+     "method": "GET",
+     "purpose": "List repair backups",
+     "calledFrom": [
+      "loadRepairBackups"
+     ]
+    },
+    {
+     "action": "repair-health",
+     "method": "GET",
+     "purpose": "Health check of stored days",
+     "calledFrom": [
+      "runRepairHealth"
+     ]
+    },
+    {
+     "action": "repair-restore",
+     "method": "POST",
+     "purpose": "Restore a repair backup",
+     "calledFrom": [
+      "restoreRepairBackup"
+     ]
+    },
+    {
+     "action": "repair-run",
+     "method": "POST",
+     "purpose": "Run a repair re-pull",
+     "calledFrom": [
+      "runRepair"
+     ]
+    },
+    {
+     "action": "resend-invite",
+     "method": "POST",
+     "purpose": "Resend an invite",
+     "calledFrom": [
+      "resendInvite"
+     ]
+    },
+    {
+     "action": "set-approval-pin",
+     "method": "POST",
+     "purpose": "Set a manager approval PIN",
+     "calledFrom": [
+      "postApprovalPin"
+     ]
+    },
+    {
+     "action": "set-user-grants",
+     "method": "POST",
+     "purpose": "Save a user's grants",
+     "calledFrom": [
+      "submitEditUser"
+     ]
+    },
+    {
+     "action": "snapshot",
+     "method": "POST",
+     "purpose": "Re-snapshot a month (repair)",
+     "calledFrom": [
+      "runSrrResnapshotMonth"
+     ]
+    },
+    {
+     "action": "sticker-mark-image",
+     "method": "POST",
+     "purpose": "Save/clear sticker mark image",
+     "calledFrom": [
+      "stImageClear",
+      "stImageSave"
+     ]
+    },
+    {
+     "action": "sticker-template",
+     "method": "GET/POST",
+     "purpose": "Read sticker template",
+     "calledFrom": [
+      "stLoad",
+      "stPick"
+     ]
+    },
+    {
+     "action": "sticker-template-set",
+     "method": "POST",
+     "purpose": "Save/activate sticker templates",
+     "calledFrom": [
+      "stPick",
+      "stPost"
+     ]
+    },
+    {
+     "action": "truck-emails",
+     "method": "GET/POST",
+     "purpose": "Truck-received email recipients",
+     "calledFrom": [
+      "treLoad",
+      "trePost"
+     ]
+    },
+    {
+     "action": "update-user",
+     "method": "POST",
+     "purpose": "Edit a user",
+     "calledFrom": [
+      "submitEditUser"
+     ]
+    },
+    {
+     "action": "user-grants",
+     "method": "GET",
+     "purpose": "One user's grants",
+     "calledFrom": [
+      "openEditUserModal"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "all-stores-detail",
+   "title": "All Stores",
+   "menuSection": "(none; drill-down from the Dashboard \"View Details\" link)",
+   "roles": "superuser, admin, executive, manager (and district_manager, a manager with more stores); not staff/associate. Business gate: Bargain Lane.",
+   "purpose": "Chain-wide table: every store side by side with weekly, chart and item roll-ups.",
+   "navigatesTo": [
+    "store-detail (row click)",
+    "dashboard (back)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "allStoreData, liveCloverData",
+     "ownerPage": "dashboard",
+     "note": "read-only roll-up of the dashboard cache"
+    },
+    {
+     "name": "_asItemsCache",
+     "ownerPage": "all-stores-detail",
+     "note": "per-day chain item sales"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Stores",
+     "actions": []
+    },
+    {
+     "name": "Weekly",
+     "actions": []
+    },
+    {
+     "name": "Chart",
+     "actions": []
+    },
+    {
+     "name": "Items",
+     "actions": [
+      "items"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "items",
+     "method": "GET",
+     "purpose": "Item/category sales for a day or week",
+     "calledFrom": [
+      "loadAllStoresItemSales"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "backroom",
+   "title": "Backroom Inventory",
+   "menuSection": "Inventory (group) and Live Sales (second sidebar item, nav-live-backroom)",
+   "roles": "superuser, admin, executive, district_manager, manager, or an associate granted the page (view/edit); business gate: Bargain Lane; Live Sales sidebar copy is shown to holders of the live business.",
+   "purpose": "Weekly pallet count for the backroom with photos, count log, all-stores status and (admin) category/summary-email setup.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "localStorage backroom drafts (bkSaveDraft)",
+     "ownerPage": "backroom",
+     "note": "per-form unsent counts"
+    },
+    {
+     "name": "bkState",
+     "ownerPage": "backroom",
+     "note": ""
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "This week (count)",
+     "actions": [
+      "backroom-count",
+      "backroom-submit",
+      "backroom-photo-upload",
+      "backroom-photo-update",
+      "backroom-photo-delete",
+      "backroom-photos"
+     ]
+    },
+    {
+     "name": "Log",
+     "actions": [
+      "backroom-log",
+      "backroom-photos"
+     ]
+    },
+    {
+     "name": "All stores",
+     "actions": [
+      "backroom-all",
+      "backroom-photos"
+     ]
+    },
+    {
+     "name": "Setup",
+     "actions": [
+      "backroom-categories",
+      "backroom-location",
+      "backroom-settings",
+      "backroom-summary",
+      "backroom-summary-settings",
+      "backroom-summary-preview",
+      "backroom-summary-send"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "backroom-all",
+     "method": "GET",
+     "purpose": "All stores count status",
+     "calledFrom": [
+      "bkLoadAll",
+      "bkLoadWeeks"
+     ]
+    },
+    {
+     "action": "backroom-categories",
+     "method": "GET/POST",
+     "purpose": "Read/edit backroom categories",
+     "calledFrom": [
+      "bkEdSave",
+      "bkLoadSetup"
+     ]
+    },
+    {
+     "action": "backroom-count",
+     "method": "GET",
+     "purpose": "This week's count for a store",
+     "calledFrom": [
+      "bkLoadCount"
+     ]
+    },
+    {
+     "action": "backroom-location",
+     "method": "POST",
+     "purpose": "Toggle a store location",
+     "calledFrom": [
+      "bkSetLocation"
+     ]
+    },
+    {
+     "action": "backroom-log",
+     "method": "GET",
+     "purpose": "Count history for a store",
+     "calledFrom": [
+      "bkLoadLog"
+     ]
+    },
+    {
+     "action": "backroom-photo-delete",
+     "method": "POST",
+     "purpose": "Delete a backroom photo",
+     "calledFrom": [
+      "bkDelPhoto"
+     ]
+    },
+    {
+     "action": "backroom-photo-update",
+     "method": "POST",
+     "purpose": "Re-tag a backroom photo",
+     "calledFrom": [
+      "bkRetag"
+     ]
+    },
+    {
+     "action": "backroom-photo-upload",
+     "method": "POST",
+     "purpose": "Upload a backroom photo",
+     "calledFrom": [
+      "bkUploadOne"
+     ]
+    },
+    {
+     "action": "backroom-photos",
+     "method": "GET",
+     "purpose": "List backroom photos [shared fn, medium confidence]",
+     "calledFrom": [
+      "bkLoadAllPh",
+      "bkLoadGal"
+     ]
+    },
+    {
+     "action": "backroom-settings",
+     "method": "POST",
+     "purpose": "Save photo-required setting",
+     "calledFrom": [
+      "bkSetPhotoReq"
+     ]
+    },
+    {
+     "action": "backroom-submit",
+     "method": "POST",
+     "purpose": "Submit a backroom count",
+     "calledFrom": [
+      "bkSubmit"
+     ]
+    },
+    {
+     "action": "backroom-summary",
+     "method": "GET",
+     "purpose": "Backroom summary data",
+     "calledFrom": [
+      "bkLoadSum"
+     ]
+    },
+    {
+     "action": "backroom-summary-preview",
+     "method": "GET",
+     "purpose": "Preview summary email",
+     "calledFrom": [
+      "bkSumPreview",
+      "bkSumSend"
+     ]
+    },
+    {
+     "action": "backroom-summary-send",
+     "method": "POST",
+     "purpose": "Send summary email",
+     "calledFrom": [
+      "bkSumSend"
+     ]
+    },
+    {
+     "action": "backroom-summary-settings",
+     "method": "POST",
+     "purpose": "Save summary email settings",
+     "calledFrom": [
+      "bkSumSave"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bin-checkin",
+   "title": "Check in",
+   "menuSection": "Website (group)",
+   "roles": "Bin Tickets' people (tkCanOpen) or anyone given the page bin-checkin (staff or associate: view lists and finds, edit also admits/releases).",
+   "purpose": "Door tool for Friday bin tickets: scan a ticket QR or type its code, admit people, release held spots, print the list.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "(camera QR scan; no outbound link)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "tkCanOpen",
+     "ownerPage": "bin-tickets",
+     "note": "gate"
+    },
+    {
+     "name": "ck",
+     "ownerPage": "bin-checkin",
+     "note": "state, 60 s auto-refresh"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "ticket-admit",
+     "method": "POST",
+     "purpose": "Admit people on a ticket",
+     "calledFrom": [
+      "ckAdmit"
+     ]
+    },
+    {
+     "action": "ticket-door",
+     "method": "GET/POST",
+     "purpose": "Door list for a Friday",
+     "calledFrom": [
+      "ckLoad",
+      "ckRefresh"
+     ]
+    },
+    {
+     "action": "ticket-lookup",
+     "method": "POST",
+     "purpose": "Find a ticket by QR or code",
+     "calledFrom": [
+      "ckLookup"
+     ]
+    },
+    {
+     "action": "ticket-release",
+     "method": "POST",
+     "purpose": "Release unclaimed spots",
+     "calledFrom": [
+      "ckRelease"
+     ]
+    },
+    {
+     "action": "ticket-unrelease",
+     "method": "POST",
+     "purpose": "Restore a released ticket",
+     "calledFrom": [
+      "ckRestore"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bin-dump",
+   "title": "Bin Dump",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin, executive, district_manager, manager, or an associate granted the page (view/edit); business gate: Bargain Lane.",
+   "purpose": "Receiving manager logs a dumped pallet by scanning its label (photo) and reviews the dump log with CSV export.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [],
+   "subTabs": [
+    {
+     "name": "Scan",
+     "actions": [
+      "bin-dump-scan",
+      "bin-dump-log",
+      "bin-dump-update",
+      "bin-dump-recent"
+     ]
+    },
+    {
+     "name": "Log",
+     "actions": [
+      "bin-dump-list",
+      "bin-dump-photo",
+      "bin-dump-delete"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "bin-dump-delete",
+     "method": "POST",
+     "purpose": "Delete a bin-dump entry",
+     "calledFrom": [
+      "bdDelete"
+     ]
+    },
+    {
+     "action": "bin-dump-list",
+     "method": "GET",
+     "purpose": "Bin-dump log list",
+     "calledFrom": [
+      "bdExportCsv",
+      "bdLoad"
+     ]
+    },
+    {
+     "action": "bin-dump-log",
+     "method": "POST",
+     "purpose": "Log a pallet dump",
+     "calledFrom": [
+      "bdSubmit"
+     ]
+    },
+    {
+     "action": "bin-dump-photo",
+     "method": "GET",
+     "purpose": "Fetch a bin-dump photo (image URL)",
+     "calledFrom": [
+      "bdOpenEdit"
+     ]
+    },
+    {
+     "action": "bin-dump-recent",
+     "method": "GET",
+     "purpose": "Recent dumps for a barcode",
+     "calledFrom": [
+      "bdRecent"
+     ]
+    },
+    {
+     "action": "bin-dump-scan",
+     "method": "POST",
+     "purpose": "Read a pallet label from a photo",
+     "calledFrom": [
+      "bdPhoto"
+     ]
+    },
+    {
+     "action": "bin-dump-update",
+     "method": "POST",
+     "purpose": "Edit a bin-dump entry",
+     "calledFrom": [
+      "bdSubmit"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bin-preview",
+   "title": "Store Preview",
+   "menuSection": "Website (group)",
+   "roles": "superuser, admin, and managers of a pilot store (BIN_PREVIEW_PILOT_STORES = BL4 today) via bpCanOpen.",
+   "purpose": "Managers draft the weekly bin preview that appears on the store's bargainlane.com page; admins review, reschedule, pull and post it to social.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "bargainlane.com (published result; no link rendered)",
+    "Buffer (social post/resend, server-side)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "bp",
+     "ownerPage": "bin-preview",
+     "note": "state"
+    },
+    {
+     "name": "store-settings answer",
+     "ownerPage": "store-settings",
+     "note": "profile/hours read via action store-settings"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "bin-preview-photos",
+     "method": "GET/POST",
+     "purpose": "Photo picker for a preview",
+     "calledFrom": [
+      "bpLoad"
+     ]
+    },
+    {
+     "action": "bin-preview-pull",
+     "method": "POST",
+     "purpose": "Pull a preview off the site",
+     "calledFrom": [
+      "bpPull"
+     ]
+    },
+    {
+     "action": "bin-preview-review",
+     "method": "POST",
+     "purpose": "Approve/reject/reschedule a preview",
+     "calledFrom": [
+      "bpReschedule",
+      "bpReview"
+     ]
+    },
+    {
+     "action": "bin-preview-save",
+     "method": "POST",
+     "purpose": "Save a bin preview draft",
+     "calledFrom": [
+      "bpSave"
+     ]
+    },
+    {
+     "action": "bin-preview-social",
+     "method": "POST",
+     "purpose": "Post/resend a preview to social via Buffer",
+     "calledFrom": [
+      "bpSocial"
+     ]
+    },
+    {
+     "action": "bin-preview-submit",
+     "method": "POST",
+     "purpose": "Submit a preview for review",
+     "calledFrom": [
+      "bpSave"
+     ]
+    },
+    {
+     "action": "bin-previews",
+     "method": "GET",
+     "purpose": "List bin previews for a store",
+     "calledFrom": [
+      "bpLoad",
+      "bpReloadList"
+     ]
+    },
+    {
+     "action": "photo",
+     "method": "GET",
+     "purpose": "Fetch a stored photo (image URL) [shared fn, medium confidence]",
+     "calledFrom": [
+      "bpFolderCell",
+      "bpPhotoGridHtml",
+      "src"
+     ]
+    },
+    {
+     "action": "photo-upload",
+     "method": "POST",
+     "purpose": "Upload a store photo",
+     "calledFrom": [
+      "bpUpload"
+     ]
+    },
+    {
+     "action": "store-settings",
+     "method": "GET",
+     "purpose": "Read store website settings",
+     "calledFrom": [
+      "bpLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bin-tickets",
+   "title": "Bin Tickets",
+   "menuSection": "Website (group)",
+   "roles": "superuser, admin, and managers of a ticket store (BL1, BL4, BL14, BL16) via tkCanOpen.",
+   "purpose": "Manage Friday bin-ticket sales: pause/reopen, spots per Friday, per-store ticket settings.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "bargainlane.com (ticket sales happen there)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "tk, TK_STORES, tkCanOpen",
+     "ownerPage": "bin-tickets",
+     "note": "access rule reused by bin-checkin"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "ticket-event-save",
+     "method": "POST",
+     "purpose": "Pause/reopen/change spots for a Friday",
+     "calledFrom": [
+      "tkFridayWrite"
+     ]
+    },
+    {
+     "action": "ticket-events",
+     "method": "GET",
+     "purpose": "Friday bin-ticket events per store",
+     "calledFrom": [
+      "tkLoad",
+      "tkReloadFridays",
+      "tkReloadStore"
+     ]
+    },
+    {
+     "action": "ticket-settings",
+     "method": "GET",
+     "purpose": "Read ticket settings",
+     "calledFrom": [
+      "tkLoadSettings"
+     ]
+    },
+    {
+     "action": "ticket-settings-save",
+     "method": "POST",
+     "purpose": "Save ticket settings",
+     "calledFrom": [
+      "tkSaveSettings"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "comments",
+   "title": "Comments",
+   "menuSection": "Marketing (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane",
+   "purpose": "Review queue for Facebook comments: AI-drafted replies are reviewed by a person before posting; nothing is sent automatically.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "Facebook (post_url \"View on Facebook\")"
+   ],
+   "sharedClientState": [
+    {
+     "name": "fbcState",
+     "ownerPage": "comments",
+     "note": "queue state"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "fb-comment-draft",
+     "method": "POST",
+     "purpose": "AI-draft a reply",
+     "calledFrom": [
+      "fbcDraft"
+     ]
+    },
+    {
+     "action": "fb-comment-ignore",
+     "method": "POST",
+     "purpose": "Ignore a comment",
+     "calledFrom": [
+      "fbcIgnore"
+     ]
+    },
+    {
+     "action": "fb-comment-reply",
+     "method": "POST",
+     "purpose": "Send a reviewed reply",
+     "calledFrom": [
+      "fbcSend"
+     ]
+    },
+    {
+     "action": "fb-comments",
+     "method": "GET",
+     "purpose": "List Facebook comments for review",
+     "calledFrom": [
+      "fbcLoad"
+     ]
+    },
+    {
+     "action": "fb-comments-refresh",
+     "method": "POST",
+     "purpose": "Pull new comments from Facebook",
+     "calledFrom": [
+      "fbcRefresh"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "content",
+   "title": "Content",
+   "menuSection": "Marketing (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane (bottom bar tab for admins).",
+   "purpose": "Compose, schedule and publish store posts (photos/videos, AI captions and covers) to Facebook/Google through Buffer; thumbnails and post pipeline.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "Facebook and Google listing post URLs (View / Google links)",
+    "Buffer (publish happens server-side)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "window.__ctDeepLink",
+     "ownerPage": "submit-photos / push (handleDeepLink)",
+     "note": "a photo-upload notification opens Content at the exact store/week/type folder"
+    },
+    {
+     "name": "localStorage ct-composer-draft",
+     "ownerPage": "content",
+     "note": "unsaved composer draft"
+    },
+    {
+     "name": "ctFlowWeeks",
+     "ownerPage": "flow-calendar",
+     "note": "retail-week ranges (flow-calendar answer) used for foldering photos"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Compose",
+     "actions": [
+      "draft-save",
+      "draft-schedule",
+      "draft-unschedule",
+      "draft-generate-caption",
+      "marketing-photos",
+      "marketing-videos",
+      "photo-delete",
+      "flow-calendar",
+      "flow-schedule-week"
+     ]
+    },
+    {
+     "name": "Thumbnails",
+     "actions": [
+      "thumbnails",
+      "thumbnail-generate",
+      "thumbnail-upload",
+      "thumbnail-delete",
+      "content-setting"
+     ]
+    },
+    {
+     "name": "Posts",
+     "actions": [
+      "drafts",
+      "draft-delete",
+      "publish-draft",
+      "video-poster"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "content-setting",
+     "method": "POST",
+     "purpose": "Save a content setting",
+     "calledFrom": [
+      "ctGenerateThumb",
+      "ctPinAutoCover"
+     ]
+    },
+    {
+     "action": "draft-delete",
+     "method": "POST",
+     "purpose": "Delete a draft",
+     "calledFrom": [
+      "ctDeleteDraft"
+     ]
+    },
+    {
+     "action": "draft-generate-caption",
+     "method": "POST",
+     "purpose": "AI-write a post caption",
+     "calledFrom": [
+      "ctAiCaption"
+     ]
+    },
+    {
+     "action": "draft-save",
+     "method": "POST",
+     "purpose": "Save a post draft",
+     "calledFrom": [
+      "ctPersistDraft"
+     ]
+    },
+    {
+     "action": "draft-schedule",
+     "method": "POST",
+     "purpose": "Schedule a post",
+     "calledFrom": [
+      "ctSchedule"
+     ]
+    },
+    {
+     "action": "draft-unschedule",
+     "method": "POST",
+     "purpose": "Unschedule a post",
+     "calledFrom": [
+      "ctUnschedule"
+     ]
+    },
+    {
+     "action": "drafts",
+     "method": "GET",
+     "purpose": "List/read post drafts",
+     "calledFrom": [
+      "ctEditDraft",
+      "ctLoadDrafts"
+     ]
+    },
+    {
+     "action": "flow-calendar",
+     "method": "GET",
+     "purpose": "Read promo flow calendar",
+     "calledFrom": [
+      "ctEnsureFlowWeeks",
+      "ctFlowSeed"
+     ]
+    },
+    {
+     "action": "flow-schedule-week",
+     "method": "POST",
+     "purpose": "Seed schedule from flow week",
+     "calledFrom": [
+      "ctFlowSeed"
+     ]
+    },
+    {
+     "action": "marketing-photos",
+     "method": "GET",
+     "purpose": "List store photos for the composer",
+     "calledFrom": [
+      "ctLoadPhotos"
+     ]
+    },
+    {
+     "action": "marketing-videos",
+     "method": "GET",
+     "purpose": "List finished store videos",
+     "calledFrom": [
+      "ctLoadVideos"
+     ]
+    },
+    {
+     "action": "photo",
+     "method": "GET",
+     "purpose": "Fetch a stored photo (image URL)",
+     "calledFrom": [
+      "ctFolderCell",
+      "ctPhotoTile",
+      "ctRenderPreview",
+      "ctTypeCell"
+     ]
+    },
+    {
+     "action": "photo-delete",
+     "method": "POST",
+     "purpose": "Delete store photos",
+     "calledFrom": [
+      "ctDeleteSelectedPhotos"
+     ]
+    },
+    {
+     "action": "publish-draft",
+     "method": "POST",
+     "purpose": "Publish a draft to Facebook/Google via Buffer",
+     "calledFrom": [
+      "ctPublishDraft"
+     ]
+    },
+    {
+     "action": "thumbnail",
+     "method": "GET",
+     "purpose": "Fetch a cover image (image URL)",
+     "calledFrom": [
+      "ctPipelineCard",
+      "ctRenderPreview",
+      "ctRenderThumbGrid",
+      "ctRenderThumbPicker"
+     ]
+    },
+    {
+     "action": "thumbnail-delete",
+     "method": "POST",
+     "purpose": "Delete a cover image",
+     "calledFrom": [
+      "ctDeleteThumb"
+     ]
+    },
+    {
+     "action": "thumbnail-generate",
+     "method": "POST",
+     "purpose": "Generate an AI cover",
+     "calledFrom": [
+      "ctGenerateThumb"
+     ]
+    },
+    {
+     "action": "thumbnail-upload",
+     "method": "POST",
+     "purpose": "Upload a cover image",
+     "calledFrom": [
+      "ctUploadThumb"
+     ]
+    },
+    {
+     "action": "thumbnails",
+     "method": "GET",
+     "purpose": "List cover images",
+     "calledFrom": [
+      "ctLoadThumbs"
+     ]
+    },
+    {
+     "action": "video",
+     "method": "GET",
+     "purpose": "Fetch a store video (media URL)",
+     "calledFrom": [
+      "ctCapturePoster",
+      "ctPipelineCard",
+      "ctVideoPosterUrl"
+     ]
+    },
+    {
+     "action": "video-poster",
+     "method": "POST",
+     "purpose": "Save a video poster frame",
+     "calledFrom": [
+      "ctCapturePoster"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dashboard",
+   "title": "Dashboard",
+   "menuSection": "Store",
+   "roles": "superuser, admin, executive, manager (and district_manager, a manager with more stores); not staff/associate. Business gate: Bargain Lane. Associates and staff cannot open it.",
+   "purpose": "Live and budgeted sales pace for each store (today, week, custom range), channel mix, vs last year, and the hourly snapshot; the default front door for Bargain Lane managers.",
+   "navigatesTo": [
+    "store-detail",
+    "all-stores-detail",
+    "landing (via Switch business / Hub)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "allStoreData, liveCloverData, historicalCloverData, allWeeks, currentWeek, selectedWeek, dateRange",
+     "ownerPage": "dashboard (loadAll at boot)",
+     "note": "Filled by loadAll() from history_d1 + live Clover; read by store-detail, all-stores-detail, landing and Settings > Print dashboard"
+    },
+    {
+     "name": "RANGE_PRESETS / rangePicker (RP)",
+     "ownerPage": "dashboard (date-range chip)",
+     "note": "Preset/custom range picker module reused by weekly-summary, landing, ecom, live, discounts"
+    },
+    {
+     "name": "STORES, BUDGET_ONLY_STORES",
+     "ownerPage": "app-wide (auth-me store scope)",
+     "note": "Cut to the user's stores in applyRoleUI"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "(store live)",
+     "method": "GET",
+     "purpose": "Live Clover today for a store (legacy query)",
+     "calledFrom": [
+      "fetchLiveCloverSales"
+     ]
+    },
+    {
+     "action": "channel-range",
+     "method": "GET",
+     "purpose": "Retail/Bin/Auction split for a date range",
+     "calledFrom": [
+      "fetchStorePastChannels"
+     ]
+    },
+    {
+     "action": "history_d1",
+     "method": "GET",
+     "purpose": "Per-store daily rows from D1 (legacy query)",
+     "calledFrom": [
+      "loadStoreFromD1"
+     ]
+    },
+    {
+     "action": "hourly",
+     "method": "GET",
+     "purpose": "Hourly sales for a store/day",
+     "calledFrom": [
+      "loadStoreHourlySpark"
+     ]
+    },
+    {
+     "action": "ly-sales",
+     "method": "GET",
+     "purpose": "Last-year comparison figures",
+     "calledFrom": [
+      "loadLYComparison"
+     ]
+    },
+    {
+     "action": "store-scores",
+     "method": "GET",
+     "purpose": "Store performance scores (caller commented out since 2026-07; likely dead)",
+     "calledFrom": [
+      "loadStoreScores"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "discounts",
+   "title": "Discounts & Returns",
+   "menuSection": "Store",
+   "roles": "superuser, admin, executive, manager (and district_manager, a manager with more stores); not staff/associate. Business gate: Bargain Lane; worker scopes a manager to their own stores; planned/manual class editor is admin/superuser only.",
+   "purpose": "See what was discounted and which refunds look wrong, per store/employee/category, with a planned-vs-manual classifier for admins.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "RP range picker",
+     "ownerPage": "dashboard",
+     "note": "date presets"
+    },
+    {
+     "name": "dr state",
+     "ownerPage": "discounts",
+     "note": "filters + two-period comparison"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Discounts",
+     "actions": [
+      "discounts"
+     ]
+    },
+    {
+     "name": "Returns",
+     "actions": [
+      "returns"
+     ]
+    },
+    {
+     "name": "Planned or manual (admin editor)",
+     "actions": [
+      "discount-classes"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "discount-classes",
+     "method": "GET/POST",
+     "purpose": "Planned/manual discount classes",
+     "calledFrom": [
+      "drEditSave",
+      "drLoadEditor"
+     ]
+    },
+    {
+     "action": "discounts",
+     "method": "GET",
+     "purpose": "Discount records for a range",
+     "calledFrom": [
+      "drLoad"
+     ]
+    },
+    {
+     "action": "returns",
+     "method": "GET",
+     "purpose": "Flagged returns for a range",
+     "calledFrom": [
+      "drLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ebay-cases",
+   "title": "eBay Cases",
+   "menuSection": "E-Commerce",
+   "roles": "any role holding the ecom business (no financial gate in the router).",
+   "purpose": "eBay case handler dashboard: bot mode/staleness, urgency-sorted open cases, appeal questions and what the bot did.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "eBay item pages (ebay.com/itm/...)"
+   ],
+   "sharedClientState": [],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "ebay-cases",
+     "method": "GET",
+     "purpose": "eBay case handler status and cases",
+     "calledFrom": [
+      "ebLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ecom-company",
+   "title": "Company detail (no sidebar item; Overview stays lit)",
+   "menuSection": "E-Commerce",
+   "roles": "financial roles holding ecom.",
+   "purpose": "One company: six summary figures then Daily, Chart, Orders, Items tabs.",
+   "navigatesTo": [
+    "ecom-overview (back)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "ecUnit",
+     "ownerPage": "ecom-overview",
+     "note": "the company chosen on the Overview"
+    },
+    {
+     "name": "RP range",
+     "ownerPage": "ecom-overview",
+     "note": "shares the Overview range"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Daily",
+     "actions": [
+      "ecom-company"
+     ]
+    },
+    {
+     "name": "Chart",
+     "actions": []
+    },
+    {
+     "name": "Orders",
+     "actions": []
+    },
+    {
+     "name": "Items",
+     "actions": [
+      "ecom-items"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "ecom-company",
+     "method": "GET",
+     "purpose": "One company detail",
+     "calledFrom": [
+      "ecLoad"
+     ]
+    },
+    {
+     "action": "ecom-items",
+     "method": "GET",
+     "purpose": "E-Commerce item sales",
+     "calledFrom": [
+      "ecItemsEnsure"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ecom-overview",
+   "title": "Overview",
+   "menuSection": "E-Commerce",
+   "roles": "financial roles holding the ecom (E-Commerce) business.",
+   "purpose": "E-Commerce front door: one card per Sellercloud company with sales and orders for a date range.",
+   "navigatesTo": [
+    "ecom-company (View details)",
+    "landing"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "ecomFigures / landing ecom cache",
+     "ownerPage": "landing",
+     "note": "landing also fetches ecom-overview for its hero total"
+    },
+    {
+     "name": "RP range picker",
+     "ownerPage": "dashboard",
+     "note": ""
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "ecom-company",
+     "method": "GET",
+     "purpose": "One company detail",
+     "calledFrom": [
+      "ecLoad"
+     ]
+    },
+    {
+     "action": "ecom-items",
+     "method": "GET",
+     "purpose": "E-Commerce item sales",
+     "calledFrom": [
+      "ecItemsEnsure"
+     ]
+    },
+    {
+     "action": "ecom-overview",
+     "method": "GET",
+     "purpose": "E-Commerce company totals",
+     "calledFrom": [
+      "eoLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "flow-calendar",
+   "title": "Flow Calendar",
+   "menuSection": "Marketing (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane (the edit toggle is admin/superuser; bottom bar tab for admins).",
+   "purpose": "The F26 promotional pipeline: weekly themes, loyalty/double-dip events and seasonal bands; admins edit weeks and segments.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "fcCanEdit",
+     "ownerPage": "app-wide (applyRoleUI)",
+     "note": "edit toggle visibility"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "flow-calendar",
+     "method": "GET",
+     "purpose": "Read promo flow calendar",
+     "calledFrom": [
+      "initFlowCalendar"
+     ]
+    },
+    {
+     "action": "flow-segment-delete",
+     "method": "POST",
+     "purpose": "Delete a flow band segment",
+     "calledFrom": [
+      "fcDeleteSeg"
+     ]
+    },
+    {
+     "action": "flow-segment-upsert",
+     "method": "POST",
+     "purpose": "Save a flow band segment",
+     "calledFrom": [
+      "fcSaveSeg"
+     ]
+    },
+    {
+     "action": "flow-week-upsert",
+     "method": "POST",
+     "purpose": "Save a flow calendar week",
+     "calledFrom": [
+      "fcSaveWeek"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "home-slides",
+   "title": "Home Slides",
+   "menuSection": "Website (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane.",
+   "purpose": "Build, approve, order and pull the hero slides on the bargainlane.com home page.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "bargainlane.com (output)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "sld",
+     "ownerPage": "home-slides",
+     "note": "state"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "photo-upload",
+     "method": "POST",
+     "purpose": "Upload a store photo",
+     "calledFrom": [
+      "sldUpload"
+     ]
+    },
+    {
+     "action": "site-slide-approve",
+     "method": "POST",
+     "purpose": "Approve a home slide",
+     "calledFrom": [
+      "sldApprove"
+     ]
+    },
+    {
+     "action": "site-slide-order",
+     "method": "POST",
+     "purpose": "Reorder home slides",
+     "calledFrom": [
+      "sldMove"
+     ]
+    },
+    {
+     "action": "site-slide-pull",
+     "method": "POST",
+     "purpose": "Pull a slide off the site",
+     "calledFrom": [
+      "sldPull"
+     ]
+    },
+    {
+     "action": "site-slide-save",
+     "method": "POST",
+     "purpose": "Save a home slide",
+     "calledFrom": [
+      "sldSave"
+     ]
+    },
+    {
+     "action": "site-slides",
+     "method": "GET",
+     "purpose": "List home-page slides",
+     "calledFrom": [
+      "sldLoad",
+      "sldReload"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "inventory-add",
+   "title": "Add Item",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin only (adminOnly) and financial role. Business gate: Bargain Lane.",
+   "purpose": "Create a Clover item in one store or all six, with optional unit cost to the item cost table.",
+   "navigatesTo": [
+    "inventory-viewer (Open Viewer)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "INV_STORE_LABEL",
+     "ownerPage": "inventory-add",
+     "note": "store labels shared with viewer/sale"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "clover-categories",
+     "method": "GET",
+     "purpose": "Clover categories for a store",
+     "calledFrom": [
+      "loadCategoriesForStore"
+     ]
+    },
+    {
+     "action": "create-clover-item",
+     "method": "POST",
+     "purpose": "Create a Clover item",
+     "calledFrom": [
+      "createCloverItem"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "inventory-receiver",
+   "title": "Inventory Receiver",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin, executive, district_manager, manager, or an associate granted the page (view/edit); business gate: Bargain Lane.",
+   "purpose": "The dock: open a truck from its bill of lading, log each received pallet from its tag, approve duplicates with a manager PIN, mark a truck down; truck history.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [],
+   "subTabs": [
+    {
+     "name": "Receive",
+     "actions": [
+      "truck-bol-scan",
+      "truck-pallet-scan",
+      "truck-open",
+      "truck-pallet-log",
+      "truck-pallet-update",
+      "truck-current",
+      "truck-approvers",
+      "truck-pallet-delete",
+      "truck-down"
+     ]
+    },
+    {
+     "name": "Trucks",
+     "actions": [
+      "truck-list",
+      "truck-detail",
+      "truck-photo"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "truck-approvers",
+     "method": "GET",
+     "purpose": "Managers who can approve duplicates",
+     "calledFrom": [
+      "irApprOpen"
+     ]
+    },
+    {
+     "action": "truck-bol-scan",
+     "method": "POST",
+     "purpose": "Read a bill of lading from a photo",
+     "calledFrom": [
+      "irPhoto"
+     ]
+    },
+    {
+     "action": "truck-current",
+     "method": "GET",
+     "purpose": "Truck currently on the dock",
+     "calledFrom": [
+      "irLoadCurrent"
+     ]
+    },
+    {
+     "action": "truck-detail",
+     "method": "GET",
+     "purpose": "One truck with its pallets",
+     "calledFrom": [
+      "irOpenTruck"
+     ]
+    },
+    {
+     "action": "truck-down",
+     "method": "POST",
+     "purpose": "Mark a truck down",
+     "calledFrom": [
+      "irAskDown"
+     ]
+    },
+    {
+     "action": "truck-list",
+     "method": "GET",
+     "purpose": "List trucks",
+     "calledFrom": [
+      "irExportCsv",
+      "irLoadTrucks"
+     ]
+    },
+    {
+     "action": "truck-open",
+     "method": "POST",
+     "purpose": "Open a truck from a BOL",
+     "calledFrom": [
+      "irSubmit"
+     ]
+    },
+    {
+     "action": "truck-pallet-delete",
+     "method": "POST",
+     "purpose": "Delete a received pallet",
+     "calledFrom": [
+      "irDeletePallet"
+     ]
+    },
+    {
+     "action": "truck-pallet-log",
+     "method": "POST",
+     "purpose": "Log a received pallet",
+     "calledFrom": [
+      "irSubmit"
+     ]
+    },
+    {
+     "action": "truck-pallet-scan",
+     "method": "POST",
+     "purpose": "Read a pallet tag from a photo",
+     "calledFrom": [
+      "irPhoto"
+     ]
+    },
+    {
+     "action": "truck-pallet-update",
+     "method": "POST",
+     "purpose": "Edit a received pallet",
+     "calledFrom": [
+      "irSubmit"
+     ]
+    },
+    {
+     "action": "truck-photo",
+     "method": "GET",
+     "purpose": "Fetch pallet photo (image URL)",
+     "calledFrom": [
+      "irRenderDetail"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "inventory-sale",
+   "title": "Schedule Sale",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin only.",
+   "purpose": "Schedule temporary price changes (percent/dollar off) per location that apply and revert on their own.",
+   "navigatesTo": [
+    "inventory-viewer (Pick items)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "invSelectedItems",
+     "ownerPage": "inventory-viewer",
+     "note": "items pre-loaded from the viewer"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Composer",
+     "actions": [
+      "schedule-sale",
+      "update-clover-item",
+      "delete-clover-item"
+     ]
+    },
+    {
+     "name": "Scheduled sales",
+     "actions": [
+      "list-sale-schedules",
+      "cancel-sale-schedule",
+      "delete-sale-schedule"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "cancel-sale-schedule",
+     "method": "POST",
+     "purpose": "Cancel a scheduled sale",
+     "calledFrom": [
+      "cancelSaleSchedule"
+     ]
+    },
+    {
+     "action": "delete-clover-item",
+     "method": "POST",
+     "purpose": "Delete a Clover item",
+     "calledFrom": [
+      "confirmDelete"
+     ]
+    },
+    {
+     "action": "delete-sale-schedule",
+     "method": "POST",
+     "purpose": "Remove a sale schedule row",
+     "calledFrom": [
+      "removeSaleSchedule"
+     ]
+    },
+    {
+     "action": "list-sale-schedules",
+     "method": "GET",
+     "purpose": "List scheduled sales",
+     "calledFrom": [
+      "loadSaleSchedules"
+     ]
+    },
+    {
+     "action": "schedule-sale",
+     "method": "POST",
+     "purpose": "Schedule a temporary sale price",
+     "calledFrom": [
+      "post"
+     ]
+    },
+    {
+     "action": "update-clover-item",
+     "method": "POST",
+     "purpose": "Edit a Clover item",
+     "calledFrom": [
+      "saveEditItem"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "inventory-viewer",
+   "title": "Inventory Viewer",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin only.",
+   "purpose": "Search/fix/delete a store's Clover catalog and select items for a sale.",
+   "navigatesTo": [
+    "inventory-add (Add item)",
+    "inventory-sale (Schedule sale with selection)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "invViewItems / invSelectedItems",
+     "ownerPage": "inventory-viewer",
+     "note": "selected items carried into Schedule Sale"
+    },
+    {
+     "name": "localStorage invLoadMs",
+     "ownerPage": "inventory-viewer",
+     "note": "load timing hint"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "inventory-items",
+     "method": "GET",
+     "purpose": "Load a store's Clover catalog",
+     "calledFrom": [
+      "loadInventory"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "labor",
+   "title": "Labor",
+   "menuSection": "Store",
+   "roles": "financial roles (superuser, admin, executive, manager); the Hours tab is admin/superuser in the client (worker may restrict further). Business gate: Bargain Lane.",
+   "purpose": "Weekly labor plan recommendation, budget vs actual hours/percent and (admins) hour entry; replaced the payroll planning sheet.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "laborState",
+     "ownerPage": "labor",
+     "note": "week/tab/data"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Planning",
+     "actions": [
+      "labor-plan"
+     ]
+    },
+    {
+     "name": "Budget vs Actual",
+     "actions": [
+      "labor"
+     ]
+    },
+    {
+     "name": "Hours (admin)",
+     "actions": [
+      "labor",
+      "manual-override"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "labor",
+     "method": "GET",
+     "purpose": "Labor actuals/hours for a range",
+     "calledFrom": [
+      "laborHoursLoad",
+      "laborLoadActuals"
+     ]
+    },
+    {
+     "action": "labor-plan",
+     "method": "GET",
+     "purpose": "Labor planning recommendation",
+     "calledFrom": [
+      "initLabor"
+     ]
+    },
+    {
+     "action": "manual-override",
+     "method": "POST",
+     "purpose": "Save manual daily sales/labor override",
+     "calledFrom": [
+      "laborHoursSave"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "landing",
+   "title": "RETJG Hub",
+   "menuSection": "(none; pre-app picker, sidebar and bottom bar hidden)",
+   "roles": "Reachable when the account holds 2+ businesses, or is an admin with 1 (landingReachable). Header gear opens Admin (superuser) / Users (admin).",
+   "purpose": "Group roll-up (today / range, channel mix) and one card per business; entering a business opens its front door.",
+   "navigatesTo": [
+    "dashboard (Bargain Lane card)",
+    "ecom-overview (E-Commerce card)",
+    "live-overview (Live Sales card)",
+    "admin-settings (gear; admin lands on People)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "allStoreData, liveCloverData (bargainLaneFigures)",
+     "ownerPage": "dashboard",
+     "note": "card figures come from the dashboard cache, not a second fetch"
+    },
+    {
+     "name": "ecomFigures/ecomLanding cache",
+     "ownerPage": "ecom-overview",
+     "note": "landing fetches ecom-overview for its own range"
+    },
+    {
+     "name": "liveLanding cache",
+     "ownerPage": "live-overview",
+     "note": "landing fetches live-sales via lvFetch"
+    },
+    {
+     "name": "lpRange",
+     "ownerPage": "landing",
+     "note": "its own range, independent of the dashboard's"
+    },
+    {
+     "name": "sessionStorage retjg.activeBusiness",
+     "ownerPage": "landing",
+     "note": "sticky business selection; read by landingPageFor"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "ecom-overview",
+     "method": "GET",
+     "purpose": "E-Commerce company totals",
+     "calledFrom": [
+      "ecomLandingEnsure"
+     ]
+    },
+    {
+     "action": "live-sales",
+     "method": "GET",
+     "purpose": "Live Sales (Whatnot + auction) range data",
+     "calledFrom": [
+      "lvFetch"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-auction",
+   "title": "Online Auction",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "Online-auction results by store and day.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "lvState, lvRange",
+     "ownerPage": "live-overview",
+     "note": ""
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-sales",
+     "method": "GET",
+     "purpose": "Live Sales (Whatnot + auction) range data",
+     "calledFrom": [
+      "lvFetch"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-calendar",
+   "title": "Show Calendar",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "Month calendar of every Whatnot show, done and scheduled; a show opens a side panel.",
+   "navigatesTo": [
+    "live-shows (See in Whatnot shows)"
+   ],
+   "externalLinks": [
+    "Whatnot (Open in Whatnot show page)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "lvState.store",
+     "ownerPage": "live-overview",
+     "note": "store filter"
+    },
+    {
+     "name": "lcState",
+     "ownerPage": "live-calendar",
+     "note": "per-month cache"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-calendar",
+     "method": "GET",
+     "purpose": "Whatnot shows for a month",
+     "calledFrom": [
+      "lcLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-money",
+   "title": "Money Back",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "What came off the gross after each show (refunds, fees).",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "lvState, lvRange",
+     "ownerPage": "live-overview",
+     "note": ""
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-sales",
+     "method": "GET",
+     "purpose": "Live Sales (Whatnot + auction) range data",
+     "calledFrom": [
+      "lvFetch"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-overview",
+   "title": "Overview (Live Sales)",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "Whatnot + online auction totals for a range, by store/channel (figures are also inside Bargain Lane totals).",
+   "navigatesTo": [
+    "live-shows (Whatnot shows link)",
+    "live-auction (lots link)",
+    "landing"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "lvState, lvRange, lvFetch cache",
+     "ownerPage": "live-overview (lvInit)",
+     "note": "one fetch/scoped state shared by overview, shows, auction, promotion, money; store pick also used by calendar/planner"
+    },
+    {
+     "name": "RANGE_PRESETS",
+     "ownerPage": "dashboard",
+     "note": ""
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-sales",
+     "method": "GET",
+     "purpose": "Live Sales (Whatnot + auction) range data",
+     "calledFrom": [
+      "lvFetch"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-planner",
+   "title": "Show Planner",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "Plan Whatnot shows by week/month, budgets per store, hosts and usual days, copy last week, mark days off.",
+   "navigatesTo": [
+    "live-calendar (Open in Calendar)"
+   ],
+   "externalLinks": [
+    "Whatnot dashboard (create/edit show: whatnot.com/dashboard/lives/new and /edit/)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "plnState",
+     "ownerPage": "live-planner",
+     "note": "plan/budget cache"
+    },
+    {
+     "name": "lcState / lvState.store",
+     "ownerPage": "live-calendar / live-overview",
+     "note": "used when jumping to the calendar"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-plan-budget-delete",
+     "method": "POST",
+     "purpose": "Delete a show budget",
+     "calledFrom": [
+      "plnBudDelete"
+     ]
+    },
+    {
+     "action": "live-plan-budget-save",
+     "method": "POST",
+     "purpose": "Save show budgets",
+     "calledFrom": [
+      "plnBudSave"
+     ]
+    },
+    {
+     "action": "live-plan-budgets",
+     "method": "GET",
+     "purpose": "Read show budgets",
+     "calledFrom": [
+      "plnBudLoad"
+     ]
+    },
+    {
+     "action": "live-plan-check-whatnot",
+     "method": "POST",
+     "purpose": "Match plans against Whatnot",
+     "calledFrom": [
+      "plnCheck"
+     ]
+    },
+    {
+     "action": "live-plan-copy-week",
+     "method": "POST",
+     "purpose": "Copy a week of plans",
+     "calledFrom": [
+      "plnCopyRun"
+     ]
+    },
+    {
+     "action": "live-plan-day",
+     "method": "POST",
+     "purpose": "Mark a day off",
+     "calledFrom": [
+      "plnDay"
+     ]
+    },
+    {
+     "action": "live-plan-delete",
+     "method": "POST",
+     "purpose": "Delete a planned show",
+     "calledFrom": [
+      "plnDelete"
+     ]
+    },
+    {
+     "action": "live-plan-save",
+     "method": "POST",
+     "purpose": "Save/move a planned show",
+     "calledFrom": [
+      "plnCopyNext",
+      "plnSave"
+     ]
+    },
+    {
+     "action": "live-plan-settings",
+     "method": "POST",
+     "purpose": "Save hosts and usual days",
+     "calledFrom": [
+      "plnSettingsSave"
+     ]
+    },
+    {
+     "action": "live-plans",
+     "method": "GET",
+     "purpose": "Planned shows for a range",
+     "calledFrom": [
+      "plnLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-promotion",
+   "title": "Promotion",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "Paid promotion spend on Whatnot.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "lvState, lvRange",
+     "ownerPage": "live-overview",
+     "note": ""
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-sales",
+     "method": "GET",
+     "purpose": "Live Sales (Whatnot + auction) range data",
+     "calledFrom": [
+      "lvFetch"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "live-shows",
+   "title": "Whatnot Shows",
+   "menuSection": "Live Sales",
+   "roles": "financial roles (superuser, admin, executive, manager) holding the Live Sales business.",
+   "purpose": "Every ended Whatnot show, newest first, with per-show money.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "lvState, lvRange",
+     "ownerPage": "live-overview",
+     "note": ""
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "live-sales",
+     "method": "GET",
+     "purpose": "Live Sales (Whatnot + auction) range data",
+     "calledFrom": [
+      "lvFetch"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "marketing",
+   "title": "Ad Reporting",
+   "menuSection": "Marketing (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane",
+   "purpose": "Meta ad performance and charts by window, with a manual refresh from Meta.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "mkCache / mkState",
+     "ownerPage": "marketing",
+     "note": "insights per window"
+    },
+    {
+     "name": "WRS_STORE_NAMES",
+     "ownerPage": "weekly-summary",
+     "note": "store labels"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Performance",
+     "actions": [
+      "marketing-insights"
+     ]
+    },
+    {
+     "name": "Charts",
+     "actions": [
+      "marketing-insights",
+      "marketing-refresh"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "marketing-insights",
+     "method": "GET",
+     "purpose": "Meta ad insights for a window",
+     "calledFrom": [
+      "mkEnsure"
+     ]
+    },
+    {
+     "action": "marketing-refresh",
+     "method": "POST",
+     "purpose": "Refresh ad insights from Meta",
+     "calledFrom": [
+      "mkRefresh"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "menu",
+   "title": "Menu",
+   "menuSection": "Phone only (bottom-nav Menu tab; not in the sidebar)",
+   "roles": "Every signed-in role, associates included (exempt from the associate page guard like no-access). Contents are built from the sidebar, so each user sees only the rows the sidebar would show.",
+   "purpose": "Phone page listing every page this account can open, grouped like the sidebar, plus Settings, Switch business, Report a problem and Sign out. Includes a search box and dark toggle.",
+   "navigatesTo": [
+    "dashboard",
+    "weekly-summary",
+    "discounts",
+    "labor",
+    "supply-request",
+    "marketing",
+    "flow-calendar",
+    "comments",
+    "content",
+    "submit-photos",
+    "bin-preview",
+    "store-settings",
+    "home-slides",
+    "site-analytics",
+    "bin-tickets",
+    "bin-checkin",
+    "merch-scan",
+    "merch-signs",
+    "merch-products",
+    "inventory-add",
+    "inventory-viewer",
+    "inventory-sale",
+    "bin-dump",
+    "inventory-receiver",
+    "backroom",
+    "mos",
+    "opportunity-buys",
+    "ecom-overview",
+    "ebay-cases",
+    "live-overview",
+    "live-shows",
+    "live-calendar",
+    "live-planner",
+    "live-auction",
+    "live-promotion",
+    "live-money",
+    "settings",
+    "landing"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "sidebar DOM (visible nav items)",
+     "ownerPage": "sidebar / applyRoleUI, applyAssociateNav, applyBusinessNav",
+     "note": "renderMenuPage walks #sidebar nav so it can never disagree with the sidebar"
+    },
+    {
+     "name": "currentUser",
+     "ownerPage": "app-wide (auth-me)",
+     "note": "name, role label, active business name"
+    },
+    {
+     "name": "sessionStorage retjg.activeBusiness",
+     "ownerPage": "landing",
+     "note": "business name under the account card"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": []
+  },
+  {
+   "id": "merch-products",
+   "title": "Products",
+   "menuSection": "Merchandising (group; \"Desktop\" hint)",
+   "roles": "superuser, admin only; business gate: Bargain Lane.",
+   "purpose": "Admin table of scanned products and their price overrides.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [],
+   "subTabs": [
+    {
+     "name": "Scanned",
+     "actions": [
+      "merch-products"
+     ]
+    },
+    {
+     "name": "Manifests",
+     "actions": [
+      "merch-products",
+      "merch-product-save"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "merch-product-save",
+     "method": "POST",
+     "purpose": "Edit a scanned product",
+     "calledFrom": [
+      "prSave"
+     ]
+    },
+    {
+     "action": "merch-products",
+     "method": "GET",
+     "purpose": "List scanned products",
+     "calledFrom": [
+      "prLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "merch-scan",
+   "title": "Price Scan",
+   "menuSection": "Merchandising (group)",
+   "roles": "superuser, admin, executive, manager, or an associate with the merch-scan grant (edit level can print). Business gate: Bargain Lane.",
+   "purpose": "Scan or photograph an item on the floor to get a retail price from the price ladder, print Zebra stickers, record manual prices; includes furniture price bands.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "Zebra Browser Print local agent http://127.0.0.1:9100 (stickers)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "localStorage ps-ob / ps-ob-recent",
+     "ownerPage": "merch-scan",
+     "note": "buy being priced into (buys come from opportunity-buys via ps-buy-list)"
+    },
+    {
+     "name": "localStorage ps-sticker-printer / ps-sticker-store",
+     "ownerPage": "merch-scan",
+     "note": "printer and store picks"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Scan",
+     "actions": [
+      "merch-scan",
+      "merch-categories",
+      "merch-manual-price",
+      "merch-scan-save",
+      "sticker-check",
+      "sticker-create-price-point",
+      "sticker-template",
+      "sticker-printed",
+      "ps-buy-list",
+      "furniture-bands",
+      "furniture-identify",
+      "furniture-save",
+      "furniture-bands-save",
+      "furniture-photo"
+     ]
+    },
+    {
+     "name": "Reprint",
+     "actions": [
+      "sticker-history",
+      "sticker-check"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "furniture-bands",
+     "method": "GET",
+     "purpose": "Furniture price bands",
+     "calledFrom": [
+      "fnOpen"
+     ]
+    },
+    {
+     "action": "furniture-bands-save",
+     "method": "POST",
+     "purpose": "Save furniture price bands",
+     "calledFrom": [
+      "fnBandSave"
+     ]
+    },
+    {
+     "action": "furniture-identify",
+     "method": "POST",
+     "purpose": "AI-identify furniture from a photo",
+     "calledFrom": [
+      "fnShot"
+     ]
+    },
+    {
+     "action": "furniture-photo",
+     "method": "GET",
+     "purpose": "Fetch furniture photo (image URL)",
+     "calledFrom": [
+      "fnDraw"
+     ]
+    },
+    {
+     "action": "furniture-save",
+     "method": "POST",
+     "purpose": "Save a furniture price",
+     "calledFrom": [
+      "fnSave"
+     ]
+    },
+    {
+     "action": "merch-categories",
+     "method": "GET",
+     "purpose": "Category list for manual pricing",
+     "calledFrom": [
+      "pmOpen"
+     ]
+    },
+    {
+     "action": "merch-manual-price",
+     "method": "POST",
+     "purpose": "Price an item by hand",
+     "calledFrom": [
+      "pmPrice"
+     ]
+    },
+    {
+     "action": "merch-scan",
+     "method": "POST",
+     "purpose": "Identify an item from a photo/barcode and price it",
+     "calledFrom": [
+      "psPhoto",
+      "psScan"
+     ]
+    },
+    {
+     "action": "merch-scan-save",
+     "method": "POST",
+     "purpose": "Save scan result/override",
+     "calledFrom": [
+      "pmRemember",
+      "psOverrideSave"
+     ]
+    },
+    {
+     "action": "ps-buy-list",
+     "method": "GET",
+     "purpose": "Open buys to price into",
+     "calledFrom": [
+      "psObCheck",
+      "psObOpen"
+     ]
+    },
+    {
+     "action": "sticker-check",
+     "method": "POST",
+     "purpose": "Check sticker eligibility/price",
+     "calledFrom": [
+      "psReprint",
+      "psStickerCheck"
+     ]
+    },
+    {
+     "action": "sticker-create-price-point",
+     "method": "POST",
+     "purpose": "Create a Clover price point for a sticker",
+     "calledFrom": [
+      "ask"
+     ]
+    },
+    {
+     "action": "sticker-history",
+     "method": "GET",
+     "purpose": "Recent printed stickers",
+     "calledFrom": [
+      "psRecentLoad"
+     ]
+    },
+    {
+     "action": "sticker-printed",
+     "method": "POST",
+     "purpose": "Record a printed sticker",
+     "calledFrom": [
+      "psRecordPrint"
+     ]
+    },
+    {
+     "action": "sticker-template",
+     "method": "GET",
+     "purpose": "Read sticker template",
+     "calledFrom": [
+      "psTplLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "merch-signs",
+   "title": "Sign Studio",
+   "menuSection": "Merchandising (group)",
+   "roles": "superuser, admin, district_manager, manager, or an associate with the merch-signs grant; not executives.",
+   "purpose": "Make and print shelf signs in three steps, with multi-buy tiers; save to a library of folders. Making/printing never reaches the worker.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "localStorage sign-studio-draft (12 h)",
+     "ownerPage": "merch-signs",
+     "note": "draft"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "saved-sign-delete",
+     "method": "POST",
+     "purpose": "Delete a saved sign",
+     "calledFrom": [
+      "ssLibDelete"
+     ]
+    },
+    {
+     "action": "saved-sign-folders",
+     "method": "GET",
+     "purpose": "Saved-sign folders",
+     "calledFrom": [
+      "ssLibFetchFolders"
+     ]
+    },
+    {
+     "action": "saved-sign-list",
+     "method": "POST",
+     "purpose": "Saved signs in a folder",
+     "calledFrom": [
+      "ssLibFetchList"
+     ]
+    },
+    {
+     "action": "saved-sign-save",
+     "method": "POST",
+     "purpose": "Save a sign to the library",
+     "calledFrom": [
+      "ssDoSave"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mos",
+   "title": "Mark Out of Stock",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin, executive, district_manager, manager, or an associate granted the page (view/edit); business gate: Bargain Lane.",
+   "purpose": "Floor staff scan a pallet tag to mark items out of stock; log of entries.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [],
+   "subTabs": [
+    {
+     "name": "Mark",
+     "actions": [
+      "mos-lookup",
+      "mos-pallets",
+      "mos-pallet-scan",
+      "mos-log"
+     ]
+    },
+    {
+     "name": "Log",
+     "actions": [
+      "mos-list",
+      "mos-update",
+      "mos-delete"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "mos-delete",
+     "method": "POST",
+     "purpose": "Delete a MOS entry [shared fn, medium confidence]",
+     "calledFrom": [
+      "mosRemove"
+     ]
+    },
+    {
+     "action": "mos-list",
+     "method": "GET",
+     "purpose": "MOS log list",
+     "calledFrom": [
+      "mosExport",
+      "mosLoad"
+     ]
+    },
+    {
+     "action": "mos-log",
+     "method": "POST",
+     "purpose": "Log out-of-stock pallet",
+     "calledFrom": [
+      "mosSave"
+     ]
+    },
+    {
+     "action": "mos-lookup",
+     "method": "GET",
+     "purpose": "Look up an item for MOS",
+     "calledFrom": [
+      "mosLookup"
+     ]
+    },
+    {
+     "action": "mos-pallet-scan",
+     "method": "POST",
+     "purpose": "Read a pallet tag from a photo",
+     "calledFrom": [
+      "mosPalletPhoto"
+     ]
+    },
+    {
+     "action": "mos-pallets",
+     "method": "GET",
+     "purpose": "List MOS pallet names/costs",
+     "calledFrom": [
+      "mosLoadPallets"
+     ]
+    },
+    {
+     "action": "mos-update",
+     "method": "POST",
+     "purpose": "Edit a MOS entry [shared fn, medium confidence]",
+     "calledFrom": [
+      "mosEdit"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "no-access",
+   "title": "RETJG Hub (no access screen)",
+   "menuSection": "(none)",
+   "roles": "Roles outside financial access (staff, unknown roles) and anyone with no business grants.",
+   "purpose": "Dead-end screen saying the account has no pages; shows \"Signed in as ...\".",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": []
+  },
+  {
+   "id": "opportunity-buys",
+   "title": "Opportunity Buys",
+   "menuSection": "Inventory (group)",
+   "roles": "superuser, admin, executive, district_manager, manager, or an associate granted the page (view/edit); business gate: Bargain Lane; only admin/superuser may open, close, edit or delete a buy (checked by the worker; page draws buttons from can_edit).",
+   "purpose": "Track opportunity buys (POs) with their manifests, so floor managers can price into an open buy; reports tab.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [],
+   "subTabs": [
+    {
+     "name": "Buys",
+     "actions": [
+      "ob-buy-list",
+      "ob-buy-detail",
+      "manifest-upload",
+      "ob-buy-open",
+      "ob-buy-close",
+      "ob-buy-delete",
+      "ob-buy-edit"
+     ]
+    },
+    {
+     "name": "Reports",
+     "actions": [
+      "ob-report"
+     ]
+    }
+   ],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "manifest-upload",
+     "method": "POST",
+     "purpose": "Upload a buy manifest CSV",
+     "calledFrom": [
+      "obUploadCsv"
+     ]
+    },
+    {
+     "action": "ob-buy-close",
+     "method": "POST",
+     "purpose": "Close/reopen a buy",
+     "calledFrom": [
+      "obSetClosed"
+     ]
+    },
+    {
+     "action": "ob-buy-delete",
+     "method": "POST",
+     "purpose": "Delete a buy",
+     "calledFrom": [
+      "obDelete"
+     ]
+    },
+    {
+     "action": "ob-buy-detail",
+     "method": "GET",
+     "purpose": "One buy with its items",
+     "calledFrom": [
+      "obOpenDetail"
+     ]
+    },
+    {
+     "action": "ob-buy-edit",
+     "method": "POST",
+     "purpose": "Edit a buy [shared fn, medium confidence]",
+     "calledFrom": [
+      "obEditSave"
+     ]
+    },
+    {
+     "action": "ob-buy-list",
+     "method": "GET",
+     "purpose": "List opportunity buys",
+     "calledFrom": [
+      "obLoad"
+     ]
+    },
+    {
+     "action": "ob-buy-open",
+     "method": "POST",
+     "purpose": "Open a new buy",
+     "calledFrom": [
+      "obCreate"
+     ]
+    },
+    {
+     "action": "ob-report",
+     "method": "GET",
+     "purpose": "Buys report",
+     "calledFrom": [
+      "obLoadReport"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "settings",
+   "title": "Settings",
+   "menuSection": "Account (bottom of sidebar / Menu)",
+   "roles": "Every signed-in user except associates (their sidebar hides it).",
+   "purpose": "Per-user settings: print dashboard, app tips, notification subscription and prefs, Face ID/passkeys, change log, link to Accessibility.",
+   "navigatesTo": [
+    "accessibility",
+    "landing"
+   ],
+   "externalLinks": [
+    "(downloadable one-page print of the dashboard)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "allStoreData, liveCloverData, dateRange",
+     "ownerPage": "dashboard",
+     "note": "Print dashboard reads the dashboard cache"
+    },
+    {
+     "name": "localStorage coachTipsDisabled / coach:*",
+     "ownerPage": "app-wide",
+     "note": "tip replays"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Notifications",
+     "actions": [
+      "push-subscription-status",
+      "vapid-public-key",
+      "push-subscribe",
+      "push-unsubscribe",
+      "push-test",
+      "update-notif-prefs"
+     ]
+    },
+    {
+     "name": "Face Unlock / Biometrics",
+     "actions": [
+      "passkey-list",
+      "passkey-register-begin",
+      "passkey-register-finish",
+      "passkey-delete"
+     ]
+    },
+    {
+     "name": "Print dashboard / App tips / Change Log",
+     "actions": [
+      "item-costs"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "item-costs",
+     "method": "GET",
+     "purpose": "Item master cost import/status/edit",
+     "calledFrom": [
+      "refreshItemCostsStatus"
+     ]
+    },
+    {
+     "action": "passkey-delete",
+     "method": "POST",
+     "purpose": "Remove a passkey",
+     "calledFrom": [
+      "deletePasskey"
+     ]
+    },
+    {
+     "action": "passkey-list",
+     "method": "GET",
+     "purpose": "List registered passkeys",
+     "calledFrom": [
+      "loadPasskeyList"
+     ]
+    },
+    {
+     "action": "passkey-register-begin",
+     "method": "POST",
+     "purpose": "Start passkey enrolment",
+     "calledFrom": [
+      "registerPasskey"
+     ]
+    },
+    {
+     "action": "passkey-register-finish",
+     "method": "POST",
+     "purpose": "Finish passkey enrolment",
+     "calledFrom": [
+      "registerPasskey"
+     ]
+    },
+    {
+     "action": "push-subscribe",
+     "method": "POST",
+     "purpose": "Register this device for push",
+     "calledFrom": [
+      "togglePushSubscription"
+     ]
+    },
+    {
+     "action": "push-subscription-status",
+     "method": "GET",
+     "purpose": "Read push devices and notification prefs",
+     "calledFrom": [
+      "loadNotifPrefs"
+     ]
+    },
+    {
+     "action": "push-test",
+     "method": "POST",
+     "purpose": "Send a test notification",
+     "calledFrom": [
+      "sendTestPush"
+     ]
+    },
+    {
+     "action": "push-unsubscribe",
+     "method": "POST",
+     "purpose": "Remove this device from push",
+     "calledFrom": [
+      "togglePushSubscription"
+     ]
+    },
+    {
+     "action": "update-notif-prefs",
+     "method": "POST",
+     "purpose": "Save notification preferences",
+     "calledFrom": [
+      "updateNotifPrefs"
+     ]
+    },
+    {
+     "action": "vapid-public-key",
+     "method": "GET",
+     "purpose": "Fetch web-push public key",
+     "calledFrom": [
+      "togglePushSubscription"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "site-analytics",
+   "title": "Analytics",
+   "menuSection": "Website (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane.",
+   "purpose": "bargainlane.com visitors, top pages and Directions taps from Cloudflare Web Analytics.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "bargainlane.com / Cloudflare Web Analytics (data source)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "wa",
+     "ownerPage": "site-analytics",
+     "note": "state"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "site-analytics",
+     "method": "GET",
+     "purpose": "Website visitors and taps (Cloudflare)",
+     "calledFrom": [
+      "waApi"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "store-detail",
+   "title": "(store name) - Store Detail",
+   "menuSection": "(none; drill-down from Dashboard, lights Dashboard in the bottom bar)",
+   "roles": "superuser, admin, executive, manager (and district_manager, a manager with more stores); not staff/associate. Business gate: Bargain Lane; managers see only their stores.",
+   "purpose": "One store: weekly rows, chart, Items (category/item sales, hourly drill-in) and Transactions tabs.",
+   "navigatesTo": [
+    "dashboard (back/swipe-back)",
+    "all-stores-detail"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "allStoreData, liveCloverData, historicalCloverData, currentWeek, selectedWeek",
+     "ownerPage": "dashboard",
+     "note": "Reads the dashboard's cache; refetches via loadStoreFromD1/fetchLiveCloverSales on re-render"
+    },
+    {
+     "name": "itemSalesCache",
+     "ownerPage": "store-detail",
+     "note": "Item sales cache keyed store:date; busted by dashboard Refresh"
+    },
+    {
+     "name": "currentStoreName",
+     "ownerPage": "store-detail",
+     "note": "set by showStoreDetail(), which is not routed through navigateToPage"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Weekly",
+     "actions": []
+    },
+    {
+     "name": "Chart",
+     "actions": [
+      "hourly"
+     ]
+    },
+    {
+     "name": "Items",
+     "actions": [
+      "items",
+      "items-hour"
+     ]
+    },
+    {
+     "name": "Transactions",
+     "actions": [
+      "transactions"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "(store live)",
+     "method": "GET",
+     "purpose": "Live Clover today for a store (legacy query) [shared fn, medium confidence]",
+     "calledFrom": [
+      "fetchLiveCloverSales"
+     ]
+    },
+    {
+     "action": "channel-range",
+     "method": "GET",
+     "purpose": "Retail/Bin/Auction split for a date range",
+     "calledFrom": [
+      "fetchStorePastChannels"
+     ]
+    },
+    {
+     "action": "history",
+     "method": "GET",
+     "purpose": "Historical Clover days for a store (legacy query) [shared fn, medium confidence]",
+     "calledFrom": [
+      "fetchHistoricalCloverData"
+     ]
+    },
+    {
+     "action": "history_d1",
+     "method": "GET",
+     "purpose": "Per-store daily rows from D1 (legacy query) [shared fn, medium confidence]",
+     "calledFrom": [
+      "loadStoreFromD1"
+     ]
+    },
+    {
+     "action": "hourly",
+     "method": "GET",
+     "purpose": "Hourly sales for a store/day",
+     "calledFrom": [
+      "loadStoreHourlySpark",
+      "showHourlyModal"
+     ]
+    },
+    {
+     "action": "items",
+     "method": "GET",
+     "purpose": "Item/category sales for a day or week",
+     "calledFrom": [
+      "loadItemSales"
+     ]
+    },
+    {
+     "action": "items-hour",
+     "method": "GET",
+     "purpose": "Item sales for one hour",
+     "calledFrom": [
+      "showHourlyItemsModal"
+     ]
+    },
+    {
+     "action": "ly-sales",
+     "method": "GET",
+     "purpose": "Last-year comparison figures [shared fn, medium confidence]",
+     "calledFrom": [
+      "loadLYComparison"
+     ]
+    },
+    {
+     "action": "transactions",
+     "method": "GET",
+     "purpose": "Transaction list for a store/day",
+     "calledFrom": [
+      "loadTransactions"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "store-settings",
+   "title": "Store Settings",
+   "menuSection": "Website (group)",
+   "roles": "superuser, admin only; business gate: Bargain Lane.",
+   "purpose": "Admin edits what the bargainlane.com store page says: hours, details and one-off overrides.",
+   "navigatesTo": [],
+   "externalLinks": [
+    "bargainlane.com (output)"
+   ],
+   "sharedClientState": [
+    {
+     "name": "sst",
+     "ownerPage": "store-settings",
+     "note": "state; also read by bin-preview"
+    },
+    {
+     "name": "sld photo picker (site-slide-photos)",
+     "ownerPage": "home-slides",
+     "note": "shared photo picker helper"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "photo",
+     "method": "GET",
+     "purpose": "Fetch a stored photo (image URL)",
+     "calledFrom": [
+      "sldPhotoSrc"
+     ]
+    },
+    {
+     "action": "site-slide-photos",
+     "method": "POST",
+     "purpose": "Photo picker for slides",
+     "calledFrom": [
+      "sldLoadPhotos"
+     ]
+    },
+    {
+     "action": "store-override-save",
+     "method": "POST",
+     "purpose": "Add/remove a store hours override",
+     "calledFrom": [
+      "sstAddOverride",
+      "sstRemoveOverride"
+     ]
+    },
+    {
+     "action": "store-settings",
+     "method": "GET",
+     "purpose": "Read store website settings",
+     "calledFrom": [
+      "sstLoad",
+      "sstReloadOverrides",
+      "sstSave"
+     ]
+    },
+    {
+     "action": "store-settings-save",
+     "method": "POST",
+     "purpose": "Save store hours/info for the site",
+     "calledFrom": [
+      "sstSave"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "submit-photos",
+   "title": "Submit Photos",
+   "menuSection": "Marketing (group)",
+   "roles": "Every signed-in role including associates (ASSOCIATE_OPEN_PAGES, no grant needed). Business gate: Bargain Lane.",
+   "purpose": "Stores send photos/videos to marketing by type for the weekly targets; managers see target progress.",
+   "navigatesTo": [
+    "content (via push notification deep link to admins)"
+   ],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "STORES",
+     "ownerPage": "app-wide",
+     "note": "store picker"
+    },
+    {
+     "name": "spTargets",
+     "ownerPage": "submit-photos",
+     "note": "photo-targets answer"
+    }
+   ],
+   "subTabs": [],
+   "confidence": "high",
+   "actions": [
+    {
+     "action": "content-setting",
+     "method": "POST",
+     "purpose": "Save a content setting",
+     "calledFrom": [
+      "spSaveTargets"
+     ]
+    },
+    {
+     "action": "notify-photo-upload",
+     "method": "POST",
+     "purpose": "Notify admins of an upload",
+     "calledFrom": [
+      "spSubmit"
+     ]
+    },
+    {
+     "action": "photo-targets",
+     "method": "GET",
+     "purpose": "Weekly photo upload targets",
+     "calledFrom": [
+      "spLoadTargets"
+     ]
+    },
+    {
+     "action": "photo-upload",
+     "method": "POST",
+     "purpose": "Upload a store photo",
+     "calledFrom": [
+      "spSubmit"
+     ]
+    },
+    {
+     "action": "video-upload-abort",
+     "method": "POST",
+     "purpose": "Abort a multipart video upload",
+     "calledFrom": [
+      "fail"
+     ]
+    },
+    {
+     "action": "video-upload-complete",
+     "method": "POST",
+     "purpose": "Finish a video upload",
+     "calledFrom": [
+      "spUploadVideo"
+     ]
+    },
+    {
+     "action": "video-upload-part",
+     "method": "POST",
+     "purpose": "Upload one video part",
+     "calledFrom": [
+      "spUploadVideo"
+     ]
+    },
+    {
+     "action": "video-upload-start",
+     "method": "POST",
+     "purpose": "Start a multipart video upload",
+     "calledFrom": [
+      "spUploadVideo"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "supply-request",
+   "title": "Supply Request",
+   "menuSection": "Store",
+   "roles": "superuser, admin, district_manager, manager; an associate with a supply-request grant (view reads, edit also submits/comments; money stripped). Business gate: Bargain Lane.",
+   "purpose": "Stores submit and track supply requests; admins triage status, fulfillment, budgets, reports and a 30-day purge.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "STORES",
+     "ownerPage": "app-wide",
+     "note": "store picker"
+    },
+    {
+     "name": "coach tip queue (_coachQueue, localStorage coach:*)",
+     "ownerPage": "app-wide",
+     "note": "first-time hints"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Submit/History (store view)",
+     "actions": [
+      "supply-request-create",
+      "supply-requests",
+      "supply-request",
+      "supply-request-comment",
+      "supply-budgets"
+     ]
+    },
+    {
+     "name": "All requests / Reports / Budgets / Purge (admin view)",
+     "actions": [
+      "supply-requests",
+      "supply-request",
+      "supply-request-status",
+      "supply-request-fulfillment",
+      "supply-request-comment",
+      "supply-request-delete",
+      "supply-budgets",
+      "supply-budgets-all",
+      "supply-budget-set",
+      "supply-requests-purge-preview",
+      "supply-requests-purge"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "supply-budget-set",
+     "method": "POST",
+     "purpose": "Set a store supply budget",
+     "calledFrom": [
+      "srSaveBudget"
+     ]
+    },
+    {
+     "action": "supply-budgets",
+     "method": "GET",
+     "purpose": "Read supply budgets",
+     "calledFrom": [
+      "srCopyPrevBudgets",
+      "srLoadBudget",
+      "srLoadBudgetMgmt"
+     ]
+    },
+    {
+     "action": "supply-budgets-all",
+     "method": "GET",
+     "purpose": "Supply budgets for reports",
+     "calledFrom": [
+      "srLoadReports"
+     ]
+    },
+    {
+     "action": "supply-request",
+     "method": "GET",
+     "purpose": "Read one supply request",
+     "calledFrom": [
+      "srAddComment",
+      "srAddSuperComment",
+      "srSaveFulfillment",
+      "srSaveStatus"
+     ]
+    },
+    {
+     "action": "supply-request-comment",
+     "method": "POST",
+     "purpose": "Comment on a supply request",
+     "calledFrom": [
+      "srAddComment",
+      "srAddSuperComment"
+     ]
+    },
+    {
+     "action": "supply-request-create",
+     "method": "POST",
+     "purpose": "Submit a supply request",
+     "calledFrom": [
+      "srSubmit"
+     ]
+    },
+    {
+     "action": "supply-request-delete",
+     "method": "DELETE",
+     "purpose": "Delete a supply request",
+     "calledFrom": [
+      "srDeleteRequest"
+     ]
+    },
+    {
+     "action": "supply-request-fulfillment",
+     "method": "PATCH",
+     "purpose": "Update fulfillment/invoice (admin)",
+     "calledFrom": [
+      "srSaveFulfillment"
+     ]
+    },
+    {
+     "action": "supply-request-status",
+     "method": "PATCH",
+     "purpose": "Change request status (admin)",
+     "calledFrom": [
+      "srSaveStatus"
+     ]
+    },
+    {
+     "action": "supply-requests",
+     "method": "GET",
+     "purpose": "List supply requests",
+     "calledFrom": [
+      "srLoadAllRequests",
+      "srLoadHistory",
+      "srLoadReports"
+     ]
+    },
+    {
+     "action": "supply-requests-purge",
+     "method": "DELETE",
+     "purpose": "Bulk purge old requests",
+     "calledFrom": [
+      "srPurgeRun"
+     ]
+    },
+    {
+     "action": "supply-requests-purge-preview",
+     "method": "GET",
+     "purpose": "Preview 30-day purge",
+     "calledFrom": [
+      "srPurgeLoad"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "weekly-summary",
+   "title": "Retail Summary",
+   "menuSection": "Store",
+   "roles": "superuser, admin, executive, manager (and district_manager, a manager with more stores); not staff/associate. Business gate: Bargain Lane.",
+   "purpose": "Weekly Retail Summary: chain/store sales by category and channel with budget, vs last year, T13 trend, CSV/PDF export and per-store panes.",
+   "navigatesTo": [],
+   "externalLinks": [],
+   "sharedClientState": [
+    {
+     "name": "wrsData, wrsT13Data, wrsCurrentTab",
+     "ownerPage": "weekly-summary",
+     "note": "week payloads; reset on week/year change"
+    },
+    {
+     "name": "WRS_STORE_KEYS",
+     "ownerPage": "weekly-summary",
+     "note": "narrowed to the user's stores in applyRoleUI; also read by landing and Settings print"
+    },
+    {
+     "name": "dateRange / rangePicker",
+     "ownerPage": "dashboard",
+     "note": "shared range chip module"
+    }
+   ],
+   "subTabs": [
+    {
+     "name": "Summary",
+     "actions": [
+      "weekly-summary",
+      "weekly-t13"
+     ]
+    },
+    {
+     "name": "Categories",
+     "actions": [
+      "category-series",
+      "category-hours"
+     ]
+    },
+    {
+     "name": "Store panes (Coliseum, South Bend, Dupont, Holland, Wyoming, Battle Creek, Indy East)",
+     "actions": [
+      "weekly-store-detail"
+     ]
+    }
+   ],
+   "confidence": "medium",
+   "actions": [
+    {
+     "action": "category-hours",
+     "method": "GET",
+     "purpose": "Category sales by hour slot",
+     "calledFrom": [
+      "ctFetchRange"
+     ]
+    },
+    {
+     "action": "category-series",
+     "method": "GET",
+     "purpose": "Category sales by day",
+     "calledFrom": [
+      "ctFetchRange"
+     ]
+    },
+    {
+     "action": "weekly-store-detail",
+     "method": "GET",
+     "purpose": "Load one store pane for the week",
+     "calledFrom": [
+      "showWrsStorePane"
+     ]
+    },
+    {
+     "action": "weekly-summary",
+     "method": "GET",
+     "purpose": "Load Retail Summary week data",
+     "calledFrom": [
+      "loadWeeklyRetail"
+     ]
+    },
+    {
+     "action": "weekly-t13",
+     "method": "GET",
+     "purpose": "Load trailing-13-week summary",
+     "calledFrom": [
+      "loadT13"
+     ]
+    }
+   ]
+  }
+ ],
+ "appWide": [
+  {
+   "name": "Login / auth flow",
+   "actions": [
+    "auth-me",
+    "auth-login",
+    "auth-verify-otp",
+    "associate-login",
+    "associate-reset-request",
+    "passkey-auth-begin",
+    "passkey-auth-finish",
+    "auth-logout",
+    "announcement"
+   ],
+   "note": "Boot: DOMContentLoaded -> checkAuth() GET auth-me (cookie session, credentials:include). Authenticated -> applyRoleUI(user) -> landingPageFor(user) -> navigateToPage (landing / dashboard / ecom-overview / live-overview / first granted page for an associate / no-access) while loadAll() fetches store data. Not authenticated -> #login-page: staff enter email -> auth-login (emails a link and a 6-digit code) -> auth-verify-otp (reload on ok) or click the emailed link (worker sets the cookie; ?auth_error=expired shows a message). Associates: name + 6-digit PIN -> associate-login; forgot -> associate-reset-request. Passkey button -> passkey-auth-begin/finish. logout() POSTs auth-logout. troubleSigningIn() sends a problem report from the login screen. maybeShowWhatsNew reads GET announcement after sign-in (popup)."
+  },
+  {
+   "name": "auth-me payload and gates",
+   "actions": [
+    "auth-me"
+   ],
+   "note": "Gives role, stores (null = all), businesses[] (bl / ecom / live), associate flag, pages{pageId:view|edit}. Drives canSeeFinancials, userBusinesses (NAV_BUSINESS / applyBusinessNav and router business gates), pageLevel (associate grants; GRANTABLE_PAGES = bin-dump, inventory-receiver, mos, opportunity-buys, merch-scan, merch-signs, supply-request, backroom, bin-checkin; open to every associate: submit-photos), landingReachable, bpCanOpen/tkCanOpen/ckCanOpen. Worker ACTION_PAGE and its business gate are the real boundary."
+  },
+  {
+   "name": "Service worker sw.js",
+   "actions": [],
+   "note": "Registered at DOMContentLoaded (/sw.js, CACHE_NAME dashboard-cache-v365, kept equal to HUB_VERSION in hub-log). Precaches shell assets; CDN requests cached; app shell revalidated. Deliberately does NOT proxy api.retjghub.com, api-staging, workers.dev, Clover, Google APIs, sellercloud product photos or the local Zebra agent (127.0.0.1). controllerchange reloads the page unless the Content composer or Sign Studio has unsaved work. Handles push events (showNotification) and notificationclick: focuses the open app and postMessage {type:\"sw-navigate\", url} -> handleDeepLink, else openWindow(url)."
+  },
+  {
+   "name": "Push notification subscribe (Settings > Notifications)",
+   "actions": [
+    "push-subscription-status",
+    "vapid-public-key",
+    "push-subscribe",
+    "push-unsubscribe",
+    "push-test",
+    "update-notif-prefs"
+   ],
+   "note": "initNotifSettings reads device count + prefs (daily summary, weekly digest, supply, upload alerts, eBay alerts, interval summary). togglePushSubscription gets the VAPID key, pushManager.subscribe, POSTs the subscription (max 5 devices). iOS requires an installed PWA. Admin-only rows: upload alerts, weekly digest; eBay row only with the ecom business."
+  },
+  {
+   "name": "Push deep links (worker -> sw -> handleDeepLink)",
+   "actions": [],
+   "note": "handleDeepLink(url): ?view=hourly opens the Hourly Snapshot overlay (openHourlySnapshot, built from dashboard cache, no extra fetch); ?cf_store=... opens content at that folder via window.__ctDeepLink; #<pageId> -> navigateToPage. Worker push URLs seen in worker.js: /?view=hourly, /index.html#backroom, #ebay-cases, #supply-request, #inventory-receiver, /index.html?<params>#content, /#problem-reports (-> admin-settings Problem reports tool), and \"/\" for summaries."
+  },
+  {
+   "name": "Floating mobile bottom nav (#bottom-nav, bn-* tabs) and Menu page",
+   "actions": [],
+   "note": "syncBottomNav gates each tab from the sidebar mirror. Manager bar: Dashboard, Retail, Submit Photos (centre), Supply, Menu. Admin bar adds Content and Flow Calendar. Associates: granted pages (bin-dump, mos, merch-scan, Buy tab = Price Scan with the buy sheet, merch-signs) + Menu; Submit Photos only via Menu > Marketing. E-Commerce bar: Overview, eBay Cases, Menu. Live Sales bar: Overview, Whatnot Shows, Show Calendar, Show Planner, Menu (Online Auction, Promotion, Money Back via Menu). Hidden on landing, no-access and admin-settings (Admin has a Hub back button). Active tab is derived: store-detail/all-stores-detail light Dashboard, ecom-company lights Overview, any page without a tab lights Menu. Menu tab -> toggleMenuPage -> page-menu."
+  },
+  {
+   "name": "Sidebar (desktop) and nav groups",
+   "actions": [],
+   "note": "Sections by data-menu-section: Store (Dashboard, Retail Summary, Discounts & Returns, Labor, Supply Request), E-Commerce (Overview, eBay Cases), Live Sales (Overview, Whatnot Shows, Show Calendar, Show Planner, Online Auction, Promotion, Money Back, Backroom Inventory); collapsible groups Marketing (Ad Reporting, Flow Calendar, Comments, Content, Submit Photos), Website (Store Preview, Store Settings, Home Slides, Analytics, Bin Tickets, Check in), Merchandising (Price Scan, Sign Studio, Products), Inventory (Add Item, Inventory Viewer, Schedule Sale, Bin Dump, Inventory Receiver, Backroom Inventory, Mark Out of Stock, Opportunity Buys). Bottom: Switch business/Hub, Report a problem, user badge, Settings, dark mode. On admin-settings the sidebar becomes the Admin rail (ad-mode). Visibility = applyRoleUI (role), then applyAssociateNav (associates: hide all, re-show grants), then applyBusinessNav (hide other businesses items via NAV_BUSINESS)."
+  },
+  {
+   "name": "Landing page business cards",
+   "actions": [
+    "ecom-overview",
+    "live-sales"
+   ],
+   "note": "renderLanding: hero roll-up and one card per business in auth-me businesses[]. Bargain Lane figures come from the dashboard cache (allStoreData/liveCloverData); E-Commerce via GET ecom-overview; Live Sales via GET live-sales (liveLandingEnsure). Card click -> enterBusiness(id) -> setActiveBusiness + navigateToPage(dashboardPageFor: bl dashboard, ecom ecom-overview, live live-overview). Header gear lp-admin -> admin-settings (superuser) or People (admin)."
+  },
+  {
+   "name": "Boot data loader (loadAll)",
+   "actions": [
+    "history_d1",
+    "(store live)",
+    "history",
+    "ly-sales",
+    "channel-range",
+    "hourly"
+   ],
+   "note": "loadAll() runs once after sign-in and on Refresh/pull-to-refresh: per store GET ?history_d1=true&store=..., live Clover ?store=...&since=... and ?history=true (no action param; hubLog labels them history / live-sales / history-clover). Results fill allStoreData / liveCloverData / historicalCloverData read by dashboard, store-detail, all-stores-detail, landing and Settings print. Cached 5 min in _apiCache (cachedFetch). loadStore() (Google Sheets gviz JSONP, SHEET_ID) is defined but has no caller."
+  },
+  {
+   "name": "Report a problem / hubLog",
+   "actions": [
+    "problem-report"
+   ],
+   "note": "First script on the page (id hub-log) wraps window.fetch to record the last 80 steps (pages, server calls, print steps) and POSTs ?action=problem-report on crashes, failed calls, print failures or the user own note (sidebar/Menu Report a problem, login Trouble signing in). Superuser reads them in Admin > Hub > Problem reports (also push deep link)."
+  },
+  {
+   "name": "Shared date-range picker (RP / RANGE_PRESETS)",
+   "actions": [],
+   "note": "rangePickerMount/rangePickerPaint: one chip + preset/custom-calendar module used by dashboard, landing (own lpRange), weekly-summary, discounts, ecom-overview/company and the Live Sales lv* pages."
+  },
+  {
+   "name": "Local print agent and exports",
+   "actions": [],
+   "note": "Zebra Browser Print at http://127.0.0.1:9100 (/available, /write) from Price Scan and Admin > Shelf stickers; the service worker must not proxy it. Sign Studio and Print dashboard use window print / PDF (jsPDF loaded on demand) and CSV blob downloads on several tables."
+  },
+  {
+   "name": "Theme / coach tips / what is new",
+   "actions": [
+    "announcement",
+    "passkey-list",
+    "passkey-register-begin",
+    "passkey-register-finish"
+   ],
+   "note": "localStorage darkMode, darkFlavor (light/dark/pure black/halloween), sidebarCollapsed, coach:* + coachTipsDisabled, dashWhatsNewDismissed, bioPromptDismissed (biometric enrol prompt after sign-in)."
+  }
+ ]
+}

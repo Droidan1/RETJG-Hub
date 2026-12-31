@@ -1,3 +1,26 @@
+# System map: how every page, data set and outside system connects (2026-12-11) — branch `claude/system-map`
+
+**Ask:** a visual, project-manager view of how the pages, connectors and the website are connected or not, to plan
+making pages read from each other.
+
+- [x] Inventory from `main` 439a42c: 45 page sections (43 mapped; Menu and No-access left out), 305 worker actions, the
+      5 crons, MCP (50 tools) + CLI, the Apps Script feeder, bargainlane.com's /public/v1 reads, 17 outside systems.
+- [x] Tables, KV keys and R2 grouped into 31 data sets; a page "passes data" to another when it writes a set the other
+      reads. Sign-in, notifications and the R2 bucket are kept off page-to-page counts (everything uses them).
+- [x] `docs/system-map.html` (self-contained page, data in its `map-data` JSON block). `docs/system-map-src/` holds
+      the four inventories, `build_map.py` and the template: `python3 docs/system-map-src/build_map.py <out> <sha> <date>`.
+- [x] Checked in the browser: dark + light, 400 px (no sideways scroll), selection, search, toggle; colour contrast
+      computed ≥ 5.2:1 for every text colour on every ground in both themes.
+- [x] Published as a private artifact: https://claude.ai/artifact/DXAwN2aJzdkViQZRy3ke8N
+
+## Review
+- docs/ is not deployed (`scripts/build.sh` allowlist), so merging changes nothing on www.retjghub.com.
+- Findings: 131 page pairs pass data with no link between them; 6 pages stand alone (Bin Dump, eBay Cases, Inventory
+  Receiver, Ad reporting, Sign Studio, Website analytics); 42 endpoints have no caller (incl. the manifest-* and
+  merch-criteria-* endpoints, kept on purpose when the Merch pages were removed); 22 pages are reachable only from the sidebar/Menu.
+- Accuracy: edges come from agent-read inventories; shared helpers can over-report a page's tables (marked
+  medium-confidence in inv-pages.json). It is a snapshot: re-run the builder after big builds.
+
 # Bin tickets: tighter abuse limits before Dec 18 (2026-12-11) — Hub `claude/bin-tickets-abuse`, site `bin-tickets-abuse`
 
 **Ask (Brian):** "Is there any bot protection for tickets?" → "Yes, fix both" (the Gmail-dot hole and a cap per

@@ -1,0 +1,2743 @@
+{
+ "range": "1-29807",
+ "actions": [
+  {
+   "action": "bin-preview-save",
+   "line": 10066,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; store-scoped (canAccessStore); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "marketing_photos"
+   ],
+   "d1Writes": [
+    "bin_previews",
+    "content_audit"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Draft a Friday bin preview from bin photos"
+  },
+  {
+   "action": "bin-preview-submit",
+   "line": 10122,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; store-scoped (canAccessStore); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [],
+   "d1Writes": [
+    "bin_previews",
+    "content_audit"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Submit bin preview for review"
+  },
+  {
+   "action": "bin-preview-photos",
+   "line": 10142,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; store-scoped (canAccessStore)",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "marketing_photos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Bin photos eligible for a preview"
+  },
+  {
+   "action": "bin-previews",
+   "line": 10154,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; store-scoped (canAccessStore); also MORNING_BRIEFING_KEY read-through",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "bin_previews",
+    "social_drafts"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List bin previews + social draft status"
+  },
+  {
+   "action": "bin-preview-social",
+   "line": 10184,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "bin_previews",
+    "marketing_photos",
+    "social_drafts"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "social_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Buffer"
+   ],
+   "note": "Queue Buffer social draft for a preview"
+  },
+  {
+   "action": "bin-preview-review",
+   "line": 10230,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "bin_previews",
+    "marketing_photos",
+    "social_drafts",
+    "store_day_overrides",
+    "store_settings"
+   ],
+   "d1Writes": [
+    "bin_previews",
+    "content_audit",
+    "social_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Buffer"
+   ],
+   "note": "Approve/reject preview, queue social drafts"
+  },
+  {
+   "action": "bin-preview-pull",
+   "line": 10311,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "bin_previews",
+    "marketing_photos",
+    "social_drafts"
+   ],
+   "d1Writes": [
+    "bin_previews",
+    "content_audit",
+    "social_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Buffer"
+   ],
+   "note": "Pull an approved preview/social draft back"
+  },
+  {
+   "action": "store-settings",
+   "line": 10334,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; store-scoped (canAccessStore); also MORNING_BRIEFING_KEY read-through",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "store_day_overrides",
+    "store_settings"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Store site settings + day overrides"
+  },
+  {
+   "action": "store-settings-save",
+   "line": 10348,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "store_settings"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "store_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Save store site settings"
+  },
+  {
+   "action": "store-override-save",
+   "line": 10396,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "store_day_overrides"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "store_day_overrides"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Save store day price/hours override"
+  },
+  {
+   "action": "photo-upload-link-create",
+   "line": 11000,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "photo_upload_links"
+   ],
+   "d1Writes": [
+    "photo_upload_links"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Create one-time photo upload link"
+  },
+  {
+   "action": "photo-upload-link-status",
+   "line": 11015,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "photo_upload_links"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Check one-time upload link status"
+  },
+  {
+   "action": "site-slides",
+   "line": 11542,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); also MORNING_BRIEFING_KEY read-through",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List home page hero slides"
+  },
+  {
+   "action": "site-slide-photos",
+   "line": 11546,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); also MORNING_BRIEFING_KEY read-through",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "marketing_photos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Photos pickable for slides"
+  },
+  {
+   "action": "site-slide-save",
+   "line": 11557,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "marketing_photos",
+    "site_slides",
+    "store_settings"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "site_slides"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Save hero slide"
+  },
+  {
+   "action": "site-slide-approve",
+   "line": 11618,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [],
+   "d1Writes": [
+    "content_audit",
+    "site_slides"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Approve hero slide"
+  },
+  {
+   "action": "site-slide-pull",
+   "line": 11637,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [],
+   "d1Writes": [
+    "content_audit",
+    "site_slides"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Pull hero slide off the site"
+  },
+  {
+   "action": "site-slide-order",
+   "line": 11661,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin); agent-write door",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [
+    "site_slides"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "site_slides"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reorder hero slides"
+  },
+  {
+   "action": "ticket-door",
+   "line": 12369,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; page grant bin-checkin view; store-scoped; page grant bin-checkin:view",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_events",
+    "ticket_numbers",
+    "ticket_orders",
+    "ticket_settings"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Door list of Friday bin tickets"
+  },
+  {
+   "action": "ticket-lookup",
+   "line": 12399,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; page grant bin-checkin view; store-scoped; page grant bin-checkin:view",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_events",
+    "ticket_numbers",
+    "ticket_orders"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Look up a ticket by token"
+  },
+  {
+   "action": "ticket-admit",
+   "line": 12427,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; page grant bin-checkin edit; store-scoped; page grant bin-checkin:edit",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_events",
+    "ticket_numbers",
+    "ticket_orders"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "ticket_orders"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Admit a ticket at the door"
+  },
+  {
+   "action": "ticket-release",
+   "line": 12459,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; page grant bin-checkin edit; store-scoped; page grant bin-checkin:edit",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_events"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "ticket_orders"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Release unused ticket numbers"
+  },
+  {
+   "action": "ticket-unrelease",
+   "line": 12486,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; page grant bin-checkin edit; store-scoped; page grant bin-checkin:edit",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_events",
+    "ticket_numbers",
+    "ticket_orders"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "ticket_orders"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Undo a release"
+  },
+  {
+   "action": "ticket-settings",
+   "line": 12528,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; store-scoped",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_settings"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Per-store ticket settings"
+  },
+  {
+   "action": "ticket-settings-save",
+   "line": 12536,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer only (superuser or BL admin)",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "ticket_settings"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "ticket_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Save ticket settings"
+  },
+  {
+   "action": "ticket-events",
+   "line": 12565,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; store-scoped",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "store_day_overrides",
+    "store_settings",
+    "ticket_events",
+    "ticket_orders",
+    "ticket_settings"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Ticket events + order counts"
+  },
+  {
+   "action": "ticket-event-save",
+   "line": 12586,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; site reviewer or BL manager of the store (ticketCanEdit)",
+   "businessGate": "bl",
+   "domain": "bin-tickets",
+   "d1Reads": [
+    "store_day_overrides",
+    "store_settings",
+    "ticket_events",
+    "ticket_orders",
+    "ticket_settings"
+   ],
+   "d1Writes": [
+    "content_audit",
+    "ticket_events"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Create/edit a ticket event"
+  },
+  {
+   "action": "auth-login",
+   "line": 25533,
+   "methods": [
+    "POST"
+   ],
+   "auth": "public (above auth gate); open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "magic_links",
+    "users"
+   ],
+   "d1Writes": [
+    "magic_links"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend"
+   ],
+   "note": "Send magic link + OTP email"
+  },
+  {
+   "action": "auth-verify",
+   "line": 25586,
+   "methods": [
+    "GET"
+   ],
+   "auth": "public (magic-link token); open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "magic_links",
+    "users"
+   ],
+   "d1Writes": [
+    "magic_links",
+    "sessions",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Consume magic link, create session"
+  },
+  {
+   "action": "auth-verify-otp",
+   "line": 25634,
+   "methods": [
+    "POST"
+   ],
+   "auth": "public (OTP code); open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "magic_links",
+    "users"
+   ],
+   "d1Writes": [
+    "magic_links",
+    "sessions",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "OTP login, create session"
+  },
+  {
+   "action": "problem-report",
+   "line": 25695,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session, or signed-out (rate-limited by PROBLEM_SIGNED_OUT_LIMIT)",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "problem-reports",
+   "d1Reads": [
+    "problem_reports"
+   ],
+   "d1Writes": [
+    "problem_reports"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "File an in-app problem report; push alert"
+  },
+  {
+   "action": "associate-login",
+   "line": 25707,
+   "methods": [
+    "POST"
+   ],
+   "auth": "public (name + 6-digit PIN)",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "users"
+   ],
+   "d1Writes": [
+    "sessions",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Associate PIN login, create session"
+  },
+  {
+   "action": "associate-reset-request",
+   "line": 25772,
+   "methods": [
+    "POST"
+   ],
+   "auth": "public",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [],
+   "d1Writes": [
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Flag a forgotten-PIN reset request"
+  },
+  {
+   "action": "auth-me",
+   "line": 25790,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "business_units",
+    "businesses"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Current user, grants, businesses"
+  },
+  {
+   "action": "passkey-register-begin",
+   "line": 25827,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "webauthn_credentials"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [
+    "webauthn:devname:${user.id}",
+    "webauthn:reg:${user.id}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Start WebAuthn registration"
+  },
+  {
+   "action": "passkey-register-finish",
+   "line": 25864,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [],
+   "d1Writes": [
+    "webauthn_credentials"
+   ],
+   "kvReads": [
+    "webauthn:devname:${user.id}",
+    "webauthn:reg:${user.id}"
+   ],
+   "kvWrites": [
+    "webauthn:devname:${user.id}",
+    "webauthn:reg:${user.id}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Finish WebAuthn registration"
+  },
+  {
+   "action": "passkey-auth-begin",
+   "line": 25919,
+   "methods": [
+    "POST"
+   ],
+   "auth": "public; open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "users",
+    "webauthn_credentials"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [
+    "webauthn:auth:${challengeB64}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Start passkey sign-in"
+  },
+  {
+   "action": "passkey-auth-finish",
+   "line": 25947,
+   "methods": [
+    "POST"
+   ],
+   "auth": "public (passkey assertion); open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "users",
+    "webauthn_credentials"
+   ],
+   "d1Writes": [
+    "sessions",
+    "users",
+    "webauthn_credentials"
+   ],
+   "kvReads": [
+    "webauthn:auth:${clientData.challenge}"
+   ],
+   "kvWrites": [
+    "webauthn:auth:${clientData.challenge}"
+   ],
+   "r2": [],
+   "externals": [],
+   "note": "Finish passkey sign-in, create session"
+  },
+  {
+   "action": "passkey-list",
+   "line": 26008,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "webauthn_credentials"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List own passkeys"
+  },
+  {
+   "action": "passkey-delete",
+   "line": 26022,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "webauthn_credentials"
+   ],
+   "d1Writes": [
+    "webauthn_credentials"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Delete own passkey"
+  },
+  {
+   "action": "auth-logout",
+   "line": 26035,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session (optional); open to non-financial roles",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "auth",
+   "d1Reads": [
+    "sessions"
+   ],
+   "d1Writes": [
+    "sessions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Delete session, clear cookie"
+  },
+  {
+   "action": "ebay-handler-ingest",
+   "line": 26058,
+   "methods": [
+    "POST"
+   ],
+   "auth": "secret-only (X-Handler-Token = EBAY_HANDLER_TOKEN), above auth gate",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "ebay",
+   "d1Reads": [
+    "ebay_actions",
+    "ebay_cases",
+    "notification_preferences",
+    "push_subscriptions",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "ebay_actions",
+    "ebay_cases",
+    "ebay_handler_state",
+    "notification_log",
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Contractor handler pushes case state + audit"
+  },
+  {
+   "action": "sellercloud-probe",
+   "line": 26516,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser (session only)",
+   "businessGate": "ecom",
+   "domain": "ecom/sellercloud",
+   "d1Reads": [
+    "ecom_order_items"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Sellercloud"
+   ],
+   "note": "Probe Sellercloud orders/images, read-only"
+  },
+  {
+   "action": "ecom-overview",
+   "line": 26605,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; unit-scoped (allowedUnits ecom)",
+   "businessGate": "ecom",
+   "domain": "ecom/sellercloud",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "ecom:sync"
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Sellercloud"
+   ],
+   "note": "E-commerce overview by company"
+  },
+  {
+   "action": "ecom-company",
+   "line": 26640,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; unit-scoped",
+   "businessGate": "ecom",
+   "domain": "ecom/sellercloud",
+   "d1Reads": [
+    "ecom_orders"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "One company's orders detail"
+  },
+  {
+   "action": "ecom-items",
+   "line": 26672,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; unit-scoped",
+   "businessGate": "ecom",
+   "domain": "ecom/sellercloud",
+   "d1Reads": [
+    "ecom_order_items",
+    "ecom_orders",
+    "ecom_products"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Item sales for one company"
+  },
+  {
+   "action": "ecom-photos",
+   "line": 26706,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser (session only)",
+   "businessGate": "ecom",
+   "domain": "ecom/sellercloud",
+   "d1Reads": [
+    "ecom_order_items",
+    "ecom_products"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Sellercloud"
+   ],
+   "note": "Fetch product photos from Sellercloud"
+  },
+  {
+   "action": "ecom-backfill",
+   "line": 26741,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser (session only)",
+   "businessGate": "ecom",
+   "domain": "ecom/sellercloud",
+   "d1Reads": [
+    "ecom_order_items",
+    "ecom_products"
+   ],
+   "d1Writes": [
+    "ecom_order_items"
+   ],
+   "kvReads": [],
+   "kvWrites": [
+    "ecom:sync"
+   ],
+   "r2": [],
+   "externals": [
+    "Sellercloud"
+   ],
+   "note": "Backfill Sellercloud order history"
+  },
+  {
+   "action": "ebay-cases",
+   "line": 26771,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; unit-scoped (allowedUnits ecom)",
+   "businessGate": "ecom",
+   "domain": "ebay",
+   "d1Reads": [
+    "ebay_actions",
+    "ebay_cases",
+    "ebay_handler_state"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "eBay cases + handler state for HUB page"
+  },
+  {
+   "action": "marketing-insights",
+   "line": 26904,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser session or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "meta-ads",
+   "d1Reads": [
+    "meta_ad_insights"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Meta ad insights from D1"
+  },
+  {
+   "action": "marketing-refresh",
+   "line": 26980,
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "auth": "admin/superuser session or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "meta-ads",
+   "d1Reads": [],
+   "d1Writes": [
+    "meta_ad_insights"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Meta Graph API"
+   ],
+   "note": "Pull Meta ad insights into D1"
+  },
+  {
+   "action": "photo-upload",
+   "line": 26994,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session only; store-scoped; agent-write door; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "content_settings",
+    "marketing_drafts",
+    "marketing_flow",
+    "marketing_photos",
+    "marketing_thumbnails",
+    "marketing_videos"
+   ],
+   "d1Writes": [
+    "marketing_drafts",
+    "marketing_photos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:get, W:put"
+   ],
+   "externals": [
+    "Anthropic",
+    "Cloudflare Images"
+   ],
+   "note": "Store photo to R2; auto-draft + AI tagging"
+  },
+  {
+   "action": "video-upload-start",
+   "line": 27032,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session or X-Snapshot-Secret; store-scoped; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_videos"
+   ],
+   "d1Writes": [
+    "marketing_videos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:createMultipartUpload, W:resumeMultipartUpload"
+   ],
+   "externals": [],
+   "note": "Start R2 multipart video upload"
+  },
+  {
+   "action": "video-upload-part",
+   "line": 27090,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session or X-Snapshot-Secret; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:resumeMultipartUpload"
+   ],
+   "externals": [],
+   "note": "Upload one video part to R2"
+  },
+  {
+   "action": "video-upload-complete",
+   "line": 27121,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session or X-Snapshot-Secret; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_videos",
+    "notification_preferences",
+    "push_subscriptions",
+    "users"
+   ],
+   "d1Writes": [
+    "marketing_videos",
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:delete, W:put, W:resumeMultipartUpload"
+   ],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Complete video upload, push admins"
+  },
+  {
+   "action": "video-upload-abort",
+   "line": 27173,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session or X-Snapshot-Secret; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [],
+   "d1Writes": [
+    "marketing_videos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:resumeMultipartUpload"
+   ],
+   "externals": [],
+   "note": "Abort multipart video upload"
+  },
+  {
+   "action": "notify-photo-upload",
+   "line": 27194,
+   "methods": [
+    "POST"
+   ],
+   "auth": "session; store-scoped; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "push/notifications",
+   "d1Reads": [
+    "marketing_photos",
+    "notification_preferences",
+    "push_subscriptions",
+    "users"
+   ],
+   "d1Writes": [
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Web Push"
+   ],
+   "note": "Batched push to admins on photo upload"
+  },
+  {
+   "action": "photo-targets",
+   "line": 27233,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session or X-Snapshot-Secret; store-scoped; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "content_settings",
+    "marketing_photos",
+    "marketing_videos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Weekly upload targets vs actual"
+  },
+  {
+   "action": "photo",
+   "line": 27277,
+   "methods": [
+    "GET"
+   ],
+   "auth": "session or X-Snapshot-Secret; store-scoped; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_photos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:get"
+   ],
+   "externals": [],
+   "note": "Serve submitted photo from R2"
+  },
+  {
+   "action": "thumbnail-upload",
+   "line": 27305,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [],
+   "d1Writes": [
+    "marketing_thumbnails"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:put"
+   ],
+   "externals": [],
+   "note": "Upload cover thumbnail to R2"
+  },
+  {
+   "action": "thumbnails",
+   "line": 27335,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "content_settings",
+    "marketing_thumbnails"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List cover thumbnails"
+  },
+  {
+   "action": "thumbnail",
+   "line": 27353,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret; open to non-financial roles",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_thumbnails"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:get"
+   ],
+   "externals": [],
+   "note": "Serve thumbnail from R2"
+  },
+  {
+   "action": "thumbnail-delete",
+   "line": 27369,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [],
+   "d1Writes": [
+    "marketing_thumbnails"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Soft-delete thumbnail"
+  },
+  {
+   "action": "content-setting",
+   "line": 27387,
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "content_settings",
+    "marketing_thumbnails"
+   ],
+   "d1Writes": [
+    "content_settings"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Read/write content settings (brand guide, targets)"
+  },
+  {
+   "action": "thumbnail-generate",
+   "line": 27442,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "content_settings"
+   ],
+   "d1Writes": [
+    "marketing_thumbnails"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:put"
+   ],
+   "externals": [
+    "Google Gemini"
+   ],
+   "note": "AI-generate cover image into R2"
+  },
+  {
+   "action": "marketing-videos",
+   "line": 27506,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_videos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:head"
+   ],
+   "externals": [],
+   "note": "List finished store videos"
+  },
+  {
+   "action": "video",
+   "line": 27527,
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "session or X-Snapshot-Secret; store-scoped",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_videos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:get, R:head"
+   ],
+   "externals": [],
+   "note": "Stream video/poster from R2 with Range"
+  },
+  {
+   "action": "video-poster",
+   "line": 27549,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_videos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:put"
+   ],
+   "externals": [],
+   "note": "Store video poster frame in R2"
+  },
+  {
+   "action": "marketing-photos",
+   "line": 27569,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_photos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List submitted photos"
+  },
+  {
+   "action": "photo-delete",
+   "line": 27588,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session (not secret)",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_drafts",
+    "marketing_photos"
+   ],
+   "d1Writes": [
+    "marketing_photos"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): W:delete"
+   ],
+   "externals": [],
+   "note": "Delete photos from D1 and R2"
+  },
+  {
+   "action": "draft-save",
+   "line": 27625,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_drafts",
+    "marketing_videos"
+   ],
+   "d1Writes": [
+    "marketing_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Create/update social draft"
+  },
+  {
+   "action": "drafts",
+   "line": 27682,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "bin_previews",
+    "marketing_drafts",
+    "marketing_publish_log",
+    "marketing_videos",
+    "social_drafts"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List drafts + social drafts"
+  },
+  {
+   "action": "draft-delete",
+   "line": 27718,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_drafts"
+   ],
+   "d1Writes": [
+    "marketing_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Delete a draft"
+  },
+  {
+   "action": "fb-comments",
+   "line": 27742,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [
+    "fb_comments"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Facebook comment review queue"
+  },
+  {
+   "action": "fb-comment-draft",
+   "line": 27775,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [
+    "fb_comments"
+   ],
+   "d1Writes": [
+    "fb_comments"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "AI-draft a comment reply"
+  },
+  {
+   "action": "fb-comment-reply",
+   "line": 27802,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [
+    "fb_comments"
+   ],
+   "d1Writes": [
+    "fb_comments"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Meta Graph API"
+   ],
+   "note": "Post reply to Facebook comment"
+  },
+  {
+   "action": "fb-comment-ignore",
+   "line": 27824,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [],
+   "d1Writes": [
+    "fb_comments"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Ignore a comment"
+  },
+  {
+   "action": "fb-comments-refresh",
+   "line": 27843,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [
+    "fb_comments",
+    "marketing_publish_log"
+   ],
+   "d1Writes": [
+    "fb_comments"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Meta Graph API"
+   ],
+   "note": "Pull new comments from Facebook"
+  },
+  {
+   "action": "fb-comment-probe",
+   "line": 27867,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [
+    "marketing_publish_log"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Meta Graph API"
+   ],
+   "note": "Diagnose page token/comment read access"
+  },
+  {
+   "action": "draft-generate-caption",
+   "line": 27925,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_drafts",
+    "marketing_flow",
+    "marketing_photos",
+    "marketing_thumbnails",
+    "marketing_videos"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:get"
+   ],
+   "externals": [
+    "Anthropic"
+   ],
+   "note": "AI caption for a draft"
+  },
+  {
+   "action": "draft-schedule",
+   "line": 27956,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_drafts",
+    "marketing_photos",
+    "marketing_thumbnails",
+    "marketing_videos"
+   ],
+   "d1Writes": [
+    "marketing_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Buffer"
+   ],
+   "note": "Schedule draft (Buffer for video)"
+  },
+  {
+   "action": "draft-unschedule",
+   "line": 27992,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [],
+   "d1Writes": [
+    "marketing_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Unschedule a draft"
+  },
+  {
+   "action": "flow-schedule-week",
+   "line": 28015,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "marketing_flow"
+   ],
+   "d1Writes": [
+    "marketing_drafts"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Schedule a flow-calendar week of drafts"
+  },
+  {
+   "action": "publish-draft",
+   "line": 28051,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "social/facebook",
+   "d1Reads": [
+    "facebook_page_targets",
+    "marketing_drafts",
+    "marketing_photos",
+    "marketing_publish_log",
+    "marketing_thumbnails",
+    "marketing_videos",
+    "push_subscriptions",
+    "users"
+   ],
+   "d1Writes": [
+    "marketing_drafts",
+    "marketing_publish_log",
+    "push_subscriptions"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [
+    "bl-marketing-media (MEDIA): R:get"
+   ],
+   "externals": [
+    "Buffer",
+    "Facebook (permalinks)",
+    "Meta Graph API",
+    "Web Push"
+   ],
+   "note": "Publish draft to Facebook/Buffer"
+  },
+  {
+   "action": "flow-calendar",
+   "line": 28093,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Promo flow calendar read"
+  },
+  {
+   "action": "flow-week-upsert",
+   "line": 28120,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "d1Writes": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Upsert flow calendar week"
+  },
+  {
+   "action": "list-users",
+   "line": 28216,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List users, scoped to caller's reach"
+  },
+  {
+   "action": "set-approval-pin",
+   "line": 28265,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "bl",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "users"
+   ],
+   "d1Writes": [
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Set manager approval PIN"
+  },
+  {
+   "action": "invite-user",
+   "line": 28343,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses",
+    "users"
+   ],
+   "d1Writes": [
+    "magic_links",
+    "notification_log",
+    "user_grants",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend"
+   ],
+   "note": "Invite user, grants, email"
+  },
+  {
+   "action": "resend-invite",
+   "line": 28479,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session; userReach",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses",
+    "users"
+   ],
+   "d1Writes": [
+    "magic_links",
+    "notification_log"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Resend"
+   ],
+   "note": "Resend invite email"
+  },
+  {
+   "action": "associate-save",
+   "line": 28526,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "bl",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "sessions",
+    "users"
+   ],
+   "d1Writes": [
+    "sessions",
+    "user_grants",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Create/edit associate (PIN, pages)"
+  },
+  {
+   "action": "associate-reveal-pin",
+   "line": 28685,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "bl",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "users"
+   ],
+   "d1Writes": [
+    "pin_reveals"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Reveal associate PIN (audited)"
+  },
+  {
+   "action": "update-user",
+   "line": 28745,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session; userReach",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses",
+    "users"
+   ],
+   "d1Writes": [
+    "user_grants",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Update user status/role/grants"
+  },
+  {
+   "action": "grant-options",
+   "line": 28841,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Business/unit grant options"
+  },
+  {
+   "action": "user-grants",
+   "line": 28851,
+   "methods": [
+    "GET"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "A user's grants"
+  },
+  {
+   "action": "set-user-grants",
+   "line": 28877,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser session",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "business_units",
+    "businesses",
+    "user_grants",
+    "users"
+   ],
+   "d1Writes": [
+    "user_grants",
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Replace a user's grants"
+  },
+  {
+   "action": "delete-user",
+   "line": 29029,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser session",
+   "businessGate": "bl",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "supply_requests",
+    "users"
+   ],
+   "d1Writes": [
+    "users"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Delete user (blocked if supply requests)"
+  },
+  {
+   "action": "refresh-item-cats",
+   "line": 29136,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser or X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "clover-items",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "cacheKey"
+   ],
+   "kvWrites": [
+    "item-cats:${store.toLowerCase(",
+    "cacheKey"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Rebuild Clover item-category map cache"
+  },
+  {
+   "action": "ingest",
+   "line": 29167,
+   "methods": [
+    "POST"
+   ],
+   "auth": "secret-only (X-Snapshot-Secret via requireAdminSecret)",
+   "businessGate": "bl",
+   "domain": "auction",
+   "d1Reads": [
+    "channel_sales"
+   ],
+   "d1Writes": [
+    "channel_sales",
+    "daily_sales"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Auction/live sales feeder writes channel_sales"
+  },
+  {
+   "action": "snapshot",
+   "line": 29228,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser or X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales",
+    "discount_days",
+    "discount_lines"
+   ],
+   "d1Writes": [
+    "daily_sales",
+    "discount_days",
+    "discount_lines",
+    "item_day_lines"
+   ],
+   "kvReads": [
+    "CATEGORY_COSTS_KEY",
+    "ITEM_COSTS_KEY",
+    "ITEM_OVERRIDES_KEY",
+    "cacheKey"
+   ],
+   "kvWrites": [
+    "item-hours:${lc}:${dateStr}",
+    "items:${lc}:${dateStr}",
+    "cacheKey",
+    "key"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Fetch Clover day, write daily_sales + item snapshots"
+  },
+  {
+   "action": "backfill",
+   "line": 29335,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser or X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [],
+   "d1Writes": [
+    "daily_sales"
+   ],
+   "kvReads": [
+    "sales:${storeCode.toLowerCase("
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Google Sheets (CSV export)"
+   ],
+   "note": "Import sales history from Google Sheet CSV"
+  },
+  {
+   "action": "backfill-category-orders",
+   "line": 29390,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser or X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "CATEGORY_COSTS_KEY",
+    "ITEM_COSTS_KEY",
+    "ITEM_OVERRIDES_KEY",
+    "cacheKey",
+    "key"
+   ],
+   "kvWrites": [
+    "cacheKey",
+    "key"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Re-pull Clover orders to rebuild category data"
+  },
+  {
+   "action": "items-snapshot",
+   "line": 29479,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser or X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales",
+    "discount_days",
+    "discount_lines"
+   ],
+   "d1Writes": [
+    "discount_days",
+    "discount_lines",
+    "item_day_lines"
+   ],
+   "kvReads": [
+    "CATEGORY_COSTS_KEY",
+    "ITEM_COSTS_KEY",
+    "ITEM_OVERRIDES_KEY",
+    "items:${lc}:${d}",
+    "items:${store.toLowerCase(",
+    "cacheKey"
+   ],
+   "kvWrites": [
+    "item-hours:${lc}:${dateStr}",
+    "items:${lc}:${dateStr}",
+    "week-summary:${store.toLowerCase(",
+    "cacheKey"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Re-snapshot item lines for a day from Clover"
+  },
+  {
+   "action": "sales-diag",
+   "line": 29568,
+   "methods": [
+    "GET"
+   ],
+   "auth": "secret-only (X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Clover order diagnostics, read-only"
+  },
+  {
+   "action": "backfill-items-snapshots",
+   "line": 29807,
+   "methods": [
+    "POST"
+   ],
+   "auth": "requireAdminAccess (superuser or X-Snapshot-Secret)",
+   "businessGate": "bl",
+   "domain": "admin/repair",
+   "d1Reads": [
+    "daily_sales",
+    "discount_days",
+    "discount_lines"
+   ],
+   "d1Writes": [
+    "discount_days",
+    "discount_lines",
+    "item_day_lines"
+   ],
+   "kvReads": [
+    "CATEGORY_COSTS_KEY",
+    "ITEM_COSTS_KEY",
+    "ITEM_OVERRIDES_KEY",
+    "cacheKey",
+    "key"
+   ],
+   "kvWrites": [
+    "${ctx.backupPrefix}:${store.toLowerCase(",
+    "item-hours:${lc}:${dateStr}",
+    "items:${lc}:${dateStr}",
+    "cacheKey"
+   ],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Rebuild item snapshots with KV backup"
+  },
+  {
+   "action": "flow-segment-upsert",
+   "line": 28166,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "d1Writes": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Flow calendar segment write"
+  },
+  {
+   "action": "flow-segment-delete",
+   "line": 28202,
+   "methods": [
+    "POST"
+   ],
+   "auth": "admin/superuser or X-Snapshot-Secret",
+   "businessGate": "bl",
+   "domain": "marketing/content",
+   "d1Reads": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "d1Writes": [
+    "flow_segments",
+    "marketing_flow"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Flow calendar segment write"
+  },
+  {
+   "action": "morning-briefing",
+   "line": 25440,
+   "methods": [
+    "GET"
+   ],
+   "auth": "secret-only (MORNING_BRIEFING_KEY via X-API-Key or ?key=), above session gate",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales",
+    "last_year_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [
+    "items:${store.toLowerCase("
+   ],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Chief-of-Staff morning briefing"
+  },
+  {
+   "action": "afternoon-briefing",
+   "line": 25440,
+   "methods": [
+    "GET"
+   ],
+   "auth": "secret-only (MORNING_BRIEFING_KEY via X-API-Key or ?key=), above session gate",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [
+    "Clover POS"
+   ],
+   "note": "Midday briefing, live Clover pace"
+  },
+  {
+   "action": "store-history",
+   "line": 25440,
+   "methods": [
+    "GET"
+   ],
+   "auth": "secret-only (MORNING_BRIEFING_KEY via X-API-Key or ?key=), above session gate",
+   "businessGate": "bl",
+   "domain": "sales",
+   "d1Reads": [
+    "daily_sales"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Per-store daily history"
+  },
+  {
+   "action": "agent-identity",
+   "line": 25440,
+   "methods": [
+    "GET"
+   ],
+   "auth": "secret-only (MORNING_BRIEFING_KEY), above session gate",
+   "businessGate": "none (above gate)",
+   "domain": "people/permissions",
+   "d1Reads": [
+    "users",
+    "user_grants"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Resolve email/id to role, stores for retjg-mcp"
+  },
+  {
+   "action": "site-analytics",
+   "line": 26463,
+   "methods": [
+    "GET"
+   ],
+   "auth": "site reviewer session; or MORNING_BRIEFING_KEY read-through",
+   "businessGate": "bl",
+   "domain": "website",
+   "d1Reads": [],
+   "d1Writes": [],
+   "kvReads": [
+    "site-analytics:v2:<range>"
+   ],
+   "kvWrites": [
+    "site-analytics:v2:<range>"
+   ],
+   "r2": [],
+   "externals": [
+    "Cloudflare GraphQL Analytics"
+   ],
+   "note": "Website visitors + Directions taps via Cloudflare analytics"
+  },
+  {
+   "action": "problem-reports",
+   "line": 26463,
+   "methods": [
+    "GET"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "problem-reports",
+   "d1Reads": [
+    "problem_kinds",
+    "problem_reports",
+    "users"
+   ],
+   "d1Writes": [],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "List filed problem reports"
+  },
+  {
+   "action": "problem-kind-mute",
+   "line": 26463,
+   "methods": [
+    "POST"
+   ],
+   "auth": "superuser session only",
+   "businessGate": "agnostic (BUSINESS_AGNOSTIC_ACTIONS)",
+   "domain": "problem-reports",
+   "d1Reads": [
+    "problem_kinds",
+    "problem_reports"
+   ],
+   "d1Writes": [
+    "problem_kinds"
+   ],
+   "kvReads": [],
+   "kvWrites": [],
+   "r2": [],
+   "externals": [],
+   "note": "Mute/unmute a problem kind"
+  }
+ ],
+ "routes": [
+  {
+   "path": "/p/<id>-<uuid>.<ext> and /t/<id>...",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "public (unguessable UUID is the capability), above auth gate",
+   "note": "Public marketing photo / thumbnail (servePublicPhoto)",
+   "touches": [
+    "D1 marketing_photos, marketing_thumbnails (read)",
+    "R2 bl-marketing-media (read)"
+   ]
+  },
+  {
+   "path": "/u/<token>",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "auth": "public (one-time token in D1)",
+   "note": "One-time photo upload form (servePhotoUploadLink); tags with Anthropic; auto-draft",
+   "touches": [
+    "D1 photo_upload_links, marketing_photos, marketing_drafts (rw); marketing_flow, content_settings, marketing_thumbnails, marketing_videos (read)",
+    "R2 bl-marketing-media (put/get)",
+    "Anthropic (ANTHROPIC_API_KEY)",
+    "Cloudflare Images binding"
+   ]
+  },
+  {
+   "path": "/v/<id>...",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "public, above auth gate",
+   "note": "Finished store video with Range (servePublicVideo)",
+   "touches": [
+    "D1 marketing_videos (read)",
+    "R2 bl-marketing-media (get/head)"
+   ]
+  },
+  {
+   "path": "/public/v1/<store> (site store feed)",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "public, CORS *, only stores with public setting",
+   "note": "Website store page feed: hours, bin prices, approved previews (servePublicSite)",
+   "touches": [
+    "D1 store_settings, store_day_overrides, bin_previews, marketing_photos (read)"
+   ]
+  },
+  {
+   "path": "/public/v1/slides",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "public",
+   "note": "Home page hero slides (servePublicSlides)",
+   "touches": [
+    "D1 site_slides, store_settings, marketing_photos (read)"
+   ]
+  },
+  {
+   "path": "/public/v1/slides image + preview image paths",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "public; approval-checked",
+   "note": "Approved slide/preview images via R2 + Cloudflare Images",
+   "touches": [
+    "D1 site_slides, bin_previews, marketing_photos, store_settings (read)",
+    "R2 bl-marketing-media (get/put cached variants)",
+    "Cloudflare Images binding"
+   ]
+  },
+  {
+   "path": "/public/v1/tickets",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "auth": "public",
+   "note": "Stores with Friday bin tickets on, next Friday (servePublicTickets)",
+   "touches": [
+    "D1 ticket_settings, ticket_events, ticket_orders, store_settings, store_day_overrides (read)"
+   ]
+  },
+  {
+   "path": "/public/v1/tickets/*",
+   "methods": [
+    "POST"
+   ],
+   "auth": "secret (site key SITE_TICKETS_KEY, signing TICKETS_SIGNING_KEY)",
+   "note": "Site server reserves/confirms/cancels bin tickets; emails confirmation (servePublicTicketPost)",
+   "touches": [
+    "D1 ticket_orders, ticket_numbers, ticket_events, ticket_email_keys, marketing_contacts (rw)",
+    "Resend (RESEND_API_KEY, TICKETS_FROM)"
+   ]
+  },
+  {
+   "path": "?history=true&store=",
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; canAccessStore; only without action",
+   "note": "Legacy sales history from KV",
+   "touches": [
+    "KV SALES_SNAPSHOTS sales:<store>:<date> (read)"
+   ]
+  },
+  {
+   "path": "?history_d1=true&store=&from=&to=",
+   "methods": [
+    "GET"
+   ],
+   "auth": "session; canAccessStore; only without action",
+   "note": "Sales history from D1",
+   "touches": [
+    "D1 daily_sales (read)"
+   ]
+  },
+  {
+   "path": "OPTIONS *",
+   "methods": [
+    "OPTIONS"
+   ],
+   "auth": "public",
+   "note": "CORS preflight",
+   "touches": []
+  }
+ ]
+}
